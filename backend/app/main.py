@@ -7,6 +7,7 @@ from app.modules.exams.imports.router import exam_import_router
 from app.modules.exams.student.room.router import student_room_router
 from app.modules.exams.teacher.drafts.router import exam_drafts_router
 from app.modules.exams.teacher.exam_bank.router import exam_bank_router
+from app.modules.exams.teacher.monitor.router import exam_monitor_router
 from app.modules.exams.teacher.papers.router import exam_papers_router
 from app.modules.health.router import health_router
 from app.modules.schedule.student.permanent_transfers.router import permanent_transfer_router
@@ -32,6 +33,8 @@ app.include_router(temporary_transfer_router)
 app.include_router(permanent_transfer_router)
 app.include_router(teacher_schedule_router)
 app.include_router(teaching_session_router)
+# Giám sát phải đứng trước nháp: GET /teacher/exams/published không được để GET /teacher/exams/{exam_id} bắt trước.
+app.include_router(exam_monitor_router)
 app.include_router(exam_drafts_router)
 app.include_router(exam_bank_router)
 app.include_router(exam_import_router)

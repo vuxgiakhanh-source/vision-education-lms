@@ -14,6 +14,11 @@ class InvalidDraftAudienceError(Exception):
     pass
 
 
+class PaperUnavailableError(Exception):
+    """Đề đã chọn không tồn tại hoặc không thuộc giáo viên. Tách khỏi DraftNotFoundError để giao diện không hiểu
+    nhầm thành "bản nháp đã mất" (cùng mã 404 trước đây)."""
+
+
 class ExamNotReadyError(Exception):
     """Kỳ thi chưa đủ điều kiện phát hành. `problems` liệt kê từng điều còn thiếu để cô sửa một lượt."""
 
@@ -21,3 +26,7 @@ class ExamNotReadyError(Exception):
         super().__init__("Kỳ thi chưa đủ điều kiện phát hành: " + "; ".join(problems))
         self.problems = problems
         self.missing_questions = missing_questions or []
+
+    @property
+    def detail(self) -> dict:
+        return {"message": str(self), "problems": self.problems, "missing_questions": self.missing_questions}

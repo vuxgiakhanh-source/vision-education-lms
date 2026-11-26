@@ -13,12 +13,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import and_, case, func, select, text, update
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_attempt import ExamAttempt
+from app.models.exam_attempt import ExamAttempt, ExamLateSubmission
 from app.models.user import User
 
 
@@ -34,13 +34,94 @@ class MonitorRepository:
             .execution_options(populate_existing=True)
         ).first()
 
-    def owns_attempt(self, attempt_id: int, teacher_id: int) -> bool:
-        """Lượt thi thuộc một kỳ thi do giáo viên này tạo."""
-        return self.db.scalar(
+    def owns_attempt(self, attempt_id: int, teacher_id: int, exam_id: int | None = None) -> bool:
+        """Lượt thi thuộc một kỳ thi do giáo viên này tạo (và đúng kỳ thi trên đường dẫn, nếu có)."""
+        statement = (
             select(ExamAttempt.id)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
             .where(ExamAttempt.id == attempt_id, Exam.created_by == teacher_id)
-        ) is not None
+        )
+        if exam_id is not None:
+            statement = statement.where(ExamAttempt.exam_id == exam_id)
+        return self.db.scalar(statement) is not None
+
+    def list_exams(self, teacher_id: int) -> list[Row]:
+        """Kỳ thi đã phát hành hoặc đã hủy của giáo viên, kèm số người thi và số bài đã nộp."""
+        participants = (
+            select(ExamParticipant.exam_id, func.count().label("participants"))
+            .group_by(ExamParticipant.exam_id)
+            .subquery()
+        )
+        attempts = (
+            select(
+                ExamAttempt.exam_id,
+                func.count(func.distinct(ExamAttempt.student_id)).label("started"),
+                func.sum(case((ExamAttempt.status != "in_progress", 1), else_=0)).label("finished"),
+            )
+            .group_by(ExamAttempt.exam_id)
+            .subquery()
+        )
+        return list(self.db.execute(
+            select(
+                Exam.id, Exam.title, Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes,
+                Exam.results_visible_at,
+                func.coalesce(participants.c.participants, 0).label("participants"),
+                func.coalesce(attempts.c.started, 0).label("started"),
+                func.coalesce(attempts.c.finished, 0).label("finished"),
+            )
+            .outerjoin(participants, participants.c.exam_id == Exam.id)
+            .outerjoin(attempts, attempts.c.exam_id == Exam.id)
+            .where(Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")))
+            .order_by(Exam.opens_at.desc(), Exam.id.desc())
+        ).all())
+
+    # ----- bài nộp muộn -----
+    def list_late_submissions(self, exam_id: int) -> list[Row]:
+        return list(self.db.execute(
+            select(
+                ExamLateSubmission.id, ExamLateSubmission.attempt_id, ExamLateSubmission.received_at,
+                ExamLateSubmission.reason, ExamLateSubmission.decision, ExamAttempt.student_id,
+                ExamAttempt.receipt_code,
+            )
+            .join(ExamAttempt, ExamAttempt.id == ExamLateSubmission.attempt_id)
+            .where(ExamAttempt.exam_id == exam_id)
+            .order_by(ExamLateSubmission.received_at, ExamLateSubmission.id)
+        ).all())
+
+    def get_late_attempt_id(self, late_id: int, exam_id: int) -> int | None:
+        return self.db.scalar(
+            select(ExamLateSubmission.attempt_id)
+            .join(ExamAttempt, ExamAttempt.id == ExamLateSubmission.attempt_id)
+            .where(ExamLateSubmission.id == late_id, ExamAttempt.exam_id == exam_id)
+        )
+
+    def lock_late_submission(self, late_id: int, exam_id: int) -> ExamLateSubmission | None:
+        return self.db.scalars(
+            select(ExamLateSubmission)
+            .join(ExamAttempt, ExamAttempt.id == ExamLateSubmission.attempt_id)
+            .where(ExamLateSubmission.id == late_id, ExamAttempt.exam_id == exam_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
+
+    # ----- vòng đời kỳ thi đã phát hành -----
+    def cancel_exam(self, exam_id: int, teacher_id: int) -> int:
+        result = self.db.execute(
+            update(Exam)
+            .where(Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status == "published")
+            .values(status="cancelled", version=Exam.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount
+
+    def set_results_visible_at(self, exam_id: int, teacher_id: int, at: datetime | None) -> int:
+        result = self.db.execute(
+            update(Exam)
+            .where(Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")))
+            .values(results_visible_at=at, version=Exam.version + 1)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount
 
     # ----- theo dõi -----
     def list_participants_with_latest_attempt(self, exam_id: int) -> list[Row]:
@@ -78,6 +159,8 @@ class MonitorRepository:
                 ExamAttempt.fullscreen_exit_count,
                 ExamAttempt.offline_count,
                 ExamAttempt.grant_reason,
+                ExamAttempt.receipt_code,
+                ExamAttempt.content_digest,
                 func.json_length(ExamAttempt.answers).label("answered"),
             )
             .select_from(ExamParticipant)

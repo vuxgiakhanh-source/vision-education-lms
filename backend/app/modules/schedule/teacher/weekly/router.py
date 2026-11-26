@@ -2,7 +2,6 @@ from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
 
 from app.database.database import DbSession
 from app.modules.sessions.repository import TeachingSessionRepository

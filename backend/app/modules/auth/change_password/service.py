@@ -7,8 +7,6 @@ from .exceptions import (
 from .schemas import ChangePasswordRequest, ChangePasswordResponse
 from .repository import ChangePasswordRepository
 from app.core.security import hash_password, validate_new_password_length, verify_password
-from sqlalchemy.orm import Session
-from fastapi import Depends
 from app.database.database import DbSession
 
 

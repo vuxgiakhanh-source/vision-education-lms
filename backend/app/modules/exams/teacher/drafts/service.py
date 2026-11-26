@@ -12,6 +12,7 @@ from .exceptions import (
     DraftNotFoundError,
     ExamNotReadyError,
     InvalidDraftAudienceError,
+    PaperUnavailableError,
 )
 
 from .repository import ExamDraftRepository
@@ -203,7 +204,7 @@ class ExamDraftService:
 
     def _require_usable_paper(self, teacher_id: int, paper_id: int | None) -> None:
         if paper_id is not None and self.papers.lock_usable_paper_id(paper_id, teacher_id) is None:
-            raise DraftNotFoundError("Không tìm thấy đề thi có thể sử dụng trong Kho đề.")
+            raise PaperUnavailableError("Đề đã chọn không còn dùng được. Hãy chọn lại đề.")
 
     @staticmethod
     def _active_autosave_id(exam: Exam) -> int:

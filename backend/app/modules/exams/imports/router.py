@@ -4,16 +4,34 @@ from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Respon
 
 from app.core.config import settings
 from app.core.dependencies import require_teacher_access
+from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
-from .exceptions import SourceFileReadError, SourceFileNotFoundError, SourceFileUnavailableError
+from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
 from .readers.safety import MAX_FILE_BYTES, UnsafeFileError, UnsupportedFormatError
 from .repository import ExamImportRepository
 from .schemas import DocxReviewResponse, ExamSourceUploadResponse, PdfReviewResponse
 from .service import ExamImportService
 
+ImportRoute = mapped_error_route({
+    SourceFileNotFoundError: status.HTTP_404_NOT_FOUND,
+    UnsupportedFormatError: status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+    UnsafeFileError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    SourceFileReadError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    SourceFileUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
+})
 
-exam_import_router = APIRouter(prefix="/teacher/exams/imports")
+exam_import_router = APIRouter(prefix="/teacher/exams/imports", route_class=ImportRoute)
+
+TeacherId = Annotated[int, Depends(require_teacher_access)]
+SourceFileId = Annotated[int, Path(gt=0)]
+
+
+def get_import_service(db: DbSession) -> ExamImportService:
+    return ExamImportService(ExamImportRepository(db), settings.exam_source_storage_root)
+
+
+ImportService = Annotated[ExamImportService, Depends(get_import_service)]
 
 
 @exam_import_router.post(
@@ -27,68 +45,38 @@ exam_import_router = APIRouter(prefix="/teacher/exams/imports")
 )
 def upload_exam_source_file(
     file: Annotated[UploadFile, File()],
-    teacher_id: Annotated[int, Depends(require_teacher_access)],
-    db: DbSession,
+    teacher_id: TeacherId,
+    service: ImportService,
 ) -> ExamSourceUploadResponse:
     # Multipart đã được đọc ở đây. Mẫu Nginx giới hạn toàn bộ request ở 55 MiB trước FastAPI.
     if file.size is not None and file.size > MAX_FILE_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Tệp đề vượt quá giới hạn 50 MiB.")
-
-    service = ExamImportService(ExamImportRepository(db), settings.exam_source_storage_root)
-    try:
-        source_file_id, kind = service.upload_source(teacher_id, file.filename, file.file)
-    except UnsupportedFormatError as exc:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
-    except UnsafeFileError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    source_file_id, kind = service.upload_source(teacher_id, file.filename, file.file)
     return ExamSourceUploadResponse(source_file_id=source_file_id, kind=kind)
 
 
 @exam_import_router.get("/source-files/{source_file_id}/review", response_model=PdfReviewResponse)
 def get_pdf_review(
-    source_file_id: Annotated[int, Path(gt=0)],
-    response: Response,
-    teacher_id: Annotated[int, Depends(require_teacher_access)],
-    db: DbSession,
+    source_file_id: SourceFileId, response: Response, teacher_id: TeacherId, service: ImportService,
 ) -> dict:
-    return _review_source(source_file_id, response, teacher_id, db, "pdf")
+    response.headers["Cache-Control"] = "no-store"
+    return service.read_review(teacher_id, source_file_id, "pdf")
 
 
 @exam_import_router.get("/source-files/{source_file_id}/docx-review", response_model=DocxReviewResponse)
 def get_docx_review(
-    source_file_id: Annotated[int, Path(gt=0)],
-    response: Response,
-    teacher_id: Annotated[int, Depends(require_teacher_access)],
-    db: DbSession,
+    source_file_id: SourceFileId, response: Response, teacher_id: TeacherId, service: ImportService,
 ) -> dict:
-    return _review_source(source_file_id, response, teacher_id, db, "docx")
+    response.headers["Cache-Control"] = "no-store"
+    return service.read_review(teacher_id, source_file_id, "docx")
 
 
 @exam_import_router.get("/source-files/{source_file_id}/docx-image")
 def get_docx_review_image(
-    source_file_id: Annotated[int, Path(gt=0)],
+    source_file_id: SourceFileId,
     reference: Annotated[str, Query(max_length=512)],
-    teacher_id: Annotated[int, Depends(require_teacher_access)],
-    db: DbSession,
+    teacher_id: TeacherId,
+    service: ImportService,
 ) -> Response:
-    service = ExamImportService(ExamImportRepository(db), settings.exam_source_storage_root)
-    try:
-        image, media_type = service.read_docx_image(teacher_id, source_file_id, reference)
-    except SourceFileNotFoundError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-    except SourceFileReadError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    image, media_type = service.read_docx_image(teacher_id, source_file_id, reference)
     return Response(image, media_type=media_type, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
-
-
-def _review_source(source_file_id: int, response: Response, teacher_id: int, db: DbSession, kind: str) -> dict:
-    response.headers["Cache-Control"] = "no-store"
-    service = ExamImportService(ExamImportRepository(db), settings.exam_source_storage_root)
-    try:
-        return service.read_review(teacher_id, source_file_id, kind)
-    except SourceFileNotFoundError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-    except SourceFileReadError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-    except SourceFileUnavailableError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc

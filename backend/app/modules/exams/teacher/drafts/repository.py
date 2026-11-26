@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from datetime import datetime
 
-from sqlalchemy import Row, or_, select
+from sqlalchemy import Row, func, or_, select
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.enums.user_role import UserRole
@@ -60,7 +60,9 @@ class ExamDraftRepository:
         self.db.flush()
 
     def count_participants(self, exam_id: int) -> int:
-        return len(self.db.scalars(select(ExamParticipant.student_id).where(ExamParticipant.exam_id == exam_id)).all())
+        return self.db.scalar(
+            select(func.count()).select_from(ExamParticipant).where(ExamParticipant.exam_id == exam_id)
+        ) or 0
 
     def get_by_autosave_key(self, teacher_id: int, key: str) -> Exam | None:
         return self.db.scalar(select(Exam).where(Exam.created_by == teacher_id, Exam.autosave_key == key))

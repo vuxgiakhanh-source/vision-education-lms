@@ -174,6 +174,21 @@ class AttemptRepository:
         if result.rowcount != 1:
             raise RuntimeError("Lượt thi không còn ở trạng thái đang làm khi chốt.")
 
+    def replace_final_answers(
+        self, *, attempt_id: int, answers: dict[str, Any], digest: str, score: Any, max_score: Any,
+    ) -> int:
+        """Cô chấp nhận bản nộp muộn: bản đó thành bài chính thức. Chỉ với lượt đã chốt; giữ nguyên mã biên nhận."""
+        result = self.db.execute(
+            update(ExamAttempt)
+            .where(ExamAttempt.id == attempt_id, ExamAttempt.status != "in_progress")
+            .values(
+                answers=answers, answers_version=ExamAttempt.answers_version + 1, content_digest=digest,
+                score=score, max_score=max_score,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount
+
     def add_grade_history(
         self, *, attempt_id: int, key_version: int, score: Any, now: datetime, reason: str
     ) -> None:

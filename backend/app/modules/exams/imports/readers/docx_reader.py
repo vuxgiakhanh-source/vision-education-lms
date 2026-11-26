@@ -20,7 +20,6 @@ from .model import (
     Question,
     QuestionKind,
     Section,
-    plain,
 )
 from .answer_text import (
     RE_CHOSEN,
@@ -69,7 +68,7 @@ class _Cell:
 
 
 class _Context:
-    def __init__(self, rels: dict[str, str], zf: "zipfile.ZipFile | None" = None) -> None:
+    def __init__(self, rels: dict[str, str], zf: zipfile.ZipFile | None = None) -> None:
         self.rels = rels
         self.zf = zf
         self.assets: list[str] = []
@@ -212,9 +211,7 @@ def _run_marked(run: ET.Element) -> bool:
     if hl is not None and hl.get(W + "val") != "none":
         return True
     shd = rpr.find(W + "shd")
-    if shd is not None and shd.get(W + "fill", "") not in _NO_FILL and shd.get(W + "val") != "clear" or (
-        shd is not None and shd.get(W + "val") == "clear" and shd.get(W + "fill", "") not in _NO_FILL
-    ):
+    if shd is not None and shd.get(W + "fill", "") not in _NO_FILL:
         return True
     u = rpr.find(W + "u")
     return u is not None and u.get(W + "val") != "none"
@@ -555,11 +552,11 @@ class _Builder:
                 verdict = tf_verdict(cell)
                 if verdict:
                     found[verdict[0]] = verdict[1]
-        for header, values in zip(rows, rows[1:]):  # dạng hàng "a b c d" rồi hàng "Đ S S Đ"
+        for header, values in zip(rows, rows[1:], strict=False):  # dạng hàng "a b c d" rồi hàng "Đ S S Đ"
             labels = [h.strip(" )").lower() for h in header]
             if labels and all(len(l) == 1 and l in "abcd" for l in labels) and len(values) == len(labels):
                 if all(v.strip().lower() in ("đ", "s", "đúng", "sai") for v in values):
-                    found.update({l: verdict_value(v) for l, v in zip(labels, values)})
+                    found.update({l: verdict_value(v) for l, v in zip(labels, values, strict=True)})
         if not found:
             return False
         q.solution_statements.update(found)
@@ -569,11 +566,11 @@ class _Builder:
         if self.section is None:
             return False
         pairs: dict[int, str] = {}
-        for header, values in zip(rows, rows[1:]):  # hàng số câu rồi hàng phương án
+        for header, values in zip(rows, rows[1:], strict=False):  # hàng số câu rồi hàng phương án
             numbers = [h for h in header if h.isdigit()]
             letters = [v for v in values if v.strip().upper() in ("A", "B", "C", "D")]
             if len(numbers) >= 3 and len(numbers) == len(letters):
-                pairs.update({int(n): v.strip().upper() for n, v in zip(numbers, letters)})
+                pairs.update({int(n): v.strip().upper() for n, v in zip(numbers, letters, strict=True)})
         for cells in rows:
             pairs.update(answer_key_pairs(" ".join(cells)))
         if len(pairs) < 3:

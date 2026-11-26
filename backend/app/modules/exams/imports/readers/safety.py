@@ -39,7 +39,7 @@ def detect_format(data: bytes) -> str:
     return "unknown"
 
 
-def open_docx_parts(data: bytes) -> tuple[bytes, bytes, list[str], "zipfile.ZipFile"]:
+def open_docx_parts(data: bytes) -> tuple[bytes, bytes, list[str], zipfile.ZipFile]:
     """Trả (document.xml, document.xml.rels, tên mọi phần, tệp zip đang mở) sau khi kiểm giới hạn.
 
     Chặn: tệp quá lớn, quá nhiều phần, tỷ lệ nén bất thường (zip bomb), XML có DOCTYPE/ENTITY.
@@ -62,7 +62,7 @@ def open_docx_parts(data: bytes) -> tuple[bytes, bytes, list[str], "zipfile.ZipF
     return document, rels, zf.namelist(), zf
 
 
-def read_docx_part(zf: "zipfile.ZipFile", name: str, required: bool = False) -> bytes:
+def read_docx_part(zf: zipfile.ZipFile, name: str, required: bool = False) -> bytes:
     """Đọc một phần XML của tệp Word với cùng giới hạn an toàn (kích thước, tỷ lệ nén, DOCTYPE/ENTITY)."""
     try:
         info = zf.getinfo(name)

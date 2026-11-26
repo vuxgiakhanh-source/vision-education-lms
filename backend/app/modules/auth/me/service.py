@@ -2,8 +2,6 @@ from .repository import MeRepository
 from .exceptions import UserLockedException, UserNotFoundException
 from app.models.user import User
 from .schemas import MeResponse
-from sqlalchemy.orm import Session
-from fastapi import Depends
 from app.database.database import DbSession
 
 

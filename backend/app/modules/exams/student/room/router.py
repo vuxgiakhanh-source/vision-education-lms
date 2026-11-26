@@ -2,14 +2,13 @@
 
 - Vào phòng (start) dùng token đăng nhập. Mọi thao tác sau đó dùng token lượt thi do start cấp: token gắn với đúng
   một lượt và hết hạn theo hạn nộp, nên em F5 hay mạng chập chờn không phải đăng nhập lại giữa giờ.
-- Lỗi nghiệp vụ được đổi sang mã HTTP ở một chỗ (StudentRoomRoute), kèm `code` ổn định để giao diện xử lý.
+- Lỗi nghiệp vụ được đổi sang mã HTTP ở một chỗ dùng chung (exams/http_errors.py), kèm `code` ổn định.
 """
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
+from fastapi import APIRouter, Depends, Path
 from fastapi.responses import FileResponse
-from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import settings
@@ -18,16 +17,8 @@ from app.database.database import DbSession
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
 from app.modules.exams.attempts.token import AttemptClaims, verify_attempt_token
-from app.modules.exams.domain.errors import (
-    AttemptClosed,
-    EpochMismatch,
-    ExamDomainError,
-    ExamNotFound,
-    InvalidAnswers,
-    NotAllowedToEnter,
-    RequestIdReused,
-    VersionConflict,
-)
+from app.modules.exams.domain.errors import NotAllowedToEnter
+from app.modules.exams.http_errors import ExamDomainRoute
 
 from .repository import StudentRoomRepository
 from .schemas import (
@@ -45,38 +36,7 @@ from .schemas import (
 )
 from .service import StudentRoomService
 
-_STATUS = {
-    NotAllowedToEnter: status.HTTP_403_FORBIDDEN,
-    ExamNotFound: status.HTTP_404_NOT_FOUND,
-    AttemptClosed: status.HTTP_410_GONE,
-    EpochMismatch: status.HTTP_409_CONFLICT,
-    VersionConflict: status.HTTP_409_CONFLICT,
-    RequestIdReused: status.HTTP_409_CONFLICT,
-    InvalidAnswers: status.HTTP_422_UNPROCESSABLE_CONTENT,
-}
-
-
-class StudentRoomRoute(APIRoute):
-    def get_route_handler(self):
-        handle = super().get_route_handler()
-
-        async def handle_room(request: Request):
-            try:
-                return await handle(request)
-            except ExamDomainError as error:
-                detail: dict = {"code": error.code, "message": str(error)}
-                if isinstance(error, AttemptClosed):
-                    detail["receipt_code"] = error.receipt_code
-                if isinstance(error, VersionConflict):
-                    detail["server_answers"] = error.server_answers
-                    detail["server_version"] = error.server_version
-                code = next((c for kind, c in _STATUS.items() if isinstance(error, kind)), status.HTTP_409_CONFLICT)
-                raise HTTPException(code, detail) from error
-
-        return handle_room
-
-
-student_room_router = APIRouter(prefix="/student/exams", route_class=StudentRoomRoute)
+student_room_router = APIRouter(prefix="/student/exams", route_class=ExamDomainRoute)
 _attempt_bearer = HTTPBearer()
 
 

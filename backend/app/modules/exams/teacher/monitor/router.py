@@ -1,0 +1,181 @@
+"""API giáo viên theo dõi, điều khiển và đối soát kỳ thi đã phát hành.
+
+Mọi thao tác kiểm giáo viên sở hữu kỳ thi (ExamNotFound -> 404) và lượt thi thuộc đúng kỳ thi trên đường dẫn.
+Router phải được đăng ký TRƯỚC router kỳ thi nháp: GET /teacher/exams/published sẽ bị route
+GET /teacher/exams/{exam_id} của nháp bắt trước nếu đứng sau.
+"""
+
+import csv
+import io
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path
+from fastapi.responses import Response
+
+from app.core.clock import center_local_now, to_center_iso
+from app.core.dependencies import require_teacher_access
+from app.database.database import DbSession
+from app.modules.exams.attempts.repository import AttemptRepository
+from app.modules.exams.attempts.service import AttemptService
+from app.modules.exams.http_errors import ExamDomainRoute
+
+from .repository import MonitorRepository
+from .schemas import (
+    ActionResult,
+    ExtraAttemptRequest,
+    LateDecisionRequest,
+    LateSubmissionItem,
+    MinutesAndReason,
+    MonitorResponse,
+    ReasonOnly,
+    ResultsVisibilityRequest,
+    StudentRow,
+    TeacherExamItem,
+)
+from .service import MonitorService, TeacherControlService
+
+exam_monitor_router = APIRouter(prefix="/teacher/exams", route_class=ExamDomainRoute)
+
+TeacherId = Annotated[int, Depends(require_teacher_access)]
+ExamId = Annotated[int, Path(gt=0)]
+
+
+def get_monitor_service(db: DbSession) -> MonitorService:
+    return MonitorService(MonitorRepository(db))
+
+
+def get_control_service(db: DbSession) -> TeacherControlService:
+    return TeacherControlService(AttemptService(AttemptRepository(db)), MonitorRepository(db))
+
+
+Monitor = Annotated[MonitorService, Depends(get_monitor_service)]
+Control = Annotated[TeacherControlService, Depends(get_control_service)]
+
+
+@exam_monitor_router.get("/published")
+def list_published_exams(teacher_id: TeacherId, service: Monitor) -> list[TeacherExamItem]:
+    return [
+        TeacherExamItem(
+            exam_id=row.id, title=row.title, status=row.status, opens_at=row.opens_at, closes_at=row.closes_at,
+            duration_minutes=row.duration_minutes, results_visible_at=row.results_visible_at,
+            participants=row.participants, started=row.started, finished=int(row.finished or 0),
+        )
+        for row in service.list_exams(teacher_id)
+    ]
+
+
+@exam_monitor_router.get("/{exam_id}/monitor")
+def monitor_exam(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> MonitorResponse:
+    overview = service.overview(exam_id, teacher_id)
+    return MonitorResponse(
+        server_now=center_local_now(), totals=overview.totals,
+        students=[StudentRow(**vars(s)) for s in overview.students],
+    )
+
+
+@exam_monitor_router.get("/{exam_id}/results.csv")
+def export_results(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> Response:
+    """Bảng đối soát: mỗi em một dòng, có mã biên nhận và mã băm bài nộp để so với biên nhận em giữ."""
+    overview = service.overview(exam_id, teacher_id)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["student_id", "ho_ten", "trang_thai", "luot", "nop_luc", "diem", "diem_toi_da",
+                     "ma_bien_nhan", "ma_bam_bai_nop", "so_lan_roi_man_hinh"])
+    for s in overview.students:
+        writer.writerow([
+            s.student_id, s.full_name, s.state, s.attempt_no or "", to_center_iso(s.submitted_at) if s.submitted_at else "",
+            s.score if s.score is not None else "", s.max_score if s.max_score is not None else "",
+            s.receipt_code or "", s.content_digest or "", s.away_count,
+        ])
+    # BOM để Excel mở đúng tiếng Việt.
+    return Response(
+        "﻿" + buffer.getvalue(), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="ket-qua-ky-thi-{exam_id}.csv"', "Cache-Control": "no-store"},
+    )
+
+
+@exam_monitor_router.post("/{exam_id}/extend")
+def extend_exam(exam_id: ExamId, request: MinutesAndReason, teacher_id: TeacherId, service: Control) -> ActionResult:
+    count = service.extend_exam(exam_id, minutes=request.minutes, teacher_id=teacher_id, reason=request.reason)
+    return ActionResult(extended_attempts=count)
+
+
+@exam_monitor_router.post("/{exam_id}/attempts/{attempt_id}/extend")
+def extend_attempt(
+    exam_id: ExamId, attempt_id: Annotated[int, Path(gt=0)], request: MinutesAndReason, teacher_id: TeacherId,
+    service: Control,
+) -> ActionResult:
+    deadline = service.extend_attempt(
+        attempt_id, minutes=request.minutes, teacher_id=teacher_id, reason=request.reason, exam_id=exam_id
+    )
+    return ActionResult(deadline_at=deadline, attempt_id=attempt_id)
+
+
+@exam_monitor_router.post("/{exam_id}/attempts/{attempt_id}/force-submit")
+def force_submit(
+    exam_id: ExamId, attempt_id: Annotated[int, Path(gt=0)], request: ReasonOnly, teacher_id: TeacherId,
+    service: Control,
+) -> ActionResult:
+    result = service.force_submit(attempt_id, teacher_id=teacher_id, reason=request.reason, exam_id=exam_id)
+    return ActionResult(attempt_id=attempt_id, receipt_code=result.receipt_code, score=result.score)
+
+
+@exam_monitor_router.post("/{exam_id}/attempts/{attempt_id}/reopen")
+def reopen_attempt(
+    exam_id: ExamId, attempt_id: Annotated[int, Path(gt=0)], request: MinutesAndReason, teacher_id: TeacherId,
+    service: Control,
+) -> ActionResult:
+    deadline = service.reopen_attempt(
+        attempt_id, minutes=request.minutes, teacher_id=teacher_id, reason=request.reason, exam_id=exam_id
+    )
+    return ActionResult(deadline_at=deadline, attempt_id=attempt_id)
+
+
+@exam_monitor_router.post("/{exam_id}/students/{student_id}/extra-attempt")
+def open_extra_attempt(
+    exam_id: ExamId, student_id: Annotated[int, Path(gt=0)], request: ExtraAttemptRequest, teacher_id: TeacherId,
+    service: Control,
+) -> ActionResult:
+    attempt_id = service.open_extra_attempt(
+        exam_id, student_id, teacher_id=teacher_id, reason=request.reason, minutes=request.minutes
+    )
+    return ActionResult(attempt_id=attempt_id)
+
+
+@exam_monitor_router.get("/{exam_id}/late-submissions")
+def list_late_submissions(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> list[LateSubmissionItem]:
+    return [
+        LateSubmissionItem(
+            late_id=row.id, attempt_id=row.attempt_id, student_id=row.student_id, received_at=row.received_at,
+            reason=row.reason, decision=row.decision, receipt_code=row.receipt_code,
+        )
+        for row in service.late_submissions(exam_id, teacher_id)
+    ]
+
+
+@exam_monitor_router.post("/{exam_id}/late-submissions/{late_id}/decision")
+def decide_late_submission(
+    exam_id: ExamId, late_id: Annotated[int, Path(gt=0)], request: LateDecisionRequest, teacher_id: TeacherId,
+    service: Control,
+) -> ActionResult:
+    result = service.decide_late_submission(
+        exam_id, late_id, accept=request.accept, teacher_id=teacher_id, reason=request.reason
+    )
+    return ActionResult(
+        attempt_id=result.attempt_id if result else None, receipt_code=result.receipt_code if result else None,
+        score=result.score if result else None,
+    )
+
+
+@exam_monitor_router.post("/{exam_id}/cancel")
+def cancel_exam(exam_id: ExamId, request: ReasonOnly, teacher_id: TeacherId, service: Control) -> ActionResult:
+    service.cancel_exam(exam_id, teacher_id=teacher_id, reason=request.reason)
+    return ActionResult()
+
+
+@exam_monitor_router.put("/{exam_id}/results-visibility")
+def set_results_visibility(
+    exam_id: ExamId, request: ResultsVisibilityRequest, teacher_id: TeacherId, service: Control,
+) -> ActionResult:
+    service.set_results_visible_at(exam_id, teacher_id=teacher_id, at=request.visible_at)
+    return ActionResult()

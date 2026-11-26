@@ -224,12 +224,12 @@ def _apply_solution_answers(doc: ParsedDocument, solution: list[Section], soluti
         )
         return 0
     filled = 0
-    for section, solved in zip(doc.sections, solution):
+    for section, solved in zip(doc.sections, solution, strict=True):
         if section.kind == "unknown" and solved.kind != "unknown":
             section.kind = solved.kind
             for q in section.questions:
                 q.kind = solved.kind
-        for q, s in zip(section.questions, solved.questions):
+        for q, s in zip(section.questions, solved.questions, strict=True):
             if q.kind == "multiple_choice" and s.solution_choice:
                 value = s.solution_choice
             elif q.kind == "true_false" and set(s.solution_statements) == set("abcd"):

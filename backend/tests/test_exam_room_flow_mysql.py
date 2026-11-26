@@ -207,3 +207,72 @@ def test_sweeper_closes_abandoned_attempts_and_a_late_submit_is_kept_aside(room)
     with Session(engine) as db:
         assert db.get(ExamAttempt, state["attempt_id"]).answers == {"1.1": "B"}  # bài chính thức là bản đã lưu
         assert len(db.scalars(select(ExamLateSubmission).where(ExamLateSubmission.attempt_id == state["attempt_id"])).all()) == 1
+
+
+def test_teacher_monitors_reconciles_and_decides_late_work(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    teacher, other = login(ids["teacher"]), login(ids["other_teacher"])
+    student = login(ids["student"])
+
+    published = client.get("/teacher/exams/published", headers=teacher).json()
+    assert [(e["exam_id"], e["participants"], e["finished"]) for e in published] == [(exam_id, 2, 0)]
+    assert client.get("/teacher/exams/published", headers=other).json() == []
+
+    state = client.post(f"/student/exams/{exam_id}/start", headers=student, json={"device_id": "device-aaaa"}).json()
+    attempt_id, token = state["attempt_id"], state["attempt_token"]
+    client.put(f"/student/exams/attempts/{attempt_id}/answers", headers=bearer(token),
+               json={"epoch": 1, "base_version": 0, "answers": {"1.1": "B"}})
+
+    monitor = client.get(f"/teacher/exams/{exam_id}/monitor", headers=teacher)
+    assert monitor.status_code == 200
+    rows = {s["student_id"]: s for s in monitor.json()["students"]}
+    assert rows[ids["student"]]["state"] == "in_progress" and rows[ids["classmate"]]["state"] == "not_started"
+    assert client.get(f"/teacher/exams/{exam_id}/monitor", headers=other).status_code == 404
+    assert client.get(f"/teacher/exams/{exam_id}/monitor", headers=student).status_code == 403
+    # Lượt thi phải thuộc đúng kỳ thi trên đường dẫn.
+    wrong = client.post(f"/teacher/exams/{exam_id + 100000}/attempts/{attempt_id}/extend", headers=teacher,
+                        json={"minutes": 10, "reason": "thử"})
+    assert wrong.status_code == 404
+
+    forced = client.post(f"/teacher/exams/{exam_id}/attempts/{attempt_id}/force-submit", headers=teacher,
+                         json={"reason": "Em xin nộp sớm vì mệt"})
+    assert forced.status_code == 200 and forced.json()["receipt_code"]
+    receipt = forced.json()["receipt_code"]
+
+    # Em gửi bài sau khi đã bị nộp thay: bản đó vào hàng chờ, cô chấp nhận thì thành bài chính thức.
+    late = client.post(f"/student/exams/attempts/{attempt_id}/submit", headers=bearer(token),
+                       json={"epoch": 1, "request_id": "late-0002", "answers": FULL})
+    assert late.status_code == 200 and late.json()["late"] and late.json()["receipt_code"] == receipt
+    pending = client.get(f"/teacher/exams/{exam_id}/late-submissions", headers=teacher).json()
+    assert [(p["attempt_id"], p["decision"]) for p in pending] == [(attempt_id, "pending")]
+    decided = client.post(f"/teacher/exams/{exam_id}/late-submissions/{pending[0]['late_id']}/decision",
+                          headers=teacher, json={"accept": True, "reason": "Mất mạng lúc nộp, có xác nhận của lớp"})
+    assert decided.status_code == 200 and decided.json()["receipt_code"] == receipt
+    again = client.post(f"/teacher/exams/{exam_id}/late-submissions/{pending[0]['late_id']}/decision",
+                        headers=teacher, json={"accept": False, "reason": "bấm lại"})
+    assert again.status_code == 409
+    with Session(engine) as db:
+        attempt = db.get(ExamAttempt, attempt_id)
+        assert attempt.answers == FULL and attempt.score == attempt.max_score and attempt.receipt_code == receipt
+        reasons = [g.reason for g in db.scalars(select(ExamGradeHistory).where(ExamGradeHistory.attempt_id == attempt_id))]
+        assert sorted(reasons) == ["late_accepted", "teacher_force"]
+
+    csv_text = client.get(f"/teacher/exams/{exam_id}/results.csv", headers=teacher).content.decode("utf-8-sig")
+    assert receipt in csv_text and "ma_bien_nhan" in csv_text
+
+    # Điểm ẩn cho tới khi cô công bố.
+    assert client.put(f"/teacher/exams/{exam_id}/results-visibility", headers=teacher,
+                      json={"visible_at": (center_local_now() - timedelta(minutes=1)).isoformat()}).status_code == 200
+    replay = client.post(f"/student/exams/attempts/{attempt_id}/submit", headers=bearer(token),
+                         json={"epoch": 1, "request_id": "late-0002", "answers": FULL})
+    assert replay.status_code == 200 and replay.json()["score"] is not None
+
+    # Hủy kỳ thi: bạn còn lại không lưu bài được nữa, cô không hủy lần hai được.
+    mate = client.post(f"/student/exams/{exam_id}/start", headers=login(ids["classmate"]), json={"device_id": "device-cccc"}).json()
+    assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=other, json={"reason": "x"}).status_code == 404
+    assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=teacher, json={"reason": "Lộ đề"}).status_code == 200
+    blocked = client.put(f"/student/exams/attempts/{mate['attempt_id']}/answers", headers=bearer(mate["attempt_token"]),
+                         json={"epoch": 1, "base_version": 0, "answers": {"1.1": "A"}})
+    assert blocked.status_code == 403
+    assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=teacher, json={"reason": "Lộ đề"}).status_code == 409

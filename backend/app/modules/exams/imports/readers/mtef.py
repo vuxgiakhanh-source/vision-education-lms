@@ -11,7 +11,6 @@ NGUYÊN TẮC CHẶT: không đoán.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 # Loại bản ghi
@@ -62,7 +61,7 @@ class Node:
     variation: int = 0
     null: bool = False
     embells: list[int] = field(default_factory=list)
-    children: list["Node"] = field(default_factory=list)
+    children: list[Node] = field(default_factory=list)
 
 
 @dataclass

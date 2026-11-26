@@ -1,0 +1,110 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
+
+from app.core.clock import CENTER_TZ, to_center_iso
+
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class _CenterTime(BaseModel):
+    @field_serializer("*", when_used="json")
+    def serialize_times(self, value: Any) -> Any:
+        return to_center_iso(value) if isinstance(value, datetime) else value
+
+
+class TeacherExamItem(_CenterTime):
+    exam_id: int
+    title: str
+    status: Literal["published", "cancelled"]
+    opens_at: datetime
+    closes_at: datetime
+    duration_minutes: int
+    results_visible_at: datetime | None
+    participants: int
+    started: int
+    finished: int
+
+
+class StudentRow(_CenterTime):
+    student_id: int
+    full_name: str
+    state: str
+    attempt_id: int | None
+    attempt_no: int | None
+    answered: int
+    current_item: str | None
+    started_at: datetime | None
+    deadline_at: datetime | None
+    last_seen_at: datetime | None
+    seconds_since_seen: int | None
+    submitted_at: datetime | None
+    score: Decimal | None
+    max_score: Decimal | None
+    away_count: int
+    away_ms: int
+    fullscreen_exit_count: int
+    offline_count: int
+    extra_attempt_reason: str | None
+    receipt_code: str | None
+    content_digest: str | None
+
+
+class MonitorResponse(_CenterTime):
+    server_now: datetime
+    totals: dict[str, int]
+    students: list[StudentRow]
+
+
+class MinutesAndReason(BaseModel):
+    minutes: int = Field(ge=1, le=240)
+    reason: Reason
+
+
+class ReasonOnly(BaseModel):
+    reason: Reason
+
+
+class ExtraAttemptRequest(BaseModel):
+    reason: Reason
+    minutes: int | None = Field(default=None, ge=1, le=240)
+
+
+class LateSubmissionItem(_CenterTime):
+    late_id: int
+    attempt_id: int
+    student_id: int
+    received_at: datetime
+    reason: str | None
+    decision: Literal["pending", "accepted", "rejected"]
+    receipt_code: str | None
+
+
+class LateDecisionRequest(BaseModel):
+    accept: bool
+    reason: Reason
+
+
+class ResultsVisibilityRequest(BaseModel):
+    # None là ẩn điểm. Giờ không có múi giờ được hiểu là giờ Việt Nam.
+    visible_at: datetime | None
+
+    @field_validator("visible_at")
+    @classmethod
+    def to_center_time(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is not None:
+            value = value.astimezone(CENTER_TZ)
+        return value.replace(tzinfo=None, microsecond=0)
+
+
+class ActionResult(_CenterTime):
+    ok: bool = True
+    deadline_at: datetime | None = None
+    attempt_id: int | None = None
+    receipt_code: str | None = None
+    score: Decimal | None = None
+    extended_attempts: int | None = None

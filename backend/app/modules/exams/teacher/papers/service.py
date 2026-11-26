@@ -40,7 +40,7 @@ class PaperService:
     def create(self, teacher_id: int, request: CreatePaperRequest) -> tuple[int, list[str]]:
         client_key = str(request.client_key)
         structure = _build_structure(request)
-        key = _build_key(structure, {q_id: answer for q_id, answer in _answers_by_id(request)})
+        key = _build_key(structure, dict(_answers_by_id(request)))
         try:
             with self.repository.transaction():
                 existing = self.repository.get_by_client_key(teacher_id, client_key)
@@ -107,11 +107,8 @@ class PaperService:
             if key_row is None:  # đề tạo trước khi có module này: tạo dòng khóa mới
                 key_row = ExamAnswerKey(paper_id=paper.id, key={}, scoring=dict(DEFAULT_SCORING), version=0)
                 self.repository.db.add(key_row)
-            changes = {q_id: answer for q_id, answer in request.answers.items()}
-            merged = dict(key_row.key or {})
-            for q_id in changes:
-                merged.pop(q_id, None)
-            merged.update(_build_key(paper.structure, {k: v for k, v in changes.items() if v is not None}))
+            merged = {q_id: entry for q_id, entry in (key_row.key or {}).items() if q_id not in request.answers}
+            merged.update(_build_key(paper.structure, {k: v for k, v in request.answers.items() if v is not None}))
             key_row.key = merged
             key_row.version = (key_row.version or 0) + 1
             paper.version += 1

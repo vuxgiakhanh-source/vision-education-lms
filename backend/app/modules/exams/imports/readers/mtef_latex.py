@@ -71,7 +71,7 @@ FUNCTIONS = {
 }
 # Dấu cách thường và các dấu cách riêng của MathType (vùng U+EF00).
 SPACES = {0x20: r"\ ", 0xA0: r"\ ", 0x2009: r"\,", 0x200A: r"\,", 0x2002: r"\ ", 0x2003: r"\quad "}
-SPACES.update({code: r"\," for code in range(0xEF00, 0xEF09)})
+SPACES.update(dict.fromkeys(range(61184, 61193), r"\,"))
 VEC_BY_VARIATION = {1: r"\overleftarrow", 2: r"\overrightarrow", 3: r"\overleftrightarrow"}
 # Viền chữ (embellishment) trên MỘT ký tự: mã -> (lệnh, tên tính năng)
 EMBELLS = {

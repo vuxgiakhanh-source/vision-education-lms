@@ -1,7 +1,6 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status
-from sqlalchemy.orm import Session
 
 from app.core.dependencies import require_teacher_access
 from app.database.database import DbSession

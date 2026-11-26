@@ -1,10 +1,10 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, Depends, Path, status
 
 from app.core.dependencies import require_teacher_access
+from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 from app.modules.exams.teacher.papers.repository import PaperRepository
 
@@ -14,6 +14,7 @@ from .exceptions import (
     DraftNotFoundError,
     ExamNotReadyError,
     InvalidDraftAudienceError,
+    PaperUnavailableError,
 )
 from .repository import ExamDraftRepository
 from .schemas import (
@@ -28,29 +29,14 @@ from .schemas import (
 from .service import ExamDraftService
 
 
-class DraftRoute(APIRoute):
-    def get_route_handler(self):
-        handle = super().get_route_handler()
-
-        async def handle_draft(request: Request):
-            try:
-                return await handle(request)
-            except DraftNotFoundError as error:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
-            except DraftConflictError as error:
-                raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
-            except DraftGoneError as error:
-                raise HTTPException(status.HTTP_410_GONE, str(error)) from error
-            except InvalidDraftAudienceError as error:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-            except ExamNotReadyError as error:
-                raise HTTPException(
-                    status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    {"message": str(error), "problems": error.problems, "missing_questions": error.missing_questions},
-                ) from error
-
-        return handle_draft
-
+DraftRoute = mapped_error_route({
+    DraftNotFoundError: status.HTTP_404_NOT_FOUND,
+    DraftConflictError: status.HTTP_409_CONFLICT,
+    DraftGoneError: status.HTTP_410_GONE,
+    InvalidDraftAudienceError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    PaperUnavailableError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    ExamNotReadyError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+})
 
 exam_drafts_router = APIRouter(prefix="/teacher/exams", route_class=DraftRoute)
 

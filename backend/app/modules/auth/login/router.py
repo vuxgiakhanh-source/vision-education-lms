@@ -62,7 +62,7 @@ async def login(
             detail="Số điện thoại phải có đúng 10 chữ số"
         )
     except EmptyPasswordException:
-        logger.warning(f"Đăng nhập thất bại: Mật khẩu không được để trống")
+        logger.warning("Đăng nhập thất bại: Mật khẩu không được để trống")
         raise HTTPException(
             status_code=400,
             detail="Mật khẩu không được để trống"
@@ -76,7 +76,7 @@ async def login(
             headers={"Retry-After": str(exc.retry_after_seconds)},
         )
     except UserLockedException:
-        logger.warning(f"Đăng nhập thất bại: Tài khoản đã bị khóa")
+        logger.warning("Đăng nhập thất bại: Tài khoản đã bị khóa")
         raise HTTPException(
             status_code=403,
             detail="Tài khoản của bạn đã bị khóa"

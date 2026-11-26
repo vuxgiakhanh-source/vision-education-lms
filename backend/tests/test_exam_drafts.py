@@ -88,8 +88,8 @@ def test_create_draft_links_existing_paper_and_commits_before_returning(draft_ap
 
 
 @pytest.mark.parametrize("user_id, overrides, expected_status", [
-    (1, {"paper_id": 22}, 404),
-    (1, {"paper_id": 999}, 404),
+    (1, {"paper_id": 22}, 422),  # đề của giáo viên khác: lỗi đề, không phải "nháp không tồn tại"
+    (1, {"paper_id": 999}, 422),
     (3, {}, 403),
     (1, {"paper_id": 0}, 422),
     (1, {"title": "  "}, 422),

@@ -23,7 +23,9 @@ from sqlalchemy.exc import IntegrityError
 from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
 from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
+from app.modules.exams.domain.grading import DEFAULT_SCORING, grade
 from app.modules.exams.domain.monitor import classify
+from app.modules.exams.domain.receipt import content_digest
 
 from .repository import MonitorRepository
 
@@ -51,6 +53,8 @@ class StudentStatus:
     fullscreen_exit_count: int
     offline_count: int
     extra_attempt_reason: str | None
+    receipt_code: str | None = None
+    content_digest: str | None = None
 
 
 @dataclass
@@ -80,12 +84,26 @@ class MonitorService:
                     seconds_since_seen=seen, submitted_at=row.submitted_at, score=row.score, max_score=row.max_score,
                     away_count=row.away_count or 0, away_ms=row.away_ms or 0,
                     fullscreen_exit_count=row.fullscreen_exit_count or 0, offline_count=row.offline_count or 0,
-                    extra_attempt_reason=row.grant_reason,
+                    extra_attempt_reason=row.grant_reason, receipt_code=row.receipt_code,
+                    content_digest=row.content_digest,
                 )
             )
         totals = dict(Counter(s.state for s in students))
         totals["total"] = len(students)
+        self.repo.db.rollback()
         return ExamOverview(students=students, totals=totals)
+
+    def list_exams(self, teacher_id: int) -> list:
+        rows = self.repo.list_exams(teacher_id)
+        self.repo.db.rollback()
+        return rows
+
+    def late_submissions(self, exam_id: int, teacher_id: int) -> list:
+        if self.repo.get_owned_exam(exam_id, teacher_id) is None:
+            raise ExamNotFound("Không tìm thấy kỳ thi.")
+        rows = self.repo.list_late_submissions(exam_id)
+        self.repo.db.rollback()
+        return rows
 
 
 class TeacherControlService:
@@ -120,9 +138,9 @@ class TeacherControlService:
             raise InvalidTeacherAction(f"Số phút phải từ 1 đến {MAX_EXTENSION_MINUTES}.")
         return minutes
 
-    def _require_owned_attempt(self, attempt_id: int, teacher_id: int) -> None:
+    def _require_owned_attempt(self, attempt_id: int, teacher_id: int, exam_id: int | None = None) -> None:
         # Người tạo kỳ thi không đổi, nên kiểm bằng câu đọc thường trước khi khóa dòng lượt thi là đủ.
-        if not self.monitor.owns_attempt(attempt_id, teacher_id):
+        if not self.monitor.owns_attempt(attempt_id, teacher_id, exam_id):
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
 
@@ -133,10 +151,12 @@ class TeacherControlService:
         )
 
     # ----- gia hạn -----
-    def extend_attempt(self, attempt_id: int, *, minutes: int, teacher_id: int, reason: str) -> datetime:
+    def extend_attempt(
+        self, attempt_id: int, *, minutes: int, teacher_id: int, reason: str, exam_id: int | None = None
+    ) -> datetime:
         """Gia hạn một em. Trả hạn nộp mới."""
         reason, minutes = self._need_reason(reason), self._need_minutes(minutes)
-        self._require_owned_attempt(attempt_id, teacher_id)
+        self._require_owned_attempt(attempt_id, teacher_id, exam_id)
         attempt = self.attempts.repo.lock_attempt(attempt_id)
         if attempt is None:
             self.db.rollback()
@@ -178,21 +198,25 @@ class TeacherControlService:
         return len(ids)
 
     # ----- buộc nộp, mở lại, mở lượt mới -----
-    def force_submit(self, attempt_id: int, *, teacher_id: int, reason: str) -> SubmitResult:
+    def force_submit(
+        self, attempt_id: int, *, teacher_id: int, reason: str, exam_id: int | None = None
+    ) -> SubmitResult:
         reason = self._need_reason(reason)
-        self._require_owned_attempt(attempt_id, teacher_id)
+        self._require_owned_attempt(attempt_id, teacher_id, exam_id)
         result = self.attempts.force_submit(attempt_id, reason="teacher_force")
         self._log(attempt_id, "teacher_force_submit", teacher_id, reason, receipt=result.receipt_code)
         self.db.commit()
         return result
 
-    def reopen_attempt(self, attempt_id: int, *, minutes: int, teacher_id: int, reason: str) -> datetime:
+    def reopen_attempt(
+        self, attempt_id: int, *, minutes: int, teacher_id: int, reason: str, exam_id: int | None = None
+    ) -> datetime:
         """Mở lại lượt đã bị hệ thống tự chốt để em làm tiếp với đáp án đã lưu.
 
         Không mở lại bài em đã tự nộp: em đã chủ động kết thúc, cô dùng "mở lượt mới" nếu muốn cho làm lại.
         """
         reason, minutes = self._need_reason(reason), self._need_minutes(minutes)
-        self._require_owned_attempt(attempt_id, teacher_id)
+        self._require_owned_attempt(attempt_id, teacher_id, exam_id)
         now = self.now_fn()
         attempt = self.attempts.repo.lock_attempt(attempt_id)
         if attempt is None:
@@ -218,6 +242,87 @@ class TeacherControlService:
             self.db.rollback()
             raise
         return new_deadline
+
+    def decide_late_submission(
+        self, exam_id: int, late_id: int, *, accept: bool, teacher_id: int, reason: str
+    ) -> SubmitResult | None:
+        """Cô quyết định bản nộp muộn. Chấp nhận thì bản đó thành bài chính thức và được chấm lại (giữ mã biên nhận,
+        thêm dòng lịch sử chấm). Từ chối thì bài chính thức giữ nguyên.
+
+        Thứ tự khóa giống đường nộp bài của em (khóa lượt thi trước, rồi mới tới dòng bài nộp muộn) để hai việc
+        chạy cùng lúc không khóa chéo nhau.
+        """
+        reason = self._need_reason(reason)
+        if self.monitor.get_owned_exam(exam_id, teacher_id) is None:
+            self.db.rollback()
+            raise ExamNotFound("Không tìm thấy kỳ thi.")
+        attempt_id = self.monitor.get_late_attempt_id(late_id, exam_id)
+        if attempt_id is None:
+            self.db.rollback()
+            raise ExamNotFound("Không tìm thấy bài nộp muộn.")
+        try:
+            attempt = self.attempts.repo.lock_attempt(attempt_id)
+            late = self.monitor.lock_late_submission(late_id, exam_id)
+            if attempt is None or late is None:
+                raise ExamNotFound("Không tìm thấy bài nộp muộn.")
+            if late.decision != "pending":
+                raise InvalidTeacherAction("Bài nộp muộn này đã được quyết định.")
+            if attempt.status == "in_progress":
+                raise InvalidTeacherAction("Lượt thi đang được làm tiếp; chờ em nộp hoặc hết giờ rồi mới quyết định.")
+            result = None
+            if accept:
+                paper_id = self.attempts.repo.get_paper_id_for_attempt(attempt.exam_id)
+                key_row = self.attempts.repo.get_answer_key(paper_id) if paper_id else None
+                if key_row is None:
+                    raise InvalidTeacherAction("Kỳ thi thiếu khóa đáp án, chưa chấm lại được.")
+                graded = grade(key_row.key, key_row.scoring or DEFAULT_SCORING, late.answers)
+                digest = content_digest(late.answers)
+                self.attempts.repo.replace_final_answers(
+                    attempt_id=attempt.id, answers=late.answers, digest=digest,
+                    score=graded.score, max_score=graded.max_score,
+                )
+                now = self.now_fn()
+                self.attempts.repo.add_grade_history(
+                    attempt_id=attempt.id, key_version=key_row.version, score=graded.score, now=now,
+                    reason="late_accepted",
+                )
+                result = SubmitResult(
+                    attempt_id=attempt.id, status=attempt.status, receipt_code=attempt.receipt_code,
+                    submitted_at=attempt.submitted_at, content_digest=digest, score=graded.score,
+                    max_score=graded.max_score, late=True,
+                )
+            late.decision = "accepted" if accept else "rejected"
+            late.decided_by = teacher_id
+            self._log(attempt.id, "teacher_late_decision", teacher_id, reason, late_id=late_id, accepted=accept)
+            self.db.commit()
+            return result
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def cancel_exam(self, exam_id: int, *, teacher_id: int, reason: str) -> None:
+        """Hủy kỳ thi đã phát hành: không nhận bài lưu hay nộp thêm. Bài đã nộp và biên nhận vẫn giữ để đối soát."""
+        self._need_reason(reason)
+        try:
+            if self.monitor.cancel_exam(exam_id, teacher_id) != 1:
+                exam = self.monitor.get_owned_exam(exam_id, teacher_id)
+                if exam is None:
+                    raise ExamNotFound("Không tìm thấy kỳ thi.")
+                raise InvalidTeacherAction("Chỉ hủy được kỳ thi đang phát hành.")
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def set_results_visible_at(self, exam_id: int, *, teacher_id: int, at: datetime | None) -> None:
+        """Giờ học sinh được xem điểm. None là ẩn điểm."""
+        try:
+            if self.monitor.set_results_visible_at(exam_id, teacher_id, at) != 1:
+                raise ExamNotFound("Không tìm thấy kỳ thi đã phát hành.")
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
 
     def open_extra_attempt(
         self, exam_id: int, student_id: int, *, teacher_id: int, reason: str, minutes: int | None = None
