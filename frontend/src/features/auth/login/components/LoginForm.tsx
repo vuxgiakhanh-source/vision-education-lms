@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation'
 import { loginSchema } from '../schemas/loginSchema'
 import { authService } from '../services/loginService'
 import type { LoginFormData } from '../types/loginTypes'
+import { setAccessToken } from '../../session/accessToken'
 import { dashboardPath } from '../../session/dashboardPath'
 import logoImage from '../../../../assets/images/logo.webp'
 
@@ -24,7 +25,7 @@ export function LoginForm() {
     async function onSubmit(data: LoginFormData) {
         try {
             const res = await authService.login(data)
-            localStorage.setItem('access_token', res.access_token)
+            setAccessToken(res.access_token)
             if (res.must_change_password) {
                 router.replace('/change-password')
             }
@@ -127,7 +128,12 @@ export function LoginForm() {
                     {errors.password && (
                         <p className="text-red-500 text-xs mt-1 font-medium">{errors.password.message}</p>
                     )}
-                    <div className="text-right pt-0.5">
+                    <div className="flex items-center justify-between gap-3 pt-0.5">
+                        {/* Mặc định không tick: máy phòng tin và máy dùng chung không được giữ phiên của em. */}
+                        <label className="flex items-center gap-2 text-[12px] text-[#4b5563] cursor-pointer select-none">
+                            <input type="checkbox" className="size-4 accent-[#5850ec]" {...register('remember')} />
+                            <span>Ghi nhớ đăng nhập 7 ngày <span className="text-[#9ca3af]">(không dùng trên máy chung)</span></span>
+                        </label>
                         <Link href="/forgot-password" className="text-[12px] text-[#5850ec] hover:underline font-medium">
                             Quên mật khẩu?
                         </Link>

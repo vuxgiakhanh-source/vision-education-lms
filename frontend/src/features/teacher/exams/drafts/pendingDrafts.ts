@@ -1,3 +1,4 @@
+import { getAccessToken, tokenUserId } from '../../../auth/session/accessToken'
 import {
     createExamDraft,
     deleteExamDraft,
@@ -67,6 +68,18 @@ export function clearDraftEdits(teacherId: number, key: string): void {
     }
 }
 
+// Gọi khi đăng xuất: máy dùng chung không được giữ nội dung kỳ thi của giáo viên trước. Chỉ xóa nội dung bản nháp;
+// dấu "đã xóa"/"đã gửi tạo" chỉ chứa khóa, giữ lại để lần đăng nhập sau còn dọn được bản nháp trên máy chủ.
+export function clearPendingExamDrafts(teacherId: number): void {
+    try {
+        for (const name of Object.keys(localStorage)) {
+            if (name.startsWith(prefix(teacherId))) localStorage.removeItem(name)
+        }
+    } catch {
+        // Trình duyệt chặn bộ nhớ thì cũng không có gì để xóa.
+    }
+}
+
 function deletionPrefix(teacherId: number) {
     return `vision:exam-draft-deleted:v1:${teacherId}:`
 }
@@ -119,16 +132,17 @@ export async function syncDraftDeletions(teacherId: number): Promise<void> {
     syncingDeletions.add(teacherId)
     const prefix = deletionPrefix(teacherId)
     try {
-        const token = localStorage.getItem('access_token')
+        // So theo tài khoản: token được làm mới (cùng giáo viên) vẫn tiếp tục; đổi sang tài khoản khác thì dừng.
+        const sameTeacher = () => tokenUserId(getAccessToken()) === teacherId
         for (const name of Object.keys(localStorage)) {
             if (!name.startsWith(prefix) || localStorage.getItem(name) !== 'pending') continue
-            if (!token || token !== localStorage.getItem('access_token')) return
+            if (!sameTeacher()) return
             const key = name.slice(prefix.length)
             try {
                 // An unanswered create might still be committed. Reuse its key, then keep the
                 // server's deletion marker so a later repeat cannot recreate this draft.
                 const id = await createExamDraft(emptyExamDraft, key)
-                if (token !== localStorage.getItem('access_token')) return
+                if (!sameTeacher()) return
                 await deleteExamDraft(id)
             } catch (error) {
                 const status = draftErrorStatus(error)

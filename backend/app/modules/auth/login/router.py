@@ -18,6 +18,8 @@ from .exceptions import (
     UserNotFoundException,
     WrongPasswordException,
 )
+from app.modules.auth.session.router import SessionStarter, get_session_starter, set_refresh_cookie
+
 from .schemas import LoginRequest, LoginResponse
 from .service import LoginService, get_auth_service
 
@@ -52,7 +54,9 @@ def _busy() -> HTTPException:
 async def login(
     login_request: LoginRequest,
     request: Request,
+    response: Response,
     auth_service: Annotated[LoginService, Depends(get_auth_service)],
+    start_session: Annotated[SessionStarter, Depends(get_session_starter)],
 ):
     limiter = get_login_limiter()
     if limiter.statistics().tasks_waiting >= MAX_QUEUED_LOGINS:
@@ -63,7 +67,11 @@ async def login(
             if await request.is_disconnected():
                 return Response(status_code=499)
             # Băm mật khẩu ngoài vòng lặp sự kiện; số lượt chạy cùng lúc đã được limiter giới hạn.
-            return await to_thread.run_sync(auth_service.login, login_request)
+            result = await to_thread.run_sync(auth_service.login, login_request)
+        if login_request.remember:
+            user_id, role = auth_service.authenticated_account(result)
+            set_refresh_cookie(response, await to_thread.run_sync(start_session, user_id, role))
+        return result
     except UserNotFoundException:
         raise HTTPException(
             status_code=401,

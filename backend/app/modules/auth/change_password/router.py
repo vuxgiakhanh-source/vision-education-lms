@@ -1,5 +1,7 @@
 from .schemas import ChangePasswordRequest
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Cookie, Depends, HTTPException, status
 from .service import ChangePasswordService, get_change_password_service
 from app.core.dependencies import ACCOUNT_LOCKED_DETAIL, get_current_user_id
 from app.core.security import InvalidPasswordError
@@ -16,10 +18,11 @@ change_password_router = APIRouter()
 def change_password(
     change_password_request: ChangePasswordRequest,
     user_id: int = Depends(get_current_user_id),
-    change_password_service: ChangePasswordService = Depends(get_change_password_service)
+    change_password_service: ChangePasswordService = Depends(get_change_password_service),
+    lms_refresh: Annotated[str | None, Cookie()] = None,
 ):
     try:
-        return change_password_service.change_password(change_password_request, user_id)                 
+        return change_password_service.change_password(change_password_request, user_id, lms_refresh)                 
     except EmptyNewPasswordException:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

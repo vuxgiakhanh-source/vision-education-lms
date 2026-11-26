@@ -1,12 +1,9 @@
 import { ChevronRight, UserRoundPlus, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { searchText } from '../../../../lib/text'
 import { getExamAudienceOptions, type ExamAudienceOptions, type ExamDraftAudience } from '../drafts/draftService'
 
 const emptyAudience: ExamDraftAudience = { class_ids: [], student_ids: [] }
-
-function searchText(value: string) {
-    return value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd')
-}
 
 export function TeacherExamAudience({
     value,

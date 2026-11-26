@@ -1,5 +1,10 @@
+// Giờ trung tâm (Việt Nam, không đổi giờ mùa hè). API gửi và nhận giờ trung tâm không kèm offset.
+export const CENTER_TIME_ZONE = 'Asia/Ho_Chi_Minh'
+const CENTER_UTC_OFFSET = '+07:00'
+const CENTER_UTC_OFFSET_MS = 7 * 3_600_000
+
 const centerDateFormat = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Asia/Ho_Chi_Minh',
+    timeZone: CENTER_TIME_ZONE,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -7,6 +12,16 @@ const centerDateFormat = new Intl.DateTimeFormat('sv-SE', {
 
 export function formatCenterDate(date: Date): string {
     return centerDateFormat.format(date)
+}
+
+// Thời điểm theo giờ trung tâm dạng YYYY-MM-DDTHH:MM:SS, cùng dạng API dùng cho giờ mở/đóng kỳ thi.
+export function formatCenterDateTime(date: Date): string {
+    return new Date(date.getTime() + CENTER_UTC_OFFSET_MS).toISOString().slice(0, 19)
+}
+
+// Số phút giữa hai thời điểm giờ trung tâm dạng YYYY-MM-DDTHH:MM[:SS]; NaN nếu chuỗi không hợp lệ.
+export function minutesBetweenCenterTimes(start: string, end: string): number {
+    return (Date.parse(end + CENTER_UTC_OFFSET) - Date.parse(start + CENTER_UTC_OFFSET)) / 60_000
 }
 
 export function formatLocalDate(date: Date): string {

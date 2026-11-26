@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.modules.auth.login.router import login_router
+from app.modules.auth.session.router import session_router
 from app.modules.auth.change_password.router import change_password_router
 from app.modules.auth.me.router import me_router
 from app.modules.exams.imports.router import exam_import_router
@@ -25,6 +26,7 @@ app = FastAPI(**docs_urls)
 
 app.include_router(health_router)
 app.include_router(login_router)
+app.include_router(session_router)
 app.include_router(change_password_router)
 app.include_router(me_router)
 app.include_router(student_upcoming_router)
@@ -49,5 +51,7 @@ app.add_middleware(
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"]
+    allow_headers=["*"],
+    # Trình duyệt khác origin chỉ đọc được Retry-After (503 khi đăng nhập dồn, 429 khi sai mật khẩu) nếu được mở ra.
+    expose_headers=["Retry-After"],
 )

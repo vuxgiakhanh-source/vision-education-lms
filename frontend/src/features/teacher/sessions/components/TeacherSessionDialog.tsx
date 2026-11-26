@@ -1,6 +1,7 @@
 import { CalendarDays, CircleCheck, Clock3, FileText, Folder, PencilLine, Plus, Users, X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode, type Ref } from 'react'
 import type { TeacherSessionDetails } from '../services/teacherSessionService'
+import { CENTER_TIME_ZONE } from '../../../../lib/date'
 import styles from './TeacherSessionDialog.module.css'
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
     saving?: boolean
 }
 
-const vietnameseDate = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' })
+const vietnameseDate = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: CENTER_TIME_ZONE })
 
 export function formatLessonDate(date: string) {
     return vietnameseDate.format(new Date(`${date}T00:00:00+07:00`))

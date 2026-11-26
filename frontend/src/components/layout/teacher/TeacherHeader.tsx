@@ -5,6 +5,9 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Bell, ChevronDown, Menu, Search } from 'lucide-react'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
+import { clearPendingExamDrafts, readPendingDrafts } from '../../../features/teacher/exams/drafts/pendingDrafts'
+import { signOut } from '../../../features/auth/session/accessToken'
+import { searchText } from '../../../lib/text'
 
 const dashboardSections = [
     { label: 'Lịch dạy hôm nay', href: '#lich-day-hom-nay' },
@@ -12,10 +15,6 @@ const dashboardSections = [
     { label: 'Việc cần làm', href: '#viec-can-lam' },
     { label: 'Chuyên cần tuần này', href: '#chuyen-can-tuan-nay' },
 ]
-
-function normalizeSearch(value: string) {
-    return value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replaceAll('đ', 'd').trim()
-}
 
 export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onOpenMenu: () => void }) {
     const profile = useAuthProfile()
@@ -27,11 +26,16 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
     const initials = teacherName.trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()
     const isExamPage = pathname === '/teacher-exams' || pathname.startsWith('/teacher-exams/')
     const placeholder = isExamPage ? 'Tìm theo tên kỳ thi…' : 'Tìm kiếm lớp học, học sinh, bài tập, tài liệu...'
-    const query = normalizeSearch(search)
-    const results = query ? dashboardSections.filter(section => normalizeSearch(section.label).includes(query)) : []
+    const query = searchText(search)
+    const results = query ? dashboardSections.filter(section => searchText(section.label).includes(query)) : []
 
-    function logout() {
-        localStorage.removeItem('access_token')
+    async function logout() {
+        if (profile) {
+            const unsynced = readPendingDrafts(profile.id).length
+            if (unsynced && !window.confirm(`Còn ${unsynced} thay đổi kỳ thi nháp chưa lưu lên hệ thống. Đăng xuất sẽ xóa chúng khỏi máy này. Vẫn đăng xuất?`)) return
+            clearPendingExamDrafts(profile.id)
+        }
+        await signOut()
         router.replace('/login')
     }
 

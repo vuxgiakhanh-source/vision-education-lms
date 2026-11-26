@@ -1,4 +1,5 @@
 import { CalendarDays } from 'lucide-react'
+import { minutesBetweenCenterTimes } from '../../../../lib/date'
 import { joinSchedule, splitSchedule, type ScheduleField } from '../drafts/draftService'
 import type { useExamDraft } from '../drafts/useExamDraft'
 
@@ -11,7 +12,7 @@ export function TeacherExamSchedule({
     const { duration_minutes: duration } = fields
     const windowMinutes =
         date && time && closeDate && closeTime
-            ? (Date.parse(fields.closes_at + '+07:00') - Date.parse(fields.opens_at + '+07:00')) / 60_000
+            ? minutesBetweenCenterTimes(fields.opens_at ?? '', fields.closes_at ?? '')
             : NaN
 
     function updateDateTime(field: ScheduleField, nextDate: string, nextTime: string) {

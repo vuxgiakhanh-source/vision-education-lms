@@ -15,7 +15,17 @@ function formatFileSize(bytes: number) {
     return `${fileNumber.format(bytes)} B`
 }
 
-export function TeacherExamSourceUpload({ onReview }: { onReview: (file: File, source: UploadedExamSource) => void }) {
+export function TeacherExamSourceUpload({
+    onReview,
+    confirmDiscardReview,
+    onSourceChange,
+}: {
+    onReview: (file: File, source: UploadedExamSource) => void
+    // Hỏi trước khi bỏ đáp án đã nhập ở màn duyệt của tệp cũ; trả false nếu cô chọn ở lại.
+    confirmDiscardReview: () => boolean
+    // Tệp nguồn đổi hoặc bị bỏ: màn duyệt của tệp cũ không còn dùng được.
+    onSourceChange: () => void
+}) {
     const input = useRef<HTMLInputElement>(null)
     const chooseButton = useRef<HTMLButtonElement>(null)
     const previewButton = useRef<HTMLButtonElement>(null)
@@ -49,6 +59,7 @@ export function TeacherExamSourceUpload({ onReview }: { onReview: (file: File, s
         try {
             const source = await uploadExamSource(file, controller.signal)
             if (!controller.signal.aborted) {
+                onSourceChange()
                 setUploaded({ file, source })
                 if (!uploadedFile) requestAnimationFrame(() => previewButton.current?.focus())
             }
@@ -66,6 +77,8 @@ export function TeacherExamSourceUpload({ onReview }: { onReview: (file: File, s
     }
 
     function removeFile() {
+        if (!confirmDiscardReview()) return
+        onSourceChange()
         setUploaded(null)
         setErrorMessage('')
         requestAnimationFrame(() => chooseButton.current?.focus())
@@ -148,7 +161,9 @@ export function TeacherExamSourceUpload({ onReview }: { onReview: (file: File, s
                             aria-label="Đổi tệp"
                             title="Đổi tệp"
                             disabled={uploading}
-                            onClick={() => input.current?.click()}
+                            onClick={() => {
+                                if (confirmDiscardReview()) input.current?.click()
+                            }}
                         >
                             <FileUp aria-hidden="true" />
                         </button>

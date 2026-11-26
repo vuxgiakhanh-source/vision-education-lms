@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { User, Settings, LogOut, ChevronDown } from 'lucide-react'
 import type { UserProfile } from './layoutTypes'
+import { signOut } from '../../../features/auth/session/accessToken'
 
 interface StudentProfileDropdownProps {
   user: UserProfile
@@ -28,8 +29,8 @@ export const StudentProfileDropdown: React.FC<StudentProfileDropdownProps> = ({ 
     }
   }, [isOpen])
 
-  const handleLogout = () => {
-    localStorage.removeItem('access_token')
+  const handleLogout = async () => {
+    await signOut()
     setIsOpen(false)
     router.push('/login')
   }

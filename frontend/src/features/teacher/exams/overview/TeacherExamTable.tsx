@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { ArrowRight, CalendarDays, FileText, Search } from 'lucide-react'
+import { searchText } from '../../../../lib/text'
 
 const statuses = [
     { value: '', label: 'Tất cả' },
@@ -63,15 +64,6 @@ const previewExams: ExamRow[] = [
         total: 40,
     },
 ]
-
-function searchText(value: string) {
-    return value
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/\p{Diacritic}/gu, '')
-        .replaceAll('đ', 'd')
-        .trim()
-}
 
 export function TeacherExamTable({ preview, initialQuery }: { preview: boolean; initialQuery: string }) {
     const [selectedStatus, setSelectedStatus] = useState('')

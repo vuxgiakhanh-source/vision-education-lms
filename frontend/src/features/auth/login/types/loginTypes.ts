@@ -3,6 +3,7 @@ import type { UserRole } from '../../me/types/meTypes'
 export type LoginFormData = {
     phoneNumber: string
     password: string
+    remember?: boolean
 }
 
 export type LoginResponse = {

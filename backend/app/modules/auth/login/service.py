@@ -1,7 +1,7 @@
 import math
 import re
 from datetime import datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Protocol
 
 from fastapi import Depends
 from sqlalchemy.orm import Session, sessionmaker
@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core import clock
 from app.core.config import settings
 from app.core.logger import logger
-from app.core.security import DUMMY_PASSWORD_HASH, create_access_token, validate_password_length, verify_password
+from app.core.enums.user_role import UserRole
+from app.core.security import (
+    DUMMY_PASSWORD_HASH,
+    create_access_token,
+    decode_access_token,
+    validate_password_length,
+    verify_password,
+)
 from app.database.database import get_session_factory
 
 from .exceptions import (
@@ -80,15 +87,31 @@ class LoginService:
         logger.info("Đăng nhập thành công: ID {}", user.id)
         return create_login_response(user)
 
+    def authenticated_account(self, response: LoginResponse) -> tuple[int, UserRole]:
+        """(id, vai trò) của tài khoản vừa đăng nhập, lấy từ chính access token vừa cấp."""
+        payload = decode_access_token(response.access_token)
+        return int(payload["id"]), UserRole(payload["role"])
 
-def create_token_payload(user: LoginAccount) -> dict:
+
+class TokenOwner(Protocol):
+    """Đủ để cấp access token: đăng nhập bằng mật khẩu (LoginAccount) và làm mới phiên (SessionAccount) đều dùng."""
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def role(self) -> UserRole: ...
+    @property
+    def must_change_password(self) -> bool: ...
+
+
+def create_token_payload(user: TokenOwner) -> dict:
     return {
         "id": user.id,
         "role": user.role.value
     }
 
 
-def create_login_response(user: LoginAccount) -> LoginResponse:
+def create_login_response(user: TokenOwner) -> LoginResponse:
     access_token = create_access_token(create_token_payload(user), timedelta(minutes=settings.access_token_expire_minutes))
     token_type = "bearer"
     return LoginResponse(

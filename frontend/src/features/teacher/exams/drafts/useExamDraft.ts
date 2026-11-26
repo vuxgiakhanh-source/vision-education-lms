@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { meService } from '../../../auth/me/services/meService'
 import {
     createExamDraft,
     deleteExamDraft,
@@ -7,12 +8,17 @@ import {
     emptyExamDraft,
     getExamDraft,
     getExamDraftByKey,
+    isPaperUnavailable,
     newExamFields,
+    publishExam,
+    publishProblems,
     toDraftFields,
     updateExamDraft,
     type ExamDraft,
     type ExamDraftFields,
+    type PublishExamResult,
 } from './draftService'
+import { getAccessToken, tokenUserId } from '../../../auth/session/accessToken'
 import { mergeDraftEdits, sameDraftFields } from './mergeDraftEdits'
 import {
     clearDraftEdits,
@@ -43,15 +49,27 @@ type SaveStatus =
     | 'loadFailed'
     | 'deleting'
     | 'deleteFailed'
+    | 'signedOut'
 
 type Conflict = { draft: PendingExamDraft; server: ExamDraft; fields: string[] }
 
-async function saveEntry(draft: PendingExamDraft, known: ExamDraft | null, onId: (id: number) => void) {
+// Nội dung tab này đã gửi đi nhưng chưa nhận được phản hồi (mạng chậm, quá 15 giây). Máy chủ có thể đã ghi
+// rồi; khi gặp 409 mà bản trên máy chủ trùng một nội dung trong danh sách này thì đó là lần ghi của chính tab
+// này, không phải thay đổi "ở tab khác".
+type SentFields = { remember: (fields: ExamDraftFields) => void; wasSent: (fields: ExamDraftFields) => boolean }
+
+async function saveEntry(
+    draft: PendingExamDraft,
+    known: ExamDraft | null,
+    onId: (id: number) => void,
+    sent: SentFields,
+) {
     let latest = known
     const id = latest?.exam_id ?? draft.examId ?? (await createExamDraft(draft.fields, draft.key))
     onId(id)
     if (!latest && draft.version !== null) {
         try {
+            sent.remember(draft.fields)
             return { saved: await updateExamDraft(id, draft.version, draft.fields) }
         } catch (error) {
             if (draftErrorStatus(error) !== 409) throw error
@@ -61,11 +79,15 @@ async function saveEntry(draft: PendingExamDraft, known: ExamDraft | null, onId:
     while (true) {
         latest ??= await getExamDraft(id)
         const remote = toDraftFields(latest)
-        const base = draft.base ?? (draft.version === latest.version ? remote : undefined)
+        // Bản trên máy chủ là lần ghi trước của chính tab này: lấy nó làm gốc, chỉ gửi phần mới sửa sau đó.
+        const base = sent.wasSent(remote)
+            ? remote
+            : (draft.base ?? (draft.version === latest.version ? remote : undefined))
         const { fields, conflicts } = mergeDraftEdits(base, draft.fields, remote)
         if (conflicts.length) return { conflict: { draft, server: latest, fields: conflicts } }
         if (sameDraftFields(fields, remote)) return { saved: latest }
         try {
+            sent.remember(fields)
             return { saved: await updateExamDraft(id, latest.version, fields) }
         } catch (error) {
             if (draftErrorStatus(error) !== 409) throw error
@@ -88,6 +110,7 @@ export function useExamDraft(
     const [status, setStatus] = useState<SaveStatus>('loading')
     const [hasDraft, setHasDraft] = useState(false)
     const [message, setMessage] = useState('')
+    const [invalidField, setInvalidField] = useState<keyof ExamDraftFields | null>(null)
     const currentFields = useRef(emptyExamDraft)
     const identity = useRef({ key: draftKey, examId })
     const server = useRef<ExamDraft | null>(null)
@@ -102,6 +125,14 @@ export function useExamDraft(
     const deleting = useRef(false)
     const creationRequested = useRef(false)
     const sessionToken = useRef<string | null>(null)
+    const published = useRef(false)
+    const unconfirmed = useRef<ExamDraftFields[]>([])
+    const sent = useRef<SentFields>({
+        remember: (fields) => {
+            unconfirmed.current = [...unconfirmed.current.slice(-4), toDraftFields(fields)]
+        },
+        wasSent: (remote) => unconfirmed.current.some((fields) => sameDraftFields(fields, remote)),
+    })
 
     const display = useCallback((next: ExamDraftFields) => {
         currentFields.current = next
@@ -128,10 +159,28 @@ export function useExamDraft(
         }
     }, [teacherId])
 
+    const hasUnsaved = useCallback(() => Boolean(own.current || recovered.current.length), [])
+
+    // Token đổi (đăng xuất hoặc đăng nhập lại ở tab khác) thì dừng lưu để không ghi bằng tài khoản khác,
+    // nhưng phải báo rõ để cô bấm thử lại, không treo ở "Đang chờ lưu…".
+    const sessionChanged = useCallback(() => {
+        const token = getAccessToken()
+        if (sessionToken.current === token) return false
+        // Token được làm mới bằng phiên ghi nhớ (vẫn cùng giáo viên): nhận token mới, lưu tiếp như thường.
+        if (token && tokenUserId(token) === teacherId) {
+            sessionToken.current = token
+            return false
+        }
+        if (active.current && hasUnsaved()) {
+            setMessage('')
+            setStatus('signedOut')
+        }
+        return true
+    }, [hasUnsaved, teacherId])
+
     const flush = useCallback((): Promise<void> => {
         if (inFlight.current) return inFlight.current
-        if (deleting.current || sessionToken.current !== localStorage.getItem('access_token'))
-            return Promise.resolve()
+        if (deleting.current || published.current || sessionChanged()) return Promise.resolve()
         cancelTimer()
 
         const save = async () => {
@@ -141,12 +190,7 @@ export function useExamDraft(
                     if (active.current) setStatus('gone')
                     return
                 }
-                if (
-                    conflict.current ||
-                    rejected.current ||
-                    sessionToken.current !== localStorage.getItem('access_token')
-                )
-                    return
+                if (conflict.current || rejected.current || sessionChanged()) return
                 const snapshot = draft
                 const hasDurableCopy = () =>
                     readPendingDrafts(teacherId).some(
@@ -163,13 +207,18 @@ export function useExamDraft(
                 }
                 if (active.current) setStatus('saving')
                 try {
-                    const result = await saveEntry(draft, server.current, (id) => {
-                        identity.current.examId = id
-                        if (!deleting.current && own.current && own.current.examId === null) {
-                            own.current.examId = id
-                            writePendingDraft(teacherId, own.current)
-                        }
-                    })
+                    const result = await saveEntry(
+                        draft,
+                        server.current,
+                        (id) => {
+                            identity.current.examId = id
+                            if (!deleting.current && own.current && own.current.examId === null) {
+                                own.current.examId = id
+                                writePendingDraft(teacherId, own.current)
+                            }
+                        },
+                        sent.current,
+                    )
                     if (deleting.current || isLocalDraftDeleted(teacherId, draft.key)) return
                     if (result.conflict) {
                         conflict.current = result.conflict
@@ -186,6 +235,8 @@ export function useExamDraft(
 
                     const saved = result.saved
                     server.current = saved
+                    unconfirmed.current = []
+                    if (active.current) setInvalidField(null)
                     const remote = toDraftFields(saved)
                     recovered.current = recovered.current.filter((item) => item !== draft)
                     if (own.current === draft) {
@@ -218,19 +269,26 @@ export function useExamDraft(
                         recovered.current = []
                         clearDraftEdits(teacherId, draft.key)
                         if (active.current) setStatus('gone')
-                    } else if (code === 422 || code === 404) {
+                    } else if (code === 404) {
+                        // Bản nháp không còn (xóa ở tab khác hoặc không thuộc tài khoản này). Giữ thay đổi trong máy để
+                        // không mất chữ cô đã gõ. Đề không còn dùng được nay là 422 riêng, không rơi vào nhánh này.
+                        if (active.current) setStatus('gone')
+                    } else if (code === 401 || code === 403) {
+                        if (active.current) {
+                            setMessage('')
+                            setStatus('signedOut')
+                        }
+                    } else if (code === 422) {
                         // If an edit arrived while the request was in flight, validate that newer edit instead.
                         if (own.current && own.current !== draft && sameEntry(own.current, draft)) {
                             draft = own.current
                             continue
                         }
+                        // Chặn gửi lại đúng nội dung bị từ chối; sửa một ô bất kỳ hoặc bấm "Thử lưu lại" sẽ gửi lại.
                         rejected.current = draft
                         if (active.current) {
-                            setMessage(
-                                code === 422
-                                    ? draftValidationMessage(error)
-                                    : 'Đề đã chọn hoặc bản nháp không còn khả dụng. Kiểm tra lại thông tin.',
-                            )
+                            setInvalidField(isPaperUnavailable(error) ? 'paper_id' : null)
+                            setMessage(draftValidationMessage(error))
                             setStatus('invalid')
                         }
                     } else if (active.current) {
@@ -252,7 +310,7 @@ export function useExamDraft(
         })
         inFlight.current = job
         return job
-    }, [cancelTimer, display, teacherId])
+    }, [cancelTimer, display, sessionChanged, teacherId])
 
     useEffect(() => {
         active.current = true
@@ -351,20 +409,25 @@ export function useExamDraft(
             addStoredEdits()
             void flush()
         }
+        const watchSession = (event: StorageEvent) => {
+            if (event.key === 'access_token' || event.key === null) sessionChanged()
+        }
         document.addEventListener('visibilitychange', saveWhenHidden)
         window.addEventListener('online', saveWhenOnline)
+        window.addEventListener('storage', watchSession)
         return () => {
             active.current = false
             controller.abort()
             document.removeEventListener('visibilitychange', saveWhenHidden)
             window.removeEventListener('online', saveWhenOnline)
+            window.removeEventListener('storage', watchSession)
             cancelTimer()
             void flush()
         }
-    }, [addStoredEdits, cancelTimer, display, draftKey, examId, flush, start, teacherId])
+    }, [addStoredEdits, cancelTimer, display, draftKey, examId, flush, sessionChanged, start, teacherId])
 
     function edit<Key extends keyof ExamDraftFields>(name: Key, value: ExamDraftFields[Key]) {
-        if (deleting.current) return
+        if (deleting.current || published.current) return
         const next = { ...currentFields.current, [name]: value }
         const current = identity.current
         if (current.key && isLocalDraftDeleted(teacherId, current.key)) {
@@ -394,6 +457,7 @@ export function useExamDraft(
         }
         display(next)
         setHasDraft(true)
+        if (name === invalidField) setInvalidField(null)
         if (conflict.current) return
         setStatus('pending')
         cancelTimer()
@@ -473,10 +537,67 @@ export function useExamDraft(
         return true
     }
 
-    function retry() {
+    async function retry() {
+        const token = localStorage.getItem('access_token')
+        if (sessionToken.current !== token) {
+            // Chỉ nhận token mới khi vẫn là tài khoản đang soạn; nếu không, bản nháp sẽ được tạo dưới tên người khác.
+            let sameTeacher = false
+            try {
+                sameTeacher = Boolean(token) && (await meService.getMe()).id === teacherId
+            } catch {
+                // Chưa xác minh được thì coi như chưa đăng nhập lại.
+            }
+            if (!sameTeacher || token !== localStorage.getItem('access_token')) {
+                setMessage(
+                    token
+                        ? 'Trình duyệt đang đăng nhập tài khoản khác. Đăng nhập lại đúng tài khoản để lưu bản nháp.'
+                        : 'Phiên đăng nhập đã kết thúc. Đăng nhập lại ở tab khác rồi bấm Thử lưu lại.',
+                )
+                setStatus('signedOut')
+                return
+            }
+            sessionToken.current = token
+        }
+        rejected.current = null
         addStoredEdits()
         return flush()
     }
 
-    return { fields, status, message, hasDraft, edit, flush, retry, resolveConflict, discard }
+    // Lưu nốt bản nháp rồi phát hành. Thiếu điều kiện thì API trả 422 kèm danh sách để cô sửa một lượt.
+    async function publish(): Promise<{ result: PublishExamResult } | { problems: string[] }> {
+        await flush()
+        const saved = server.current
+        if (!saved || hasUnsaved() || conflict.current || rejected.current) {
+            return { problems: ['Bản nháp chưa lưu xong lên hệ thống. Hãy xử lý thông báo lưu rồi thử lại.'] }
+        }
+        try {
+            const result = await publishExam(saved.exam_id, saved.version)
+            // Kỳ thi đã phát hành không còn là bản nháp: ngừng tự lưu và dọn bản sao trong máy.
+            published.current = true
+            cancelTimer()
+            if (identity.current.key) clearDraftEdits(teacherId, identity.current.key)
+            return { result }
+        } catch (error) {
+            const code = draftErrorStatus(error)
+            if (code === 422) return { problems: publishProblems(error) }
+            if (code === 409) return { problems: ['Kỳ thi vừa được cập nhật ở nơi khác. Hãy tải lại trang rồi phát hành.'] }
+            if (code === 404 || code === 410) return { problems: ['Kỳ thi nháp này không còn trong danh sách.'] }
+            if (code === 401 || code === 403) return { problems: ['Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.'] }
+            return { problems: ['Chưa phát hành được kỳ thi. Hãy thử lại.'] }
+        }
+    }
+
+    return {
+        fields,
+        status,
+        message,
+        invalidField,
+        hasDraft,
+        edit,
+        flush,
+        retry,
+        resolveConflict,
+        discard,
+        publish,
+    }
 }

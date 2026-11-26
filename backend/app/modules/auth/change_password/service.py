@@ -8,12 +8,16 @@ from .schemas import ChangePasswordRequest, ChangePasswordResponse
 from .repository import ChangePasswordRepository
 from app.core.security import hash_password, validate_new_password_length, verify_password
 from app.database.database import DbSession
+from app.modules.auth.session.repository import SessionRepository
+from app.modules.auth.session.service import SessionService
 
 
 class ChangePasswordService:
-    def __init__(self, repository: ChangePasswordRepository):
+    def __init__(self, repository: ChangePasswordRepository, sessions: SessionService | None = None):
         self.repository = repository
-    def change_password(self, request: ChangePasswordRequest, user_id: int):
+        self.sessions = sessions
+
+    def change_password(self, request: ChangePasswordRequest, user_id: int, refresh_token: str | None = None):
         if not request.new_password:
             raise EmptyNewPasswordException()
         user = self.repository.find_user_by_id(user_id)
@@ -25,6 +29,9 @@ class ChangePasswordService:
             raise PasswordUnchangedException()
         validate_new_password_length(request.new_password)
         new_hashed_password = hash_password(request.new_password)
+        if self.sessions is not None:
+            # Cùng transaction với mật khẩu mới (repository commit): không có lúc mật khẩu đã đổi mà máy cũ còn phiên.
+            self.sessions.revoke_user(user_id, keep_raw_token=refresh_token)
         self.repository.change_password(user, new_hashed_password)
         return create_change_password_response()
 def create_change_password_response() -> ChangePasswordResponse:
@@ -32,4 +39,4 @@ def create_change_password_response() -> ChangePasswordResponse:
 #Để ở cuối
 def get_change_password_service(db: DbSession):
     repository = ChangePasswordRepository(db)
-    return ChangePasswordService(repository)
+    return ChangePasswordService(repository, SessionService(SessionRepository(db)))

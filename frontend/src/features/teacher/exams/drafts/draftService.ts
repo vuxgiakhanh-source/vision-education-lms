@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
+import { formatCenterDate, formatCenterDateTime, minutesBetweenCenterTimes } from '../../../../lib/date'
 
 export type ExamDraftAudience = { class_ids: number[]; student_ids: number[] }
 
@@ -39,7 +40,7 @@ export const emptyExamDraft: ExamDraftFields = {
 
 export function newExamFields(): ExamDraftFields {
     const tomorrow = new Date(Date.now() + 86_400_000)
-    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(tomorrow)
+    const date = formatCenterDate(tomorrow)
     return {
         ...emptyExamDraft,
         opens_at: date + 'T08:00:00',
@@ -148,12 +149,57 @@ function toRequest(input: ExamDraftFields) {
     }
 }
 
+type ErrorDetail = string | { msg?: string }[] | { code?: string; message?: string; problems?: string[] }
+
+function errorDetail(error: unknown): ErrorDetail | undefined {
+    return isAxiosError<{ detail?: ErrorDetail }>(error) ? error.response?.data?.detail : undefined
+}
+
 export function draftValidationMessage(error: unknown): string {
-    if (!isAxiosError<{ detail?: string | { msg?: string }[] }>(error)) return ''
-    const detail = error.response?.data?.detail
+    const detail = errorDetail(error)
     if (typeof detail === 'string') return detail
-    return (
-        (Array.isArray(detail) && detail[0]?.msg?.replace(/^Value error, /, '')) ||
-        'Kiểm tra lại thông tin kỳ thi.'
-    )
+    if (Array.isArray(detail)) return detail[0]?.msg?.replace(/^Value error, /, '') || 'Kiểm tra lại thông tin kỳ thi.'
+    return detail?.message || 'Kiểm tra lại thông tin kỳ thi.'
+}
+
+// Mã lỗi backend gửi khi đề đã chọn không còn dùng được (PaperUnavailableError). Bản backend cũ chỉ gửi chuỗi,
+// khi đó giao diện vẫn hiện đúng thông điệp nhưng không biết chắc lỗi nằm ở ô "Đề thi".
+export function isPaperUnavailable(error: unknown): boolean {
+    const detail = errorDetail(error)
+    return draftErrorStatus(error) === 422 && typeof detail === 'object' && !Array.isArray(detail)
+        && detail?.code === 'PAPER_UNAVAILABLE'
+}
+
+export type PublishExamResult = { exam_id: number; participants: number; skipped_student_ids: number[] }
+
+export async function publishExam(id: number, version: number): Promise<PublishExamResult> {
+    return (await authenticatedApi.post<PublishExamResult>(`${examsUrl}/${id}/publish`, { version })).data
+}
+
+// 422 khi phát hành trả danh sách điều còn thiếu để cô sửa một lượt.
+export function publishProblems(error: unknown): string[] {
+    const detail = errorDetail(error)
+    if (detail && typeof detail === 'object' && !Array.isArray(detail) && detail.problems?.length) return detail.problems
+    return [draftValidationMessage(error)]
+}
+
+// Kiểm tra trước ở trình duyệt các điều kiện phát hành không cần dữ liệu máy chủ, cùng thứ tự với backend.
+// Đề có đủ đáp án và lớp có học sinh hay không vẫn do API kiểm tra khi phát hành.
+export function missingForPublish(fields: ExamDraftFields, now = new Date()): string[] {
+    const problems: string[] = []
+    if (!fields.title?.trim()) problems.push('chưa có tên kỳ thi')
+    const [openDate, openTime] = splitSchedule(fields.opens_at)
+    const [closeDate, closeTime] = splitSchedule(fields.closes_at)
+    const windowMinutes = openDate && openTime && closeDate && closeTime && fields.opens_at && fields.closes_at
+        ? minutesBetweenCenterTimes(fields.opens_at, fields.closes_at)
+        : NaN
+    if (!Number.isFinite(windowMinutes)) problems.push('chưa đủ giờ mở và giờ đóng phòng')
+    else if (windowMinutes <= 0) problems.push('giờ đóng phải sau giờ mở')
+    else if (fields.closes_at && minutesBetweenCenterTimes(formatCenterDateTime(now), fields.closes_at) <= 0)
+        problems.push('giờ đóng phòng đã qua')
+    if (!fields.duration_minutes) problems.push('chưa có thời lượng làm bài')
+    else if (windowMinutes > 0 && windowMinutes < fields.duration_minutes) problems.push('thời lượng làm bài dài hơn khung mở phòng')
+    if (!fields.paper_id) problems.push('chưa chọn đề')
+    if (!fields.audience?.class_ids.length && !fields.audience?.student_ids.length) problems.push('chưa chọn lớp hoặc học sinh dự thi')
+    return problems
 }

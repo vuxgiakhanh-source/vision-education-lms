@@ -4,6 +4,7 @@ import { passwordFitsByteLimit, passwordTooLongMessage } from '../../passwordPol
 export const loginSchema = z.object({
     phoneNumber: z.string().length(10, 'Số điện thoại phải có 10 chữ số').regex(/^\d+$/, 'Số điện thoại chỉ được chứa chữ số'),
     password: z.string().min(1, 'Mật khẩu không được để trống')
-        .refine(passwordFitsByteLimit, passwordTooLongMessage)
+        .refine(passwordFitsByteLimit, passwordTooLongMessage),
+    remember: z.boolean().optional(),
 })
 
