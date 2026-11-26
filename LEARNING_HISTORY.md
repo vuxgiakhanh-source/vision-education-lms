@@ -7,6 +7,18 @@
 - **5–6** · Nêu được vấn đề, nhưng căn cứ còn yếu hoặc kết luận đi xa hơn dữ kiện.
 - **1–4** · Nhầm vấn đề chính hoặc dựa vào giả định sai làm đổi kết luận.
 
+## 26/11/2026 · Thời gian đăng nhập dồn 500 em
+
+- **Phản biện "45–77 giây là quá tệ, kể cả trên CPU máy" · 7/10.** Đúng về trải nghiệm: chờ cả phút để vào thi là không chấp nhận được, và 77 giây chỉ dùng khoảng 34% CPU. Còn thiếu việc tách giới hạn cứng khỏi phần lãng phí: bcrypt cost 12 đo trong container tốn 211 ms CPU mỗi lượt, nên 500 lượt cần tối thiểu khoảng 26 giây trên 4 CPU dù code tốt đến đâu. Phần lãng phí (19–51 giây) đến từ khoảng CPU rảnh khi client chờ `Retry-After` 2–8 giây. **Cần luyện** ước lượng mức sàn trước khi đánh giá số đo. Tự kiểm: nhân chi phí một thao tác với số lượt rồi chia số lõi, so với số đo để biết còn bao nhiêu phần có thể tối ưu.
+
+- **Phản biện "hệ thống lớn như Roblox cũng gặp đăng nhập dồn, còn lớn hơn" · 7/10.** Đúng một phần và bắt được câu khái quát quá đà của Claude ("hệ thống lớn hầu như không gặp"): Roblox có đỉnh tải tuyệt đối lớn hơn nhiều, nhất là khi sự cố xong cả triệu người kết nối lại. Còn thiếu hai điều kiện đổi kết luận: phần lớn lượt kết nối lại dùng token phiên chứ không kiểm mật khẩu, và điều quyết định là tỉ lệ đỉnh tải trên năng lực máy chứ không phải số tuyệt đối. **Cần luyện** so sánh với hệ thống khác theo cùng một đơn vị: số lượt kiểm mật khẩu mỗi giây trên số CPU. Tự kiểm: với một sự kiện của hệ thống lớn, hỏi "bao nhiêu lượt trong số đó thật sự chạy bcrypt?".
+
+## 26/11/2026 · Phạm vi mốc 19/12
+
+- **Phản biện lộ trình · 5/10.** Người dùng bác phần "sau 19/12" trong lộ trình đề xuất và muốn 19/12 xong hết, đã triển khai cho học sinh. Mục tiêu rõ và đúng ưu tiên sản phẩm, nhưng chưa đặt cạnh quỹ thời gian (khoảng 23 giờ tự code) và bỏ sót điều kiện chặn: chưa có cách tạo tài khoản, lớp và danh sách lớp cho 500 em. **Cần luyện** ước lượng phạm vi theo năng lực: liệt kê việc còn lại, ước giờ từng việc, so với quỹ giờ rồi mới chốt mốc. Tự kiểm: lần ngược từ sáng 19/12 xem một học sinh thật cần những gì để đăng nhập và vào được phòng thi, đánh dấu bước nào repo chưa có.
+
+- **Phản biện độ phủ phía học sinh · 7/10.** Người dùng chỉ ra các trao đổi gần đây chỉ tập trung vài phần nhỏ cho học sinh. Nhận xét đúng: phân tích đã nghiêng về luồng giáo viên, hạ tầng thi và nhập xuất Excel, trong khi sidebar học sinh có 7 mục mà chỉ 2 mục có route. Còn thiếu việc chỉ ra luồng học sinh cụ thể nào bị bỏ sót. Tự kiểm: đi lần lượt từng mục sidebar học sinh, với mỗi mục ghi "em làm được gì, API nào, đã có chưa".
+
 ## 26/11/2026 · Thứ tự triển khai luồng giáo viên Phòng thi ảo
 
 - **Phản biện thứ tự triển khai · 9/10.** Người dùng chỉ ra cần làm tải tệp đề mới trước phần chọn lớp. Căn cứ là màn tạo kỳ thi đã chọn được `paper_id` có sẵn, nhưng giáo viên bắt đầu với Kho đề trống chưa có cách đưa đề vào hệ thống. Tự kiểm: bắt đầu với Kho đề trống rồi lần từ thao tác tải đề đến khi đề đã lưu xuất hiện trong ô chọn của kỳ thi nháp.
