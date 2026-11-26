@@ -22,8 +22,17 @@ from .model import (
     Section,
     plain,
 )
+from .answer_text import (
+    RE_CHOSEN,
+    RE_SHORT_ANSWER,
+    answer_key_pairs,
+    short_answer_value,
+    tf_verdict,
+    verdict_value,
+)
+from .headings import RE_EXAM_HEADING, section_kind
 from .mathtype import MAX_OBJECT_BYTES, Formula, formula_from_ole
-from .safety import open_docx_parts
+from .safety import open_docx_parts, read_docx_part
 from .validators import validate
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -43,8 +52,7 @@ RE_SECTION = re.compile(r"^\s*PH[ẦA]N\s+([IVX]+|\d+)\b", re.IGNORECASE)
 RE_DECLARED = re.compile(r"từ\s+câu\s*(\d+)\s*(?:đến|tới|-)\s*(?:câu\s*)?(\d+)", re.IGNORECASE)
 RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)\s*[.:)]", re.IGNORECASE)
 RE_SOLUTION = re.compile(r"^\s*L[ờo]i\s*gi[ảa]i\b[\s:.\-]*", re.IGNORECASE)
-RE_CHOSEN = re.compile(r"(?:Chọn|Đáp án)\s*[:.]?\s*([A-D])\b")
-RE_SHORT_ANSWER = re.compile(r"^\s*(?:Đáp\s*số|ĐS|Đáp\s*án|Kết\s*quả)\s*[:.]\s*(.+)$", re.IGNORECASE)
+
 
 OPTION_LABELS = "ABCD"
 STATEMENT_LABELS = "abcd"
@@ -57,6 +65,7 @@ class _Cell:
     ch: str
     marked: bool = False
     block: Block | None = None
+    color: str = ""
 
 
 class _Context:
@@ -92,6 +101,93 @@ class _Context:
         )
 
 
+_ROMAN = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+          (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+
+
+def _roman(n: int) -> str:
+    out = []
+    for value, letters in _ROMAN:
+        while n >= value:
+            out.append(letters)
+            n -= value
+    return "".join(out)
+
+
+def _format_number(n: int, fmt: str) -> str | None:
+    if fmt == "decimal":
+        return str(n)
+    if fmt in ("upperLetter", "lowerLetter") and 1 <= n <= 26:
+        letter = chr(ord("A") + n - 1)
+        return letter if fmt == "upperLetter" else letter.lower()
+    if fmt in ("upperRoman", "lowerRoman") and n > 0:
+        return _roman(n) if fmt == "upperRoman" else _roman(n).lower()
+    return None
+
+
+class _Numbering:
+    """Dựng lại nhãn mà Word tự đánh số (w:numPr) để bộ đọc thấy giống người đọc.
+
+    Đề thật hay dùng danh sách tự động "Câu %1:" cho câu và "%1." dạng chữ hoa cho phương án: chữ "Câu 1:" hay
+    "A." không nằm trong văn bản. Trước đây các câu này bị bỏ qua hoàn toàn (Đề 3 mất 21/22 câu).
+    Bộ đếm theo (numId, cấp); lên cấp trên thì cấp dưới đếm lại, đúng cách Word hiển thị phổ biến.
+    """
+
+    def __init__(self, numbering_xml: bytes) -> None:
+        self.levels: dict[tuple[str, str], tuple[str, str, int]] = {}
+        self.counters: dict[tuple[str, str], int] = {}
+        if not numbering_xml:
+            return
+        root = ET.fromstring(numbering_xml)
+        abstract: dict[str, dict[str, tuple[str, str, int]]] = {}
+        for node in root.iter(W + "abstractNum"):
+            levels = {}
+            for lvl in node.iter(W + "lvl"):
+                fmt = lvl.find(W + "numFmt")
+                text = lvl.find(W + "lvlText")
+                start = lvl.find(W + "start")
+                levels[lvl.get(W + "ilvl", "0")] = (
+                    fmt.get(W + "val", "decimal") if fmt is not None else "decimal",
+                    text.get(W + "val", "") if text is not None else "",
+                    int(start.get(W + "val", "1")) if start is not None and start.get(W + "val", "1").isdigit() else 1,
+                )
+            abstract[node.get(W + "abstractNumId", "")] = levels
+        for num in root.iter(W + "num"):
+            ref = num.find(W + "abstractNumId")
+            levels = dict(abstract.get(ref.get(W + "val", "") if ref is not None else "", {}))
+            for override in num.iter(W + "lvlOverride"):
+                start = override.find(W + "startOverride")
+                ilvl = override.get(W + "ilvl", "0")
+                if start is not None and ilvl in levels and start.get(W + "val", "").isdigit():
+                    fmt, text, _ = levels[ilvl]
+                    levels[ilvl] = (fmt, text, int(start.get(W + "val")))
+            for ilvl, level in levels.items():
+                self.levels[(num.get(W + "numId", ""), ilvl)] = level
+
+    def label(self, paragraph: ET.Element) -> str | None:
+        ppr = paragraph.find(W + "pPr")
+        num_pr = ppr.find(W + "numPr") if ppr is not None else None
+        if num_pr is None:
+            return None
+        num_id_el, ilvl_el = num_pr.find(W + "numId"), num_pr.find(W + "ilvl")
+        num_id = num_id_el.get(W + "val", "") if num_id_el is not None else ""
+        ilvl = ilvl_el.get(W + "val", "0") if ilvl_el is not None else "0"
+        level = self.levels.get((num_id, ilvl))
+        if level is None or num_id == "0":
+            return None
+        fmt, text, start = level
+        key = (num_id, ilvl)
+        current = self.counters.get(key, start - 1) + 1
+        self.counters[key] = current
+        for (other_id, other_lvl) in list(self.counters):  # cấp dưới đếm lại khi cấp trên tăng
+            if other_id == num_id and other_lvl.isdigit() and ilvl.isdigit() and int(other_lvl) > int(ilvl):
+                del self.counters[(other_id, other_lvl)]
+        rendered = _format_number(current, fmt)
+        if rendered is None or "%" not in text:
+            return None
+        return re.sub(r"%\d", rendered, text)
+
+
 def _load_rels(rels_xml: bytes) -> dict[str, str]:
     if not rels_xml:
         return {}
@@ -104,15 +200,31 @@ def _load_rels(rels_xml: bytes) -> dict[str, str]:
     return out
 
 
+_NO_FILL = {"", "auto", "FFFFFF", "ffffff", "none"}
+
+
 def _run_marked(run: ET.Element) -> bool:
+    """Dấu cô dùng để chỉ đáp án: tô nền (highlight), tô nền kiểu shading, hoặc gạch chân."""
     rpr = run.find(W + "rPr")
     if rpr is None:
         return False
     hl = rpr.find(W + "highlight")
     if hl is not None and hl.get(W + "val") != "none":
         return True
+    shd = rpr.find(W + "shd")
+    if shd is not None and shd.get(W + "fill", "") not in _NO_FILL and shd.get(W + "val") != "clear" or (
+        shd is not None and shd.get(W + "val") == "clear" and shd.get(W + "fill", "") not in _NO_FILL
+    ):
+        return True
     u = rpr.find(W + "u")
     return u is not None and u.get(W + "val") != "none"
+
+
+def _run_color(run: ET.Element) -> str:
+    rpr = run.find(W + "rPr")
+    color = rpr.find(W + "color") if rpr is not None else None
+    value = color.get(W + "val", "") if color is not None else ""
+    return "" if value in ("auto", "000000") else value.upper()
 
 
 def _object_block(obj: ET.Element, ctx: _Context) -> Block:
@@ -137,11 +249,12 @@ def _walk(parent: ET.Element, cells: list[_Cell], ctx: _Context) -> None:
         tag = el.tag
         if tag == W + "r":
             marked = _run_marked(el)
+            color = _run_color(el)
             for child in el:
                 ctag = child.tag
                 if ctag == W + "t":
                     for ch in child.text or "":
-                        cells.append(_Cell(ch, marked))
+                        cells.append(_Cell(ch, marked, color=color))
                 elif ctag == W + "tab":
                     cells.append(_Cell("\t", False))
                 elif ctag in (W + "br", W + "cr"):
@@ -213,14 +326,32 @@ def _labelled_segments(text: str, expected: str, labels: str, closer: str):
 
 
 def _section_kind(title: str) -> QuestionKind:
-    low = title.lower()
-    if "đúng sai" in low or "đúng/sai" in low or "đúng - sai" in low:
-        return "true_false"
-    if "trả lời ngắn" in low:
-        return "short_answer"
-    if "nhiều phương án" in low or "trắc nghiệm" in low:
-        return "multiple_choice"
-    return "unknown"
+    return section_kind(title)  # type: ignore[return-value]
+
+
+def _short_answer_suggestion(cells: list[_Cell], start: int) -> tuple[str | None, str | None, str]:
+    """Đáp số gợi ý cho câu trả lời ngắn từ dòng "Đáp án: ...". Trả (giá trị, mã cờ, lời nhắn).
+
+    Chỉ đề xuất khi chắc chắn là một số, vì bộ chấm so khớp số: "9." hay "1,6m" mà để nguyên thì học sinh
+    ghi đúng "9", "1,6" vẫn bị 0 điểm. Đáp số là công thức thì dùng LaTeX nếu nó là một số, nếu không để cô nhập.
+    """
+    parts: list[str] = []
+    has_formula = False
+    for cell in cells[start:]:
+        if cell.block is not None and cell.block.kind == "formula":
+            has_formula = True
+            latex = cell.block.latex.replace("{,}", ",").replace("{.}", ".")
+            # Ký hiệu độ trong MathType: 109^{0}, 30^{\circ} -> 109°, để được cắt như một đơn vị.
+            latex = re.sub(r"\^\{?\s*(?:\\circ|0|o)\s*\}?", "°", latex)
+            parts.append(re.sub(r"[\s{}]", "", latex) if latex else "\x00")
+        elif cell.block is not None:
+            parts.append("\x00")
+        else:
+            parts.append(cell.ch)
+    raw = "".join(parts)
+    if "\x00" in raw or (has_formula and not raw.strip().rstrip(".;,:").strip()):
+        return None, "answer_is_formula", "Đáp số nằm trong công thức không đọc được thành số; cô nhập tay."
+    return short_answer_value(raw)
 
 
 class _Builder:
@@ -230,6 +361,10 @@ class _Builder:
         self.q: Question | None = None
         self.mode = "stem"
         self.tables_skipped = 0
+        # Màu chữ của nhãn từng phương án theo câu (id câu -> {nhãn: màu}), để nhận "một phương án khác màu".
+        self.option_colors: dict[int, dict[str, str]] = {}
+        # Bảng/dòng đáp án trắc nghiệm theo phần (id phần -> {số câu: phương án}).
+        self.key_tables: dict[int, dict[int, str]] = {}
 
     # ----- cấu trúc -----
     def _implicit_section(self) -> Section:
@@ -250,8 +385,25 @@ class _Builder:
         self.doc.sections.append(self.section)
         self.q = None
 
+    def start_exam(self) -> None:
+        """Tiêu đề "ĐỀ n": câu sau đó thuộc đề mới, không nối vào phần cuối của đề trước."""
+        self.finish_question()
+        self.section = None
+        self.q = None
+
     def start_question(self, number: int, stem: list[Block]) -> None:
         self.finish_question()
+        section = self.section
+        if section is not None and section.questions and number == 1 and section.questions[-1].number > 1:
+            # Số câu quay về 1 mà không có tiêu đề phần: đây là phần (hoặc đề) mới thiếu tiêu đề. Nếu cứ nối vào
+            # phần cũ, cả loạt câu sẽ mang sai loại (ví dụ trắc nghiệm bị coi là trả lời ngắn và mất phương án).
+            self.section = Section(title="(không có tiêu đề phần)")
+            self.section.add_flag(
+                "section_inferred",
+                "Số câu bắt đầu lại từ 1 mà không có tiêu đề phần; đã tách thành phần mới, loại câu suy ra từ nội dung. "
+                "Cô kiểm lại ranh giới phần.",
+            )
+            self.doc.sections.append(self.section)
         section = self._implicit_section()
         self.q = Question(number=number, kind=section.kind, stem=stem)
         section.questions.append(self.q)
@@ -268,6 +420,8 @@ class _Builder:
             q.options[label] = _blocks(cells, content_start, end)
             if _is_marked(cells, start, end):
                 q.marked.append(label)
+            label_color = next((c.color for c in cells[start:content_start] if not c.ch.isspace()), "")
+            self.option_colors.setdefault(id(q), {})[label] = label_color
         if q.kind == "unknown":
             q.kind = kind
         self.mode = "stem"
@@ -275,6 +429,13 @@ class _Builder:
     def _try_labelled(self, q: Question, text: str, cells: list[_Cell]) -> bool:
         """Nhận dòng phương án A–D hoặc ý a)–d) của câu hiện tại. True nếu đã xử lý dòng."""
         if q.kind == "short_answer":
+            # Câu nằm trong phần trả lời ngắn nhưng có dòng phương án đầy đủ: tin nội dung hơn tiêu đề, báo cô kiểm.
+            segments = None if q.options or self.mode == "solution" else _labelled_segments(text, "A", OPTION_LABELS, r"[.)]")
+            if segments and len(segments) >= 2:
+                q.kind = "multiple_choice"
+                q.add_flag("kind_overridden", "Câu thuộc phần trả lời ngắn nhưng có phương án A–D; đã đọc như trắc nghiệm.")
+                self.add_options(segments, cells, "multiple_choice")
+                return True
             return False
         if q.kind == "multiple_choice":
             families = [(OPTION_LABELS, r"[.)]", "multiple_choice")]
@@ -308,6 +469,10 @@ class _Builder:
             self.start_section(stripped)
             return
 
+        if RE_EXAM_HEADING.match(stripped) and len(stripped) < 120:
+            self.start_exam()
+            return
+
         m = RE_QUESTION.match(text)
         if m:
             self.start_question(int(m.group(1)), _blocks(cells, m.end()))
@@ -324,15 +489,30 @@ class _Builder:
             self._add_solution(rest)
             return
 
+        if self.mode == "solution" and q.kind in ("true_false", "unknown"):
+            verdict = tf_verdict(text)
+            if verdict:
+                q.solution_statements[verdict[0]] = verdict[1]
+                self._add_solution(text)
+                return
+
+        if self.section is not None and (pairs := answer_key_pairs(text)) and not RE_QUESTION.match(text):
+            self.key_tables.setdefault(id(self.section), {}).update(pairs)
+            return
+
         # Dòng phương án luôn thuộc câu hiện tại, kể cả khi đang trong khối Lời giải
         if self._try_labelled(q, text, cells):
             return
 
         short = RE_SHORT_ANSWER.match(text)
-        if short:
+        if short and q.kind in ("short_answer", "unknown"):
             if q.kind == "unknown":
                 q.kind = "short_answer"
-            q.answer = Answer("suggested", short.group(1).strip(), ["text"], "")
+            value, flag, message = _short_answer_suggestion(cells, short.start(1))
+            if value is not None:
+                q.answer = Answer("suggested", value, ["text"], message)
+            if flag:
+                q.add_flag(flag, message, "info" if flag == "answer_unit_removed" else "error")
             return
 
         if self.mode == "solution":
@@ -354,6 +534,52 @@ class _Builder:
             if q.solution_choice and q.solution_choice != chosen.group(1):
                 q.add_flag("solution_choice_twice", "Lời giải ghi hai đáp án khác nhau.")
             q.solution_choice = chosen.group(1)
+
+    def handle_table(self, table: ET.Element) -> None:
+        """Bảng trong đề: thường là đáp án (đúng/sai từng ý, hoặc bảng đáp án trắc nghiệm). Không phải thì báo cờ."""
+        rows = [
+            [" ".join("".join(t.text or "" for t in tc.iter(W + "t")).split()) for tc in tr.iter(W + "tc")]
+            for tr in table.iter(W + "tr")
+        ]
+        if self._table_true_false(rows) or self._table_answer_key(rows):
+            return
+        self.note_table()
+
+    def _table_true_false(self, rows: list[list[str]]) -> bool:
+        q = self.q
+        if q is None or q.kind not in ("true_false", "unknown"):
+            return False
+        found: dict[str, bool] = {}
+        for cells in rows:  # dạng "a) Sai" | "b) Đúng" hoặc "a) S" | lời giải
+            for cell in cells:
+                verdict = tf_verdict(cell)
+                if verdict:
+                    found[verdict[0]] = verdict[1]
+        for header, values in zip(rows, rows[1:]):  # dạng hàng "a b c d" rồi hàng "Đ S S Đ"
+            labels = [h.strip(" )").lower() for h in header]
+            if labels and all(len(l) == 1 and l in "abcd" for l in labels) and len(values) == len(labels):
+                if all(v.strip().lower() in ("đ", "s", "đúng", "sai") for v in values):
+                    found.update({l: verdict_value(v) for l, v in zip(labels, values)})
+        if not found:
+            return False
+        q.solution_statements.update(found)
+        return True
+
+    def _table_answer_key(self, rows: list[list[str]]) -> bool:
+        if self.section is None:
+            return False
+        pairs: dict[int, str] = {}
+        for header, values in zip(rows, rows[1:]):  # hàng số câu rồi hàng phương án
+            numbers = [h for h in header if h.isdigit()]
+            letters = [v for v in values if v.strip().upper() in ("A", "B", "C", "D")]
+            if len(numbers) >= 3 and len(numbers) == len(letters):
+                pairs.update({int(n): v.strip().upper() for n, v in zip(numbers, letters)})
+        for cells in rows:
+            pairs.update(answer_key_pairs(" ".join(cells)))
+        if len(pairs) < 3:
+            return False
+        self.key_tables.setdefault(id(self.section), {}).update(pairs)
+        return True
 
     def note_table(self) -> None:
         self.tables_skipped += 1
@@ -398,8 +624,22 @@ class _Builder:
         else:
             q.add_flag("kind_unknown", "Không xác định được loại câu.")
 
+    def _color_outlier(self, q: Question) -> str | None:
+        """Phương án duy nhất có màu nhãn khác hẳn các phương án còn lại (các phương án kia cùng một màu)."""
+        colors = self.option_colors.get(id(q), {})
+        if len(colors) < 4:
+            return None
+        counts: dict[str, int] = {}
+        for color in colors.values():
+            counts[color] = counts.get(color, 0) + 1
+        odd = [label for label, color in colors.items() if counts[color] == 1]
+        return odd[0] if len(odd) == 1 and len(counts) == 2 else None
+
     def _decide_answer(self, q: Question) -> None:
         if q.kind == "multiple_choice":
+            if not q.marked and (outlier := self._color_outlier(q)):
+                q.marked.append(outlier)
+                q.add_flag("answer_by_color", f"Phương án {outlier} có màu chữ khác các phương án còn lại; coi là đáp án.", "info")
             marked = [m for m in q.marked if m in q.options]
             if len(marked) > 1:
                 q.answer = Answer("conflict", None, ["highlight"], f"Nhiều phương án được đánh dấu: {', '.join(marked)}.")
@@ -421,16 +661,49 @@ class _Builder:
             else:
                 q.answer = Answer("missing", None, [], "Không thấy dấu đánh dấu hay lời giải.")
         elif q.kind == "true_false":
+            from_solution = q.solution_statements
+            solution_complete = bool(q.options) and set(from_solution) == set(q.options)
             if q.marked:
                 values = {label: label in q.marked for label in q.options}
-                q.answer = Answer("suggested", values, ["highlight"], "Quy ước: ý được đánh dấu là đúng, ý không đánh dấu là sai (chưa xác nhận với cô).")
-                q.add_flag("convention_assumed", "Chưa xác nhận quy ước đánh dấu = đúng.", "info")
+                if solution_complete and values != from_solution:
+                    q.answer = Answer("conflict", values, ["highlight", "solution"],
+                                      "Ý được đánh dấu khác với kết luận trong lời giải.")
+                    q.add_flag("answer_sources_disagree", q.answer.note)
+                else:
+                    sources = ["highlight", "solution"] if solution_complete else ["highlight"]
+                    q.answer = Answer("suggested", values, sources, "Quy ước: ý được đánh dấu là đúng, ý không đánh dấu là sai (chưa xác nhận với cô).")
+                    if not solution_complete:
+                        q.add_flag("convention_assumed", "Chưa xác nhận quy ước đánh dấu = đúng.", "info")
+            elif solution_complete:
+                q.answer = Answer("suggested", {label: from_solution[label] for label in q.options}, ["solution"],
+                                  "Một nguồn (kết luận từng ý trong lời giải).")
             else:
                 q.answer = Answer("missing", None, [], "Không có ý nào được đánh dấu.")
         elif q.kind == "short_answer":
             if q.answer.status != "suggested":
                 q.answer = Answer("missing", None, [], "Không có đáp số trong tệp.")
         # loại chưa rõ: giữ "missing" mặc định
+
+
+def _apply_key_tables(doc: ParsedDocument, key_tables: dict[int, dict[int, str]]) -> None:
+    """Đối chiếu bảng đáp án trắc nghiệm của từng phần với đáp án đã đọc từ dấu tô và lời giải."""
+    for section in doc.sections:
+        table = key_tables.get(id(section))
+        if not table:
+            continue
+        for q in section.questions:
+            letter = table.get(q.number)
+            if q.kind != "multiple_choice" or letter is None or letter not in q.options:
+                continue
+            current = q.answer
+            if current.status == "missing":
+                q.answer = Answer("suggested", letter, ["table"], "Một nguồn (bảng đáp án).")
+            elif current.status == "suggested" and current.value != letter:
+                q.answer = Answer("conflict", current.value, [*current.sources, "table"],
+                                  f"Đáp án đã đọc là {current.value} nhưng bảng đáp án ghi {letter}.")
+                q.add_flag("answer_sources_disagree", q.answer.note)
+            elif current.status == "suggested":
+                q.answer = Answer("suggested", letter, [*current.sources, "table"], "Các nguồn khớp nhau.")
 
 
 def read_docx(data: bytes, source_name: str = "") -> ParsedDocument:
@@ -443,18 +716,31 @@ def read_docx(data: bytes, source_name: str = "") -> ParsedDocument:
         return doc
 
     ctx = _Context(_load_rels(rels_xml), zf)
+    numbering = _Numbering(read_docx_part(zf, "word/numbering.xml"))
     builder = _Builder(doc)
+    auto_numbered = 0
     for el in body:
         if el.tag == W + "p":
             cells: list[_Cell] = []
+            label = numbering.label(el)
+            if label:
+                auto_numbered += 1
+                cells.extend(_Cell(ch) for ch in label + " ")
             _walk(el, cells, ctx)
             builder.handle_paragraph(cells)
         elif el.tag == W + "tbl":
-            builder.note_table()
+            builder.handle_table(el)
     builder.finish_question()
+    _apply_key_tables(doc, builder.key_tables)
 
     if not doc.questions:
         doc.add_flag("no_questions", "Không tìm thấy câu hỏi nào có dạng \"Câu n.\".")
+    if auto_numbered:
+        doc.add_flag(
+            "auto_numbering_used",
+            f"Có {auto_numbered} đoạn dùng đánh số tự động của Word; đã dựng lại nhãn (Câu n, A., ...) để đọc.",
+            "info",
+        )
     if builder.tables_skipped:
         doc.add_flag("tables_skipped", f"Có {builder.tables_skipped} bảng chưa được đọc (thường là tiêu đề hoặc bảng đáp án).", "info")
     if any(b.needs_conversion for q in doc.questions for blocks in [q.stem, *q.options.values()] for b in blocks):

@@ -57,23 +57,25 @@ def open_docx_parts(data: bytes) -> tuple[bytes, bytes, list[str], "zipfile.ZipF
     if sum(i.file_size for i in infos) > MAX_TOTAL_UNCOMPRESSED:
         raise UnsafeFileError("Tệp giải nén quá lớn.")
 
-    def read_part(name: str, required: bool) -> bytes:
-        try:
-            info = zf.getinfo(name)
-        except KeyError:
-            if required:
-                raise UnsafeFileError("Tệp Word thiếu nội dung chính.") from None
-            return b""
-        if info.file_size > MAX_XML_BYTES:
-            raise UnsafeFileError("Nội dung Word quá lớn.")
-        if info.compress_size and info.file_size / info.compress_size > MAX_COMPRESSION_RATIO:
-            raise UnsafeFileError("Tệp có tỷ lệ nén bất thường.")
-        content = zf.read(name)
-        head = content[:4096].upper()
-        if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
-            raise UnsafeFileError("Tệp chứa khai báo XML không được phép.")
-        return content
-
-    document = read_part("word/document.xml", required=True)
-    rels = read_part("word/_rels/document.xml.rels", required=False)
+    document = read_docx_part(zf, "word/document.xml", required=True)
+    rels = read_docx_part(zf, "word/_rels/document.xml.rels", required=False)
     return document, rels, zf.namelist(), zf
+
+
+def read_docx_part(zf: "zipfile.ZipFile", name: str, required: bool = False) -> bytes:
+    """Đọc một phần XML của tệp Word với cùng giới hạn an toàn (kích thước, tỷ lệ nén, DOCTYPE/ENTITY)."""
+    try:
+        info = zf.getinfo(name)
+    except KeyError:
+        if required:
+            raise UnsafeFileError("Tệp Word thiếu nội dung chính.") from None
+        return b""
+    if info.file_size > MAX_XML_BYTES:
+        raise UnsafeFileError("Nội dung Word quá lớn.")
+    if info.compress_size and info.file_size / info.compress_size > MAX_COMPRESSION_RATIO:
+        raise UnsafeFileError("Tệp có tỷ lệ nén bất thường.")
+    content = zf.read(name)
+    head = content[:4096].upper()
+    if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
+        raise UnsafeFileError("Tệp chứa khai báo XML không được phép.")
+    return content

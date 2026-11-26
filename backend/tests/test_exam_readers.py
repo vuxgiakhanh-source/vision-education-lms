@@ -328,10 +328,17 @@ def test_extra_questions_beyond_declared_are_reported():
     assert "Ngoài khoảng" in flag.message
 
 
-def test_duplicate_question_number_is_flagged():
+def test_numbering_restart_without_heading_starts_a_new_flagged_section():
+    """Số câu quay về 1 mà không có tiêu đề phần: tách phần mới và bắt cô kiểm (ca thật: Đề 2 tệp ĐỀ 1-2 thiếu PHẦN I)."""
     doc = read(p(run("Câu 1. a")), p(run("Câu 2. b")), p(run("Câu 1. c")))
+    assert [[q.number for q in s.questions] for s in doc.sections] == [[1, 2], [1]]
+    assert any(f.code == "section_inferred" and f.severity == "error" for f in doc.sections[1].flags)
+
+
+def test_duplicate_question_number_is_flagged():
+    doc = read(p(run("Câu 1. a")), p(run("Câu 2. b")), p(run("Câu 2. c")))
     flagged = [q.number for q in doc.questions if any(f.code == "duplicate_number" for f in q.flags)]
-    assert flagged == [1]
+    assert flagged == [2]
 
 
 def test_numbering_gap_is_info():
@@ -519,3 +526,246 @@ def test_render_page_returns_png():
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     with pytest.raises(IndexError):
         render_page(make_pdf([["Cau 1. Mot"]]), 5)
+
+
+# ----- ca hồi quy từ đề thật của cô (26/11/2026), dựng lại bằng tệp tổng hợp -----
+NUMBERING = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    '<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>'
+    '<w:lvlText w:val="Câu %1:"/></w:lvl></w:abstractNum>'
+    '<w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperLetter"/>'
+    '<w:lvlText w:val="%1."/></w:lvl></w:abstractNum>'
+    '<w:num w:numId="7"><w:abstractNumId w:val="1"/></w:num>'
+    '<w:num w:numId="8"><w:abstractNumId w:val="2"/></w:num>'
+    "</w:numbering>"
+)
+
+
+def numbered(num_id: int, *runs: str) -> str:
+    return f'<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{num_id}"/></w:numPr></w:pPr>{"".join(runs)}</w:p>'
+
+
+def test_word_auto_numbered_questions_and_options_are_read():
+    """R1 (Đề 3 tệp ĐỀ 3-4-5): "Câu %1:" do Word tự đánh số, không có trong văn bản; trước đây mất cả 21 câu."""
+    data = make_docx(
+        p(run("PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn.")),
+        numbered(7, run("Cho hàm số y = x. Điểm cực tiểu là")),
+        numbered(8, run("1")), numbered(8, run("2", "HU")), numbered(8, run("3")), numbered(8, run("4")),
+        numbered(7, run("Tiệm cận ngang của đồ thị là")),
+        p(run("A. 1"), tab(), run("B. 2"), tab(), run("C. 3"), tab(), run("D. 4")),
+        extra_files={"word/numbering.xml": NUMBERING.encode("utf-8")},
+    )
+    doc = read_docx(data)
+    assert [q.number for q in doc.questions] == [1, 2]
+    first = doc.questions[0]
+    assert list(first.options) == ["A", "B", "C", "D"] and first.answer.value == "B"
+    assert any(f.code == "auto_numbering_used" for f in doc.flags)
+
+
+@pytest.mark.parametrize(
+    "title, kind",
+    [
+        ("Phần III. Câu hỏi trắc nghiệm điền đáp án. Thí sinh làm từ câu 1 đến câu 6.", "short_answer"),
+        ("PHẦN II. Thí sinh trả lời từ câu 1 đến câu 4. Trong mỗi ý (a), (b), (c), (d) ở mỗi câu, chọn đúng hoặc sai.", "true_false"),
+        ("PHẦN III. (3,0 điểm) Trắc nghiệm lựa chọn câu trả lời ngắn.", "short_answer"),
+        ("PHẦN II. Câu trắc nghiệm đúng sai.", "true_false"),
+        ("PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn.", "multiple_choice"),
+        ("PHẦN II-TỰ LUẬN", "unknown"),
+    ],
+)
+def test_section_kind_from_real_headings(title, kind):
+    """R3, R6: tiêu đề có chữ "trắc nghiệm" ở cả ba loại phần; trước đây "điền đáp án" bị xếp trắc nghiệm."""
+    from app.modules.exams.imports.readers.headings import section_kind
+
+    assert section_kind(title) == kind
+
+
+def test_missing_part_heading_after_short_answers_keeps_options():
+    """R2 (Đề 2 tệp ĐỀ 1-2): sau Phần III của đề 1, đề 2 vào thẳng "Câu 1" trắc nghiệm không có tiêu đề phần.
+    Trước đây 15 câu bị gộp vào phần trả lời ngắn và mất cả phương án."""
+    doc = read_docx(make_docx(
+        p(run("PHẦN III. Câu trắc nghiệm trả lời ngắn.")),
+        p(run("Câu 1. Tính a.")), p(run("Câu 2. Tính b.")),
+        p(run("Câu 1: Cho hàm số. Khẳng định nào đúng?")),
+        p(run("A. x"), tab(), run("B. y")), p(run("C. z"), tab(), run("D", "HU"), run(". w", "H")),
+    ))
+    second = doc.sections[1].questions[0]
+    assert (second.kind, list(second.options), second.answer.value) == ("multiple_choice", ["A", "B", "C", "D"], "D")
+
+
+def test_exam_heading_starts_a_new_exam():
+    doc = read_docx(make_docx(
+        p(run("PHẦN III. Câu trắc nghiệm trả lời ngắn.")), p(run("Câu 1. a")), p(run("Câu 2. b")),
+        p(run("ĐỀ 8-ÔN THI GIỮA KÌ I")), p(run("Câu 1. c")), p(run("A. 1"), tab(), run("B. 2")),
+    ))
+    assert len(doc.sections) == 2 and doc.sections[1].questions[0].kind == "multiple_choice"
+
+
+@pytest.mark.parametrize(
+    "line, value, flag",
+    [
+        ("Đáp số: 9.", "9", None),                 # R4: trước đây gợi ý "9." mà bộ chấm coi khác "9"
+        ("Đáp án: 1,6m", "1,6", "answer_unit_removed"),
+        ("Đáp án: 11,6", "11,6", None),
+        ("Đáp án: hai mươi", None, "answer_not_numeric"),
+        ("Đáp án: -0,25 ;", "-0,25", None),
+    ],
+)
+def test_short_answer_suggestions_are_numbers_the_grader_accepts(line, value, flag):
+    doc = read_docx(make_docx(p(run("PHẦN III. Câu trắc nghiệm trả lời ngắn.")), p(run("Câu 1. Tính.")), p(run(line))))
+    q = doc.questions[0]
+    assert q.answer.value == value
+    assert (flag in {f.code for f in q.flags}) if flag else not any(f.code.startswith("answer_") for f in q.flags)
+    if value is not None:
+        from app.modules.exams.domain.grading import normalize_short
+
+        assert normalize_short(value) == normalize_short(value.replace(",", "."))
+
+
+def test_short_answer_in_an_unreadable_formula_is_left_for_the_teacher():
+    """R4 (Câu 2 phần III tệp DA ĐỀ 1-2): "Đáp án: [công thức] ." trước đây gợi ý "."."""
+    doc = read_docx(make_docx(p(run("PHẦN III. Câu trắc nghiệm trả lời ngắn.")), p(run("Câu 1. Tính.")), p(run("Đáp án: "), eq(), run(" ."))))
+    q = doc.questions[0]
+    assert q.answer.status == "missing" and any(f.code == "answer_is_formula" for f in q.flags)
+
+
+def test_true_false_verdicts_written_in_the_solution_are_suggested():
+    """R5 (tệp DA ĐỀ 1-2): đáp án đúng/sai ghi bằng chữ trong Lời giải, không tô màu."""
+    doc = read_docx(make_docx(
+        p(run("PHẦN II. Câu trắc nghiệm đúng sai.")), p(run("Câu 1. Cho hàm số.")),
+        p(run("a) x")), p(run("b) y")), p(run("c) z")), p(run("d) w")),
+        p(run("Lời giải")), p(run("a) Sai :")), p(run("b) Đúng")), p(run("c) Sai")), p(run("d) Đúng.")),
+    ))
+    q = doc.questions[0]
+    assert q.answer.status == "suggested" and q.answer.value == {"a": False, "b": True, "c": False, "d": True}
+    assert not any(f.code == "options_restart" for f in q.flags)
+
+
+def test_true_false_highlight_that_contradicts_the_solution_is_a_conflict():
+    doc = read_docx(make_docx(
+        p(run("PHẦN II. Câu trắc nghiệm đúng sai.")), p(run("Câu 1. Cho hàm số.")),
+        p(run("a) x", "H")), p(run("b) y")), p(run("c) z")), p(run("d) w")),
+        p(run("Lời giải")), p(run("a) Sai")), p(run("b) Sai")), p(run("c) Sai")), p(run("d) Sai")),
+    ))
+    assert doc.questions[0].answer.status == "conflict"
+
+
+@pytest.mark.parametrize(
+    "raw, value, flag",
+    [
+        ("8, 64 .", "8,64", None),   # PDF Lê Thánh Tông: pdfminer tách "8,64" thành "8, 64"; trước đây ra 8
+        ("0, 6 .", "0,6", None),
+        ("3 ,5", "3,5", None),
+        ("12 cm", "12", "answer_unit_removed"),
+        ("50%", "50", "answer_unit_removed"),
+        ("25000000 .", "25000000", None),
+        ("abc", None, "answer_not_numeric"),
+    ],
+)
+def test_short_answer_value_normalization(raw, value, flag):
+    from app.modules.exams.imports.readers.answer_text import short_answer_value
+
+    assert short_answer_value(raw)[:2] == (value, flag)
+
+
+def test_mid_line_short_answer_in_pdf_solution_is_found():
+    """PDF Đô Lương: "... = . Đáp số: 67." nằm cuối dòng tính toán, không ở đầu dòng."""
+    from app.modules.exams.imports.readers.answer_text import RE_SHORT_ANSWER_ANYWHERE
+
+    assert RE_SHORT_ANSWER_ANYWHERE.search("2CO giảm được lớn nhất là 42,5 tấn. Đáp số: 42,5. ").group(1).strip() == "42,5."
+
+
+# ----- PDF: nhận dấu tô màu và gạch chân của cô (hàm gán vị trí, dữ liệu tổng hợp) -----
+def _pdf_doc_with_questions(*kinds):
+    from app.modules.exams.imports.readers.model import ParsedDocument, Question, Section
+
+    doc = ParsedDocument(source_name="x.pdf", format="pdf")
+    section = Section(title="PHẦN", kind=kinds[0])
+    for i, kind in enumerate(kinds, start=1):
+        section.questions.append(Question(number=i, kind=kind, page=1, top=100.0 * i))
+    doc.sections.append(section)
+    return doc
+
+
+def _row(labels_x, top, page_height=800.0):
+    y0 = page_height - top - 20
+    return [(lab, 1, top + 8, x, x + 8, y0, y0 + 12) for lab, x in labels_x]
+
+
+def test_pdf_highlight_on_option_content_marks_that_option():
+    """Mã đề 101: cô tô phần nội dung phương án (vùng màu nằm bên phải nhãn), không tô chữ cái nhãn."""
+    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+
+    doc = _pdf_doc_with_questions("multiple_choice")
+    labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
+    y0 = labels[0][5]
+    rects = {1: [(215, y0 - 3, 245, y0 + 14)]}  # tô sau nhãn B
+    seen = _assign_marks(doc, labels, rects, {1: 600})
+    assert _decide_marked(doc, seen) == 1 and doc.questions[0].answer.value == "B"
+
+
+def test_pdf_colored_underline_below_the_label_marks_that_option():
+    """Đề 1-2: nhãn đáp án được gạch chân màu xanh (hình chữ nhật cao ~2pt ngay dưới chữ)."""
+    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+
+    doc = _pdf_doc_with_questions("multiple_choice")
+    labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
+    y0 = labels[0][5]
+    rects = {1: [(460, y0 - 2, 468, y0 - 0.5)]}
+    _decide_marked(doc, _assign_marks(doc, labels, rects, {1: 600}))
+    assert doc.questions[0].answer.value == "D"
+
+
+def test_pdf_true_false_from_highlight_requires_teacher_review():
+    """Mã đề 101 câu 2: dấu trên ảnh công thức không hiện ra trên PDF, nên "không tô" chưa chắc là Sai."""
+    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+
+    doc = _pdf_doc_with_questions("true_false")
+    labels = _row([("a", 70), ("b", 200), ("c", 330), ("d", 460)], top=110)
+    y0 = labels[0][5]
+    rects = {1: [(84, y0 - 3, 187, y0 + 14)]}
+    _decide_marked(doc, _assign_marks(doc, labels, rects, {1: 600}))
+    q = doc.questions[0]
+    assert q.answer.value == {"a": True, "b": False, "c": False, "d": False}
+    assert any(f.code == "pdf_unmarked_means_false" and f.severity == "error" for f in q.flags)
+
+
+def test_pdf_two_highlighted_options_is_a_conflict_not_a_guess():
+    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+
+    doc = _pdf_doc_with_questions("multiple_choice")
+    labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
+    y0 = labels[0][5]
+    rects = {1: [(85, y0 - 3, 150, y0 + 14), (345, y0 - 3, 400, y0 + 14)]}
+    _decide_marked(doc, _assign_marks(doc, labels, rects, {1: 600}))
+    assert doc.questions[0].answer.status == "conflict"
+
+
+def test_pdf_gray_or_black_shapes_are_not_marks():
+    from app.modules.exams.imports.readers.pdf_reader import _is_saturated
+
+    assert _is_saturated((0.0, 1.0, 0.0)) and _is_saturated((1.0, 1.0, 0.0)) and _is_saturated((0.0, 0.0, 1.0))
+    assert not _is_saturated((0.5, 0.5, 0.5)) and not _is_saturated(0.0) and not _is_saturated((1.0, 1.0, 1.0))
+
+
+def test_docx_table_verdicts_and_answer_key_lines_are_read():
+    """Bảng đúng/sai trong đề của cô: hàng "a b c d" rồi hàng "S Đ Đ S"; dòng bảng đáp án "1.B 2.C 3.A"."""
+    tf_table = (
+        "<w:tbl>"
+        + "".join("<w:tr>" + "".join(f"<w:tc>{p(run(c))}</w:tc>" for c in row) + "</w:tr>"
+                  for row in (["a", "b", "c", "d"], ["S", "Đ", "Đ", "S"]))
+        + "</w:tbl>"
+    )
+    doc = read_docx(make_docx(
+        p(run("PHẦN I. Câu trắc nghiệm nhiều phương án.")),
+        p(run("Câu 1. x")), p(run("A. 1"), tab(), run("B. 2"), tab(), run("C. 3"), tab(), run("D. 4")),
+        p(run("Câu 2. y")), p(run("A. 1"), tab(), run("B. 2"), tab(), run("C. 3"), tab(), run("D. 4")),
+        p(run("Câu 3. z")), p(run("A. 1"), tab(), run("B. 2"), tab(), run("C. 3"), tab(), run("D. 4")),
+        p(run("Đáp án: 1.B 2.C 3.A")),
+        p(run("PHẦN II. Câu trắc nghiệm đúng sai.")), p(run("Câu 1. Cho.")),
+        p(run("a) x")), p(run("b) y")), p(run("c) z")), p(run("d) w")), tf_table,
+    ))
+    mc = doc.sections[0].questions
+    assert [q.answer.value for q in mc] == ["B", "C", "A"]  # dòng phương án "A. 1 B. 2 ..." không bị đọc nhầm thành bảng
+    assert doc.sections[1].questions[0].answer.value == {"a": False, "b": True, "c": True, "d": False}

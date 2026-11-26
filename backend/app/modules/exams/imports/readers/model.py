@@ -63,6 +63,8 @@ class Question:
     marked: list[str] = field(default_factory=list)
     solution_text: str = ""
     solution_choice: str | None = None
+    # Kết luận từng ý đúng/sai đọc từ lời giải ("a) Sai", "b) Đúng"), dùng khi đề không tô đáp án.
+    solution_statements: dict[str, bool] = field(default_factory=dict)
     answer: Answer = field(default_factory=Answer)
     flags: list[Flag] = field(default_factory=list)
     # PDF: vị trí để cắt ảnh câu hỏi. DOCX: None.
