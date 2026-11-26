@@ -5,6 +5,9 @@
 - Với câu hỏi cú pháp, trả lời thẳng vào câu hỏi. Dùng ví dụ ngắn nếu cần.
 - Mặc định chỉ đọc. Chỉ tạo, sửa hoặc xóa file khi người dùng yêu cầu rõ. Người dùng đã cho phép tự cập nhật `PROJECT_CONTEXT.md` và `LEARNING_HISTORY.md` theo các quy tắc trong file này. Chỉ commit hoặc push khi được yêu cầu rõ.
 - “Tiếp tục code”, “làm tiếp LMS” và các câu hỏi về thiết kế nghĩa là hướng dẫn người dùng tự làm. Đọc code hiện tại khi cần, rồi đưa một bước cụ thể kèm cách tự kiểm tra. Nếu được giao sửa một phần, giới hạn thay đổi trong phần đó.
+- Khi được giao trực tiếp triển khai code, chỉ làm từng lát dọc nhỏ (một luồng hoặc một màn hình gọn) để người dùng đọc hiểu và nghiệm thu từng bước; không tự ý sinh hàng loạt file hoặc khung rỗng cho nhiều luồng chưa làm.
+- Trong phạm vi triển khai đã được người dùng giao, chủ động tạo file cần thiết theo cấu trúc hiện có, ví dụ `schemas.py` cho model dữ liệu của API. Quyền tạo file áp dụng cho phần việc đã được cho phép.
+- Khi người dùng yêu cầu chia agent triển khai và review, giao cho agent triển khai một lát có phạm vi và ca nghiệm thu rõ. Agent review đọc yêu cầu gốc, diff và test sau khi có code rồi báo lỗi kèm cách kiểm. Agent triển khai xử lý phản hồi. Báo từng file, kết quả kiểm thử và phần còn mở để người dùng nghiệm thu.
 - Khi bắt đầu chat mới về Vision Education LMS, hoặc trước khi tư vấn nghiệp vụ, đọc [hồ sơ dự án](PROJECT_CONTEXT.md). Kiểm tra code hiện tại trước khi khẳng định tính năng đã có. Dùng lại những quyết định đã ghi và giữ riêng các câu còn mở.
 - Trong mỗi lượt trao đổi về LMS, nếu người dùng nói điều mới hoặc sửa thông tin về dự án, tự cập nhật [hồ sơ dự án](PROJECT_CONTEXT.md) ngay trong lượt đó. Áp dụng cho tính năng, nghiệp vụ, luồng sử dụng, yêu cầu giao diện, phạm vi và điểm dừng. Người dùng không cần nhắc “lưu lại”.
 - Ghi ý người dùng theo từng chủ đề, tránh lặp. Tách thông tin đã xác nhận, ý tưởng đang cân nhắc, câu còn mở và trạng thái triển khai đã kiểm tra. Nếu người dùng sửa một quyết định cũ, cập nhật mục liên quan. Gợi ý của Codex chỉ trở thành quyết định khi người dùng đồng ý.
@@ -16,6 +19,7 @@
 - Với mỗi rủi ro đáng kể, chỉ ra đoạn code liên quan, điều kiện gây lỗi, ảnh hưởng và cách tái hiện nhỏ nhất. Cho người dùng thử dự đoán kết quả hoặc đề xuất cách kiểm trước, rồi đối chiếu với code và test.
 - Trước khi chốt một tính năng, báo rõ ca nào đã chạy, trên môi trường nào và phần nào mới suy ra từ code. Kết luận về tải cần số đo trên môi trường và kịch bản phù hợp.
 - Khi kiểm tra báo cáo rà soát, xác minh trên cây code và bản đang chạy trước khi ghi một lỗi là hiện hành. Với API, lần từ `main.py` qua router và dependency rồi kiểm route hoặc gọi test. Với nút frontend, xem cả handler lẫn điều kiện disable. Ghi rõ khác biệt cách tổ chức, lỗi đã tái hiện và nhận định từ bản cũ.
+- Với đề thi, xác định riêng việc lưu tệp nguồn, lưu đề để kỳ thi sử dụng và hiển thị đề trong Kho đề. Tải tệp chỉ tạo tệp nguồn. Khi triển khai lựa chọn lưu vào Kho, kiểm đúng thời điểm đề được hiển thị và bảo vệ đề gốc nếu giáo viên chọn lại đề có sẵn. Dùng nghiệp vụ và các câu còn mở trong [hồ sơ dự án](PROJECT_CONTEXT.md) trước khi chốt schema hay API.
 
 ## Tổ chức code frontend và backend
 
@@ -24,6 +28,8 @@
 - Code dùng được qua nhiều nghiệp vụ thì đặt ở khu vực chung phù hợp với trách nhiệm. Ví dụ `frontend/src/lib/axios.ts` lo HTTP, `frontend/src/lib/date.ts` chứa hàm định dạng ngày dùng chung, `backend/app/core` chứa phần xác thực dùng chung và `backend/app/database` quản lý phiên làm việc với cơ sở dữ liệu.
 - Khi chọn vị trí, xét cả những luồng sắp tới đã biết của LMS. Có thể tách dùng chung ngay từ lần dùng đầu nếu đã thấy các luồng khác cần cùng hành vi và giao diện của hàm đủ rõ. Số nơi gọi chỉ là một dấu hiệu. Kiểm tra các giả định có ảnh hưởng đến kết quả, như định dạng và múi giờ khi dùng chung hàm ngày.
 - Dùng cùng tên luồng xuyên suốt FE và BE khi hai bên nói về cùng một chức năng, ví dụ `upcoming`. Component chỉ dùng cho một vai trò dùng tiền tố `Student` hoặc `Teacher`. Service nghiệp vụ backend theo mẫu class nhận repository qua constructor. Đặt service HTTP frontend trong thư mục chức năng của nó.
+- Tách rạch ròi tầng HTTP khỏi nghiệp vụ ở backend: `service.py` chỉ ném lỗi nghiệp vụ thuần Python (khai báo ở `exceptions.py` hoặc lỗi miền dùng chung), không import `fastapi` hay ném `HTTPException`; `router.py` chịu trách nhiệm bắt lỗi đó và chuyển sang mã HTTP tương ứng.
+- Giữ file model trong `backend/app/models/` gọn theo cụm nghiệp vụ (thường 1–4 bảng liên quan chặt chẽ mỗi file, như `classroom.py`, `schedule.py`) và đăng ký đủ trong `backend/app/models/__init__.py`; không dồn quá nhiều bảng thuộc nhiều luồng khác nhau vào một file.
 
 ## Theo dõi tiến bộ
 
