@@ -139,6 +139,7 @@ class StudentRoomService:
             answers=view.answers, answers_version=view.answers_version, write_epoch=view.write_epoch,
             takeover_required=view.takeover_required, receipt_code=view.receipt_code,
             attempt_token=issue_attempt_token(attempt_id=view.id, student_id=student_id, deadline_at=view.deadline_at),
+            integrity=view.integrity,
         )
 
     def _receipt(self, result: SubmitResult) -> Receipt:

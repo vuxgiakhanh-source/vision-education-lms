@@ -65,7 +65,7 @@ class ExamDraftService:
 
     def get_audience_options(self) -> ExamAudienceOptions:
         return ExamAudienceOptions(
-            classes=[ExamAudienceClass.model_validate(row._mapping) for row in self.repository.audience_classes()],
+            classes=[ExamAudienceClass.model_validate(row._mapping) for row in self.repository.audience_classes(clock.center_local_now())],
             students=[ExamAudienceStudent.model_validate(row._mapping) for row in self.repository.audience_students()],
         )
 
@@ -189,7 +189,7 @@ class ExamDraftService:
     def _validate_audience(self, audience: ExamDraftAudience | None) -> None:
         if audience is None:
             return
-        if audience.class_ids and len(self.repository.audience_classes(audience.class_ids)) != len(audience.class_ids):
+        if audience.class_ids and len(self.repository.audience_classes(clock.center_local_now(), audience.class_ids)) != len(audience.class_ids):
             raise InvalidDraftAudienceError("Có lớp học không còn hợp lệ. Hãy kiểm tra lại danh sách lớp.")
         if audience.student_ids and len(self.repository.audience_students(audience.student_ids)) != len(audience.student_ids):
             raise InvalidDraftAudienceError("Có học sinh không còn hợp lệ. Hãy kiểm tra lại danh sách học sinh.")

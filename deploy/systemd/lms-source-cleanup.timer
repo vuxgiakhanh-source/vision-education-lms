@@ -1,0 +1,10 @@
+# MẪU, CHƯA CHẠY THỬ. Bật: systemctl enable --now lms-source-cleanup.timer
+[Unit]
+Description=Chay lms-source-cleanup moi dem
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -161,7 +161,8 @@ class MonitorRepository:
                 ExamAttempt.grant_reason,
                 ExamAttempt.receipt_code,
                 ExamAttempt.content_digest,
-                func.json_length(ExamAttempt.answers).label("answered"),
+                # Lấy nguyên đáp án (khoảng 1 KB mỗi em) để đếm bằng answered_count: JSON_LENGTH đếm cả ô đã xóa trắng.
+                ExamAttempt.answers,
             )
             .select_from(ExamParticipant)
             .join(User, User.id == ExamParticipant.student_id)

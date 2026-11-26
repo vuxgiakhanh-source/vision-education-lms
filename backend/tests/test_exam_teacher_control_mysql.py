@@ -67,7 +67,8 @@ def test_overview_classifies_every_participant(engine, world):
     with Session(engine) as db:
         service_for(db, now).sync(v[1].id, sids[1], epoch=1, base_version=0, answers={"q1": "A", "q2": {"a": True}, "q3": ""},
                                   progress=Progress(current_item="q2", away_count=2, away_ms=7000, fullscreen_exit_count=1, offline_count=3))
-        service_for(db, early).sync(v[2].id, sids[2], epoch=1, base_version=0, answers={"q1": "B"})
+        service_for(db, early).sync(v[2].id, sids[2], epoch=1, base_version=0, answers={"q1": "B"},
+                                    progress=Progress(fullscreen_exit_count=3))
         service_for(db, now).submit(v[3].id, sids[3], epoch=1, answers=FULL_MARKS, request_id="r3")
         teacher_service(db, now).force_submit(v[4].id, teacher_id=world["teacher"], reason="Kết thúc sớm")
 
@@ -83,7 +84,12 @@ def test_overview_classifies_every_participant(engine, world):
     assert overview.totals["not_started"] == 36
     one = by_id[sids[1]]
     assert (one.current_item, one.away_count, one.away_ms, one.fullscreen_exit_count, one.offline_count) == ("q2", 2, 7000, 1, 3)
-    assert one.answered == 3  # JSON_LENGTH đếm số khóa đã lưu
+    assert one.answered == 2  # ô "q3" xóa trắng không tính là đã làm
+    # Dưới ngưỡng đỏ: chỉ nhắc cô để ý, không đánh dấu và không ảnh hưởng điểm.
+    assert one.integrity == "warning" and one.integrity_reasons
+    assert by_id[sids[0]].integrity == "ok" and by_id[sids[0]].integrity_reasons == []
+    assert by_id[sids[2]].integrity == "flagged"  # chạm ngưỡng thoát toàn màn hình
+    assert overview.totals["flagged"] == 1
     assert by_id[sids[3]].score == Decimal("1.75")
 
 

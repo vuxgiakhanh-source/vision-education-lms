@@ -67,8 +67,11 @@ class ExamDraftRepository:
     def get_by_autosave_key(self, teacher_id: int, key: str) -> Exam | None:
         return self.db.scalar(select(Exam).where(Exam.created_by == teacher_id, Exam.autosave_key == key))
 
-    def audience_classes(self, ids: list[int] | None = None) -> Sequence[Row[int, str, int]]:
-        statement = select(Class.id, Class.name, Class.grade).where(Class.grade.in_((10, 11, 12)))
+    def audience_classes(self, at: datetime, ids: list[int] | None = None) -> Sequence[Row[int, str, int]]:
+        """Lớp 10-12 chưa kết thúc tại `at`. Lớp đã kết thúc không còn học sinh để giao bài."""
+        statement = select(Class.id, Class.name, Class.grade).where(
+            Class.grade.in_((10, 11, 12)), or_(Class.ends_at.is_(None), Class.ends_at > at)
+        )
         if ids is not None:
             statement = statement.where(Class.id.in_(ids))
         return self.db.execute(statement.order_by(Class.grade.desc(), Class.name, Class.id)).all()

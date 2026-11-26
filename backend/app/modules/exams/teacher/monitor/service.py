@@ -14,7 +14,7 @@ from __future__ import annotations
 import secrets
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -24,7 +24,8 @@ from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
 from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
 from app.modules.exams.domain.grading import DEFAULT_SCORING, grade
-from app.modules.exams.domain.monitor import classify
+from app.modules.exams.domain.integrity import FLAGGED, OK, assess
+from app.modules.exams.domain.monitor import answered_count, classify
 from app.modules.exams.domain.receipt import content_digest
 
 from .repository import MonitorRepository
@@ -55,6 +56,9 @@ class StudentStatus:
     extra_attempt_reason: str | None
     receipt_code: str | None = None
     content_digest: str | None = None
+    # "ok" / "warning" / "flagged" kèm lý do tiếng Việt (domain/integrity.py). Chỉ để cô xem lại, không tự trừ điểm.
+    integrity: str = OK
+    integrity_reasons: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -76,20 +80,25 @@ class MonitorService:
         for row in self.repo.list_participants_with_latest_attempt(exam_id):
             state = classify(status=row.status, last_seen_at=row.last_seen_at, now=now)
             seen = int((now - row.last_seen_at).total_seconds()) if row.last_seen_at else None
+            counters = {
+                "away_count": row.away_count or 0, "away_ms": row.away_ms or 0,
+                "fullscreen_exit_count": row.fullscreen_exit_count or 0, "offline_count": row.offline_count or 0,
+            }
+            integrity = assess(**counters)
             students.append(
                 StudentStatus(
                     student_id=row.student_id, full_name=row.full_name, state=state, attempt_id=row.attempt_id,
-                    attempt_no=row.attempt_no, answered=int(row.answered or 0), current_item=row.current_item,
+                    attempt_no=row.attempt_no, answered=answered_count(row.answers), current_item=row.current_item,
                     started_at=row.started_at, deadline_at=row.deadline_at, last_seen_at=row.last_seen_at,
                     seconds_since_seen=seen, submitted_at=row.submitted_at, score=row.score, max_score=row.max_score,
-                    away_count=row.away_count or 0, away_ms=row.away_ms or 0,
-                    fullscreen_exit_count=row.fullscreen_exit_count or 0, offline_count=row.offline_count or 0,
-                    extra_attempt_reason=row.grant_reason, receipt_code=row.receipt_code,
-                    content_digest=row.content_digest,
+                    **counters, extra_attempt_reason=row.grant_reason, receipt_code=row.receipt_code,
+                    content_digest=row.content_digest, integrity=integrity.status,
+                    integrity_reasons=integrity.reasons,
                 )
             )
         totals = dict(Counter(s.state for s in students))
         totals["total"] = len(students)
+        totals["flagged"] = sum(s.integrity == FLAGGED for s in students)
         self.repo.db.rollback()
         return ExamOverview(students=students, totals=totals)
 
@@ -203,10 +212,13 @@ class TeacherControlService:
     ) -> SubmitResult:
         reason = self._need_reason(reason)
         self._require_owned_attempt(attempt_id, teacher_id, exam_id)
-        result = self.attempts.force_submit(attempt_id, reason="teacher_force")
-        self._log(attempt_id, "teacher_force_submit", teacher_id, reason, receipt=result.receipt_code)
-        self.db.commit()
-        return result
+        return self.attempts.force_submit(
+            attempt_id,
+            reason="teacher_force",
+            audit=lambda result: self._log(
+                attempt_id, "teacher_force_submit", teacher_id, reason, receipt=result.receipt_code
+            ),
+        )
 
     def reopen_attempt(
         self, attempt_id: int, *, minutes: int, teacher_id: int, reason: str, exam_id: int | None = None

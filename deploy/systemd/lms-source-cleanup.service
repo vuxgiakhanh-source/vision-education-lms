@@ -1,0 +1,14 @@
+# MẪU, CHƯA CHẠY THỬ trên VPS. Cài vào /etc/systemd/system/ cùng lms-source-cleanup.timer.
+# Dọn tệp đề gốc mồ côi (không có dòng DB, cũ hơn 24 giờ) và tệp đã tải hơn 30 ngày mà chưa đề nào dùng.
+[Unit]
+Description=Vision Education LMS - don tep de goc khong dung
+After=network.target mysql.service
+
+[Service]
+Type=oneshot
+User=lms
+Group=lms
+WorkingDirectory=/opt/lms/backend
+EnvironmentFile=/opt/lms/backend/.env
+Environment=ENVIRONMENT=production
+ExecStart=/opt/lms/.venv/bin/python -m scripts.cleanup_exam_sources --unused-days 30 --apply

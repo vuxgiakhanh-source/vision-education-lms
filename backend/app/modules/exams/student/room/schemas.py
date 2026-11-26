@@ -64,6 +64,8 @@ class AttemptState(_CenterTime):
     takeover_required: bool
     receipt_code: str | None
     attempt_token: str
+    # away_count, away_ms, fullscreen_exit_count, offline_count: bộ đếm của máy chủ để máy mới đếm tiếp.
+    integrity: dict[str, int] = {}
 
 
 class StartResponse(AttemptState):

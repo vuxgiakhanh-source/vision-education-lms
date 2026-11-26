@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -65,6 +65,8 @@ class AttemptView:
     shuffle_seed: int | None
     receipt_code: str | None
     takeover_required: bool = False
+    # Bộ đếm rời màn hình máy chủ đang giữ: máy mới hoặc tab mới đếm tiếp từ đây, không về 0.
+    integrity: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -398,11 +400,20 @@ class AttemptService:
             write_epoch=None if takeover_required else attempt.write_epoch, device_id=attempt.device_id,
             shuffle_seed=attempt.shuffle_seed, receipt_code=attempt.receipt_code,
             takeover_required=takeover_required,
+            integrity={
+                "away_count": attempt.away_count or 0, "away_ms": attempt.away_ms or 0,
+                "fullscreen_exit_count": attempt.fullscreen_exit_count or 0, "offline_count": attempt.offline_count or 0,
+            },
         )
 
     # ----- chốt theo yêu cầu của giáo viên -----
-    def force_submit(self, attempt_id: int, *, reason: str = "teacher_force") -> SubmitResult:
-        """Buộc nộp một lượt bằng bản đáp án đã đồng bộ. Dùng CÙNG hàm chốt với nộp tay và quét tự động."""
+    def force_submit(
+        self, attempt_id: int, *, reason: str = "teacher_force", audit: Callable[[SubmitResult], None] | None = None
+    ) -> SubmitResult:
+        """Buộc nộp một lượt bằng bản đáp án đã đồng bộ. Dùng CÙNG hàm chốt với nộp tay và quét tự động.
+
+        `audit` ghi nhật ký của người ra lệnh trong CÙNG transaction: có bài nộp thay thì chắc chắn có dòng nhật ký.
+        """
         now = self.now_fn()
         attempt = self.repo.lock_attempt(attempt_id)
         if attempt is None:
@@ -416,6 +427,8 @@ class AttemptService:
             result = self._grade_and_finalize(
                 attempt, dict(attempt.answers or {}), "auto_submitted", None, now, reason=reason
             )
+            if audit is not None:
+                audit(result)
             self.db.commit()
         except Exception:
             self.db.rollback()
@@ -430,8 +443,10 @@ class AttemptService:
         mỗi lô tối đa MAX_EVENTS_PER_REQUEST sự kiện và mỗi lượt tối đa MAX_EVENTS_PER_ATTEMPT để không ai nhét đầy bảng.
         """
         now = self.now_fn()
-        attempt = self.repo.get_attempt(attempt_id)
-        if attempt is None or attempt.student_id != student_id:
+        # Khóa dòng lượt thi để hai lô gửi song song (tab gửi lại khi mất mạng) không cùng đọc một client_seq cũ
+        # rồi cùng ghi trùng sự kiện. Lưu bài cũng chạm dòng này nhưng chỉ giữ khóa vài mili giây.
+        attempt = self.repo.lock_attempt(attempt_id, student_id)
+        if attempt is None:
             self.db.rollback()
             raise NotAllowedToEnter("Không tìm thấy lượt thi.")
         if not self.repo.is_student_active(student_id):

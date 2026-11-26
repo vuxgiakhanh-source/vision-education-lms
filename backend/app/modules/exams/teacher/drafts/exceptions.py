@@ -16,7 +16,11 @@ class InvalidDraftAudienceError(Exception):
 
 class PaperUnavailableError(Exception):
     """Đề đã chọn không tồn tại hoặc không thuộc giáo viên. Tách khỏi DraftNotFoundError để giao diện không hiểu
-    nhầm thành "bản nháp đã mất" (cùng mã 404 trước đây)."""
+    nhầm thành "bản nháp đã mất" (cùng mã 404 trước đây). `code` cho giao diện tô đỏ đúng ô chọn đề."""
+
+    @property
+    def detail(self) -> dict:
+        return {"message": str(self), "code": "PAPER_UNAVAILABLE", "field": "paper_id"}
 
 
 class ExamNotReadyError(Exception):

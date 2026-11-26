@@ -76,6 +76,10 @@ class Settings:
         storage_root = os.getenv("EXAM_SOURCE_STORAGE_ROOT", "").strip()
         backend_dir = Path(__file__).resolve().parents[2]
         self.exam_source_storage_root = backend_dir / (storage_root or "var/exam-sources")
+        # Đặt (vd "/protected-exams/") khi chạy sau Nginx: API chỉ kiểm quyền rồi trả X-Accel-Redirect, Nginx gửi tệp.
+        # Để trống khi phát triển: FastAPI tự gửi tệp.
+        accel = os.getenv("EXAM_FILE_ACCEL_PREFIX", "").strip()
+        self.exam_file_accel_prefix = accel.rstrip("/") + "/" if accel else ""
 
     @property
     def is_production(self) -> bool:

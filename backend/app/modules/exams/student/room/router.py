@@ -8,7 +8,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import settings
@@ -111,8 +111,12 @@ def record_events(
 def get_paper_file(
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
-) -> FileResponse:
-    # Đường đơn giản cho thi thử: FastAPI tự gửi tệp. Thi đông người thì đổi sang Nginx X-Accel-Redirect
-    # (deploy/nginx/lms.conf, mục /protected-exams/) để tiến trình Python không giữ kết nối lúc truyền tệp.
+) -> Response:
     path = service.paper_file(claims)
-    return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": "private, no-store"})
+    headers = {"Cache-Control": "private, no-store"}
+    if settings.exam_file_accel_prefix:
+        # Sau Nginx: chỉ trả đường dẫn nội bộ <chủ đề>/<tệp>, Nginx tự gửi tệp từ cùng thư mục lưu đề
+        # (deploy/nginx/lms.conf, mục /protected-exams/). Tiến trình Python không giữ kết nối trong lúc truyền.
+        accel = f"{settings.exam_file_accel_prefix}{path.parent.name}/{path.name}"
+        return Response(media_type="application/pdf", headers={**headers, "X-Accel-Redirect": accel})
+    return FileResponse(path, media_type="application/pdf", headers=headers)

@@ -50,10 +50,14 @@ class StudentRow(_CenterTime):
     extra_attempt_reason: str | None
     receipt_code: str | None
     content_digest: str | None
+    # Gợi ý để cô xem lại, không tự trừ điểm. Ngưỡng ở app/modules/exams/domain/integrity.py.
+    integrity: Literal["ok", "warning", "flagged"]
+    integrity_reasons: list[str]
 
 
 class MonitorResponse(_CenterTime):
     server_now: datetime
+    # Đếm theo trạng thái làm bài, thêm "total" và "flagged" (số em bị đánh dấu đỏ).
     totals: dict[str, int]
     students: list[StudentRow]
 
