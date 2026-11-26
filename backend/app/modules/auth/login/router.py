@@ -1,9 +1,10 @@
+import random
 from typing import Annotated
 
 from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from starlette.background import BackgroundTask
 
 from app.core.logger import logger
@@ -23,6 +24,10 @@ from .service import LoginService, get_auth_service
 
 login_router = APIRouter()
 MAX_CONCURRENT_LOGINS = 4
+# Số lượt đăng nhập được xếp hàng chờ bcrypt trong mỗi tiến trình. Quá mức này trả 503 ngay kèm Retry-After ngẫu nhiên.
+# Đo ngày 26/11/2026 (500 em bấm đăng nhập cùng lúc, API 4 CPU): không giới hạn hàng chờ thì request chờ tới khi
+# trình duyệt hết hạn rồi gửi lại, máy chủ vẫn băm mật khẩu cho request đã bỏ, CPU kẹt 400% và chỉ 150/500 em vào được.
+MAX_QUEUED_LOGINS = 16
 _login_limiter = RunVar[CapacityLimiter]("login_limiter")
 
 
@@ -34,14 +39,31 @@ def get_login_limiter() -> CapacityLimiter:
     return limiter
 
 
+def _busy() -> HTTPException:
+    # Ngẫu nhiên để 500 em không cùng gửi lại vào một giây.
+    return HTTPException(
+        status_code=503,
+        detail="Hệ thống đang đông, vui lòng thử lại sau vài giây.",
+        headers={"Retry-After": str(random.randint(2, 8))},
+    )
+
+
 @login_router.post("/login", response_model=LoginResponse)
 async def login(
     login_request: LoginRequest,
+    request: Request,
     auth_service: Annotated[LoginService, Depends(get_auth_service)],
 ):
+    limiter = get_login_limiter()
+    if limiter.statistics().tasks_waiting >= MAX_QUEUED_LOGINS:
+        raise _busy()
     try:
-        # Keep password verification from consuming the shared synchronous capacity.
-        return await to_thread.run_sync(auth_service.login, login_request, limiter=get_login_limiter())
+        async with limiter:
+            # Trình duyệt đã bỏ request (hết hạn chờ, tải lại trang) thì không tốn 200 ms CPU băm mật khẩu cho nó.
+            if await request.is_disconnected():
+                return Response(status_code=499)
+            # Băm mật khẩu ngoài vòng lặp sự kiện; số lượt chạy cùng lúc đã được limiter giới hạn.
+            return await to_thread.run_sync(auth_service.login, login_request)
     except UserNotFoundException:
         raise HTTPException(
             status_code=401,
