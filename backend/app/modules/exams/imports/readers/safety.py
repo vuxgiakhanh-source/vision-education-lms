@@ -20,6 +20,18 @@ class UnsupportedFormatError(ValueError):
     """Định dạng chưa có bộ đọc."""
 
 
+OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # .doc, .xls đời cũ (Office 97–2003)
+UNSUPPORTED_MESSAGE = "Tệp tải lên phải là PDF hoặc Word (.docx)."
+LEGACY_OFFICE_MESSAGE = (
+    "Tệp Word/Excel đời cũ (.doc, .xls) chưa đọc được. Mở tệp trong Word, chọn Lưu thành (Save As) "
+    "kiểu Word Document (.docx) rồi tải lại."
+)
+XLSX_MESSAGE = (
+    "Tệp Excel (.xlsx) chưa dùng làm đề được. Hãy tải đề dạng Word (.docx) hoặc PDF lưu từ Word; "
+    "đáp án cô nhập ở màn duyệt đề."
+)
+
+
 def detect_format(data: bytes) -> str:
     """Nhận dạng theo nội dung (không tin đuôi tệp): pdf, docx, xlsx, doc hoặc unknown."""
     if data[:5] == b"%PDF-":
@@ -34,7 +46,7 @@ def detect_format(data: bytes) -> str:
         if "xl/workbook.xml" in names:
             return "xlsx"
         return "unknown"
-    if data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+    if data[:8] == OLE_MAGIC:
         return "doc"
     return "unknown"
 

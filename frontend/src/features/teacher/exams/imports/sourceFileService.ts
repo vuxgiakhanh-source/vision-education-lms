@@ -28,7 +28,8 @@ export type PdfReviewQuestion = {
     flags: PdfReviewFlag[]
 }
 
-export type PdfReviewSection = { title: string; kind: PdfQuestionKind; questions: PdfReviewQuestion[] }
+// exam: tệp gộp nhiều đề, phần thuộc đề thứ mấy (bộ đọc nhận "ĐỀ n" hoặc "PHẦN I" lặp lại). Thiếu thì coi là đề 1.
+export type PdfReviewSection = { title: string; kind: PdfQuestionKind; exam?: number; questions: PdfReviewQuestion[] }
 
 export type PdfReviewResult = { sections: PdfReviewSection[]; flags: PdfReviewFlag[] }
 
@@ -58,7 +59,8 @@ export type DocxReviewQuestion = {
 }
 
 export type DocxReviewResult = {
-    sections: { title: string; questions: DocxReviewQuestion[] }[]
+    // exam: tệp gộp nhiều đề ("ĐỀ 1", "ĐỀ 2"...), phần thuộc đề thứ mấy. Thiếu thì coi là đề 1.
+    sections: { title: string; exam?: number; questions: DocxReviewQuestion[] }[]
     flags: PdfReviewFlag[]
 }
 

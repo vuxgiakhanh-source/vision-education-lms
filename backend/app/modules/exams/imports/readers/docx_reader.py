@@ -9,6 +9,7 @@ Quy tắc an toàn: mọi điều không chắc thành Flag, đáp án không c�
 from __future__ import annotations
 
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ from .answer_text import (
     tf_verdict,
     verdict_value,
 )
-from .headings import RE_EXAM_HEADING, section_kind
+from .headings import RE_FIRST_PART, UNTITLED_SECTION, exam_heading_number, infer_untitled_first_part, section_kind
 from .mathtype import MAX_OBJECT_BYTES, Formula, formula_from_ole
 from .safety import open_docx_parts, read_docx_part
 from .validators import validate
@@ -49,7 +50,8 @@ BROWSER_IMAGE_EXT = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
 
 RE_SECTION = re.compile(r"^\s*PH[ẦA]N\s+([IVX]+|\d+)\b", re.IGNORECASE)
 RE_DECLARED = re.compile(r"từ\s+câu\s*(\d+)\s*(?:đến|tới|-)\s*(?:câu\s*)?(\d+)", re.IGNORECASE)
-RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)\s*[.:)]", re.IGNORECASE)
+# "Câu 6Một ..." hoặc "Câu 6<tab>Một ..." (thiếu dấu sau số) vẫn là câu mới nếu chữ hoặc tab đứng ngay sau số; "Câu 6 bạn nào..." thì không.
+RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)(?:\s*[.:)]|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
 RE_SOLUTION = re.compile(r"^\s*L[ờo]i\s*gi[ảa]i\b[\s:.\-]*", re.IGNORECASE)
 
 
@@ -275,6 +277,12 @@ def _text(cells: list[_Cell]) -> str:
     return "".join(c.ch for c in cells)
 
 
+def _nfc(chars: list[str]) -> str:
+    # Word soạn bằng bộ gõ "Unicode tổ hợp" lưu chữ và dấu thành hai ký tự ("ô" + dấu huyền); nhiều font vẽ dấu
+    # tách rời ("đồ` thị"). Ghép về dạng dựng sẵn khi xuất chữ, không đổi chỉ số ô dùng để dò đáp án.
+    return unicodedata.normalize("NFC", "".join(chars))
+
+
 def _blocks(cells: list[_Cell], start: int, end: int | None = None) -> list[Block]:
     out: list[Block] = []
     buf: list[str] = []
@@ -283,11 +291,11 @@ def _blocks(cells: list[_Cell], start: int, end: int | None = None) -> list[Bloc
             buf.append(" " if c.ch in "\t\n" else c.ch)
         else:
             if buf:
-                out.append(Block("text", "".join(buf)))
+                out.append(Block("text", _nfc(buf)))
                 buf = []
             out.append(c.block)
     if buf:
-        out.append(Block("text", "".join(buf)))
+        out.append(Block("text", _nfc(buf)))
     return [b for b in out if not (b.kind == "text" and not b.text.strip())]
 
 
@@ -299,7 +307,7 @@ def _labelled_segments(text: str, expected: str, labels: str, closer: str):
     """Tách một dòng phương án/ý thành [(nhãn, bắt đầu nhãn, bắt đầu nội dung, kết thúc)].
 
     Dòng phải bắt đầu đúng nhãn kế tiếp mong đợi (đã bỏ khoảng trắng đầu). Các nhãn sau phải theo thứ tự
-    và đứng sau khoảng trắng hoặc công thức. Nhờ vậy câu như "cho điểm C. Có bao nhiêu..." không bị nhầm.
+    và đứng sau khoảng trắng, công thức hoặc dấu chấm cuối phương án trước (đề gõ thiếu tab: "C. ….D. …"). Nhờ vậy câu như "cho điểm C. Có bao nhiêu..." không bị nhầm.
     Trả None nếu dòng không phải dòng phương án.
     """
     lead = len(text) - len(text.lstrip())
@@ -310,7 +318,7 @@ def _labelled_segments(text: str, expected: str, labels: str, closer: str):
     idx = labels.index(expected)
     pos = m.end()
     for nxt in labels[idx + 1 :]:
-        found = re.compile(rf"(?<=[\s{FORMULA_CH}{IMAGE_CH}]){re.escape(nxt)}\s*{closer}").search(text, pos)
+        found = re.compile(rf"(?<=[\s.{FORMULA_CH}{IMAGE_CH}]){re.escape(nxt)}\s*{closer}").search(text, pos)
         if not found:
             break
         starts.append((nxt, found.start(), found.end()))
@@ -362,18 +370,29 @@ class _Builder:
         self.option_colors: dict[int, dict[str, str]] = {}
         # Bảng/dòng đáp án trắc nghiệm theo phần (id phần -> {số câu: phương án}).
         self.key_tables: dict[int, dict[int, str]] = {}
+        self.ctx: _Context | None = None  # để đọc công thức/hình bên trong ô bảng
+        self.exam = 1
+        self.exam_number: int | None = None  # số ghi trên tiêu đề "ĐỀ n" gần nhất
 
     # ----- cấu trúc -----
     def _implicit_section(self) -> Section:
         if self.section is None:
-            self.section = Section(title="(không có tiêu đề phần)")
+            self.section = Section(title=UNTITLED_SECTION, exam=self.exam)
             self.doc.sections.append(self.section)
         return self.section
+
+    def _exam_has_questions(self) -> bool:
+        return any(s.exam == self.exam and s.questions for s in self.doc.sections)
 
     def start_section(self, title: str) -> None:
         self.finish_question()
         declared = RE_DECLARED.search(title)
+        if RE_FIRST_PART.match(title) and self._exam_has_questions():
+            # "PHẦN I" xuất hiện lại sau khi đề hiện tại đã có câu: tệp gộp nhiều đề mà thiếu tiêu đề "ĐỀ n".
+            self.exam += 1
+        infer_untitled_first_part(self.doc.sections, self.exam, title)
         self.section = Section(
+            exam=self.exam,
             title=" ".join(title.split()),
             kind=_section_kind(title),
             declared_first=int(declared.group(1)) if declared else None,
@@ -382,9 +401,12 @@ class _Builder:
         self.doc.sections.append(self.section)
         self.q = None
 
-    def start_exam(self) -> None:
+    def start_exam(self, number: int) -> None:
         """Tiêu đề "ĐỀ n": câu sau đó thuộc đề mới, không nối vào phần cuối của đề trước."""
         self.finish_question()
+        self.exam_number = number
+        if self._exam_has_questions():
+            self.exam += 1
         self.section = None
         self.q = None
 
@@ -394,7 +416,10 @@ class _Builder:
         if section is not None and section.questions and number == 1 and section.questions[-1].number > 1:
             # Số câu quay về 1 mà không có tiêu đề phần: đây là phần (hoặc đề) mới thiếu tiêu đề. Nếu cứ nối vào
             # phần cũ, cả loạt câu sẽ mang sai loại (ví dụ trắc nghiệm bị coi là trả lời ngắn và mất phương án).
-            self.section = Section(title="(không có tiêu đề phần)")
+            if sum(1 for s in self.doc.sections if s.exam == self.exam) >= 2:
+                # Đề hiện tại đã đủ nhiều phần mà số câu lại về 1: sang đề tiếp theo của tệp gộp nhiều đề.
+                self.exam += 1
+            self.section = Section(title=UNTITLED_SECTION, exam=self.exam)
             self.section.add_flag(
                 "section_inferred",
                 "Số câu bắt đầu lại từ 1 mà không có tiêu đề phần; đã tách thành phần mới, loại câu suy ra từ nội dung. "
@@ -428,7 +453,9 @@ class _Builder:
         if q.kind == "short_answer":
             # Câu nằm trong phần trả lời ngắn nhưng có dòng phương án đầy đủ: tin nội dung hơn tiêu đề, báo cô kiểm.
             segments = None if q.options or self.mode == "solution" else _labelled_segments(text, "A", OPTION_LABELS, r"[.)]")
-            if segments and len(segments) >= 2:
+            # Dòng mẫu "A. B. C. D." trống không phải phương án thật: không đổi loại câu.
+            filled = [s for s in segments or [] if _blocks(cells, s[2], s[3])]
+            if segments and len(segments) >= 2 and len(filled) >= 2:
                 q.kind = "multiple_choice"
                 q.add_flag("kind_overridden", "Câu thuộc phần trả lời ngắn nhưng có phương án A–D; đã đọc như trắc nghiệm.")
                 self.add_options(segments, cells, "multiple_choice")
@@ -460,14 +487,17 @@ class _Builder:
         stripped = text.strip()
         if not stripped:
             return
+        # Tiêu đề so khớp trên chữ dựng sẵn (NFC): bộ gõ tổ hợp lưu "Ầ" thành "Â" + dấu huyền.
+        heading = unicodedata.normalize("NFC", stripped)
 
-        m = RE_SECTION.match(stripped)
+        m = RE_SECTION.match(heading)
         if m:
-            self.start_section(stripped)
+            self.start_section(heading)
             return
 
-        if RE_EXAM_HEADING.match(stripped) and len(stripped) < 120:
-            self.start_exam()
+        number = None if RE_QUESTION.match(heading) else exam_heading_number(heading)
+        if number is not None and number != self.exam_number:
+            self.start_exam(number)
             return
 
         m = RE_QUESTION.match(text)
@@ -538,9 +568,25 @@ class _Builder:
             [" ".join("".join(t.text or "" for t in tc.iter(W + "t")).split()) for tc in tr.iter(W + "tc")]
             for tr in table.iter(W + "tr")
         ]
-        if self._table_true_false(rows) or self._table_answer_key(rows):
+        if self._table_options(table) or self._table_true_false(rows) or self._table_answer_key(rows):
             return
         self.note_table()
+
+    def _table_options(self, table: ET.Element) -> bool:
+        """Phương án A–D đặt trong ô bảng ("A. 1." | "B. 2." | ...): đọc theo thứ tự trái-phải, trên-xuống như một dòng."""
+        q = self.q
+        if q is None or q.options or q.kind not in ("multiple_choice", "unknown") or self.ctx is None:
+            return False
+        cells: list[_Cell] = []
+        for tc in table.iter(W + "tc"):
+            for paragraph in tc.findall(W + "p"):
+                _walk(paragraph, cells, self.ctx)
+            cells.append(_Cell("	"))
+        segments = _labelled_segments(_text(cells), "A", OPTION_LABELS, r"[.)]")
+        if not segments or len(segments) < 2:
+            return False
+        self.add_options(segments, cells, "multiple_choice")
+        return True
 
     def _table_true_false(self, rows: list[list[str]]) -> bool:
         q = self.q
@@ -715,6 +761,7 @@ def read_docx(data: bytes, source_name: str = "") -> ParsedDocument:
     ctx = _Context(_load_rels(rels_xml), zf)
     numbering = _Numbering(read_docx_part(zf, "word/numbering.xml"))
     builder = _Builder(doc)
+    builder.ctx = ctx
     auto_numbered = 0
     for el in body:
         if el.tag == W + "p":

@@ -1,14 +1,8 @@
 import { Pencil } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
+import { questionKindLabel } from './reviewParts'
 import { TeacherPdfQuestionImage, type usePdfDocument } from './TeacherPdfPages'
 import type { PdfReviewQuestion } from '../sourceFileService'
-
-export const pdfQuestionKindLabel = {
-    multiple_choice: 'Trắc nghiệm',
-    true_false: 'Đúng/Sai',
-    short_answer: 'Trả lời ngắn',
-    unknown: 'Chưa rõ loại',
-}
 
 export type PdfQuestionDraft = { text: string; checked: boolean; answers: string[] }
 
@@ -31,7 +25,7 @@ export function TeacherPdfQuestionCard({ document, question, draft, nextTop, onC
             <header className="exam-review-pdf-card-head">
                 <div className="exam-review-pdf-card-title">
                     <h3>Câu {number}</h3>
-                    <span className="exam-review-badge">{pdfQuestionKindLabel[kind]}</span>
+                    <span className="exam-review-badge">{questionKindLabel[kind]}</span>
                     <label className="exam-review-pdf-card-state" data-confirmed={draft.checked || undefined}>
                         <input type="checkbox" aria-label="Đã đối chiếu với trang gốc" checked={draft.checked}
                             onChange={(event) => onChange({ ...draft, checked: event.target.checked })} />

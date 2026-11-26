@@ -14,17 +14,22 @@ import re
 import unicodedata
 
 from .answer_text import RE_CHOSEN, RE_SHORT_ANSWER_ANYWHERE, short_answer_value, tf_verdict
-from .headings import RE_EXAM_HEADING, section_kind
+from .headings import RE_FIRST_PART, UNTITLED_SECTION, exam_heading_number, infer_untitled_first_part, section_kind
 from .model import Answer, Block, ParsedDocument, Question, Section
 from .safety import MAX_FILE_BYTES, UnsafeFileError
 from .validators import validate
 
 MAX_PAGES = 200
 MIN_CHARS_FOR_TEXT_PAGE = 30
+SCANNED_PDF_ADVICE = (
+    "Nếu có tệp Word gốc, hãy tải tệp .docx; hoặc mở tệp Word và chọn Lưu thành PDF (không chụp hay quét giấy). "
+    "Nếu chỉ có bản quét, cô khai phiếu và nhập đáp án tay."
+)
+SCANNED_PDF_MESSAGE = "PDF là ảnh quét hoặc ảnh chụp, không có lớp chữ nên không đọc được câu hỏi. " + SCANNED_PDF_ADVICE
 
 RE_SECTION = re.compile(r"^\s*PH[ẦA]N\s+([IVX]+|\d+)\b", re.IGNORECASE)
 RE_DECLARED = re.compile(r"từ\s+câu\s*(\d+)\s*(?:đến|tới|-)\s*(?:câu\s*)?(\d+)", re.IGNORECASE)
-RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)\s*[.:)]", re.IGNORECASE)
+RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)(?:\s*[.:)]|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
 
 
 def _norm(text: str) -> str:
@@ -160,20 +165,63 @@ def _apply_inline(doc: ParsedDocument, inline: dict[int, Question]) -> int:
                 q.add_flag(flag.code, flag.message, flag.severity)
         else:
             continue
-        if q.answer.status == "suggested" and q.answer.value != value:
-            q.answer = Answer("conflict", q.answer.value, [*q.answer.sources, "solution"],
-                              f"Dấu tô màu cho {q.answer.value} nhưng lời giải ghi {value}.")
-            q.add_flag("answer_sources_disagree", q.answer.note)
-        elif q.answer.status == "suggested":
-            q.answer = Answer("suggested", value, [*q.answer.sources, "solution"], "Các nguồn khớp nhau.")
-            q.flags = [f for f in q.flags if f.code != "pdf_unmarked_means_false"]
-        else:
-            q.answer = Answer("suggested", value, ["solution"], "Một nguồn (lời giải ngay sau câu).")
+        _merge_solution(q, value, "Một nguồn (lời giải ngay sau câu).")
         filled += 1
     return filled
 
 
+def _merge_solution(q: Question, value, single_note: str) -> None:
+    """Gộp đáp án đọc từ lời giải với đáp án đã có (dấu tô màu). Khác nhau thì là xung đột cho cô quyết.
+
+    Đúng/sai: dấu tô chỉ cho biết ý nào Đúng, ý không thấy tô bị coi là Sai nên luôn mang cờ
+    pdf_unmarked_means_false. Cờ chỉ được gỡ khi lời giải, một nguồn độc lập, cho đủ kết luận từng ý và trùng khớp.
+    """
+    current = q.answer
+    if current.status == "conflict":
+        # Đã xung đột (ví dụ nhiều phương án được tô): giữ nguyên để cô quyết, chỉ ghi thêm điều lời giải nói.
+        if "solution" not in current.sources:
+            q.answer = Answer("conflict", current.value, [*current.sources, "solution"], f"{current.note} Lời giải ghi {value}.")
+        return
+    if current.status == "suggested" and current.value != value:
+        q.answer = Answer("conflict", current.value, [*current.sources, "solution"],
+                          f"Dấu tô màu cho {current.value} nhưng lời giải ghi {value}.")
+        q.add_flag("answer_sources_disagree", q.answer.note)
+    elif current.status == "suggested":
+        sources = current.sources if "solution" in current.sources else [*current.sources, "solution"]
+        q.answer = Answer("suggested", value, sources, "Các nguồn khớp nhau.")
+        if "highlight" in sources:
+            q.flags = [f for f in q.flags if f.code != "pdf_unmarked_means_false"]
+    else:
+        q.answer = Answer("suggested", value, ["solution"], single_note)
+
+
 RE_SOLUTION_LINE = re.compile(r"^\s*(?:Lời\s*giải|Hướng\s*dẫn(?:\s*giải)?|Giải)\b", re.IGNORECASE)
+
+
+def _infer_kinds(doc: ParsedDocument, seen: dict[int, set[str]]) -> None:
+    """Câu không có tiêu đề phần (đề vào thẳng "Câu 1") thì suy loại từ nhãn phương án đọc được trên trang.
+
+    Đủ A–D là trắc nghiệm, đủ a)–d) là đúng/sai. Không đủ nhãn thì giữ "unknown" cho cô chọn, không đoán.
+    """
+    for section in doc.sections:
+        inferred = False
+        for q in section.questions:
+            if q.kind != "unknown":
+                continue
+            labels = seen.get(id(q), set())
+            if set("ABCD") <= labels:
+                q.kind = "multiple_choice"
+            elif set("abcd") <= labels:
+                q.kind = "true_false"
+            else:
+                continue
+            q.add_flag("kind_inferred", "Không có tiêu đề phần; loại câu suy ra từ nhãn phương án. Cô kiểm lại.", "info")
+            inferred = True
+        if inferred and section.kind == "unknown":
+            section.add_flag("section_inferred", "Không có tiêu đề phần; loại câu suy ra từ nội dung. Cô kiểm lại ranh giới phần.")
+            kinds = {q.kind for q in section.questions}
+            if len(kinds) == 1 and "unknown" not in kinds:
+                section.kind = kinds.pop()
 
 
 def _decide_marked(doc: ParsedDocument, seen: dict[int, set[str]]) -> int:
@@ -240,14 +288,7 @@ def _apply_solution_answers(doc: ParsedDocument, solution: list[Section], soluti
                     q.add_flag(flag.code, flag.message, flag.severity)
             else:
                 continue
-            if q.answer.status == "suggested" and q.answer.value != value:
-                q.answer = Answer("conflict", q.answer.value, [*q.answer.sources, "solution"],
-                                  f"Dấu tô màu cho {q.answer.value} nhưng lời giải cho {value}.")
-                q.add_flag("answer_sources_disagree", q.answer.note)
-            elif q.answer.status == "suggested":
-                q.answer = Answer("suggested", value, [*q.answer.sources, "solution"], "Các nguồn khớp nhau.")
-            else:
-                q.answer = Answer("suggested", value, ["solution"], "Một nguồn (lời giải trong tệp PDF).")
+            _merge_solution(q, value, "Một nguồn (lời giải trong tệp PDF).")
             filled += 1
     return filled
 
@@ -295,6 +336,8 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
     page_widths: dict[int, float] = {}
     text_pages = 0
     blank_pages: list[int] = []
+    exam = 1  # tệp gộp nhiều đề: đề đang đọc (đếm từ 1) và số ghi trên tiêu đề "ĐỀ n" gần nhất
+    exam_number: int | None = None
     # Nhãn "Câu" đứng riêng một dòng, số câu nằm dòng sau: (nhãn, trang, vị trí trên trang)
     pending_label: tuple[str, int, float] | None = None
 
@@ -325,16 +368,27 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
                     in_solution, solution_page, solved = True, page_no, None
                     i += 1
                     continue
+                heading_number = None if RE_QUESTION.match(line_text) else exam_heading_number(stripped)
+                if heading_number is not None and heading_number != exam_number:
+                    # "ĐỀ n" mới (kể cả ngay sau phần lời giải của đề trước): câu sau đó thuộc đề mới.
+                    if any(s.exam == exam and s.questions for s in doc.sections):
+                        exam += 1
+                    exam_number, in_solution, section, question = heading_number, False, None, None
+                    i += 1
+                    continue
+                if heading_number is not None:
+                    i += 1  # tiêu đề lặp ở đầu trang của cùng đề: không phải nội dung câu
+                    continue
                 if in_solution:
-                    if RE_EXAM_HEADING.match(stripped) and len(stripped) < 120:
-                        in_solution, section, question = False, None, None  # đề tiếp theo sau phần lời giải
-                        i += 1
-                        continue
                     if RE_SECTION.match(stripped):
                         solution.append(Section(title=stripped, kind=_section_kind(stripped)))
                         solved = None
                     elif (qm := RE_QUESTION.match(line_text)) and solution:
-                        solved = Question(number=int(qm.group(1)), kind=solution[-1].kind)
+                        number = int(qm.group(1))
+                        if number == 1 and solution[-1].questions and solution[-1].questions[-1].number > 1:
+                            # cùng quy tắc tách phần như phần đề, để hình dạng hai bên còn so khớp được
+                            solution.append(Section(title=UNTITLED_SECTION))
+                        solved = Question(number=number, kind=solution[-1].kind)
                         solution[-1].questions.append(solved)
                         rest = line_text[qm.end():]
                         if (chosen := RE_CHOSEN.search(rest)):
@@ -365,7 +419,11 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
                         j += 1
                     title = " ".join(" ".join(parts).split())
                     declared = RE_DECLARED.search(title)
+                    if RE_FIRST_PART.match(title) and any(s.exam == exam and s.questions for s in doc.sections):
+                        exam += 1  # "PHẦN I" lặp lại khi đề hiện tại đã có câu: tệp gộp nhiều đề thiếu tiêu đề "ĐỀ n"
+                    infer_untitled_first_part(doc.sections, exam, title)
                     section = Section(
+                        exam=exam,
                         title=title,
                         kind=_section_kind(title),
                         declared_first=int(declared.group(1)) if declared else None,
@@ -389,11 +447,22 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
                     i += 1
                     continue
                 if m:
+                    number = int(m.group(1))
+                    if section is not None and section.questions and number == 1 and section.questions[-1].number > 1:
+                        # Số câu quay về 1 mà không có tiêu đề phần: phần (hoặc đề) mới thiếu tiêu đề, như bộ đọc Word.
+                        if sum(1 for s in doc.sections if s.exam == exam) >= 2:
+                            exam += 1
+                        section = Section(title=UNTITLED_SECTION, exam=exam)
+                        section.add_flag(
+                            "section_inferred",
+                            "Số câu bắt đầu lại từ 1 mà không có tiêu đề phần; đã tách thành phần mới. Cô kiểm lại ranh giới phần.",
+                        )
+                        doc.sections.append(section)
                     if section is None:
-                        section = Section(title="(không có tiêu đề phần)")
+                        section = Section(title=UNTITLED_SECTION, exam=exam)
                         doc.sections.append(section)
                     question = Question(
-                        number=int(m.group(1)),
+                        number=number,
                         kind=section.kind,
                         stem=[Block("text", " ".join(line_text[m.end():].split()))],
                         page=at_page,
@@ -417,12 +486,21 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
             blank_pages.append(page_no)
 
     if pages and text_pages == 0:
-        doc.add_flag("no_text_layer", "PDF dạng quét hoặc ảnh, không có lớp chữ. Cần OCR hoặc cô nhập cấu trúc và đáp án tay.")
+        doc.add_flag("no_text_layer", SCANNED_PDF_MESSAGE)
+    elif len(blank_pages) * 2 > pages:
+        # Phần lớn trang là ảnh quét: câu trên các trang đó không được tìm thấy, kết quả đọc được chỉ là một mảnh.
+        doc.add_flag(
+            "mostly_scanned",
+            f"{len(blank_pages)}/{pages} trang là ảnh quét, không có lớp chữ (trang "
+            + ", ".join(map(str, blank_pages)) + "); câu trên các trang này không đọc được. " + SCANNED_PDF_ADVICE,
+        )
     elif blank_pages:
         doc.add_flag("pages_without_text", "Trang không có chữ (có thể là ảnh): " + ", ".join(map(str, blank_pages)) + ".", "info")
     if not doc.questions and text_pages:
         doc.add_flag("no_questions", "Không tìm thấy câu hỏi nào có dạng \"Câu n.\".")
-    marked = _decide_marked(doc, _assign_marks(doc, page_labels, rects_by_page, page_widths))
+    seen_labels = _assign_marks(doc, page_labels, rects_by_page, page_widths)
+    _infer_kinds(doc, seen_labels)
+    marked = _decide_marked(doc, seen_labels)
     marked += _apply_inline(doc, inline)
     filled = _apply_solution_answers(doc, solution, solution_page) if solution else 0
     filled = max(filled, marked)

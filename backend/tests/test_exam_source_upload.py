@@ -2,6 +2,7 @@ from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +37,7 @@ def test_review_uses_uploaded_pdf_and_requires_ownership(upload_client):
     response = upload_client.get(review_url, headers=authorization(1))
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
+    assert response.json()["sections"][0]["exam"] == 1
     questions = response.json()["sections"][0]["questions"]
     assert [(question["number"], question["page"]) for question in questions] == [(1, 1), (2, 2)]
     assert all(question["top"] > 0 for question in questions)
@@ -178,5 +180,28 @@ def test_upload_rejects_invalid_request_without_saving_source(
 
     assert response.status_code == status_code
     assert not list(tmp_path.iterdir())
+    with upload_session_factory() as db:
+        assert db.scalar(select(func.count()).select_from(ExamSourceFile)) == 0
+
+
+def _xlsx() -> bytes:
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr("xl/workbook.xml", "<workbook/>")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(("name", "content", "hint"), [
+    ("de.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 100, "Save As"),
+    ("de.xlsx", None, "Excel"),
+])
+def test_upload_of_doc_or_xlsx_explains_what_to_do(upload_client, upload_session_factory, tmp_path, name, content, hint):
+    files = {"file": (name, content if content is not None else _xlsx(), "application/octet-stream")}
+    response = upload_client.post(UPLOAD_URL, headers=authorization(1), files=files)
+
+    assert response.status_code == 415
+    detail = response.json()["detail"]
+    assert hint in detail and ".docx" in detail
+    assert not [path for path in tmp_path.rglob("*") if path.is_file()]
     with upload_session_factory() as db:
         assert db.scalar(select(func.count()).select_from(ExamSourceFile)) == 0

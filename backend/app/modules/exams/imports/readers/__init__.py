@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from .model import ParsedDocument
-from .safety import UnsafeFileError, UnsupportedFormatError, detect_format
+from .safety import (
+    LEGACY_OFFICE_MESSAGE,
+    UNSUPPORTED_MESSAGE,
+    XLSX_MESSAGE,
+    UnsafeFileError,
+    UnsupportedFormatError,
+    detect_format,
+)
 
 __all__ = ["read_exam", "ParsedDocument", "UnsafeFileError", "UnsupportedFormatError"]
 
@@ -19,6 +26,8 @@ def read_exam(data: bytes, source_name: str = "") -> ParsedDocument:
         from .pdf_reader import read_pdf
 
         return read_pdf(data, source_name)
-    if kind in ("doc", "xlsx"):
-        raise UnsupportedFormatError(f"Định dạng .{kind} chưa có bộ đọc.")
-    raise UnsupportedFormatError("Không nhận dạng được định dạng tệp.")
+    if kind == "doc":
+        raise UnsupportedFormatError(LEGACY_OFFICE_MESSAGE)
+    if kind == "xlsx":
+        raise UnsupportedFormatError(XLSX_MESSAGE)
+    raise UnsupportedFormatError(UNSUPPORTED_MESSAGE)

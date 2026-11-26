@@ -44,6 +44,7 @@ class PdfReviewQuestion(BaseModel):
 class PdfReviewSection(BaseModel):
     title: str
     kind: QuestionKind
+    exam: int = 1  # tệp gộp nhiều đề: phần thuộc đề thứ mấy (đếm từ 1)
     questions: list[PdfReviewQuestion]
 
 
@@ -76,6 +77,7 @@ class DocxReviewQuestion(BaseModel):
 
 class DocxReviewSection(BaseModel):
     title: str
+    exam: int = 1
     questions: list[DocxReviewQuestion]
 
 

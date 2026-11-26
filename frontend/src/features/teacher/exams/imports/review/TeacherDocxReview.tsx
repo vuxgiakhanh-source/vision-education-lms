@@ -1,5 +1,7 @@
 import { ChevronLeft, Download, Pencil } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { MathFormula } from '../../../../../lib/math'
+import { questionKindLabel, ReviewPartOptions } from './reviewParts'
 import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
 import {
     loadDocxReview, loadDocxReviewImage,
@@ -8,9 +10,6 @@ import {
 
 type DocxDraft = { answers: Record<string, string>; edits: Record<string, string>; checked: boolean }
 const emptyDraft: DocxDraft = { answers: {}, edits: {}, checked: false }
-const kindLabels = {
-    multiple_choice: 'Trắc nghiệm', true_false: 'Đúng/Sai', short_answer: 'Trả lời ngắn', unknown: 'Chưa rõ loại',
-}
 
 function isDocxQuestionReviewed(question: DocxReviewQuestion, draft?: DocxDraft) {
     if (!draft) return false
@@ -104,7 +103,7 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack }:
                                             setPartIndex(Number(event.target.value))
                                             setQuestionIndex(0)
                                         }}>
-                                            {parts.map((item, index) => <option key={index} value={index}>{item.title || `Phần ${index + 1}`} · {item.questions.length} câu</option>)}
+                                            <ReviewPartOptions parts={parts} />
                                         </select>
                                     </label>
                                 </div>
@@ -116,7 +115,7 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack }:
                                     currentIndex={questionIndex}
                                     onSelect={setQuestionIndex}
                                 />
-                                <DocxQuestionCard key={key} question={question} draft={drafts[key] ?? emptyDraft}
+                                <DocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
                                     onChange={(draft) => setDrafts((previous) => ({ ...previous, [key]: draft }))} />
                             </>
                         )}
@@ -130,9 +129,14 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack }:
     )
 }
 
+
 function DocxBlocks({ blocks, sourceFileId }: { blocks: DocxReviewBlock[]; sourceFileId: number }) {
     return blocks.map((block, index) => {
-        if (block.kind === 'text') return <span key={index}>{block.text}</span>
+        // NFC lần nữa ở trình duyệt: đề gõ bằng "Unicode tổ hợp" mà dữ liệu đến chưa chuẩn hóa thì font serif vẽ
+        // dấu rời ("đồ` thị"). Backend đã chuẩn hóa; đây là lớp an toàn cho kết quả cũ hoặc nguồn khác.
+        if (block.kind === 'text') return <span key={index}>{block.text.normalize('NFC')}</span>
+        // Công thức đã đổi được sang LaTeX thì vẽ bằng KaTeX: rõ hơn ảnh xem trước của MathType và không cần tải ảnh.
+        if (block.kind === 'formula' && block.latex) return <MathFormula key={index} latex={block.latex} className="exam-docx-math" />
         if (block.ref && !block.needs_conversion) {
             return <DocxImage key={index} sourceFileId={sourceFileId} reference={block.ref} formula={block.kind === 'formula'} latex={block.latex} />
         }
@@ -141,7 +145,7 @@ function DocxBlocks({ blocks, sourceFileId }: { blocks: DocxReviewBlock[]; sourc
 }
 
 function DocxAssetFallback({ latex }: { latex: string }) {
-    return latex ? <code className="exam-docx-asset">{latex}</code> : <span className="exam-docx-asset">[Đối chiếu ảnh hoặc công thức trong Word]</span>
+    return latex ? <MathFormula latex={latex} className="exam-docx-math" /> : <span className="exam-docx-asset">[Đối chiếu ảnh hoặc công thức trong Word]</span>
 }
 
 function DocxImage({ sourceFileId, reference, formula, latex }: {
@@ -173,7 +177,13 @@ function DocxImage({ sourceFileId, reference, formula, latex }: {
         onError={() => setUrl('failed')} />
 }
 
-function DocxQuestionCard({ question, draft, onChange }: {
+function blockText(block: DocxReviewBlock): string {
+    if (block.kind === 'text') return block.text.normalize('NFC')
+    return block.kind === 'formula' && block.latex ? '$' + block.latex + '$' : ''
+}
+
+function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
+    sourceFileId: number
     question: DocxReviewQuestion
     draft: DocxDraft
     onChange: (draft: DocxDraft) => void
@@ -182,7 +192,10 @@ function DocxQuestionCard({ question, draft, onChange }: {
     const radioGroup = useId()
     const options = Object.entries(question.options)
     const fields = [['stem', 'Nội dung câu', question.stem] as const, ...options.map(([option, blocks]) => [option, `Phương án ${option}`, blocks] as const)]
-    const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? blocks.filter((block) => block.kind === 'text').map((block) => block.text).join('')
+    // Ô sửa: công thức giữ dạng $LaTeX$ để sửa chữ không làm mất công thức (trước đây chỉ ghép phần chữ, phương án
+    // toàn công thức thành "A. .").
+    const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? blocks.map(blockText).join('')
+    const contentFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? <DocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
     const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
     const suggestion = question.answer.status === 'suggested' ? question.answer.value : null
 
@@ -191,7 +204,7 @@ function DocxQuestionCard({ question, draft, onChange }: {
             <header className="exam-review-pdf-card-head">
                 <div className="exam-review-pdf-card-title">
                     <h3>Câu {question.number}</h3>
-                    <span className="exam-review-badge">{kindLabels[question.kind]}</span>
+                    <span className="exam-review-badge">{questionKindLabel[question.kind]}</span>
                     <span className="exam-review-pdf-card-state" data-confirmed={draft.checked || undefined}>{draft.checked ? 'Đã đối chiếu' : 'Cần đối chiếu'}</span>
                 </div>
                 <button className="exam-button" type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil aria-hidden="true" /> {editing ? 'Xong' : 'Sửa'}</button>
@@ -207,7 +220,7 @@ function DocxQuestionCard({ question, draft, onChange }: {
                         </label>
                     ))}
                 </div>
-            ) : <p className="exam-review-pdf-card-copy">{textFor('stem', question.stem) || 'Xem nội dung trích từ Word.'}</p>}
+            ) : <p className="exam-review-pdf-card-copy">{question.stem.length || draft.edits.stem ? contentFor('stem', question.stem) : 'Xem nội dung trích từ Word.'}</p>}
             {question.flags.map((flag) => <p className="exam-review-note" key={flag.code}>{flag.message}</p>)}
             {suggestion !== null && (
                 <p className="exam-review-note">Gợi ý từ tệp: {typeof suggestion === 'string' ? suggestion
@@ -219,7 +232,7 @@ function DocxQuestionCard({ question, draft, onChange }: {
                     {options.map(([option, blocks]) => (
                         <label className="exam-review-pdf-card-choice" key={option}>
                             <input type="radio" name={radioGroup} checked={draft.answers.choice === option} onChange={() => setAnswer('choice', option)} />
-                            <span>{option}. {textFor(option, blocks)}</span>
+                            <span>{option}. {contentFor(option, blocks)}</span>
                         </label>
                     ))}
                 </fieldset>
@@ -228,7 +241,7 @@ function DocxQuestionCard({ question, draft, onChange }: {
                 <div className="exam-review-pdf-card-statements">
                     {options.map(([option, blocks]) => (
                         <label key={option}>
-                            {option}. {textFor(option, blocks)}
+                            <span>{option}. {contentFor(option, blocks)}</span>
                             <select value={draft.answers[option] ?? ''} onChange={(event) => setAnswer(option, event.target.value)}>
                                 <option value="">Chọn</option>
                                 <option>Đúng</option>

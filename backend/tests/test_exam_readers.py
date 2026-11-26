@@ -769,3 +769,224 @@ def test_docx_table_verdicts_and_answer_key_lines_are_read():
     mc = doc.sections[0].questions
     assert [q.answer.value for q in mc] == ["B", "C", "A"]  # dòng phương án "A. 1 B. 2 ..." không bị đọc nhầm thành bảng
     assert doc.sections[1].questions[0].answer.value == {"a": False, "b": True, "c": True, "d": False}
+
+
+# ----- lỗi bộ đọc phiên 13 đo trên 12 đề Toán -----
+def test_question_label_glued_to_text_is_still_a_question():
+    """"Câu 6Một ..." (không dấu sau số) trước đây bị nối vào câu 5 làm mất cả câu."""
+    doc = read(
+        p(run("Câu 5. Tính.")), opts(a="H"),
+        p(run("Câu 6Một hộp có 5 bi.")), opts(b="H"),
+    )
+    assert [q.number for q in doc.questions] == [5, 6]
+    assert doc.questions[1].answer.value == "B"
+
+
+def test_number_in_running_text_is_not_a_question():
+    doc = read(p(run("Câu 5. Tính.")), p(run("Câu 6 bạn nào đúng?")), opts(a="H"))
+    assert [q.number for q in doc.questions] == [5]
+
+
+def test_empty_option_template_line_does_not_change_the_kind():
+    """Dòng "A. B. C. D." trống nằm trong câu trả lời ngắn không được đổi câu thành trắc nghiệm."""
+    doc = read_docx(make_docx(
+        p(run("PHẦN III. Câu trắc nghiệm trả lời ngắn.")),
+        p(run("Câu 1. Tính.")), p(run("A. "), tab(), run("B. "), tab(), run("C. "), tab(), run("D. ")),
+        p(run("Đáp án: 9")),
+    ))
+    q = doc.questions[0]
+    assert q.kind == "short_answer" and q.answer.value == "9"
+
+
+def test_option_d_glued_after_the_period_of_c_is_split():
+    doc = read(p(run("Câu 1. Tính.")), p(run("A. 1"), tab(), run("B. 2"), tab(), run("C. 3."), run("D. 4.")))
+    assert list(only_question(doc).options) == ["A", "B", "C", "D"]
+
+
+def test_options_laid_out_in_a_table_row_are_read():
+    """Đề 5 câu 7: bốn phương án nằm trong bốn ô của một bảng; trước đây bị bỏ (table_skipped + options_missing)."""
+    cell = lambda t: f"<w:tc><w:p>{run(t)}</w:p></w:tc>"
+    grid = f"<w:tbl><w:tr>{cell('A. 1.')}{cell('B. 2.')}{cell('C. 3.')}{cell('D. 4.')}</w:tr></w:tbl>"
+    doc = read_docx(make_docx(
+        p(run("PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn.")), p(run("Câu 1. Tính tiệm cận.")), grid,
+    ))
+    q = only_question(doc)
+    assert list(q.options) == ["A", "B", "C", "D"]
+    assert not any(f.code in ("table_skipped", "options_missing") for f in q.flags)
+
+
+def test_pdf_without_part_heading_infers_kind_from_option_labels():
+    """Đề 1 PDF vào thẳng "Câu 1" không có PHẦN I: trước đây cả 12 câu là unknown, DOCX thì có section_inferred."""
+    doc = read_exam(make_pdf([[
+        "Cau 1. Mot cau", "A. mot   B. hai   C. ba   D. bon",
+        "Cau 2. Cau hai", "A. mot   B. hai   C. ba   D. bon",
+        "Cau 3. Khong co phuong an",
+    ]]), "de.pdf")
+    assert [q.kind for q in doc.questions] == ["multiple_choice", "multiple_choice", "unknown"]
+    assert any(f.code == "section_inferred" for f in doc.sections[0].flags)
+
+
+def test_question_label_followed_by_a_tab_is_a_question():
+    """Đề 1-2 thật: "Câu 6" + TAB + "Một căn phòng..." không có dấu sau số."""
+    doc = read(
+        p(run("Câu 5. Tính.")), opts(a="H"),
+        p(run("Câu 6"), tab(), run("Một căn phòng.")), opts(b="H"),
+    )
+    assert [q.number for q in doc.questions] == [5, 6]
+
+
+def test_number_followed_by_a_space_is_still_not_a_question():
+    doc = read(p(run("Câu 5. Tính.")), p(run("Câu 6 là gì?")), opts(a="H"))
+    assert [q.number for q in doc.questions] == [5]
+
+
+# ----- đề vào thẳng "Câu 1" không có tiêu đề Phần I; tiêu đề đề nằm giữa dòng (tệp ĐỀ 1-2, 26/11/2026) -----
+def test_untitled_questions_before_part_two_become_part_one():
+    """Tệp ĐỀ 1-2 và Mã đề 101: không có dòng "PHẦN I" (kể cả trong bảng hay khung chữ), câu trắc nghiệm đứng ngay
+    đầu đề. Trước đây phần mang tên "(không có tiêu đề phần)", loại unknown."""
+    doc = read(
+        p(run("Câu 1. Một")), opts(a="H"), p(run("Câu 2. Hai")), opts(b="H"),
+        p(run("PHẦN II. Câu trắc nghiệm đúng sai.")), p(run("Câu 1. Ba")),
+    )
+    first = doc.sections[0]
+    assert first.title.startswith("PHẦN I ") and first.kind == "multiple_choice"
+    assert [(f.code, f.severity) for f in first.flags] == [("section_title_inferred", "info")]
+    # cờ info của phần không được biến thành lỗi section_problems của cả tài liệu
+    assert "section_problems" not in doc.summary()["document_flags"]
+
+
+def test_untitled_section_is_not_renamed_without_a_following_part_two():
+    doc = read(p(run("Câu 1. Một")), opts(a="H"), p(run("PHẦN III. Trả lời ngắn")), p(run("Câu 1. Hai")))
+    assert doc.sections[0].title == "(không có tiêu đề phần)"
+
+
+def test_exam_title_in_the_middle_of_a_line_starts_a_new_exam():
+    """"2K9-ĐỀ 2-ÔN THI GIỮA KÌ I": trước đây không nhận là tiêu đề đề; đề 2 chỉ được tách nhờ số câu về 1
+    và phần đầu đề 2 mang cờ lỗi section_inferred."""
+    doc = read(
+        p(run("2K9-ĐÁP ÁN-ĐỀ 1-ÔN THI GIỮA KÌ I")), p(run("Câu 1. Một")), opts(a="H"),
+        p(run("PHẦN II. Câu trắc nghiệm đúng sai.")), p(run("Câu 1. Hai")),
+        p(run("2K9-ĐỀ 2-ÔN THI GIỮA KÌ I")), p(run("Câu 1. Ba")), opts(c="H"),
+        p(run("PHẦN II. Câu trắc nghiệm đúng sai.")), p(run("Câu 1. Bốn")),
+    )
+    assert [(s.exam, s.title[:7]) for s in doc.sections] == [
+        (1, "PHẦN I "), (1, "PHẦN II"), (2, "PHẦN I "), (2, "PHẦN II"),
+    ]
+    assert not any(f.code == "section_inferred" for s in doc.sections for f in s.flags)
+
+
+def test_exam_code_and_repeated_exam_number_do_not_start_a_new_exam():
+    doc = read(
+        p(run("ĐỀ 1")), p(run("Mã đề 101")), p(run("Câu 1. Một")), opts(a="H"),
+        p(run("HƯỚNG DẪN GIẢI ĐỀ 1")), p(run("Câu 2. Hai")), opts(b="H"),
+    )
+    assert [(s.exam, [q.number for q in s.questions]) for s in doc.sections] == [(1, [1, 2])]
+
+
+@pytest.mark.parametrize("line, number", [
+    ("ĐỀ 2", 2), ("Đề số 3: Ôn tập", 3), ("2K9-ĐỀ 1-ÔN THI GIỮA KÌ I", 1), ("2K9-ĐÁP ÁN-ĐỀ 12-ÔN", 12),
+    ("ĐỀ 1: ÔN TẬP MẶT CẦU", 1), ("Mã đề 101", None), ("MÃ ĐỀ 102", None),
+    ("Bài toán trong đề 2 cho biết", None), ("x" * 130 + " ĐỀ 2", None),
+])
+def test_exam_heading_number(line, number):
+    from app.modules.exams.imports.readers.headings import exam_heading_number
+
+    assert exam_heading_number(line) == number
+
+
+def test_part_heading_typed_with_combining_accents_is_recognized():
+    """Bộ gõ "Unicode tổ hợp" lưu "Ầ" thành "Â" + dấu huyền; tiêu đề phần vẫn phải được nhận."""
+    doc = read(p(run("PHẦN II. Câu trắc nghiệm đúng sai.")), p(run("Câu 1. Một")))
+    assert doc.sections[0].kind == "true_false" and doc.sections[0].title.startswith("PHẦN II")
+
+
+def test_pdf_tracks_exams_and_infers_untitled_part_one():
+    """PDF MẶT CẦU: đề 1 vào thẳng "Câu 1", đề 2 có "PHẦN I" riêng. Trước đây cả tệp là một đề, phần đầu không tên."""
+    doc = read_exam(make_pdf([[
+        "Cau 1. Mot", "A. mot   B. hai   C. ba   D. bon",
+        "Cau 2. Hai", "A. mot   B. hai   C. ba   D. bon",
+        "PHAN II. Cau trac nghiem dung sai", "Cau 1. Ba",
+        "PHAN I. Cau trac nghiem nhieu phuong an", "Cau 1. Bon", "Cau 2. Nam",
+    ]]), "de.pdf")
+    assert [(s.exam, s.title[:7], len(s.questions)) for s in doc.sections] == [
+        (1, "PHẦN I ", 2), (1, "PHAN II", 1), (2, "PHAN I.", 2),
+    ]
+    assert doc.sections[0].kind == "multiple_choice"
+
+
+def test_pdf_numbering_restart_without_heading_starts_a_new_section():
+    doc = read_exam(make_pdf([["Cau 1. a", "Cau 2. b", "Cau 1. c"]]), "de.pdf")
+    assert [[q.number for q in s.questions] for s in doc.sections] == [[1, 2], [1]]
+    assert any(f.code == "section_inferred" and f.severity == "error" for f in doc.sections[1].flags)
+    assert not any(f.code == "duplicate_number" for q in doc.questions for f in q.flags)
+
+
+# ----- PDF đúng/sai: dấu tô chỉ được tin khi lời giải độc lập xác nhận đủ từng ý -----
+def _tf_from_highlight_then_solution(statements: dict[str, bool]):
+    from app.modules.exams.imports.readers.model import Question, Section
+    from app.modules.exams.imports.readers.pdf_reader import _apply_solution_answers, _assign_marks, _decide_marked
+
+    doc = _pdf_doc_with_questions("true_false")
+    labels = _row([("a", 70), ("b", 200), ("c", 330), ("d", 460)], top=110)
+    y0 = labels[0][5]
+    rects = {1: [(84, y0 - 3, 187, y0 + 14)]}  # chỉ ý a được tô
+    _decide_marked(doc, _assign_marks(doc, labels, rects, {1: 600}))
+    solved = Question(number=1, kind="true_false", solution_statements=statements)
+    _apply_solution_answers(doc, [Section(title="PHẦN", kind="true_false", questions=[solved])], 5)
+    return doc.questions[0]
+
+
+def test_pdf_true_false_highlight_confirmed_by_solution_drops_the_review_flag():
+    q = _tf_from_highlight_then_solution({"a": True, "b": False, "c": False, "d": False})
+    assert (q.answer.status, q.answer.sources) == ("suggested", ["highlight", "solution"])
+    assert not any(f.code == "pdf_unmarked_means_false" for f in q.flags)
+
+
+def test_pdf_true_false_highlight_contradicted_by_solution_keeps_the_flag_and_conflicts():
+    """Ý d không thấy tô (dấu trên ảnh công thức có thể bị mất) nhưng lời giải ghi d) Đúng."""
+    q = _tf_from_highlight_then_solution({"a": True, "b": False, "c": False, "d": True})
+    assert q.answer.status == "conflict" and q.needs_review
+    assert {"pdf_unmarked_means_false", "answer_sources_disagree"} <= {f.code for f in q.flags}
+
+
+def test_pdf_true_false_incomplete_solution_does_not_confirm_the_highlight():
+    q = _tf_from_highlight_then_solution({"a": True, "b": False})
+    assert q.answer.sources == ["highlight"] and q.needs_review
+    assert any(f.code == "pdf_unmarked_means_false" and f.severity == "error" for f in q.flags)
+
+
+def test_pdf_conflicting_highlight_is_not_overwritten_by_the_solution():
+    """Hai phương án cùng được tô là xung đột: lời giải không được lặng lẽ thay bằng một gợi ý."""
+    from app.modules.exams.imports.readers.model import Question
+    from app.modules.exams.imports.readers.pdf_reader import _apply_inline, _assign_marks, _decide_marked
+
+    doc = _pdf_doc_with_questions("multiple_choice")
+    labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
+    y0 = labels[0][5]
+    rects = {1: [(85, y0 - 3, 150, y0 + 14), (345, y0 - 3, 400, y0 + 14)]}
+    _decide_marked(doc, _assign_marks(doc, labels, rects, {1: 600}))
+    q = doc.questions[0]
+    _apply_inline(doc, {id(q): Question(number=1, kind="multiple_choice", solution_choice="C")})
+    assert q.answer.status == "conflict" and "solution" in q.answer.sources
+
+
+# ----- PDF quét, .doc, .xlsx: báo rõ cô cần làm gì -----
+def test_pdf_mostly_scanned_is_flagged_with_advice():
+    doc = read_exam(make_pdf([["Cau 1. Mot cau hoi co du chu de doc duoc"], [""], [""]]), "quet.pdf")
+    flag = next(f for f in doc.flags if f.code == "mostly_scanned")
+    assert flag.severity == "error" and "2/3" in flag.message and ".docx" in flag.message
+
+
+def test_pdf_scan_message_tells_the_teacher_what_to_do():
+    doc = read_exam(make_pdf([[""]]), "quet.pdf")
+    assert ".docx" in next(f for f in doc.flags if f.code == "no_text_layer").message
+
+
+def test_legacy_doc_and_xlsx_messages_tell_the_teacher_what_to_do():
+    with pytest.raises(UnsupportedFormatError, match=r"\.docx"):
+        read_exam(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 100)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("xl/workbook.xml", "<workbook/>")
+    with pytest.raises(UnsupportedFormatError, match="Excel"):
+        read_exam(buf.getvalue())

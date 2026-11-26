@@ -87,6 +87,7 @@ class Question:
 class Section:
     title: str
     kind: QuestionKind = "unknown"
+    exam: int = 1  # tệp gộp nhiều đề ("ĐỀ 1", "ĐỀ 2"...): phần này thuộc đề thứ mấy, để màn duyệt gom theo đề
     declared_first: int | None = None
     declared_last: int | None = None
     questions: list[Question] = field(default_factory=list)

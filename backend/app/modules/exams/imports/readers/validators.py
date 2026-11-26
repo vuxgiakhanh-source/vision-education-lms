@@ -49,5 +49,5 @@ def validate(doc: ParsedDocument) -> None:
         _check_declared_count(section)
         _check_numbering(section)
         _check_content(section)
-    if doc.sections and any(s.flags for s in doc.sections):
+    if any(f.severity == "error" for s in doc.sections for f in s.flags):
         doc.add_flag("section_problems", "Có phần bị lệch so với khai báo trong đề; xem cờ của từng phần.")

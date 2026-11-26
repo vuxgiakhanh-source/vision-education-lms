@@ -3,10 +3,10 @@
 import { Check, ChevronLeft, ChevronRight, ExternalLink, Plus, Save } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { TeacherPdfPages, usePdfDocument } from './TeacherPdfPages'
-import { pdfQuestionKindLabel, TeacherPdfQuestionCard, type PdfQuestionDraft } from './TeacherPdfQuestionCard'
+import { TeacherPdfQuestionCard, type PdfQuestionDraft } from './TeacherPdfQuestionCard'
 import { TeacherPdfWorksheetPart, type WorksheetQuestionKind } from './TeacherPdfWorksheet'
 import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
-import { groupPdfReviewSections, readPdfExamHeadings } from './pdfReviewGroups'
+import { ReviewPartOptions } from './reviewParts'
 import { loadPdfReview, type PdfQuestionKind, type PdfReviewResult } from '../sourceFileService'
 
 type WorksheetPart = { id: number; count: number; kind?: WorksheetQuestionKind; answers?: string[][] }
@@ -27,8 +27,6 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
     const [parts, setParts] = useState<WorksheetPart[]>([{ id: 0, count: 0 }])
     const [result, setResult] = useState<PdfReviewResult | 'failed' | null>(null)
     const [attempt, setAttempt] = useState(0)
-    const [headings, setHeadings] = useState<Awaited<ReturnType<typeof readPdfExamHeadings>> | null>(null)
-    const [examIndex, setExamIndex] = useState(0)
     const [sectionIndex, setSectionIndex] = useState(0)
     const [questionIndex, setQuestionIndex] = useState(0)
     const [sectionKindOverrides, setSectionKindOverrides] = useState<Partial<Record<string, ReviewablePdfKind>>>({})
@@ -37,19 +35,25 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
     const pdf = usePdfDocument(pdfUrl)
     const questionCount = parts.reduce((total, part) => total + part.count, 0)
     const foundSections = result && result !== 'failed' ? result.sections : []
-    const groups = headings || pdf.failed ? groupPdfReviewSections(foundSections, headings ?? []) : []
-    const sections = groups[examIndex]?.sections ?? []
+    // Mọi phần có câu của mọi đề trong tệp; bộ đọc ghi phần thuộc đề nào (exam), ô chọn phần gom theo đề.
+    const sections = foundSections.filter((item) => item.questions.length > 0)
     const section = sections[sectionIndex]
     const originalQuestion = section?.questions[questionIndex]
-    const sectionKey = `${examIndex}:${sectionIndex}`
+    const sectionKey = String(sectionIndex)
+    // "Dùng gợi ý" chỉ lập phiếu cho đề đang xem, không gộp các đề trong cùng tệp.
+    const examSections = sections.flatMap((item, index) => (item.exam ?? 1) === (section?.exam ?? 1) ? [{ item, index }] : [])
+    const scanFlag = result && result !== 'failed'
+        ? result.flags.find((flag) => flag.code === 'no_text_layer' || flag.code === 'mostly_scanned')
+        : undefined
     const kindOverride = sectionKindOverrides[sectionKey]
     const question = originalQuestion && kindOverride ? { ...originalQuestion, kind: kindOverride } : originalQuestion
     const nextSectionIndex = section?.questions[questionIndex + 1] ? sectionIndex : sectionIndex + 1
     const nextQuestionIndex = nextSectionIndex === sectionIndex ? questionIndex + 1 : 0
     const nextQuestion = question && sections[nextSectionIndex]?.questions[nextQuestionIndex]
     const draftKey = `${sectionKey}:${questionIndex}`
-    const sectionKind = (index: number) => sectionKindOverrides[`${examIndex}:${index}`] ?? sections[index].kind
-    const canApply = sections.length > 0 && sections.every((item, index) => sectionKind(index) !== 'unknown' && item.questions.length <= 200)
+    const sectionKind = (index: number) => sectionKindOverrides[String(index)] ?? sections[index].kind
+    const canApply = examSections.length > 0
+        && examSections.every(({ item, index }) => sectionKind(index) !== 'unknown' && item.questions.length <= 200)
 
     useEffect(() => { if (open) backButton.current?.focus() }, [open])
     useEffect(() => {
@@ -61,7 +65,7 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
         const button = active.getBoundingClientRect()
         if (button.left < viewport.left) strip.scrollLeft += button.left - viewport.left
         if (button.right > viewport.right) strip.scrollLeft += button.right - viewport.right
-    }, [open, mode, examIndex, sectionIndex, questionIndex])
+    }, [open, mode, sectionIndex, questionIndex])
     useEffect(() => {
         const controller = new AbortController()
         void loadPdfReview(sourceFileId, controller.signal).then(
@@ -70,15 +74,6 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
         )
         return () => controller.abort()
     }, [attempt, sourceFileId])
-    useEffect(() => {
-        if (!pdf.pdf) return
-        const controller = new AbortController()
-        void readPdfExamHeadings(pdf.pdf, controller.signal).then(
-            (value) => { if (!controller.signal.aborted) setHeadings(value) },
-            () => { if (!controller.signal.aborted) setHeadings([]) },
-        )
-        return () => controller.abort()
-    }, [pdf.pdf])
 
     function openWorksheet() {
         setMode('worksheet')
@@ -88,14 +83,14 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
     function applySuggestions() {
         if (!canApply) return
         if (questionCount > 0 && !window.confirm('Thay các phần và đáp án trong phiếu bằng gợi ý từ PDF?')) return
-        const suggested: WorksheetPart[] = sections.flatMap((item, partIndex) => {
+        const suggested: WorksheetPart[] = examSections.flatMap(({ item, index: partIndex }) => {
             const kind = sectionKind(partIndex)
             if (kind === 'unknown') return []
             return [{
                 id: nextPartId.current++,
                 kind,
                 count: item.questions.length,
-                answers: item.questions.map((_, index) => drafts[`${examIndex}:${partIndex}:${index}`]?.answers ?? []),
+                answers: item.questions.map((_, index) => drafts[`${partIndex}:${index}`]?.answers ?? []),
             }]
         })
         setParts(suggested)
@@ -191,21 +186,8 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
                             <div className="exam-review-pdf-suggestions">
                                 {question ? (
                                     <>
+                                        {scanFlag && <p className="exam-review-note" role="alert">{scanFlag.message}</p>}
                                         <div className="exam-review-pdf-selectors">
-                                            {groups.length > 1 && (
-                                                <label>
-                                                    Đề trong PDF
-                                                    <select value={examIndex} onChange={(event) => {
-                                                        const index = Number(event.target.value)
-                                                        setExamIndex(index)
-                                                        setSectionIndex(0)
-                                                        setQuestionIndex(0)
-                                                        setJump({ page: groups[index].sections[0].questions[0].page })
-                                                    }}>
-                                                        {groups.map((group, index) => <option key={index} value={index}>{group.label}</option>)}
-                                                    </select>
-                                                </label>
-                                            )}
                                             <label>
                                                 Phần
                                                 <select value={sectionIndex} onChange={(event) => {
@@ -214,13 +196,7 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
                                                     setQuestionIndex(0)
                                                     setJump({ page: sections[index].questions[0].page })
                                                 }}>
-                                                    {sections.map((item, index) => {
-                                                        const kind = sectionKind(index)
-                                                        const label = kind === 'unknown'
-                                                            ? item.title === '(không có tiêu đề phần)' ? `Phần ${index + 1}` : item.title
-                                                            : pdfQuestionKindLabel[kind]
-                                                        return <option key={index} value={index}>{label} · {item.questions.length} câu</option>
-                                                    })}
+                                                    <ReviewPartOptions parts={sections} kindOf={sectionKind} />
                                                 </select>
                                             </label>
                                         </div>
@@ -239,7 +215,7 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
                                         )}
                                         <TeacherReviewQuestionStrip
                                             questions={section.questions.map((item, index) => {
-                                                const draft = drafts[`${examIndex}:${sectionIndex}:${index}`]
+                                                const draft = drafts[`${sectionIndex}:${index}`]
                                                 const reviewed = Boolean(draft && (draft.checked ||
                                                     (draft.answers.length > 0 && draft.answers.every((answer) => answer.trim()))))
                                                 return { number: item.number, reviewed }
@@ -269,12 +245,10 @@ export function TeacherPdfReview({ pdfUrl, sourceFileId, open, onBack }: {
                                         <p className="exam-review-note" role="status">
                                             {result === null ? 'Đang đọc câu hỏi trong PDF…'
                                                 : result === 'failed' ? 'Chưa đọc được câu hỏi từ PDF.'
-                                                : !headings && !pdf.failed && foundSections.some((item) => item.questions.length > 0) ? 'Đang xác định các đề trong PDF…'
-                                                : result.flags.some((flag) => flag.code === 'no_text_layer')
-                                                    ? 'PDF chưa có lớp chữ đọc được.'
-                                                    : 'Chưa tìm được số câu từ PDF.'}
+                                                : scanFlag ? scanFlag.message
+                                                : 'Chưa tìm được số câu từ PDF.'}
                                         </p>
-                                        {result !== null && (result === 'failed' || headings || pdf.failed || !foundSections.some((item) => item.questions.length > 0)) && (
+                                        {result !== null && (
                                             <button className="exam-button" type="button" onClick={openWorksheet}>Khai phiếu thủ công</button>
                                         )}
                                         {result === 'failed' && <button className="exam-button" type="button" onClick={() => {

@@ -11,7 +11,17 @@ from tempfile import TemporaryDirectory
 from typing import BinaryIO
 from zipfile import BadZipFile
 
-from .readers.safety import MAX_FILE_BYTES, UnsafeFileError, UnsupportedFormatError, detect_format, open_docx_parts
+from .readers.safety import (
+    LEGACY_OFFICE_MESSAGE,
+    MAX_FILE_BYTES,
+    OLE_MAGIC,
+    UNSUPPORTED_MESSAGE,
+    XLSX_MESSAGE,
+    UnsafeFileError,
+    UnsupportedFormatError,
+    detect_format,
+    open_docx_parts,
+)
 from .schemas import ExamSourceKind
 
 _SOURCE_CHUNK_SIZE = 64 * 1024
@@ -29,11 +39,14 @@ def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> StoredSour
     """Lưu luồng byte từ đầu tệp và trả đường dẫn tương đối so với storage_root."""
     chunk = file.read(_SOURCE_CHUNK_SIZE)
     is_pdf = chunk.startswith(b"%PDF-")
+    if chunk.startswith(OLE_MAGIC):
+        raise UnsupportedFormatError(LEGACY_OFFICE_MESSAGE)
     if not is_pdf and not chunk.startswith(b"PK\x03\x04"):
-        raise UnsupportedFormatError("Tệp tải lên phải là PDF hoặc Word (.docx).")
+        raise UnsupportedFormatError(UNSUPPORTED_MESSAGE)
 
     owner_directory = storage_root / str(owner_id)
-    owner_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # 0o750: nhóm `lms` đọc được để Nginx (thêm www-data vào nhóm lms) gửi tệp qua X-Accel-Redirect; người khác không.
+    owner_directory.mkdir(mode=0o750, parents=True, exist_ok=True)
     digest = sha256()
     size_bytes = 0
 
@@ -51,8 +64,11 @@ def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> StoredSour
         kind: ExamSourceKind = "pdf" if is_pdf else "docx"
         if kind == "docx":
             data = temporary_file.read_bytes()
-            if detect_format(data) != "docx":
-                raise UnsupportedFormatError("Tệp tải lên phải là PDF hoặc Word (.docx).")
+            detected = detect_format(data)
+            if detected == "xlsx":
+                raise UnsupportedFormatError(XLSX_MESSAGE)
+            if detected != "docx":
+                raise UnsupportedFormatError(UNSUPPORTED_MESSAGE)
             try:
                 _, _, _, archive = open_docx_parts(data)
             except (BadZipFile, RuntimeError, NotImplementedError) as exc:
