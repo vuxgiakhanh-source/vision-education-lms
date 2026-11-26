@@ -1,0 +1,202 @@
+"""Phát hành kỳ thi: kiểm đủ điều kiện, khóa đề, chốt danh sách người thi trong một giao dịch."""
+
+import os
+import threading
+import uuid
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, delete, func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.clock import center_local_now
+from app.core.config import settings
+from app.core.enums.user_role import UserRole
+from app.core.security import create_access_token
+from app.database.database import get_session_factory
+from app.main import app
+from app.models.classroom import Class, ClassEnrollment
+from app.models.exam import Exam, ExamParticipant
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.student import Student
+from app.models.user import User
+
+KEY = {"1.1": {"type": "multiple_choice", "correct": "B"}}
+STRUCTURE = {"sections": [{"title": "", "questions": [{"id": "1.1", "number": 1, "type": "multiple_choice", "options": ["A", "B", "C", "D"]}]}]}
+
+
+def authorization(user_id: int = 1) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token({'id': user_id}, timedelta(minutes=5))}"}
+
+
+def seed(db, *, key=KEY):
+    """Giáo viên 1 và 2; học sinh 10–14 (14 bị khóa); lớp 100 có 10, 11 (11 rời lớp), 12 vào sau; đề 50 của giáo viên 1."""
+    now = center_local_now()
+    for uid, role, active in ((1, UserRole.TEACHER, True), (2, UserRole.TEACHER, True), (10, UserRole.STUDENT, True),
+                              (11, UserRole.STUDENT, True), (12, UserRole.STUDENT, True), (13, UserRole.STUDENT, True),
+                              (14, UserRole.STUDENT, False)):
+        db.add(User(id=uid, full_name=f"U{uid}", phone_number=f"p{uid}", hashed_password="x", role=role,
+                    is_active=active, must_change_password=False))
+    db.flush()
+    for uid in (10, 11, 12, 13, 14):
+        db.add(Student(user_id=uid, grade=12))
+    db.add(Class(id=100, name="12A", grade=12, starts_at=now - timedelta(days=60)))
+    db.flush()
+    db.add(ClassEnrollment(student_id=10, class_id=100, starts_at=now - timedelta(days=30)))
+    db.add(ClassEnrollment(student_id=11, class_id=100, starts_at=now - timedelta(days=30), ends_at=now - timedelta(days=1)))
+    db.add(ClassEnrollment(student_id=12, class_id=100, starts_at=now + timedelta(days=3)))
+    db.add(ExamPaper(id=50, created_by=1, title="Đề", kind="pdf", structure=STRUCTURE, structure_hash="0" * 64,
+                     created_at=now, visibility="private"))
+    db.flush()
+    if key is not None:
+        db.add(ExamAnswerKey(paper_id=50, key=key, scoring={}, version=1))
+
+
+@pytest.fixture
+def publish_api(monkeypatch, sqlite_engine):
+    session_factory = sessionmaker(bind=sqlite_engine)
+    with session_factory.begin() as db:
+        seed(db)
+    monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: session_factory)
+    with TestClient(app) as client:
+        yield client, session_factory
+
+
+def ready_draft(client, **overrides):
+    opens = (center_local_now() + timedelta(days=1)).replace(microsecond=0)
+    body = {"title": "Thi thử", "paper_id": 50, "opens_at": opens.isoformat(),
+            "closes_at": (opens + timedelta(minutes=120)).isoformat(), "duration_minutes": 90,
+            "audience": {"class_ids": [100], "student_ids": [13]}}
+    body.update(overrides)
+    exam_id = client.post("/teacher/exams", headers=authorization(), json=body).json()["exam_id"]
+    return exam_id, client.get(f"/teacher/exams/{exam_id}", headers=authorization()).json()["version"]
+
+
+def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_api):
+    client, session_factory = publish_api
+    exam_id, version = ready_draft(client)
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    assert response.status_code == 200
+    assert response.json() == {"exam_id": exam_id, "participants": 2, "skipped_student_ids": []}
+    with session_factory() as db:
+        rows = db.execute(select(ExamParticipant.student_id, ExamParticipant.added_via, ExamParticipant.class_id)
+                          .where(ExamParticipant.exam_id == exam_id).order_by(ExamParticipant.student_id)).all()
+        # 10 đang trong lớp; 11 đã rời lớp; 12 chưa vào lớp; 13 được chọn riêng.
+        assert [tuple(r) for r in rows] == [(10, "class", 100), (13, "student", None)]
+        assert db.get(ExamPaper, 50).status == "locked"
+        assert db.get(Exam, exam_id).status == "published"
+    again = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    assert again.status_code == 200 and again.json()["participants"] == 2
+    assert client.get("/teacher/exams/drafts", headers=authorization()).json() == []  # không còn là nháp
+    # Đề đã khóa: không sửa đáp án được nữa.
+    assert client.put("/teacher/exams/papers/50/answers", headers=authorization(),
+                      json={"version": 1, "answers": {"1.1": "C"}}).status_code == 409
+
+
+def test_inactive_chosen_student_is_skipped_and_reported(publish_api):
+    client, session_factory = publish_api
+    exam_id, version = ready_draft(client, audience={"class_ids": [100], "student_ids": [13]})
+    with session_factory.begin() as db:  # khóa học sinh 13 sau khi đã chọn
+        db.get(User, 13).is_active = False
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    assert response.json()["skipped_student_ids"] == [13] and response.json()["participants"] == 1
+
+
+@pytest.mark.parametrize(
+    "overrides, problem",
+    [
+        ({"title": None}, "chưa có tên kỳ thi"),
+        ({"paper_id": None}, "chưa chọn đề"),
+        ({"duration_minutes": 180}, "thời lượng làm bài dài hơn khung mở phòng"),
+        ({"audience": None}, "chưa có học sinh dự thi (lớp trống hoặc chưa chọn ai)"),
+        ({"closes_at": None, "opens_at": None}, "chưa đủ giờ mở và giờ đóng phòng"),
+    ],
+)
+def test_incomplete_exam_is_not_published(publish_api, overrides, problem):
+    client, session_factory = publish_api
+    exam_id, version = ready_draft(client, **overrides)
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    assert response.status_code == 422
+    assert problem in response.json()["detail"]["problems"]
+    with session_factory() as db:
+        assert db.get(Exam, exam_id).status == "draft"
+        assert db.get(ExamPaper, 50).status == "draft"
+        assert db.scalar(select(func.count()).select_from(ExamParticipant)) == 0
+
+
+def test_paper_without_full_answers_blocks_publishing(publish_api):
+    client, session_factory = publish_api
+    with session_factory.begin() as db:
+        db.get(ExamAnswerKey, 50).key = {}
+    exam_id, version = ready_draft(client)
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    assert response.status_code == 422
+    assert response.json()["detail"]["missing_questions"] == ["1.1"]
+
+
+def test_publish_permissions_and_stale_version(publish_api):
+    client, _ = publish_api
+    exam_id, version = ready_draft(client)
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(2), json={"version": version}).status_code == 404
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(10), json={"version": version}).status_code == 403
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version + 5}).status_code == 409
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
+def test_parallel_publish_clicks_create_one_participant_list_on_mysql(monkeypatch):
+    engine = create_engine(settings.database_url, pool_size=10)
+    factory = sessionmaker(bind=engine)
+    tag = uuid.uuid4().int % 10**6
+    ids = {"teacher": 9_000_000 + tag, "student": 9_100_000 + tag, "paper": 9_200_000 + tag}
+    now = center_local_now().replace(microsecond=0)
+    with factory.begin() as db:
+        db.add(User(id=ids["teacher"], full_name="gv", phone_number=f"t{tag}", hashed_password="x", role=UserRole.TEACHER,
+                    is_active=True, must_change_password=False))
+        db.add(User(id=ids["student"], full_name="hs", phone_number=f"s{tag}", hashed_password="x", role=UserRole.STUDENT,
+                    is_active=True, must_change_password=False))
+        db.flush()
+        db.add(Student(user_id=ids["student"], grade=12))
+        db.add(ExamPaper(id=ids["paper"], created_by=ids["teacher"], title="Đề", kind="pdf", structure=STRUCTURE,
+                         structure_hash="0" * 64, created_at=now, visibility="private"))
+        db.flush()
+        db.add(ExamAnswerKey(paper_id=ids["paper"], key=KEY, scoring={}, version=1))
+        exam = Exam(created_by=ids["teacher"], title="Thi", paper_id=ids["paper"], opens_at=now + timedelta(days=1),
+                    closes_at=now + timedelta(days=1, hours=2), duration_minutes=90, status="draft", version=1,
+                    created_at=now, audience={"class_ids": [], "student_ids": [ids["student"]]})
+        db.add(exam)
+        db.flush()
+        ids["exam"] = exam.id
+    from app.modules.exams.teacher.drafts.repository import ExamDraftRepository
+    from app.modules.exams.teacher.drafts.schemas import PublishExamRequest
+    from app.modules.exams.teacher.drafts.service import ExamDraftService
+    from app.modules.exams.teacher.papers.repository import PaperRepository
+
+    barrier = threading.Barrier(6)
+    results: list = []
+
+    def worker():
+        with Session(engine) as db:
+            barrier.wait(timeout=30)
+            try:
+                results.append(ExamDraftService(ExamDraftRepository(db), PaperRepository(db)).publish(
+                    ids["teacher"], ids["exam"], PublishExamRequest(version=1)).participants)
+            except Exception as exc:  # noqa: BLE001
+                results.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    try:
+        [t.start() for t in threads]
+        [t.join(timeout=60) for t in threads]
+        assert results == [1] * 6, results
+        with Session(engine) as db:
+            assert db.scalar(select(func.count()).select_from(ExamParticipant).where(ExamParticipant.exam_id == ids["exam"])) == 1
+    finally:
+        with factory.begin() as db:
+            db.execute(delete(ExamParticipant).where(ExamParticipant.exam_id == ids["exam"]))
+            db.execute(delete(Exam).where(Exam.id == ids["exam"]))
+            db.execute(delete(ExamAnswerKey).where(ExamAnswerKey.paper_id == ids["paper"]))
+            db.execute(delete(ExamPaper).where(ExamPaper.id == ids["paper"]))
+            db.execute(delete(Student).where(Student.user_id == ids["student"]))
+            db.execute(delete(User).where(User.id.in_([ids["teacher"], ids["student"]])))
+        engine.dispose()

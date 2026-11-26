@@ -88,3 +88,19 @@ def test_token_with_wrong_scope_is_rejected():
     claims = {"sub": "7", "aid": 1, "scope": "password_reset", "exp": datetime.now(timezone.utc) + timedelta(hours=1)}
     with pytest.raises(NotAllowedToEnter):
         verify_attempt_token(jwt.encode(claims, settings.secret_key, ALGORITHM))
+
+
+def test_token_is_renewed_only_when_the_deadline_moves_past_its_expiry():
+    """D5: giáo viên gia hạn quá hạn của token thì router cấp token mới; chưa cần thì không cấp."""
+    from app.modules.exams.attempts.token import renewed_token
+
+    deadline = center_local_now() + timedelta(minutes=30)
+    claims = verify_attempt_token(issue_attempt_token(attempt_id=5, student_id=9, deadline_at=deadline))
+    assert claims.expires_at == token_expiry(deadline).replace(microsecond=0)
+    assert renewed_token(claims, deadline) is None
+    extended = deadline + timedelta(minutes=120)
+    fresh = renewed_token(claims, extended)
+    assert fresh is not None
+    renewed = verify_attempt_token(fresh)
+    assert (renewed.attempt_id, renewed.student_id) == (5, 9)
+    assert renewed.expires_at > claims.expires_at

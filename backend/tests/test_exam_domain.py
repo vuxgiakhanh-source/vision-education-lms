@@ -287,3 +287,33 @@ def test_display_labels_follow_shuffled_order():
 )
 def test_options_referring_to_each_other_are_not_shufflable(texts, ok):
     assert options_are_shufflable(texts) is ok
+
+
+# ----- hình dạng bài làm -----
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"q2": {"a": "true"}},
+        {"q2": {"a": 1}},
+        {"q1": 5},
+        {"q1": None},
+        {"": "A"},
+        {"q1": "x" * 201},
+        {f"q{i}": "A" for i in range(301)},
+        {"q2": {chr(97 + i): True for i in range(9)}},
+        ["A"],
+    ],
+)
+def test_malformed_answers_are_rejected(answers):
+    from app.modules.exams.domain.answers import validate_answers
+    from app.modules.exams.domain.errors import InvalidAnswers
+
+    with pytest.raises(InvalidAnswers):
+        validate_answers(answers)
+
+
+def test_well_formed_answers_pass_unchanged():
+    from app.modules.exams.domain.answers import validate_answers
+
+    answers = {"q1": "B", "q2": {"a": True, "b": False}, "q3": "3,5", "q4": ""}
+    assert validate_answers(answers) is answers

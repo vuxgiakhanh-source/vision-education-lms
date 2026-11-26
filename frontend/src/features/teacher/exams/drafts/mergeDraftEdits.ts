@@ -1,9 +1,10 @@
-import { joinSchedule, splitSchedule, toDraftFields, type ExamDraftFields } from './draftService'
+import { joinSchedule, splitSchedule, toDraftFields, type ExamDraftAudience, type ExamDraftFields } from './draftService'
 
 const fieldLabels = {
     title: 'Tên kỳ thi',
     description: 'Mô tả',
     paper_id: 'Đề thi',
+    audience: 'Đối tượng tham gia',
     duration_minutes: 'Thời lượng làm bài',
     opens_date: 'Ngày mở',
     opens_time: 'Giờ mở',
@@ -18,6 +19,11 @@ function splitFields(fields: ExamDraftFields) {
     return { ...rest, opens_date, opens_time, closes_date, closes_time }
 }
 
+function sameAudience(first: ExamDraftAudience | null | undefined, second: ExamDraftAudience | null | undefined) {
+    return (first?.class_ids.join(',') ?? '') === (second?.class_ids.join(',') ?? '') &&
+        (first?.student_ids.join(',') ?? '') === (second?.student_ids.join(',') ?? '')
+}
+
 export function mergeDraftEdits(
     base: ExamDraftFields | undefined,
     local: ExamDraftFields,
@@ -30,8 +36,11 @@ export function mergeDraftEdits(
     const conflicts: string[] = []
 
     function merge<Key extends keyof typeof mine>(key: Key) {
-        if (mine[key] === theirs[key] || mine[key] === before?.[key]) return theirs[key]
-        if (before && theirs[key] === before[key]) return mine[key]
+        const same = (first: typeof mine, second: typeof mine | undefined) => key === 'audience'
+            ? sameAudience(first.audience, second?.audience)
+            : first[key] === second?.[key]
+        if (same(mine, theirs) || (before && same(mine, before))) return theirs[key]
+        if (before && same(theirs, before)) return mine[key]
         conflicts.push(fieldLabels[key])
         return resolution === 'server' ? theirs[key] : mine[key]
     }
@@ -43,10 +52,12 @@ export function mergeDraftEdits(
         opens_at: joinSchedule(merge('opens_date'), merge('opens_time')),
         closes_at: joinSchedule(merge('closes_date'), merge('closes_time')),
         duration_minutes: merge('duration_minutes'),
+        audience: merge('audience'),
     }
     return { fields, conflicts }
 }
 
 export function sameDraftFields(first: ExamDraftFields, second: ExamDraftFields) {
-    return (Object.keys(first) as (keyof ExamDraftFields)[]).every((key) => first[key] === second[key])
+    return sameAudience(first.audience, second.audience) &&
+        (Object.keys(first) as (keyof ExamDraftFields)[]).every((key) => key === 'audience' || first[key] === second[key])
 }

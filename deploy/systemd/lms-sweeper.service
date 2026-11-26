@@ -1,0 +1,14 @@
+# MẪU, CHƯA CHẠY THỬ trên VPS. Cài vào /etc/systemd/system/lms-sweeper.service cùng lms-sweeper.timer.
+# Chốt các lượt thi quá hạn: em bỏ ngang hoặc mất mạng lúc hết giờ vẫn có bài và biên nhận.
+[Unit]
+Description=Vision Education LMS - chot luot thi qua han
+After=network.target mysql.service
+
+[Service]
+Type=oneshot
+User=lms
+Group=lms
+WorkingDirectory=/opt/lms/backend
+EnvironmentFile=/opt/lms/backend/.env
+Environment=ENVIRONMENT=production
+ExecStart=/opt/lms/.venv/bin/python -m scripts.sweep_attempts

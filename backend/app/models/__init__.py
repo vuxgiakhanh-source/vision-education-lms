@@ -5,4 +5,4 @@ Alembic autogenerate/check và Base.metadata.create_all (test SQLite) chỉ th�
 đừng import thủ công từng model trong alembic/env.py.
 """
 
-from app.models import classroom, exam, schedule, student, user  # noqa: F401
+from app.models import classroom, exam, exam_attempt, exam_paper, exam_source, schedule, student, user  # noqa: F401

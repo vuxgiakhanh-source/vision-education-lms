@@ -1,0 +1,11 @@
+# MẪU, CHƯA CHẠY THỬ. Bật: systemctl enable --now lms-sweeper.timer ; xem: systemctl list-timers lms-sweeper*
+[Unit]
+Description=Chay lms-sweeper moi 30 giay
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

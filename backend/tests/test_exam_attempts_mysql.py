@@ -21,16 +21,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.enums.user_role import UserRole
-from app.models.exam import (
-    Exam,
-    ExamAnswerKey,
-    ExamAttempt,
-    ExamAttemptEvent,
-    ExamGradeHistory,
-    ExamLateSubmission,
-    ExamPaper,
-    ExamParticipant,
-)
+from app.models.exam import Exam, ExamParticipant
+from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.user import User
 from app.modules.exams.attempts import service as service_module
 from app.modules.exams.attempts.repository import AttemptRepository
@@ -38,6 +31,7 @@ from app.modules.exams.attempts.service import AttemptService, Progress
 from app.modules.exams.domain.errors import (
     AttemptClosed,
     EpochMismatch,
+    InvalidAnswers,
     NotAllowedToEnter,
     RequestIdReused,
     VersionConflict,
@@ -592,3 +586,158 @@ def test_finalize_refuses_an_attempt_that_is_no_longer_in_progress(engine, world
             )
         db.rollback()
     assert fetch(engine, view.id).answers == FULL_MARKS
+
+
+def test_one_exam_without_answer_key_does_not_block_the_sweeper(engine, world):
+    """Kỳ thi thiếu khóa đáp án: lượt của nó được ghi log và giữ nguyên, các lượt khác vẫn được chốt."""
+    with Session(engine) as db:
+        paper = ExamPaper(created_by=world["teacher"], title="Không khóa", kind="structured", structure={},
+                          structure_hash="0" * 64, status="locked", version=1, created_at=OPENS)
+        db.add(paper)
+        db.flush()
+        broken = Exam(paper_id=paper.id, created_by=world["teacher"], title="Thiếu khóa", opens_at=OPENS,
+                      closes_at=CLOSES, duration_minutes=90, status="published", version=1, created_at=OPENS)
+        db.add(broken)
+        db.flush()
+        db.add(ExamParticipant(exam_id=broken.id, student_id=world["students"][31], added_via="student"))
+        db.commit()
+        world.setdefault("extra_papers", []).append(paper.id)
+        world.setdefault("extra_exams", []).append(broken.id)
+        # Lượt của kỳ thi lỗi được tạo trước nên có id nhỏ nhất và đứng đầu mọi lô quét.
+        bad = service_for(db, Clock(OPENS)).start(broken.id, world["students"][31], "d")
+    good = make_expired(engine, world, [32, 33, 34], {32: FULL_MARKS})
+    after = Clock(datetime(2030, 1, 1, 9, 45))
+    with Session(engine) as db:
+        assert service_for(db, after).sweep(batch_size=1) == 3
+        assert service_for(db, after).sweep(batch_size=1) == 0  # lần sau lượt lỗi vẫn bị bỏ qua, không ném lỗi
+    assert [fetch(engine, v.id).status for v in good] == ["auto_submitted"] * 3
+    assert fetch(engine, good[0].id).score == Decimal("1.75")
+    assert fetch(engine, bad.id).status == "in_progress"
+    assert count(engine, ExamGradeHistory, ExamGradeHistory.attempt_id == bad.id) == 0
+
+
+# ----- hồi quy các lỗi đã tái hiện ngày 26/11/2026 -----
+def test_resending_a_late_submit_returns_the_same_receipt(engine, world):
+    """D2: nộp sau ân hạn, mất phản hồi, gửi lại y hệt thì nhận lại đúng biên nhận, không bị 409."""
+    early = Clock(OPENS + timedelta(minutes=10))
+    view = start_attempt(engine, world, early, index=35)
+    sid = world["students"][35]
+    with Session(engine) as db:
+        service_for(db, early).sync(view.id, sid, epoch=1, base_version=0, answers={"q1": "B"})
+        too_late = Clock(view.deadline_at + timedelta(minutes=5))
+        first = service_for(db, too_late).submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
+        again = service_for(db, too_late).submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
+        with pytest.raises(RequestIdReused):
+            service_for(db, too_late).submit(view.id, sid, epoch=1, answers={"q1": "D"}, request_id="r1")
+    assert first.late and again.replayed and again.late
+    assert again.receipt_code == first.receipt_code
+    assert count(engine, ExamLateSubmission, ExamLateSubmission.attempt_id == view.id) == 1
+
+
+def test_submit_after_the_sweeper_keeps_one_late_copy_and_returns_the_receipt(engine, world):
+    """D3: bài đến sau khi máy quét đã chốt được giữ làm phần đến muộn; gửi lại không nhân bản."""
+    view = start_attempt(engine, world, Clock(OPENS), index=36)
+    sid = world["students"][36]
+    after = Clock(view.deadline_at + timedelta(minutes=5))
+    with Session(engine) as db:
+        assert service_for(db, after).sweep() >= 1
+        closed = fetch(engine, view.id)
+        first = service_for(db, after).submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
+        again = service_for(db, after).submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r2")
+    assert first.late and first.receipt_code == closed.receipt_code == again.receipt_code
+    with Session(engine) as db:
+        late = db.scalars(select(ExamLateSubmission).where(ExamLateSubmission.attempt_id == view.id)).all()
+    assert [(x.answers, x.decision, x.reason) for x in late] == [(FULL_MARKS, "pending", "received_after_close")]
+    assert fetch(engine, view.id).status == "auto_submitted"  # bài chính thức không đổi
+
+
+def test_self_submitted_attempt_still_refuses_a_second_submit(engine, world):
+    clock = Clock(OPENS + timedelta(minutes=10))
+    view = start_attempt(engine, world, clock, index=37)
+    sid = world["students"][37]
+    with Session(engine) as db:
+        service_for(db, clock).submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
+        with pytest.raises(AttemptClosed):
+            service_for(db, clock).submit(view.id, sid, epoch=1, answers={"q1": "A"}, request_id="r2")
+    assert count(engine, ExamLateSubmission, ExamLateSubmission.attempt_id == view.id) == 0
+
+
+def test_idle_first_device_is_cut_off_when_a_second_device_starts(engine, world):
+    """D4: máy A im quá 60 giây, máy B vào thì nhận quyền ghi mới; máy A tỉnh lại bị từ chối."""
+    t0 = Clock(OPENS + timedelta(minutes=5))
+    sid = world["students"][38]
+    with Session(engine) as db:
+        a = service_for(db, t0).start(world["exam"], sid, "dev-A")
+    t1 = Clock(t0.now + timedelta(seconds=61))
+    with Session(engine) as db:
+        b = service_for(db, t1).start(world["exam"], sid, "dev-B")
+        assert not b.takeover_required and b.write_epoch == a.write_epoch + 1 and b.device_id == "dev-B"
+        assert service_for(db, t1).sync(a.id, sid, epoch=b.write_epoch, base_version=0, answers={"q1": "A"}) == 1
+        with pytest.raises(EpochMismatch):
+            service_for(db, t1).sync(a.id, sid, epoch=a.write_epoch, base_version=1, answers={"q1": "C"})
+        again = service_for(db, t1).start(world["exam"], sid, "dev-B")  # B vào lại không bị hỏi chuyển máy
+    assert not again.takeover_required and again.write_epoch == b.write_epoch
+    assert fetch(engine, a.id).answers == {"q1": "A"}
+
+
+def test_device_that_must_confirm_takeover_gets_no_write_epoch(engine, world):
+    t0 = Clock(OPENS + timedelta(minutes=5))
+    sid = world["students"][39]
+    with Session(engine) as db:
+        a = service_for(db, t0).start(world["exam"], sid, "dev-A")
+        b = service_for(db, Clock(t0.now + timedelta(seconds=5))).start(world["exam"], sid, "dev-B")
+    assert b.takeover_required and b.write_epoch is None
+    assert fetch(engine, a.id).device_id == "dev-A" and fetch(engine, a.id).write_epoch == 1
+
+
+def test_locked_account_cannot_submit_take_over_or_send_events(engine, world):
+    """D6: tài khoản bị khóa giữa giờ không nộp, không chuyển máy, không ghi sự kiện được."""
+    clock = Clock(OPENS + timedelta(minutes=5))
+    view = start_attempt(engine, world, clock, index=0, device="dev-A")
+    sid = world["students"][0]
+    with Session(engine) as db:
+        db.execute(text("UPDATE users SET is_active = 0 WHERE id = :i"), {"i": sid})
+        db.commit()
+    try:
+        with Session(engine) as db:
+            with pytest.raises(NotAllowedToEnter):
+                service_for(db, clock).submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
+            with pytest.raises(NotAllowedToEnter):
+                service_for(db, clock).take_over(view.id, sid, "dev-B")
+            with pytest.raises(NotAllowedToEnter):
+                service_for(db, clock).record_events(view.id, sid, [{"type": "blur", "seq": 1}])
+    finally:
+        with Session(engine) as db:
+            db.execute(text("UPDATE users SET is_active = 1 WHERE id = :i"), {"i": sid})
+            db.commit()
+    row = fetch(engine, view.id)
+    assert (row.status, row.write_epoch) == ("in_progress", 1)
+
+
+def test_cancelled_exam_refuses_saves_and_submits(engine, world):
+    """D6: kỳ thi bị hủy giữa giờ thì không nhận bài nữa."""
+    clock = Clock(OPENS + timedelta(minutes=5))
+    view = start_attempt(engine, world, clock, index=1)
+    sid = world["students"][1]
+    with Session(engine) as db:
+        db.execute(text("UPDATE exams SET status = 'cancelled' WHERE id = :i"), {"i": world["exam"]})
+        db.commit()
+    with Session(engine) as db:
+        with pytest.raises(NotAllowedToEnter):
+            service_for(db, clock).sync(view.id, sid, epoch=1, base_version=0, answers={"q1": "B"})
+        with pytest.raises(NotAllowedToEnter):
+            service_for(db, clock).submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
+    assert fetch(engine, view.id).answers == {}
+
+
+def test_true_false_sent_as_strings_is_rejected_instead_of_scored_zero(engine, world):
+    """D8: sai kiểu bị từ chối ngay để trình duyệt biết, không lưu rồi chấm 0 âm thầm."""
+    clock = Clock(OPENS + timedelta(minutes=5))
+    view = start_attempt(engine, world, clock, index=2)
+    sid = world["students"][2]
+    with Session(engine) as db:
+        with pytest.raises(InvalidAnswers):
+            service_for(db, clock).sync(view.id, sid, epoch=1, base_version=0, answers={"q2": {"a": "true"}})
+        with pytest.raises(InvalidAnswers):
+            service_for(db, clock).submit(view.id, sid, epoch=1, answers={"q1": "x" * 201}, request_id="r1")
+    assert fetch(engine, view.id).answers == {}

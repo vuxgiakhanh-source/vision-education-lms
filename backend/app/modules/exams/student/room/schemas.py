@@ -1,0 +1,127 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StringConstraints, field_serializer
+
+from app.core.clock import to_center_iso
+
+DeviceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=64)]
+
+
+class _CenterTime(BaseModel):
+    @field_serializer("*", when_used="json")
+    def serialize_times(self, value: Any) -> Any:
+        return to_center_iso(value) if isinstance(value, datetime) else value
+
+
+class StudentExamItem(_CenterTime):
+    exam_id: int
+    title: str
+    opens_at: datetime
+    closes_at: datetime
+    duration_minutes: int
+    state: Literal["upcoming", "open", "in_progress", "submitted", "closed"]
+    attempt_id: int | None
+    deadline_at: datetime | None
+    receipt_code: str | None
+
+
+class StartRequest(BaseModel):
+    device_id: DeviceId
+
+
+class PaperQuestion(BaseModel):
+    id: str
+    number: int
+    type: Literal["multiple_choice", "true_false", "short_answer"]
+    options: list[str] | None = None
+    statements: list[str] | None = None
+    page: int | None = None
+
+
+class PaperSection(BaseModel):
+    title: str
+    questions: list[PaperQuestion]
+
+
+class StudentPaper(BaseModel):
+    kind: Literal["pdf", "structured"]
+    title: str
+    sections: list[PaperSection]
+    has_file: bool
+
+
+class AttemptState(_CenterTime):
+    attempt_id: int
+    status: str
+    deadline_at: datetime
+    server_now: datetime
+    answers: dict[str, Any]
+    answers_version: int
+    # None: máy này phải xác nhận chuyển máy (take-over) trước khi được ghi.
+    write_epoch: int | None
+    takeover_required: bool
+    receipt_code: str | None
+    attempt_token: str
+
+
+class StartResponse(AttemptState):
+    paper: StudentPaper
+
+
+class TakeOverRequest(BaseModel):
+    device_id: DeviceId
+
+
+class ProgressIn(BaseModel):
+    current_item: str | None = Field(default=None, max_length=40)
+    item_ms: dict[str, int] | None = None
+    away_count: int = Field(default=0, ge=0, le=100_000)
+    away_ms: int = Field(default=0, ge=0, le=10**10)
+    fullscreen_exit_count: int = Field(default=0, ge=0, le=100_000)
+    offline_count: int = Field(default=0, ge=0, le=100_000)
+
+
+class SaveRequest(BaseModel):
+    epoch: int = Field(gt=0)
+    base_version: int = Field(ge=0)
+    # Kiểm hình dạng chi tiết ở domain/answers.py (giá trị đúng/sai phải là true/false thật).
+    answers: dict[str, Any]
+    progress: ProgressIn | None = None
+
+
+class SaveResponse(_CenterTime):
+    answers_version: int
+    deadline_at: datetime
+    server_now: datetime
+    # Có khi giáo viên vừa gia hạn quá hạn của token đang dùng: trình duyệt thay token cũ bằng token này.
+    attempt_token: str | None = None
+
+
+class SubmitRequest(BaseModel):
+    epoch: int = Field(gt=0)
+    request_id: Annotated[str, StringConstraints(min_length=8, max_length=64)]
+    answers: dict[str, Any]
+
+
+class Receipt(_CenterTime):
+    attempt_id: int
+    status: str
+    receipt_code: str
+    submitted_at: datetime
+    content_digest: str
+    late: bool
+    # Chỉ có khi giáo viên đã cho xem kết quả (results_visible_at đã tới).
+    score: Decimal | None = None
+    max_score: Decimal | None = None
+
+
+class EventsRequest(BaseModel):
+    # Token trong thân yêu cầu vì navigator.sendBeacon không đặt được header Authorization.
+    attempt_token: str = Field(max_length=2000)
+    events: list[dict[str, Any]] = Field(max_length=50)
+
+
+class EventsResponse(BaseModel):
+    recorded: int

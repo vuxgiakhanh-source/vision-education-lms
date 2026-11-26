@@ -1,18 +1,37 @@
+from datetime import timedelta
+
 from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
 from app.models.exam import Exam
-from app.modules.exams.exam_bank.repository import ExamBankRepository
-from .exceptions import DraftConflictError, DraftGoneError, DraftNotFoundError
+from app.modules.exams.teacher.papers.repository import PaperRepository
+from app.modules.exams.domain.answer_key import missing_questions
+from .exceptions import (
+    DraftConflictError,
+    DraftGoneError,
+    DraftNotFoundError,
+    ExamNotReadyError,
+    InvalidDraftAudienceError,
+)
 
 from .repository import ExamDraftRepository
-from .schemas import CreateExamDraftRequest, ExamDraftResponse, UpdateExamDraftRequest
+from .schemas import (
+    CreateExamDraftRequest,
+    ExamAudienceClass,
+    ExamAudienceOptions,
+    ExamAudienceStudent,
+    ExamDraftAudience,
+    ExamDraftResponse,
+    PublishExamRequest,
+    PublishExamResponse,
+    UpdateExamDraftRequest,
+)
 
 
 class ExamDraftService:
-    def __init__(self, repository: ExamDraftRepository, exam_bank: ExamBankRepository) -> None:
+    def __init__(self, repository: ExamDraftRepository, papers: PaperRepository) -> None:
         self.repository = repository
-        self.exam_bank = exam_bank
+        self.papers = papers
 
     def create_draft(self, teacher_id: int, request: CreateExamDraftRequest) -> int:
         key = str(request.autosave_key) if request.autosave_key is not None else None
@@ -23,6 +42,7 @@ class ExamDraftService:
                     if existing is not None:
                         return self._active_autosave_id(existing)
                 self._require_usable_paper(teacher_id, request.paper_id)
+                self._validate_audience(request.audience)
                 exam = Exam(
                     **request.model_dump(exclude={"autosave_key"}),
                     created_by=teacher_id,
@@ -42,6 +62,12 @@ class ExamDraftService:
     def list_drafts(self, teacher_id: int) -> list[ExamDraftResponse]:
         return [ExamDraftResponse.model_validate(exam) for exam in self.repository.list_drafts(teacher_id)]
 
+    def get_audience_options(self) -> ExamAudienceOptions:
+        return ExamAudienceOptions(
+            classes=[ExamAudienceClass.model_validate(row._mapping) for row in self.repository.audience_classes()],
+            students=[ExamAudienceStudent.model_validate(row._mapping) for row in self.repository.audience_students()],
+        )
+
     def get_draft(self, teacher_id: int, exam_id: int) -> ExamDraftResponse:
         return ExamDraftResponse.model_validate(self._get_draft(teacher_id, exam_id))
 
@@ -58,7 +84,12 @@ class ExamDraftService:
             if exam.version != request.version:
                 raise DraftConflictError("Bản nháp đã được cập nhật ở nơi khác.")
             self._require_usable_paper(teacher_id, request.paper_id)
-            for field, value in request.model_dump(exclude={"version"}).items():
+            changes = request.model_dump(exclude={"version"})
+            if "audience" not in request.model_fields_set:
+                changes.pop("audience")
+            elif changes["audience"] != exam.audience:
+                self._validate_audience(request.audience)
+            for field, value in changes.items():
                 setattr(exam, field, value)
             exam.version += 1
             return ExamDraftResponse.model_validate(exam)
@@ -71,6 +102,96 @@ class ExamDraftService:
             exam.paper_id = exam.title = exam.description = None
             exam.opens_at = exam.closes_at = exam.duration_minutes = None
             exam.schedule_inputs = None
+            exam.audience = None
+
+    def publish(self, teacher_id: int, exam_id: int, request: PublishExamRequest) -> PublishExamResponse:
+        """Phát hành kỳ thi trong MỘT giao dịch.
+
+        Điều kiện luôn đúng sau khi phát hành:
+        - Kỳ thi đủ tên, đề, giờ mở/đóng và thời lượng; đề thuộc giáo viên và đủ đáp án mọi câu.
+        - Đề bị khóa (status = locked): không ai sửa được đáp án dùng để chấm kỳ thi này nữa.
+        - Danh sách người thi được chốt vào exam_participants theo thành viên lớp TẠI LÚC PHÁT HÀNH;
+          học sinh vào lớp sau đó không tự có tên.
+        - Bấm phát hành lặp (hai tab, gửi lại) chỉ tạo một danh sách: lần sau trả lại kết quả đã có.
+        """
+        now = clock.center_local_now()
+        with self.repository.transaction():
+            exam = self.repository.get_owned_exam(teacher_id, exam_id, for_update=True)
+            if exam is None or exam.discarded_at is not None:
+                raise DraftNotFoundError("Không tìm thấy kỳ thi.")
+            if exam.status == "published":
+                return PublishExamResponse(
+                    exam_id=exam.id, participants=self.repository.count_participants(exam.id), skipped_student_ids=[]
+                )
+            if exam.status != "draft":
+                raise DraftGoneError("Kỳ thi đã bị hủy.")
+            if exam.version != request.version:
+                raise DraftConflictError("Kỳ thi đã được cập nhật ở nơi khác. Hãy tải lại trước khi phát hành.")
+
+            problems: list[str] = []
+            if not exam.title:
+                problems.append("chưa có tên kỳ thi")
+            if exam.opens_at is None or exam.closes_at is None:
+                problems.append("chưa đủ giờ mở và giờ đóng phòng")
+            elif exam.closes_at <= now:
+                problems.append("giờ đóng phòng đã qua")
+            if not exam.duration_minutes:
+                problems.append("chưa có thời lượng làm bài")
+            elif exam.opens_at and exam.closes_at and exam.closes_at - exam.opens_at < timedelta(minutes=exam.duration_minutes):
+                problems.append("thời lượng làm bài dài hơn khung mở phòng")
+
+            missing: list[str] = []
+            paper = None
+            if exam.paper_id is None:
+                problems.append("chưa chọn đề")
+            else:
+                paper = self.papers.get_owned(exam.paper_id, teacher_id, for_update=True)
+                if paper is None:
+                    problems.append("đề đã chọn không còn dùng được")
+                else:
+                    key = self.papers.get_answer_key(paper.id)
+                    questions = [q for s in (paper.structure or {}).get("sections", []) for q in s.get("questions", [])]
+                    if not questions:
+                        problems.append("đề chưa có câu nào")
+                    missing = missing_questions(questions, key.key if key else {})
+                    if missing:
+                        problems.append(f"đề còn {len(missing)} câu chưa có đáp án")
+
+            participants, skipped = self._resolve_participants(exam.audience or {}, now)
+            if not participants:
+                problems.append("chưa có học sinh dự thi (lớp trống hoặc chưa chọn ai)")
+            if problems:
+                raise ExamNotReadyError(problems, missing)
+
+            self.repository.add_participants(exam.id, participants)
+            if paper.status != "locked":
+                paper.status = "locked"
+                paper.locked_at = now
+            exam.status = "published"
+            exam.version += 1
+            return PublishExamResponse(exam_id=exam.id, participants=len(participants), skipped_student_ids=skipped)
+
+    def _resolve_participants(self, audience: dict, now) -> tuple[list[tuple[int, str, int | None]], list[int]]:
+        chosen_students = sorted(set(audience.get("student_ids") or []))
+        class_ids = sorted(set(audience.get("class_ids") or []))
+        usable = {row.id for row in self.repository.audience_students(chosen_students)} if chosen_students else set()
+        rows: dict[int, tuple[int, str, int | None]] = {}
+        if class_ids:
+            for student_id, class_id in self.repository.class_members_at(class_ids, now):
+                rows.setdefault(student_id, (student_id, "class", class_id))
+        # Học sinh cô chọn riêng ghi là 'student' kể cả khi cũng có trong lớp đã chọn: lựa chọn riêng của cô rõ hơn.
+        for student_id in usable:
+            rows[student_id] = (student_id, "student", None)
+        skipped = [s for s in chosen_students if s not in usable]
+        return [rows[k] for k in sorted(rows)], skipped
+
+    def _validate_audience(self, audience: ExamDraftAudience | None) -> None:
+        if audience is None:
+            return
+        if audience.class_ids and len(self.repository.audience_classes(audience.class_ids)) != len(audience.class_ids):
+            raise InvalidDraftAudienceError("Có lớp học không còn hợp lệ. Hãy kiểm tra lại danh sách lớp.")
+        if audience.student_ids and len(self.repository.audience_students(audience.student_ids)) != len(audience.student_ids):
+            raise InvalidDraftAudienceError("Có học sinh không còn hợp lệ. Hãy kiểm tra lại danh sách học sinh.")
 
     def _get_draft(self, teacher_id: int, exam_id: int, *, for_update: bool = False) -> Exam:
         exam = self.repository.get_draft(teacher_id, exam_id, for_update=for_update)
@@ -81,7 +202,7 @@ class ExamDraftService:
         return exam
 
     def _require_usable_paper(self, teacher_id: int, paper_id: int | None) -> None:
-        if paper_id is not None and self.exam_bank.get_owned_paper_id(paper_id, teacher_id) is None:
+        if paper_id is not None and self.papers.lock_usable_paper_id(paper_id, teacher_id) is None:
             raise DraftNotFoundError("Không tìm thấy đề thi có thể sử dụng trong Kho đề.")
 
     @staticmethod

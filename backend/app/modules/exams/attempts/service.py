@@ -19,7 +19,9 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
+from app.core.logger import logger
 from app.modules.exams.attempts.repository import AttemptRepository
+from app.modules.exams.domain.answers import validate_answers, validate_progress_item
 from app.modules.exams.domain.deadline import (
     DEFAULT_GRACE_SECONDS,
     can_enter,
@@ -46,6 +48,8 @@ from app.modules.exams.domain.receipt import content_digest, new_receipt_code
 # Máy khác đang ghi và còn "sống" trong khoảng này thì không tự chiếm quyền, phải để em xác nhận.
 TAKEOVER_IDLE_SECONDS = 60
 RECEIPT_RETRIES = 5
+# Số bản đến muộn tối đa giữ cho một lượt đã bị hệ thống hoặc giáo viên chốt (mỗi bản khác nội dung).
+MAX_LATE_COPIES = 5
 
 
 @dataclass
@@ -55,7 +59,8 @@ class AttemptView:
     status: str
     answers: dict[str, Any]
     answers_version: int
-    write_epoch: int
+    # None khi máy này phải xác nhận chuyển máy trước (take_over); máy chưa có epoch thì không ghi được.
+    write_epoch: int | None
     device_id: str | None
     shuffle_seed: int | None
     receipt_code: str | None
@@ -117,23 +122,33 @@ class AttemptService:
             )
             self.db.commit()
             attempt = self.repo.get_current_attempt(exam_id, student_id)
+        if attempt.status != "in_progress":
+            return self._view(attempt)
         # Xét đổi máy bằng last_seen_at CŨ, trước khi làm mới. Máy lạ không được làm mới dấu hiệu "còn sống"
         # của máy đang giữ quyền, nếu không máy thứ hai nào cũng thấy máy đầu vừa hoạt động.
         other_device = bool(device_id) and bool(attempt.device_id) and attempt.device_id != device_id
-        takeover = (
-            attempt.status == "in_progress"
-            and other_device
-            and attempt.last_seen_at is not None
-            and now - attempt.last_seen_at < timedelta(seconds=TAKEOVER_IDLE_SECONDS)
-        )
-        if not other_device and attempt.status == "in_progress":
+        if other_device:
+            first_alive = (
+                attempt.last_seen_at is not None
+                and now - attempt.last_seen_at < timedelta(seconds=TAKEOVER_IDLE_SECONDS)
+            )
+            if first_alive:
+                # Máy đầu còn hoạt động: em phải xác nhận chuyển máy. Không trả epoch để máy này chưa ghi được.
+                self.db.rollback()
+                return self._view(attempt, takeover_required=True)
+            # Máy đầu đã im lâu (mất mạng, hết pin): chuyển quyền ghi luôn. Tăng epoch để máy cũ có tỉnh lại
+            # cũng bị từ chối, bảo đảm mỗi lúc chỉ một máy ghi.
+            self.repo.take_over_write(attempt_id=attempt.id, student_id=student_id, device_id=device_id, now=now)
+        else:
             self.repo.touch(attempt.id, now)
-            self.db.commit()
-            self.db.refresh(attempt)
-        return self._view(attempt, takeover_required=takeover)
+        self.db.commit()
+        return self._view(self.repo.get_attempt(attempt.id))
 
     def take_over(self, attempt_id: int, student_id: int, device_id: str) -> AttemptView:
         """Em xác nhận chuyển sang máy này. Máy cũ gửi epoch cũ sẽ bị từ chối."""
+        if not self.repo.is_student_active(student_id):
+            self.db.rollback()
+            raise NotAllowedToEnter("Tài khoản đã bị khóa.")
         updated = self.repo.take_over_write(
             attempt_id=attempt_id, student_id=student_id, device_id=device_id, now=self.now_fn()
         )
@@ -149,8 +164,10 @@ class AttemptService:
         answers: dict[str, Any], progress: Progress | None = None,
     ) -> int:
         """Lưu toàn bộ đáp án. Trả answers_version mới. Ném lỗi nghiệp vụ nếu không ghi được."""
-        now = self.now_fn()
+        validate_answers(answers)
         p = progress or Progress()
+        validate_progress_item(p.current_item, p.item_ms)
+        now = self.now_fn()
         matched = self.repo.save_answers(
             attempt_id=attempt_id, student_id=student_id, epoch=epoch, base_version=base_version,
             answers=answers, now=now, grace_floor=grace_floor(now, self.grace_seconds),
@@ -174,6 +191,8 @@ class AttemptService:
             raise NotAllowedToEnter("Không tìm thấy lượt thi.")
         if not self.repo.is_student_active(student_id):
             raise NotAllowedToEnter("Tài khoản đã bị khóa.")
+        if self.repo.get_exam_status(attempt.exam_id) != "published":
+            raise NotAllowedToEnter("Kỳ thi không còn mở.")
         if attempt.status != "in_progress":
             raise AttemptClosed("Bài đã nộp.", receipt_code=attempt.receipt_code)
         if not is_within_grace(now, attempt.deadline_at, self.grace_seconds):
@@ -191,6 +210,7 @@ class AttemptService:
     def submit(
         self, attempt_id: int, student_id: int, *, epoch: int, answers: dict[str, Any], request_id: str
     ) -> SubmitResult:
+        validate_answers(answers)
         now = self.now_fn()
         attempt = self.repo.lock_attempt(attempt_id, student_id)  # mở giao dịch, khóa dòng của chính em
         if attempt is None:
@@ -198,11 +218,19 @@ class AttemptService:
             raise NotAllowedToEnter("Không tìm thấy lượt thi.")
         digest = content_digest(answers)
 
-        if attempt.status != "in_progress":
+        if attempt.submit_request_id == request_id and attempt.status != "in_progress":
             try:
                 return self._replay(attempt, request_id, digest)
             finally:
                 self.db.rollback()
+        if not self.repo.is_student_active(student_id):
+            self.db.rollback()
+            raise NotAllowedToEnter("Tài khoản đã bị khóa.")
+        if self.repo.get_exam_status(attempt.exam_id) != "published":
+            self.db.rollback()
+            raise NotAllowedToEnter("Kỳ thi không còn mở.")
+        if attempt.status != "in_progress":
+            return self._keep_late_copy(attempt, answers, digest, now)
 
         if attempt.write_epoch != epoch:
             self.db.rollback()
@@ -229,16 +257,56 @@ class AttemptService:
         return result
 
     def _replay(self, attempt: Any, request_id: str, digest: str) -> SubmitResult:
-        """Lượt đã nộp: cùng request_id và cùng nội dung thì trả lại đúng biên nhận (gửi lặp vô hại)."""
+        """Lượt đã nộp: cùng request_id và cùng nội dung thì trả lại đúng biên nhận (gửi lặp vô hại).
+
+        Nộp sau ân hạn thì bài chính thức là bản đã đồng bộ, còn bản em gửi nằm ở phần đến muộn. Gửi lại đúng
+        bản đó (mất phản hồi lần trước) cũng phải nhận lại biên nhận, nên so cả với các bản đến muộn.
+        """
         if attempt.submit_request_id == request_id:
-            if attempt.content_digest != digest:
+            late = attempt.content_digest != digest
+            if late and digest not in self._late_digests(attempt.id):
                 raise RequestIdReused("Cùng mã yêu cầu nhưng nội dung khác.")
             return SubmitResult(
                 attempt_id=attempt.id, status=attempt.status, receipt_code=attempt.receipt_code,
                 submitted_at=attempt.submitted_at, content_digest=attempt.content_digest,
-                score=attempt.score, max_score=attempt.max_score, replayed=True,
+                score=attempt.score, max_score=attempt.max_score, late=late, replayed=True,
             )
         raise AttemptClosed("Bài đã được nộp trước đó.", receipt_code=attempt.receipt_code)
+
+    def _late_digests(self, attempt_id: int) -> set[str]:
+        return {content_digest(answers) for answers in self.repo.late_submission_answers(attempt_id)}
+
+    def _keep_late_copy(self, attempt: Any, answers: dict[str, Any], digest: str, now: datetime) -> SubmitResult:
+        """Lượt đã chốt mà em vẫn gửi bài (thường do mất mạng lúc hết giờ).
+
+        Em tự nộp rồi thì từ chối như cũ. Lượt do hệ thống hoặc giáo viên chốt thì giữ bản em gửi làm phần đến
+        muộn để cô quyết định, rồi trả biên nhận của bài chính thức. Gửi lại cùng nội dung không tạo bản thứ hai.
+        """
+        if attempt.status != "auto_submitted":
+            self.db.rollback()
+            raise AttemptClosed("Bài đã được nộp trước đó.", receipt_code=attempt.receipt_code)
+        digests = self._late_digests(attempt.id)
+        if digest not in digests and digest != attempt.content_digest:
+            if len(digests) >= MAX_LATE_COPIES:
+                self.db.rollback()
+                raise AttemptClosed("Đã nhận đủ số bản nộp muộn cho lượt này.", receipt_code=attempt.receipt_code)
+            self.repo.add_late_submission(
+                attempt_id=attempt.id, answers=answers, now=now, reason="received_after_close"
+            )
+        self.db.commit()
+        return SubmitResult(
+            attempt_id=attempt.id, status=attempt.status, receipt_code=attempt.receipt_code,
+            submitted_at=attempt.submitted_at, content_digest=attempt.content_digest,
+            score=attempt.score, max_score=attempt.max_score, late=True,
+        )
+
+    def current_deadline(self, attempt_id: int, student_id: int) -> datetime:
+        """Hạn nộp hiện tại của lượt, để router cấp lại token lượt thi khi giáo viên đã gia hạn."""
+        attempt = self.repo.get_attempt(attempt_id)
+        self.db.rollback()
+        if attempt is None or attempt.student_id != student_id:
+            raise NotAllowedToEnter("Không tìm thấy lượt thi.")
+        return attempt.deadline_at
 
     def _grade_and_finalize(
         self, attempt: Any, final_answers: dict[str, Any], status: str,
@@ -277,12 +345,18 @@ class AttemptService:
 
     # ----- quét chốt các lượt quá hạn -----
     def sweep(self, batch_size: int = 100) -> int:
-        """Chốt mọi lượt quá hạn bằng bản đáp án đã đồng bộ. Trả số lượt đã chốt. Chạy lặp lại vô hại."""
+        """Chốt mọi lượt quá hạn bằng bản đáp án đã đồng bộ. Trả số lượt đã chốt. Chạy lặp lại vô hại.
+
+        Mỗi lượt chốt trong một điểm lưu riêng. Một lượt lỗi (ví dụ kỳ thi thiếu khóa đáp án) chỉ được ghi log
+        và bỏ qua trong lần quét này; lượt đó vẫn ở trạng thái đang làm với đáp án đã lưu để chốt lại sau,
+        còn các lượt khác vẫn được chốt. Trước đây một lượt lỗi làm hỏng cả lô và chặn mọi kỳ thi.
+        """
         finalized = 0
+        skipped: set[int] = set()
         while True:
             now = self.now_fn()
             ids = self.repo.lock_expired_attempt_ids(
-                cutoff=now - timedelta(seconds=self.grace_seconds), limit=batch_size
+                cutoff=now - timedelta(seconds=self.grace_seconds), limit=batch_size, exclude=skipped
             )
             if not ids:
                 self.db.rollback()
@@ -293,10 +367,19 @@ class AttemptService:
                     attempt = self.repo.get_attempt(attempt_id)
                     if attempt is None or attempt.status != "in_progress":
                         continue
-                    self._grade_and_finalize(
-                        attempt, dict(attempt.answers or {}), "auto_submitted", None, now,
-                        reason="auto_submit",
-                    )
+                    try:
+                        with self.db.begin_nested():
+                            self._grade_and_finalize(
+                                attempt, dict(attempt.answers or {}), "auto_submitted", None, now,
+                                reason="auto_submit",
+                            )
+                    except Exception as exc:  # noqa: BLE001 - một lượt lỗi không được chặn các lượt khác
+                        skipped.add(attempt_id)
+                        logger.error(
+                            "Không tự chốt được lượt thi {} (kỳ thi {}): {}: {}",
+                            attempt_id, attempt.exam_id, type(exc).__name__, exc,
+                        )
+                        continue
                     done_in_batch += 1
                 self.db.commit()
             except Exception:
@@ -312,7 +395,7 @@ class AttemptService:
         return AttemptView(
             id=attempt.id, deadline_at=attempt.deadline_at, status=attempt.status,
             answers=dict(attempt.answers or {}), answers_version=attempt.answers_version,
-            write_epoch=attempt.write_epoch, device_id=attempt.device_id,
+            write_epoch=None if takeover_required else attempt.write_epoch, device_id=attempt.device_id,
             shuffle_seed=attempt.shuffle_seed, receipt_code=attempt.receipt_code,
             takeover_required=takeover_required,
         )
@@ -351,6 +434,9 @@ class AttemptService:
         if attempt is None or attempt.student_id != student_id:
             self.db.rollback()
             raise NotAllowedToEnter("Không tìm thấy lượt thi.")
+        if not self.repo.is_student_active(student_id):
+            self.db.rollback()
+            raise NotAllowedToEnter("Tài khoản đã bị khóa.")
         room = MAX_EVENTS_PER_ATTEMPT - self.repo.count_events(attempt_id)
         last_seq = self.repo.max_client_seq(attempt_id)
         written = 0

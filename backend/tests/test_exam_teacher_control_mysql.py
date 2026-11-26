@@ -5,6 +5,7 @@ Dùng lại fixture `engine`, `world` của test_exam_attempts_mysql (kỳ thi 0
 
 from __future__ import annotations
 
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -28,12 +29,21 @@ from test_exam_attempts_mysql import (  # noqa: F401  (fixture phải được i
     world,
 )
 
-from app.models.exam import ExamAttempt, ExamAttemptEvent, ExamGradeHistory
+from app.core.enums.user_role import UserRole
+from app.models.exam import Exam
+from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory
+from app.models.user import User
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService, Progress
-from app.modules.exams.domain.errors import AttemptClosed, EpochMismatch, InvalidTeacherAction, NotAllowedToEnter
-from app.modules.exams.monitor.repository import MonitorRepository
-from app.modules.exams.monitor.service import MonitorService, TeacherControlService
+from app.modules.exams.domain.errors import (
+    AttemptClosed,
+    EpochMismatch,
+    ExamNotFound,
+    InvalidTeacherAction,
+    NotAllowedToEnter,
+)
+from app.modules.exams.teacher.monitor.repository import MonitorRepository
+from app.modules.exams.teacher.monitor.service import MonitorService, TeacherControlService
 
 TEACHER_REASON = "Mất điện giữa giờ"
 
@@ -62,7 +72,7 @@ def test_overview_classifies_every_participant(engine, world):
         teacher_service(db, now).force_submit(v[4].id, teacher_id=world["teacher"], reason="Kết thúc sớm")
 
     with Session(engine) as db:
-        overview = MonitorService(MonitorRepository(db), now_fn=now).overview(world["exam"])
+        overview = MonitorService(MonitorRepository(db), now_fn=now).overview(world["exam"], world["teacher"])
     by_id = {s.student_id: s for s in overview.students}
     assert by_id[sids[0]].state == "not_started" and by_id[sids[0]].attempt_id is None
     assert by_id[sids[1]].state == "in_progress"
@@ -84,7 +94,7 @@ def test_overview_shows_only_the_current_attempt_of_each_student(engine, world):
     with Session(engine) as db:
         service_for(db, clock).submit(first.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
         new_id = teacher_service(db, clock).open_extra_attempt(world["exam"], sid, teacher_id=world["teacher"], reason=TEACHER_REASON)
-        overview = MonitorService(MonitorRepository(db), now_fn=clock).overview(world["exam"])
+        overview = MonitorService(MonitorRepository(db), now_fn=clock).overview(world["exam"], world["teacher"])
     row = next(s for s in overview.students if s.student_id == sid)
     assert (row.attempt_id, row.attempt_no, row.extra_attempt_reason) == (new_id, 2, TEACHER_REASON)
     assert overview.totals["total"] == 40  # không nhân đôi dòng của em có hai lượt
@@ -234,7 +244,7 @@ def test_reopen_is_refused_for_self_submitted_and_for_running_attempts(engine, w
             teacher_service(db, clock).reopen_attempt(done.id, minutes=10, teacher_id=world["teacher"], reason=TEACHER_REASON)
         with pytest.raises(InvalidTeacherAction):
             teacher_service(db, clock).reopen_attempt(running.id, minutes=10, teacher_id=world["teacher"], reason=TEACHER_REASON)
-        with pytest.raises(NotAllowedToEnter):
+        with pytest.raises(ExamNotFound):
             teacher_service(db, clock).reopen_attempt(10**9, minutes=10, teacher_id=world["teacher"], reason=TEACHER_REASON)
     assert fetch(engine, done.id).status == "submitted"
 
@@ -282,7 +292,7 @@ def test_extra_attempt_refused_for_non_participant_and_unpublished_exam(engine, 
     with Session(engine) as db:
         with pytest.raises(InvalidTeacherAction):
             teacher_service(db, clock).open_extra_attempt(world["exam"], world["teacher"], teacher_id=world["teacher"], reason=TEACHER_REASON)
-        with pytest.raises(InvalidTeacherAction):
+        with pytest.raises(ExamNotFound):
             teacher_service(db, clock).open_extra_attempt(10**9, world["students"][0], teacher_id=world["teacher"], reason=TEACHER_REASON)
 
 
@@ -334,7 +344,7 @@ def test_repository_never_shortens_a_deadline_or_touches_a_finished_attempt(engi
     done = start_attempt(engine, world, clock, index=28)
     with Session(engine) as db:
         service_for(db, clock).submit(done.id, world["students"][28], epoch=1, answers=FULL_MARKS, request_id="r1")
-        repo = AttemptRepository(db)
+        repo = MonitorRepository(db)
         assert repo.extend_attempt_deadline(view.id, view.deadline_at - timedelta(minutes=10)) == 0
         assert repo.extend_attempt_deadline(view.id, view.deadline_at) == 0  # bằng hạn cũ cũng không đổi
         assert repo.extend_attempt_deadline(done.id, done.deadline_at + timedelta(hours=1)) == 0
@@ -342,3 +352,46 @@ def test_repository_never_shortens_a_deadline_or_touches_a_finished_attempt(engi
         db.rollback()
     assert fetch(engine, view.id).deadline_at == view.deadline_at
     assert fetch(engine, done.id).status == "submitted"
+
+
+# ----- quyền sở hữu: giáo viên khác không xem, không thao tác được -----
+@pytest.fixture
+def other_teacher(engine):
+    with Session(engine) as db:
+        user = User(full_name="gv khác", phone_number=f"t{uuid.uuid4().hex[:12]}", hashed_password="x", role=UserRole.TEACHER)
+        db.add(user)
+        db.commit()
+        teacher_id = user.id
+    yield teacher_id
+    with Session(engine) as db:
+        db.query(User).filter(User.id == teacher_id).delete()
+        db.commit()
+
+
+def test_another_teacher_cannot_see_or_touch_the_exam(engine, world, other_teacher):
+    clock = Clock(OPENS + timedelta(minutes=5))
+    running = start_attempt(engine, world, clock, index=29)
+    done = start_attempt(engine, world, clock, index=30)
+    with Session(engine) as db:
+        service_for(db, clock).submit(done.id, world["students"][30], epoch=1, answers=FULL_MARKS, request_id="r1")
+    with Session(engine) as db:
+        exam_before = db.get(Exam, world["exam"]).closes_at
+    actions = {
+        "overview": lambda db: MonitorService(MonitorRepository(db), now_fn=clock).overview(world["exam"], other_teacher),
+        "extend_attempt": lambda db: teacher_service(db, clock).extend_attempt(running.id, minutes=10, teacher_id=other_teacher, reason=TEACHER_REASON),
+        "extend_exam": lambda db: teacher_service(db, clock).extend_exam(world["exam"], minutes=10, teacher_id=other_teacher, reason=TEACHER_REASON),
+        "force_submit": lambda db: teacher_service(db, clock).force_submit(running.id, teacher_id=other_teacher, reason=TEACHER_REASON),
+        "reopen": lambda db: teacher_service(db, clock).reopen_attempt(done.id, minutes=10, teacher_id=other_teacher, reason=TEACHER_REASON),
+        "extra_attempt": lambda db: teacher_service(db, clock).open_extra_attempt(world["exam"], world["students"][30], teacher_id=other_teacher, reason=TEACHER_REASON),
+    }
+    for name, action in actions.items():
+        with Session(engine) as db:
+            with pytest.raises(ExamNotFound):
+                action(db)
+    after = fetch(engine, running.id)
+    assert (after.status, after.deadline_at) == ("in_progress", running.deadline_at)
+    assert fetch(engine, done.id).status == "submitted"
+    assert count(engine, ExamAttempt, ExamAttempt.exam_id == world["exam"], ExamAttempt.student_id == world["students"][30]) == 1
+    with Session(engine) as db:
+        assert db.get(Exam, world["exam"]).closes_at == exam_before
+    assert all(not e.type.startswith("teacher_") for e in events_of(engine, running.id))

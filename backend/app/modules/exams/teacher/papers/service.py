@@ -1,0 +1,195 @@
+"""Lưu đề và khóa đáp án của giáo viên.
+
+Điều kiện luôn đúng:
+- Đề và khóa đáp án được ghi trong CÙNG một giao dịch: không có đề thiếu dòng khóa.
+- `structure` không bao giờ chứa đáp án; đáp án chỉ nằm ở exam_answer_keys (API học sinh không đọc bảng này).
+- Gửi lại cùng client_key trả lại đúng đề đã tạo, không tạo đề thứ hai.
+- Đề đã khóa (đã gắn với kỳ thi phát hành) không sửa đáp án được: bảo vệ đề đang được dùng để chấm.
+- Tạo đề không tự đưa đề vào Kho: visibility mặc định 'private'.
+"""
+
+import hashlib
+import json
+from typing import Any
+
+from sqlalchemy.exc import IntegrityError
+
+from app.core import clock
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.modules.exams.domain.answer_key import missing_questions
+from app.modules.exams.domain.grading import DEFAULT_SCORING
+
+from .exceptions import InvalidPaperError, PaperConflictError, PaperLockedError, PaperNotFoundError
+from .repository import PaperRepository
+from .schemas import (
+    DEFAULT_OPTIONS,
+    DEFAULT_STATEMENTS,
+    CreatePaperRequest,
+    PaperResponse,
+    UpdatePaperAnswersRequest,
+)
+
+_SOURCE_KIND_TO_PAPER_KIND = {"pdf": "pdf", "docx": "structured"}
+
+
+class PaperService:
+    def __init__(self, repository: PaperRepository) -> None:
+        self.repository = repository
+
+    # ----- tạo đề -----
+    def create(self, teacher_id: int, request: CreatePaperRequest) -> tuple[int, list[str]]:
+        client_key = str(request.client_key)
+        structure = _build_structure(request)
+        key = _build_key(structure, {q_id: answer for q_id, answer in _answers_by_id(request)})
+        try:
+            with self.repository.transaction():
+                existing = self.repository.get_by_client_key(teacher_id, client_key)
+                if existing is not None:
+                    return self._replay(existing)
+                kind = self._paper_kind(teacher_id, request.source_file_id)
+                paper_id = self.repository.add(
+                    ExamPaper(
+                        created_by=teacher_id,
+                        title=request.title,
+                        source_file_id=request.source_file_id,
+                        kind=kind,
+                        structure=structure,
+                        structure_hash=_hash(structure),
+                        status="draft",
+                        version=1,
+                        created_at=clock.center_local_now(),
+                        visibility=request.visibility,
+                        client_key=client_key,
+                    ),
+                    ExamAnswerKey(key=key, scoring=dict(DEFAULT_SCORING), version=1),
+                )
+                return paper_id, missing_questions(_questions(structure), key)
+        except IntegrityError:
+            # Hai lần gửi cùng khóa có thể cùng thấy chưa có đề trước INSERT.
+            existing = self.repository.get_by_client_key(teacher_id, client_key)
+            if existing is not None:
+                return self._replay(existing)
+            raise
+
+    def _replay(self, paper: ExamPaper) -> tuple[int, list[str]]:
+        key = self.repository.get_answer_key(paper.id)
+        return paper.id, missing_questions(_questions(paper.structure), key.key if key else {})
+
+    def _paper_kind(self, teacher_id: int, source_file_id: int | None) -> str:
+        if source_file_id is None:
+            return "structured"
+        source_kind = self.repository.get_owned_source_kind(source_file_id, teacher_id)
+        if source_kind is None:
+            raise PaperNotFoundError("Không tìm thấy tệp đề.")
+        if source_kind not in _SOURCE_KIND_TO_PAPER_KIND:
+            raise InvalidPaperError("Loại tệp đề này chưa hỗ trợ lưu đề.")
+        return _SOURCE_KIND_TO_PAPER_KIND[source_kind]
+
+    # ----- đọc đề -----
+    def get(self, teacher_id: int, paper_id: int) -> PaperResponse:
+        paper = self.repository.get_owned(paper_id, teacher_id)
+        if paper is None:
+            raise PaperNotFoundError("Không tìm thấy đề.")
+        key = self.repository.get_answer_key(paper.id)
+        return _response(paper, key.key if key else {})
+
+    # ----- bổ sung, sửa đáp án -----
+    def update_answers(self, teacher_id: int, paper_id: int, request: UpdatePaperAnswersRequest) -> PaperResponse:
+        with self.repository.transaction():
+            paper = self.repository.get_owned(paper_id, teacher_id, for_update=True)
+            if paper is None:
+                raise PaperNotFoundError("Không tìm thấy đề.")
+            if paper.status != "draft":
+                raise PaperLockedError("Đề đã gắn với kỳ thi đã phát hành, không sửa đáp án được nữa.")
+            if paper.version != request.version:
+                raise PaperConflictError("Đề đã được sửa ở nơi khác. Hãy tải lại.")
+            key_row = self.repository.get_answer_key(paper.id, for_update=True)
+            if key_row is None:  # đề tạo trước khi có module này: tạo dòng khóa mới
+                key_row = ExamAnswerKey(paper_id=paper.id, key={}, scoring=dict(DEFAULT_SCORING), version=0)
+                self.repository.db.add(key_row)
+            changes = {q_id: answer for q_id, answer in request.answers.items()}
+            merged = dict(key_row.key or {})
+            for q_id in changes:
+                merged.pop(q_id, None)
+            merged.update(_build_key(paper.structure, {k: v for k, v in changes.items() if v is not None}))
+            key_row.key = merged
+            key_row.version = (key_row.version or 0) + 1
+            paper.version += 1
+            return _response(paper, merged)
+
+
+# ----- hàm thuần -----
+def _build_structure(request: CreatePaperRequest) -> dict[str, Any]:
+    sections = []
+    for s_index, section in enumerate(request.sections, start=1):
+        questions = []
+        for q_index, question in enumerate(section.questions, start=1):
+            item: dict[str, Any] = {"id": f"{s_index}.{q_index}", "number": question.number, "type": question.type}
+            if question.type == "multiple_choice":
+                item["options"] = list(question.options or DEFAULT_OPTIONS)
+            if question.type == "true_false":
+                item["statements"] = list(question.statements or DEFAULT_STATEMENTS)
+            if question.page is not None:
+                item["page"] = question.page
+            if question.top is not None:
+                item["top"] = question.top
+            questions.append(item)
+        sections.append({"title": section.title, "questions": questions})
+    return {"sections": sections}
+
+
+def _answers_by_id(request: CreatePaperRequest):
+    for s_index, section in enumerate(request.sections, start=1):
+        for q_index, question in enumerate(section.questions, start=1):
+            if question.answer is not None:
+                yield f"{s_index}.{q_index}", question.answer
+
+
+def _questions(structure: dict[str, Any]) -> list[dict[str, Any]]:
+    return [q for section in structure.get("sections", []) for q in section.get("questions", [])]
+
+
+def _build_key(structure: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
+    by_id = {q["id"]: q for q in _questions(structure)}
+    key: dict[str, Any] = {}
+    for q_id, answer in answers.items():
+        question = by_id.get(q_id)
+        if question is None:
+            raise InvalidPaperError(f"Đề không có câu {q_id}.")
+        kind = question["type"]
+        label = f"Câu {question['number']} (phần {q_id.split('.')[0]})"
+        if kind == "multiple_choice":
+            if not isinstance(answer, str) or answer not in question["options"]:
+                raise InvalidPaperError(f"{label}: đáp án phải là một phương án có trên đề.")
+            key[q_id] = {"type": kind, "correct": answer}
+        elif kind == "true_false":
+            if not isinstance(answer, dict) or set(answer) != set(question["statements"]):
+                raise InvalidPaperError(f"{label}: phải chọn đúng hoặc sai cho đủ mọi ý.")
+            key[q_id] = {"type": kind, "correct": {k: bool(answer[k]) for k in question["statements"]}}
+        else:
+            values = answer if isinstance(answer, list) else [answer]
+            if not values or not all(isinstance(v, str) and v.strip() for v in values):
+                raise InvalidPaperError(f"{label}: đáp án trả lời ngắn không được để trống.")
+            key[q_id] = {"type": kind, "correct": values if isinstance(answer, list) else answer}
+    return key
+
+
+def _hash(structure: dict[str, Any]) -> str:
+    canonical = json.dumps(structure, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _response(paper: ExamPaper, key: dict[str, Any]) -> PaperResponse:
+    structure = paper.structure or {"sections": []}
+    return PaperResponse(
+        paper_id=paper.id,
+        title=paper.title,
+        kind=paper.kind,
+        source_file_id=paper.source_file_id,
+        visibility=paper.visibility,
+        status=paper.status,
+        version=paper.version,
+        sections=structure.get("sections", []),
+        answers={q_id: entry["correct"] for q_id, entry in key.items()},
+        missing=missing_questions(_questions(structure), key),
+    )

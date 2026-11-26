@@ -73,6 +73,9 @@ class Settings:
         self.allowed_origins = [
             origin.strip() for origin in _required("ALLOWED_ORIGINS").split(",") if origin.strip()
         ]
+        storage_root = os.getenv("EXAM_SOURCE_STORAGE_ROOT", "").strip()
+        backend_dir = Path(__file__).resolve().parents[2]
+        self.exam_source_storage_root = backend_dir / (storage_root or "var/exam-sources")
 
     @property
     def is_production(self) -> bool:

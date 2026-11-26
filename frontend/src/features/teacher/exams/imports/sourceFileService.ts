@@ -1,0 +1,79 @@
+import { authenticatedApi } from '../../../auth/session/authenticatedApi'
+
+const SOURCE_FILES_URL = '/teacher/exams/imports/source-files'
+
+export type UploadedExamSource = { source_file_id: number; kind: 'pdf' | 'docx' }
+
+export async function uploadExamSource(file: File, signal: AbortSignal): Promise<UploadedExamSource> {
+    const formData = new FormData()
+    formData.append('file', file)
+
+    const { data } = await authenticatedApi.postForm<UploadedExamSource>(
+        SOURCE_FILES_URL,
+        formData,
+        { signal, timeout: 120_000 },
+    )
+    return data
+}
+
+export type PdfQuestionKind = 'multiple_choice' | 'true_false' | 'short_answer' | 'unknown'
+export type PdfReviewFlag = { code: string; message: string }
+
+export type PdfReviewQuestion = {
+    number: number
+    kind: PdfQuestionKind
+    page: number
+    top: number
+    stem: { text: string }[]
+    flags: PdfReviewFlag[]
+}
+
+export type PdfReviewSection = { title: string; kind: PdfQuestionKind; questions: PdfReviewQuestion[] }
+
+export type PdfReviewResult = { sections: PdfReviewSection[]; flags: PdfReviewFlag[] }
+
+export async function loadPdfReview(sourceFileId: number, signal: AbortSignal): Promise<PdfReviewResult> {
+    const { data } = await authenticatedApi.get<PdfReviewResult>(
+        `${SOURCE_FILES_URL}/${sourceFileId}/review`,
+        { signal, timeout: 30_000 },
+    )
+    return data
+}
+
+export type DocxReviewBlock = {
+    kind: 'text' | 'formula' | 'image'
+    text: string
+    ref: string
+    latex: string
+    needs_conversion: boolean
+}
+
+export type DocxReviewQuestion = {
+    number: number
+    kind: PdfQuestionKind
+    stem: DocxReviewBlock[]
+    options: Record<string, DocxReviewBlock[]>
+    answer: { status: 'suggested' | 'conflict' | 'missing'; value: string | Record<string, boolean> | null }
+    flags: PdfReviewFlag[]
+}
+
+export type DocxReviewResult = {
+    sections: { title: string; questions: DocxReviewQuestion[] }[]
+    flags: PdfReviewFlag[]
+}
+
+export async function loadDocxReview(sourceFileId: number, signal: AbortSignal): Promise<DocxReviewResult> {
+    const { data } = await authenticatedApi.get<DocxReviewResult>(
+        `${SOURCE_FILES_URL}/${sourceFileId}/docx-review`,
+        { signal, timeout: 30_000 },
+    )
+    return data
+}
+
+export async function loadDocxReviewImage(sourceFileId: number, reference: string, signal: AbortSignal) {
+    const { data } = await authenticatedApi.get<Blob>(
+        `${SOURCE_FILES_URL}/${sourceFileId}/docx-image`,
+        { signal, params: { reference }, responseType: 'blob' },
+    )
+    return data
+}

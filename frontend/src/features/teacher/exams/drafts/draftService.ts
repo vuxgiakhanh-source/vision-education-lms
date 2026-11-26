@@ -1,6 +1,13 @@
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
+export type ExamDraftAudience = { class_ids: number[]; student_ids: number[] }
+
+export type ExamAudienceOptions = {
+    classes: { id: number; name: string; grade: number }[]
+    students: { id: number; full_name: string }[]
+}
+
 export type ExamDraftFields = {
     paper_id: number | null
     title: string | null
@@ -8,6 +15,7 @@ export type ExamDraftFields = {
     opens_at: string | null
     closes_at: string | null
     duration_minutes: number | null
+    audience: ExamDraftAudience | null
 }
 
 export type ExamDraft = ExamDraftFields & {
@@ -26,6 +34,7 @@ export const emptyExamDraft: ExamDraftFields = {
     opens_at: null,
     closes_at: null,
     duration_minutes: null,
+    audience: null,
 }
 
 export function newExamFields(): ExamDraftFields {
@@ -40,6 +49,10 @@ export function newExamFields(): ExamDraftFields {
 }
 
 const examsUrl = '/teacher/exams'
+
+export async function getExamAudienceOptions(signal: AbortSignal): Promise<ExamAudienceOptions> {
+    return (await authenticatedApi.get<ExamAudienceOptions>(`${examsUrl}/audience-options`, { signal })).data
+}
 
 export async function listExamDrafts(signal?: AbortSignal): Promise<ExamDraft[]> {
     return (await authenticatedApi.get<ExamDraft[]>(`${examsUrl}/drafts`, { signal })).data
@@ -108,6 +121,12 @@ export function toDraftFields(
         opens_at: centerInputTime('opens_at'),
         closes_at: centerInputTime('closes_at'),
         duration_minutes: exam.duration_minutes,
+        audience: exam.audience?.class_ids.length || exam.audience?.student_ids.length
+            ? {
+                  class_ids: [...new Set(exam.audience.class_ids)].sort((a, b) => a - b),
+                  student_ids: [...new Set(exam.audience.student_ids)].sort((a, b) => a - b),
+              }
+            : null,
     }
 }
 
@@ -130,8 +149,9 @@ function toRequest(input: ExamDraftFields) {
 }
 
 export function draftValidationMessage(error: unknown): string {
-    if (!isAxiosError<{ detail?: { msg?: string }[] }>(error)) return ''
+    if (!isAxiosError<{ detail?: string | { msg?: string }[] }>(error)) return ''
     const detail = error.response?.data?.detail
+    if (typeof detail === 'string') return detail
     return (
         (Array.isArray(detail) && detail[0]?.msg?.replace(/^Value error, /, '')) ||
         'Kiểm tra lại thông tin kỳ thi.'

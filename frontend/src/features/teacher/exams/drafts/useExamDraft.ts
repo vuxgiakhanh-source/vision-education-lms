@@ -12,8 +12,8 @@ import {
     updateExamDraft,
     type ExamDraft,
     type ExamDraftFields,
-} from '../drafts/draftService'
-import { mergeDraftEdits, sameDraftFields } from '../drafts/mergeDraftEdits'
+} from './draftService'
+import { mergeDraftEdits, sameDraftFields } from './mergeDraftEdits'
 import {
     clearDraftEdits,
     clearPendingDraft,
@@ -25,7 +25,7 @@ import {
     wasDraftCreationRequested,
     writePendingDraft,
     type PendingExamDraft,
-} from '../drafts/pendingDrafts'
+} from './pendingDrafts'
 
 const saveDelayMs = 450
 

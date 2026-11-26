@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, CalendarPlus, Layers, MonitorCheck } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
-import { listExamBankChoices, type ExamBankChoice } from '../../documents/exam_bank/examBankService'
+import { listExamBankChoices, type ExamBankChoice } from '../exam_bank/examBankService'
 import { listExamDrafts, newExamFields, type ExamDraft } from '../drafts/draftService'
 import { TeacherExamDraftPanel } from '../drafts/TeacherExamDraftPanel'
 import {

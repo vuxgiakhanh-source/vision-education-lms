@@ -14,6 +14,10 @@ class NotAllowedToEnter(ExamDomainError):
     code = "not_allowed_to_enter"  # 403: không có tên, kỳ thi chưa mở/đã đóng/chưa phát hành
 
 
+class ExamNotFound(ExamDomainError):
+    code = "exam_not_found"  # 404: kỳ thi/lượt thi không tồn tại hoặc không thuộc giáo viên đang thao tác
+
+
 class AttemptClosed(ExamDomainError):
     code = "attempt_closed"  # 410: đã nộp hoặc quá hạn
 
@@ -41,6 +45,10 @@ class RequestIdReused(ExamDomainError):
 
 class InvalidTeacherAction(ExamDomainError):
     code = "invalid_teacher_action"  # 409/422: thao tác của giáo viên không hợp lệ ở trạng thái hiện tại
+
+
+class InvalidAnswers(ExamDomainError):
+    code = "invalid_answers"  # 422: bài làm gửi lên sai hình dạng (sai kiểu, quá dài, quá nhiều câu)
 
 
 class AnswerKeyIncomplete(ExamDomainError):

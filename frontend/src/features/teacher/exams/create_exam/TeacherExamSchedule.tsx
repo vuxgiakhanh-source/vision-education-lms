@@ -1,6 +1,6 @@
 import { CalendarDays } from 'lucide-react'
 import { joinSchedule, splitSchedule, type ScheduleField } from '../drafts/draftService'
-import type { useExamDraft } from './useExamDraft'
+import type { useExamDraft } from '../drafts/useExamDraft'
 
 export function TeacherExamSchedule({
     fields,

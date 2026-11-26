@@ -1,9 +1,15 @@
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import Row, or_, select
 from sqlalchemy.orm import Session, SessionTransaction
 
-from app.models.exam import Exam
+from app.core.enums.user_role import UserRole
+from app.models.classroom import Class, ClassEnrollment
+from app.models.exam import Exam, ExamParticipant
+from app.models.student import Student
+from app.models.user import User
 
 
 class ExamDraftRepository:
@@ -27,8 +33,53 @@ class ExamDraftRepository:
             statement = statement.with_for_update()
         return self.db.scalar(statement)
 
+    def get_owned_exam(self, teacher_id: int, exam_id: int, *, for_update: bool = False) -> Exam | None:
+        """Kỳ thi của giáo viên ở mọi trạng thái (nháp, đã phát hành), dùng cho phát hành lặp lại an toàn."""
+        statement = select(Exam).where(Exam.id == exam_id, Exam.created_by == teacher_id)
+        if for_update:
+            statement = statement.with_for_update()
+        return self.db.scalar(statement.execution_options(populate_existing=True))
+
+    def class_members_at(self, class_ids: list[int], at: datetime) -> Sequence[Row[int, int]]:
+        """(học sinh, lớp) của các đăng ký còn hiệu lực tại thời điểm `at`, chỉ tài khoản đang hoạt động."""
+        return self.db.execute(
+            select(ClassEnrollment.student_id, ClassEnrollment.class_id)
+            .join(User, User.id == ClassEnrollment.student_id)
+            .where(
+                ClassEnrollment.class_id.in_(class_ids),
+                ClassEnrollment.starts_at <= at,
+                or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > at),
+                User.is_active.is_(True),
+            )
+            .order_by(ClassEnrollment.class_id, ClassEnrollment.student_id)
+        ).all()
+
+    def add_participants(self, exam_id: int, rows: list[tuple[int, str, int | None]]) -> None:
+        for student_id, added_via, class_id in rows:
+            self.db.add(ExamParticipant(exam_id=exam_id, student_id=student_id, added_via=added_via, class_id=class_id))
+        self.db.flush()
+
+    def count_participants(self, exam_id: int) -> int:
+        return len(self.db.scalars(select(ExamParticipant.student_id).where(ExamParticipant.exam_id == exam_id)).all())
+
     def get_by_autosave_key(self, teacher_id: int, key: str) -> Exam | None:
         return self.db.scalar(select(Exam).where(Exam.created_by == teacher_id, Exam.autosave_key == key))
+
+    def audience_classes(self, ids: list[int] | None = None) -> Sequence[Row[int, str, int]]:
+        statement = select(Class.id, Class.name, Class.grade).where(Class.grade.in_((10, 11, 12)))
+        if ids is not None:
+            statement = statement.where(Class.id.in_(ids))
+        return self.db.execute(statement.order_by(Class.grade.desc(), Class.name, Class.id)).all()
+
+    def audience_students(self, ids: list[int] | None = None) -> Sequence[Row[int, str]]:
+        statement = (
+            select(User.id, User.full_name)
+            .join(Student, Student.user_id == User.id)
+            .where(User.role == UserRole.STUDENT, User.is_active.is_(True))
+        )
+        if ids is not None:
+            statement = statement.where(User.id.in_(ids))
+        return self.db.execute(statement.order_by(User.full_name, User.id)).all()
 
     def _active_drafts(self, teacher_id: int):
         return select(Exam).where(

@@ -1,0 +1,182 @@
+from datetime import timedelta
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import sessionmaker
+
+from app.core.config import settings
+from app.core.enums.user_role import UserRole
+from app.core.security import create_access_token
+from app.database.database import get_session_factory
+from app.main import app
+from app.models.exam_source import ExamSourceFile
+from app.models.user import User
+from app.modules.exams.imports import router as upload_router
+from app.modules.exams.imports.repository import ExamImportRepository
+from app.modules.exams.imports.service import ExamImportService
+from test_exam_readers import make_docx, make_pdf, opts, p, run
+
+
+UPLOAD_URL = "/teacher/exams/imports/source-files"
+PDF = b"%PDF-1.7\nSource bytes"
+
+
+def test_review_uses_uploaded_pdf_and_requires_ownership(upload_client):
+    pdf = make_pdf([["Cau 1. Tinh gia tri cua 2 cong 2."], ["Cau 2. Tinh gia tri cua 3 cong 3."]])
+    upload = upload_client.post(UPLOAD_URL, headers=authorization(1), files={"file": ("de.pdf", pdf, "application/pdf")})
+    source_id = upload.json()["source_file_id"]
+    review_url = f"{UPLOAD_URL}/{source_id}/review"
+    assert upload_client.get(review_url, headers=authorization(2)).status_code == 403
+    assert upload_client.get(review_url, headers=authorization(3)).status_code == 404
+
+    response = upload_client.get(review_url, headers=authorization(1))
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    questions = response.json()["sections"][0]["questions"]
+    assert [(question["number"], question["page"]) for question in questions] == [(1, 1), (2, 2)]
+    assert all(question["top"] > 0 for question in questions)
+    # Tệp không có dấu tô hay lời giải: bộ đọc không đoán, đáp án gợi ý để trống cho cô nhập.
+    assert all(question["answer"]["status"] == "missing" and question["answer"]["value"] is None for question in questions)
+
+
+def test_upload_and_review_docx(upload_client, upload_session_factory, tmp_path):
+    png = b"\x89PNG\r\n\x1a\n"
+    document = make_docx(
+        p(run("Câu 1. Tính 1 + 1.")), opts(b="H"),
+        extra_files={"word/media/diagram.png": png, "word/media/unsafe.svg": b"<svg/>"},
+    )
+    headers = authorization(1)
+    files = {"file": ("de.docx", document, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")}
+    upload = upload_client.post(UPLOAD_URL, headers=headers, files=files)
+    assert upload.status_code == 200
+    assert upload.json()["kind"] == "docx"
+    source_id = upload.json()["source_file_id"]
+    assert upload_client.post(UPLOAD_URL, headers=headers, files=files).json() == upload.json()
+
+    with upload_session_factory() as db:
+        source = db.get(ExamSourceFile, source_id)
+        assert source.kind == "docx"
+        assert source.storage_path.endswith(".docx")
+        assert (tmp_path / source.storage_path).read_bytes() == document
+
+    prefix = f"{UPLOAD_URL}/{source_id}"
+    assert upload_client.get(prefix + "/review", headers=headers).status_code == 404
+    assert upload_client.get(prefix + "/docx-review", headers=authorization(3)).status_code == 404
+    response = upload_client.get(prefix + "/docx-review", headers=headers)
+    assert response.status_code == 200
+    question = response.json()["sections"][0]["questions"][0]
+    assert question["kind"] == "multiple_choice"
+    assert list(question["options"]) == ["A", "B", "C", "D"]
+    assert question["answer"] == {"status": "suggested", "value": "B"}
+
+    image_url = prefix + "/docx-image"
+    params = {"reference": "word/media/diagram.png"}
+    image = upload_client.get(image_url, headers=headers, params=params)
+    assert image.status_code == 200 and image.content == png
+    assert image.headers["Content-Type"] == "image/png"
+    assert upload_client.get(image_url, headers=authorization(3), params=params).status_code == 404
+    for path in ("word/document.xml", "word/media/unsafe.svg", "word/media/../diagram.png"):
+        assert upload_client.get(image_url, headers=headers, params={"reference": path}).status_code == 404
+
+
+def authorization(user_id: int) -> dict[str, str]:
+    token = create_access_token({"id": user_id}, timedelta(minutes=5))
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def upload_session_factory(sqlite_engine):
+    factory = sessionmaker(bind=sqlite_engine)
+    with factory.begin() as db:
+        for user_id, role in ((1, UserRole.TEACHER), (2, UserRole.STUDENT), (3, UserRole.TEACHER)):
+            db.add(User(
+                id=user_id,
+                phone_number=str(user_id),
+                full_name=f"User {user_id}",
+                hashed_password="unused",
+                role=role,
+                is_active=True,
+                must_change_password=False,
+            ))
+    return factory
+
+
+@pytest.fixture
+def upload_client(monkeypatch, upload_session_factory, tmp_path):
+    monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: upload_session_factory)
+    monkeypatch.setattr(settings, "exam_source_storage_root", tmp_path)
+    with TestClient(app) as client:
+        yield client
+
+
+def test_upload_uses_completed_file_when_another_upload_wins_the_rename(monkeypatch, upload_session_factory, tmp_path):
+    def replace_with_competing_upload(source, destination):
+        destination.write_bytes(source.read_bytes())
+        raise PermissionError("Một lượt tải khác vừa hoàn tất cùng tệp.")
+
+    monkeypatch.setattr(Path, "replace", replace_with_competing_upload)
+    with upload_session_factory() as db:
+        service = ExamImportService(ExamImportRepository(db), tmp_path)
+        source_id, kind = service.upload_source(1, "de.pdf", BytesIO(PDF))
+        assert kind == "pdf"
+        assert service.upload_source(1, "ten-moi.pdf", BytesIO(PDF)) == (source_id, kind)
+
+    with upload_session_factory() as db:
+        source = db.get(ExamSourceFile, source_id)
+        assert source is not None
+        assert source.original_name == "de.pdf"
+        assert (tmp_path / source.storage_path).read_bytes() == PDF
+        assert db.scalar(select(func.count()).select_from(ExamSourceFile)) == 1
+
+
+def test_upload_commits_source_and_reuses_id_for_same_teacher(upload_client, upload_session_factory, tmp_path):
+    teacher = authorization(1)
+    files = {"file": ("de.pdf", PDF, "application/pdf")}
+
+    response = upload_client.post(UPLOAD_URL, headers=teacher, files=files)
+    assert response.status_code == 200
+    source_file_id = response.json()["source_file_id"]
+    assert response.json() == {"source_file_id": source_file_id, "kind": "pdf"}
+
+    with upload_session_factory() as db:
+        source = db.get(ExamSourceFile, source_file_id)
+        assert source is not None
+        assert (source.owner_id, source.kind, source.original_name) == (1, "pdf", "de.pdf")
+        assert (source.sha256, source.size_bytes) == (sha256(PDF).hexdigest(), len(PDF))
+        assert (tmp_path / source.storage_path).read_bytes() == PDF
+
+    retry = upload_client.post(UPLOAD_URL, headers=teacher, files=files)
+    assert retry.status_code == 200
+    assert retry.json() == response.json()
+    another_teacher = upload_client.post(UPLOAD_URL, headers=authorization(3), files=files)
+    assert another_teacher.status_code == 200
+    assert another_teacher.json()["source_file_id"] != source_file_id
+
+    papers = upload_client.get("/teacher/exam-bank/papers", headers=teacher)
+    assert papers.status_code == 200
+    assert papers.json() == []
+
+
+@pytest.mark.parametrize(("user_id", "content", "file_limit", "status_code"), [
+    (None, PDF, len(PDF), 401),
+    (2, PDF, len(PDF), 403),
+    (1, b"abc", len(PDF), 415),
+    (1, PDF, len(PDF) - 1, 413),
+    (1, None, len(PDF), 422),
+])
+def test_upload_rejects_invalid_request_without_saving_source(
+    upload_client, upload_session_factory, tmp_path, monkeypatch, user_id, content, file_limit, status_code,
+):
+    monkeypatch.setattr(upload_router, "MAX_FILE_BYTES", file_limit)
+    files = {"file": ("de.pdf", content, "application/pdf")} if content is not None else None
+    headers = authorization(user_id) if user_id is not None else {}
+    response = upload_client.post(UPLOAD_URL, headers=headers, files=files)
+
+    assert response.status_code == status_code
+    assert not list(tmp_path.iterdir())
+    with upload_session_factory() as db:
+        assert db.scalar(select(func.count()).select_from(ExamSourceFile)) == 0

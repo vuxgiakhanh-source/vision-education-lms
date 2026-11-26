@@ -6,10 +6,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
     ArrowLeftRight,
     CalendarPlus,
-    CloudUpload,
     Eye,
     FileText,
-    FolderOpen,
     Layers,
     MonitorCheck,
     Pencil,
@@ -17,10 +15,14 @@ import {
     Upload,
 } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
-import { listExamBankChoices, type ExamBankChoice } from '../../documents/exam_bank/examBankService'
+import { listExamBankChoices, type ExamBankChoice } from '../exam_bank/examBankService'
+import type { UploadedExamSource } from '../imports/sourceFileService'
 import { TeacherExamAudience } from './TeacherExamAudience'
+import { TeacherDocxReview } from '../imports/review/TeacherDocxReview'
 import { TeacherExamSchedule } from './TeacherExamSchedule'
-import { useExamDraft } from './useExamDraft'
+import { TeacherExamSourceUpload } from './TeacherExamSourceUpload'
+import { TeacherPdfReview } from '../imports/review/TeacherPdfReview'
+import { useExamDraft } from '../drafts/useExamDraft'
 import './TeacherCreateExamPage.css'
 
 type Props = { examId: number | null; draftKey: string | null; start: boolean }
@@ -63,11 +65,31 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
     const router = useRouter()
     const draft = useExamDraft(teacherId, examId, draftKey, start)
     const { status, flush } = draft
+    const [review, setReview] = useState<{ file: File; url: string; source: UploadedExamSource } | null>(null)
+    const [reviewOpen, setReviewOpen] = useState(false)
+    const reviewUrl = review?.url
+
+    useEffect(() => {
+        if (reviewUrl) return () => URL.revokeObjectURL(reviewUrl)
+    }, [reviewUrl])
+
+    function openReview(file: File, source: UploadedExamSource) {
+        if (review?.file !== file) {
+            const original = source.kind === 'pdf' ? file.slice(0, file.size, 'application/pdf') : file
+            setReview({ file, source, url: URL.createObjectURL(original) })
+        }
+        setReviewOpen(true)
+    }
+
+    function closeReview() {
+        setReviewOpen(false)
+        requestAnimationFrame(() => document.getElementById('exam-event-file-preview')?.focus())
+    }
 
     return (
-        <main className="teacher-reference-main">
+        <main className="teacher-reference-main" data-exam-review={reviewOpen ? '' : undefined}>
             <div id="teacher-exams-view">
-                <div className="exam-wizard" id="exam-wizard">
+                <div className="exam-wizard" id="exam-wizard" hidden={reviewOpen}>
                     <header className="teacher-page-heading detail-id">
                         <nav className="detail-path" aria-label="Vị trí trong Phòng thi ảo">
                             <ol>
@@ -105,6 +127,7 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                     ) : (
                         <TeacherExamWizard
                             draft={draft}
+                            onReview={openReview}
                             onDiscard={async () => {
                                 if (window.confirm('Xóa bản nháp này?') && (await draft.discard()))
                                     router.replace('/teacher-exams')
@@ -112,6 +135,15 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                         />
                     )}
                 </div>
+                {review && (
+                    <div hidden={!reviewOpen}>
+                        {review.source.kind === 'docx' ? (
+                            <TeacherDocxReview key={review.url} url={review.url} filename={review.file.name} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} />
+                        ) : (
+                            <TeacherPdfReview key={review.url} pdfUrl={review.url} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} />
+                        )}
+                    </div>
+                )}
             </div>
         </main>
     )
@@ -120,9 +152,11 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
 function TeacherExamWizard({
     draft,
     onDiscard,
+    onReview,
 }: {
     draft: ReturnType<typeof useExamDraft>
     onDiscard: () => Promise<void>
+    onReview: (file: File, source: UploadedExamSource) => void
 }) {
     const { fields, status, message, hasDraft, edit, flush, retry, resolveConflict } = draft
     const [source, setSource] = useState<(typeof sourceOptions)[number]['value']>(
@@ -241,32 +275,7 @@ function TeacherExamWizard({
                                 data-source-panel="upload"
                                 hidden={source !== 'upload'}
                             >
-                                <div
-                                    className="exam-dropzone"
-                                    id="exam-event-dropzone"
-                                    onDragOver={(event) => event.preventDefault()}
-                                    onDrop={(event) => {
-                                        event.preventDefault()
-                                        setSourceNotice('Nhập tệp đề thi thuộc Kho đề & câu hỏi.')
-                                    }}
-                                >
-                                    <CloudUpload aria-hidden="true" />
-                                    <div>
-                                        <strong>Kéo thả tệp đề thi</strong>
-                                        <p>PDF, JPG, PNG, DOCX, XLSX · tối đa 50 MB</p>
-                                    </div>
-                                    <button
-                                        className="exam-button"
-                                        id="exam-event-file-choose"
-                                        type="button"
-                                        onClick={() =>
-                                            setSourceNotice('Nhập tệp đề thi thuộc Kho đề & câu hỏi.')
-                                        }
-                                    >
-                                        <FolderOpen aria-hidden="true" />
-                                        Chọn tệp
-                                    </button>
-                                </div>
+                                <TeacherExamSourceUpload onReview={onReview} />
                             </div>
                             <div data-source-panel="library" hidden={source !== 'library'}>
                                 <div className="exam-wizard-paper">
@@ -343,7 +352,7 @@ function TeacherExamWizard({
                             )}
                         </fieldset>
                     </section>
-                    <TeacherExamAudience />
+                    <TeacherExamAudience value={fields.audience} onChange={(audience) => edit('audience', audience)} />
                 </div>
                 <div className="exam-create-sections">
                     <section
@@ -357,7 +366,9 @@ function TeacherExamWizard({
                                 Cấu hình kỳ thi
                             </h2>
                         </header>
-                        <p id="exam-config-draft-note">Cấu hình này chưa được lưu trong bản nháp.</p>
+                        <p id="exam-config-draft-note" className="sr-only">
+                            Các tùy chọn này chưa chỉnh được trong bản nháp.
+                        </p>
                         <div>
                             <label className="exam-switch-row">
                                 Tự động nộp khi hết giờ{' '}

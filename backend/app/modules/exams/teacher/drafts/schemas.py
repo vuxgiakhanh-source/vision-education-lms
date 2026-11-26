@@ -8,6 +8,33 @@ from app.core.clock import CENTER_TZ, to_center_iso
 
 
 MAX_SIGNED_INT = 2_147_483_647
+AudienceId = Annotated[int, Field(gt=0, le=MAX_SIGNED_INT, strict=True)]
+
+
+class ExamDraftAudience(BaseModel):
+    class_ids: list[AudienceId] = Field(default_factory=list)
+    student_ids: list[AudienceId] = Field(default_factory=list)
+
+    @field_validator("class_ids", "student_ids")
+    @classmethod
+    def normalize_ids(cls, value: list[int]) -> list[int]:
+        return sorted(set(value))
+
+
+class ExamAudienceClass(BaseModel):
+    id: int
+    name: str
+    grade: int
+
+
+class ExamAudienceStudent(BaseModel):
+    id: int
+    full_name: str
+
+
+class ExamAudienceOptions(BaseModel):
+    classes: list[ExamAudienceClass]
+    students: list[ExamAudienceStudent]
 
 
 class ExamDraftFields(BaseModel):
@@ -18,6 +45,7 @@ class ExamDraftFields(BaseModel):
     closes_at: datetime | None = None
     schedule_inputs: dict[Literal["opens_at", "closes_at"], str] | None = None
     duration_minutes: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
+    audience: ExamDraftAudience | None = None
 
     @field_validator("opens_at", "closes_at")
     @classmethod
@@ -62,6 +90,17 @@ class UpdateExamDraftRequest(ExamDraftFields):
     version: int = Field(gt=0, strict=True)
 
 
+class PublishExamRequest(BaseModel):
+    version: int = Field(gt=0, strict=True)
+
+
+class PublishExamResponse(BaseModel):
+    exam_id: int
+    participants: int
+    # Học sinh cô chọn riêng nhưng tài khoản đã khóa hoặc không còn là học sinh: không được đưa vào danh sách thi.
+    skipped_student_ids: list[int]
+
+
 class CreateExamDraftResponse(BaseModel):
     exam_id: int
 
@@ -79,6 +118,7 @@ class ExamDraftResponse(BaseModel):
     closes_at: datetime | None
     schedule_inputs: dict[str, str] | None
     duration_minutes: int | None
+    audience: ExamDraftAudience | None
 
     @field_serializer("opens_at", "closes_at")
     def serialize_center_time(self, value: datetime | None) -> str | None:

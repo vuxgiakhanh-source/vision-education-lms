@@ -1,17 +1,12 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 
 from app.core.dependencies import require_teacher_access
 from app.database.database import DbSession
 
-from ..repository import ExamBankRepository
-
-
-class ExamPaperChoice(BaseModel):
-    paper_id: int
-    title: str
+from .repository import ExamBankRepository
+from .schemas import ExamPaperChoice
 
 
 exam_bank_router = APIRouter(prefix="/teacher/exam-bank")

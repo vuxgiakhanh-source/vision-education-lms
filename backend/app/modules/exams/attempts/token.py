@@ -31,6 +31,7 @@ TOKEN_BUFFER = timedelta(minutes=60)
 class AttemptClaims:
     attempt_id: int
     student_id: int
+    expires_at: datetime | None = None
 
 
 def token_expiry(deadline_at: datetime) -> datetime:
@@ -48,6 +49,22 @@ def verify_attempt_token(token: str) -> AttemptClaims:
     """Trả (lượt, học sinh) từ token. Mọi lỗi (hỏng, hết hạn, sai phạm vi) đều là NotAllowedToEnter."""
     try:
         payload = decode_scoped_token(token, SCOPE)
-        return AttemptClaims(attempt_id=int(payload["aid"]), student_id=int(payload["sub"]))
+        return AttemptClaims(
+            attempt_id=int(payload["aid"]),
+            student_id=int(payload["sub"]),
+            expires_at=datetime.fromtimestamp(int(payload["exp"]), tz=timezone.utc),
+        )
     except (JWTError, KeyError, ValueError, TypeError) as exc:
         raise NotAllowedToEnter("Phiên làm bài không hợp lệ hoặc đã hết hạn.") from exc
+
+
+def renewed_token(claims: AttemptClaims, deadline_at: datetime) -> str | None:
+    """Token mới khi hạn nộp đã bị kéo dài quá hạn của token đang dùng (giáo viên gia hạn hoặc mở lại lượt).
+
+    Router gọi sau mỗi lần lưu thành công và trả token mới cho trình duyệt. Trả None nếu token cũ còn đủ dài.
+    Token đã hết hạn thì không xác thực được để đổi, nên phải đổi sớm, trong lúc em còn đang làm bài.
+    """
+    # `exp` trong JWT làm tròn xuống giây nên cho sai số 1 giây, nếu không lần lưu nào cũng cấp token mới.
+    if claims.expires_at is not None and token_expiry(deadline_at) <= claims.expires_at + timedelta(seconds=1):
+        return None
+    return issue_attempt_token(attempt_id=claims.attempt_id, student_id=claims.student_id, deadline_at=deadline_at)

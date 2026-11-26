@@ -5,6 +5,8 @@ Nguyên tắc:
 - Giáo viên không sửa được đáp án của em, cũng không sửa đề trong giờ thi: chỉ gia hạn, buộc nộp, mở lại, mở lượt mới.
 - Buộc nộp dùng CÙNG hàm chốt với nộp tay và quét tự động.
 - Số liệu rời màn hình, thoát toàn màn hình, offline do trình duyệt báo: chỉ để cân nhắc, không tự trừ điểm.
+- Giáo viên chỉ xem và thao tác trên kỳ thi do chính mình tạo. Kỳ thi hoặc lượt thi không thuộc giáo viên
+  được báo như không tồn tại (ExamNotFound), để không lộ việc nó có trong hệ thống.
 """
 
 from __future__ import annotations
@@ -16,16 +18,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
-from app.models.exam import ExamAttempt, ExamParticipant
-from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
-from app.modules.exams.domain.errors import InvalidTeacherAction, NotAllowedToEnter
+from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
 from app.modules.exams.domain.monitor import classify
-from app.modules.exams.monitor.repository import MonitorRepository
+
+from .repository import MonitorRepository
 
 MAX_EXTENSION_MINUTES = 240
 
@@ -64,7 +64,9 @@ class MonitorService:
         self.repo = repo
         self.now_fn = now_fn
 
-    def overview(self, exam_id: int) -> ExamOverview:
+    def overview(self, exam_id: int, teacher_id: int) -> ExamOverview:
+        if self.repo.get_owned_exam(exam_id, teacher_id) is None:
+            raise ExamNotFound("Không tìm thấy kỳ thi.")
         now = self.now_fn()
         students: list[StudentStatus] = []
         for row in self.repo.list_participants_with_latest_attempt(exam_id):
@@ -87,10 +89,21 @@ class MonitorService:
 
 
 class TeacherControlService:
-    def __init__(self, attempts: AttemptService, now_fn: Callable[[], datetime] | None = None) -> None:
+    """Thao tác của giáo viên lên lượt thi.
+
+    Dùng AttemptService cho phần vòng đời dùng chung (khóa dòng lượt thi, chốt bài, ghi sự kiện) và
+    MonitorRepository cho các câu lệnh chỉ giáo viên được chạy (gia hạn, mở lại, mở lượt mới, kiểm quyền sở hữu).
+    """
+
+    def __init__(
+        self,
+        attempts: AttemptService,
+        monitor: MonitorRepository | None = None,
+        now_fn: Callable[[], datetime] | None = None,
+    ) -> None:
         self.attempts = attempts
-        self.repo: AttemptRepository = attempts.repo
         self.db = attempts.db
+        self.monitor = monitor or MonitorRepository(attempts.db)
         self.now_fn = now_fn or attempts.now_fn
 
     # ----- quy tắc chung -----
@@ -107,8 +120,14 @@ class TeacherControlService:
             raise InvalidTeacherAction(f"Số phút phải từ 1 đến {MAX_EXTENSION_MINUTES}.")
         return minutes
 
+    def _require_owned_attempt(self, attempt_id: int, teacher_id: int) -> None:
+        # Người tạo kỳ thi không đổi, nên kiểm bằng câu đọc thường trước khi khóa dòng lượt thi là đủ.
+        if not self.monitor.owns_attempt(attempt_id, teacher_id):
+            self.db.rollback()
+            raise ExamNotFound("Không tìm thấy lượt thi.")
+
     def _log(self, attempt_id: int, kind: str, teacher_id: int, reason: str, **extra: Any) -> None:
-        self.repo.add_event(
+        self.attempts.repo.add_event(
             attempt_id=attempt_id, type=kind, now=self.now_fn(),
             payload={"teacher_id": teacher_id, "reason": reason, **extra},
         )
@@ -117,17 +136,18 @@ class TeacherControlService:
     def extend_attempt(self, attempt_id: int, *, minutes: int, teacher_id: int, reason: str) -> datetime:
         """Gia hạn một em. Trả hạn nộp mới."""
         reason, minutes = self._need_reason(reason), self._need_minutes(minutes)
-        attempt = self.repo.lock_attempt(attempt_id)
+        self._require_owned_attempt(attempt_id, teacher_id)
+        attempt = self.attempts.repo.lock_attempt(attempt_id)
         if attempt is None:
             self.db.rollback()
-            raise NotAllowedToEnter("Không tìm thấy lượt thi.")
+            raise ExamNotFound("Không tìm thấy lượt thi.")
         if attempt.status != "in_progress":
             self.db.rollback()
             raise InvalidTeacherAction('Lượt thi đã nộp; dùng "mở lại" hoặc "mở lượt mới".')
         old_deadline = attempt.deadline_at
         new_deadline = old_deadline + timedelta(minutes=minutes)
         try:
-            self.repo.extend_attempt_deadline(attempt_id, new_deadline)
+            self.monitor.extend_attempt_deadline(attempt_id, new_deadline)
             self._log(
                 attempt_id, "teacher_extend", teacher_id, reason, minutes=minutes,
                 old_deadline=old_deadline.isoformat(), new_deadline=new_deadline.isoformat(),
@@ -141,17 +161,14 @@ class TeacherControlService:
     def extend_exam(self, exam_id: int, *, minutes: int, teacher_id: int, reason: str) -> int:
         """Gia hạn cả phòng: dời giờ đóng phòng và hạn của mọi em đang làm. Trả số lượt đã gia hạn."""
         reason, minutes = self._need_reason(reason), self._need_minutes(minutes)
+        if self.monitor.get_owned_exam(exam_id, teacher_id) is None:
+            self.db.rollback()
+            raise ExamNotFound("Không tìm thấy kỳ thi.")
         try:
-            ids = list(
-                self.db.scalars(
-                    select(ExamAttempt.id)
-                    .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress")
-                    .with_for_update()
-                )
-            )
-            if self.repo.extend_exam_close(exam_id, minutes) != 1:
-                raise InvalidTeacherAction("Không tìm thấy kỳ thi.")
-            self.repo.extend_all_in_progress(exam_id, minutes)
+            ids = self.monitor.lock_in_progress_attempt_ids(exam_id)
+            if self.monitor.extend_exam_close(exam_id, teacher_id, minutes) != 1:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            self.monitor.extend_all_in_progress(exam_id, minutes)
             for attempt_id in ids:
                 self._log(attempt_id, "teacher_extend_exam", teacher_id, reason, minutes=minutes)
             self.db.commit()
@@ -163,6 +180,7 @@ class TeacherControlService:
     # ----- buộc nộp, mở lại, mở lượt mới -----
     def force_submit(self, attempt_id: int, *, teacher_id: int, reason: str) -> SubmitResult:
         reason = self._need_reason(reason)
+        self._require_owned_attempt(attempt_id, teacher_id)
         result = self.attempts.force_submit(attempt_id, reason="teacher_force")
         self._log(attempt_id, "teacher_force_submit", teacher_id, reason, receipt=result.receipt_code)
         self.db.commit()
@@ -174,11 +192,12 @@ class TeacherControlService:
         Không mở lại bài em đã tự nộp: em đã chủ động kết thúc, cô dùng "mở lượt mới" nếu muốn cho làm lại.
         """
         reason, minutes = self._need_reason(reason), self._need_minutes(minutes)
+        self._require_owned_attempt(attempt_id, teacher_id)
         now = self.now_fn()
-        attempt = self.repo.lock_attempt(attempt_id)
+        attempt = self.attempts.repo.lock_attempt(attempt_id)
         if attempt is None:
             self.db.rollback()
-            raise NotAllowedToEnter("Không tìm thấy lượt thi.")
+            raise ExamNotFound("Không tìm thấy lượt thi.")
         if attempt.status == "submitted":
             self.db.rollback()
             raise InvalidTeacherAction('Em đã tự nộp bài; dùng "mở lượt mới" nếu muốn cho làm lại.')
@@ -188,7 +207,7 @@ class TeacherControlService:
         previous_receipt = attempt.receipt_code
         new_deadline = now + timedelta(minutes=minutes)
         try:
-            if self.repo.reopen_attempt(attempt_id, new_deadline) != 1:
+            if self.monitor.reopen_attempt(attempt_id, new_deadline) != 1:
                 raise InvalidTeacherAction("Không mở lại được lượt thi.")
             self._log(
                 attempt_id, "teacher_reopen", teacher_id, reason, minutes=minutes,
@@ -211,25 +230,23 @@ class TeacherControlService:
         if minutes is not None:
             minutes = self._need_minutes(minutes)
         now = self.now_fn()
-        exam = self.repo.get_exam(exam_id)
-        if exam is None or exam.status != "published":
+        exam = self.monitor.get_owned_exam(exam_id, teacher_id)
+        if exam is None:
             self.db.rollback()
-            raise InvalidTeacherAction("Kỳ thi chưa phát hành hoặc không tồn tại.")
-        is_participant = self.db.scalar(
-            select(ExamParticipant.student_id).where(
-                ExamParticipant.exam_id == exam_id, ExamParticipant.student_id == student_id
-            )
-        )
-        if is_participant is None:
+            raise ExamNotFound("Không tìm thấy kỳ thi.")
+        if exam.status != "published":
+            self.db.rollback()
+            raise InvalidTeacherAction("Kỳ thi chưa phát hành.")
+        if not self.monitor.is_participant(exam_id, student_id):
             self.db.rollback()
             raise InvalidTeacherAction("Học sinh không có tên trong kỳ thi.")
         try:
-            attempts = self.repo.lock_student_attempts(exam_id, student_id)
+            attempts = self.monitor.lock_student_attempts(exam_id, student_id)
             if not attempts:
                 raise InvalidTeacherAction("Em chưa vào thi; em tự bắt đầu được, không cần mở lượt mới.")
             if attempts[-1].status == "in_progress":
                 raise InvalidTeacherAction("Lượt hiện tại còn đang làm; dùng gia hạn hoặc buộc nộp.")
-            new_id = self.repo.insert_extra_attempt(
+            new_id = self.monitor.insert_extra_attempt(
                 exam_id=exam_id, student_id=student_id, attempt_no=attempts[-1].attempt_no + 1, now=now,
                 deadline_at=now + timedelta(minutes=minutes or exam.duration_minutes), granted_by=teacher_id,
                 reason=reason, shuffle_seed=secrets.randbits(62),

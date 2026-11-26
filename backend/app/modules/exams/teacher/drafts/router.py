@@ -6,11 +6,25 @@ from fastapi.routing import APIRoute
 
 from app.core.dependencies import require_teacher_access
 from app.database.database import DbSession
-from app.modules.exams.exam_bank.repository import ExamBankRepository
+from app.modules.exams.teacher.papers.repository import PaperRepository
 
-from .exceptions import DraftConflictError, DraftGoneError, DraftNotFoundError
+from .exceptions import (
+    DraftConflictError,
+    DraftGoneError,
+    DraftNotFoundError,
+    ExamNotReadyError,
+    InvalidDraftAudienceError,
+)
 from .repository import ExamDraftRepository
-from .schemas import CreateExamDraftRequest, CreateExamDraftResponse, ExamDraftResponse, UpdateExamDraftRequest
+from .schemas import (
+    CreateExamDraftRequest,
+    CreateExamDraftResponse,
+    ExamAudienceOptions,
+    ExamDraftResponse,
+    PublishExamRequest,
+    PublishExamResponse,
+    UpdateExamDraftRequest,
+)
 from .service import ExamDraftService
 
 
@@ -27,6 +41,13 @@ class DraftRoute(APIRoute):
                 raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
             except DraftGoneError as error:
                 raise HTTPException(status.HTTP_410_GONE, str(error)) from error
+            except InvalidDraftAudienceError as error:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+            except ExamNotReadyError as error:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    {"message": str(error), "problems": error.problems, "missing_questions": error.missing_questions},
+                ) from error
 
         return handle_draft
 
@@ -35,7 +56,7 @@ exam_drafts_router = APIRouter(prefix="/teacher/exams", route_class=DraftRoute)
 
 
 def get_exam_draft_service(db: DbSession) -> ExamDraftService:
-    return ExamDraftService(ExamDraftRepository(db), ExamBankRepository(db))
+    return ExamDraftService(ExamDraftRepository(db), PaperRepository(db))
 
 
 @exam_drafts_router.post("", status_code=status.HTTP_201_CREATED)
@@ -64,6 +85,14 @@ def get_exam_draft_by_autosave_key(
     return service.get_draft_by_autosave_key(teacher_id, str(autosave_key))
 
 
+@exam_drafts_router.get("/audience-options")
+def get_exam_audience_options(
+    _teacher_id: Annotated[int, Depends(require_teacher_access)],
+    service: Annotated[ExamDraftService, Depends(get_exam_draft_service)],
+) -> ExamAudienceOptions:
+    return service.get_audience_options()
+
+
 @exam_drafts_router.get("/{exam_id}")
 def get_exam_draft(
     exam_id: Annotated[int, Path(gt=0)],
@@ -81,6 +110,16 @@ def update_exam_draft(
     service: Annotated[ExamDraftService, Depends(get_exam_draft_service)],
 ) -> ExamDraftResponse:
     return service.update_draft(teacher_id, exam_id, request)
+
+
+@exam_drafts_router.post("/{exam_id}/publish")
+def publish_exam(
+    exam_id: Annotated[int, Path(gt=0)],
+    request: PublishExamRequest,
+    teacher_id: Annotated[int, Depends(require_teacher_access)],
+    service: Annotated[ExamDraftService, Depends(get_exam_draft_service)],
+) -> PublishExamResponse:
+    return service.publish(teacher_id, exam_id, request)
 
 
 @exam_drafts_router.delete("/{exam_id}", status_code=status.HTTP_204_NO_CONTENT)

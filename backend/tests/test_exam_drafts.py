@@ -9,7 +9,10 @@ from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
 from app.database.database import get_session_factory
 from app.main import app
-from app.models.exam import Exam, ExamPaper
+from app.models.classroom import Class
+from app.models.exam import Exam, ExamParticipant
+from app.models.exam_paper import ExamPaper
+from app.models.student import Student
 from app.models.user import User
 
 
@@ -45,6 +48,7 @@ def draft_api(monkeypatch, sqlite_engine):
                 structure={},
                 structure_hash="0" * 64,
                 created_at=datetime(2026, 11, 25),
+                visibility="bank",
             ))
 
     monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: session_factory)
@@ -174,3 +178,56 @@ def test_paper_picker_returns_only_the_teachers_papers(draft_api):
     response = client.get("/teacher/exam-bank/papers", headers=authorization())
     assert response.status_code == 200
     assert response.json() == [{"paper_id": 11, "title": "Đề 11"}]
+
+
+@pytest.fixture
+def audience_api(draft_api):
+    client, session_factory = draft_api
+    with session_factory.begin() as db:
+        db.add(Class(id=10, name="Toán 12A", grade=12, starts_at=datetime(2026, 11, 25)))
+        db.add(Student(user_id=3, grade=12))
+    return client, session_factory
+
+
+def test_audience_options_are_available_to_teachers(audience_api):
+    client, _ = audience_api
+    path = "/teacher/exams/audience-options"
+    response = client.get(path, headers=authorization())
+    assert response.status_code == 200
+    assert response.json() == {
+        "classes": [{"id": 10, "name": "Toán 12A", "grade": 12}],
+        "students": [{"id": 3, "full_name": "User 3"}],
+    }
+    assert client.get(path, headers=authorization(3)).status_code == 403
+
+
+def test_audience_survives_reopen_and_older_clients_can_update_other_fields(audience_api):
+    client, session_factory = audience_api
+    headers = authorization()
+    created = client.post("/teacher/exams", headers=headers, json={
+        "audience": {"class_ids": [10, 10], "student_ids": [3, 3]},
+    })
+    assert created.status_code == 201
+    path = f"/teacher/exams/{created.json()['exam_id']}"
+    saved = client.get(path, headers=headers).json()
+    audience = {"class_ids": [10], "student_ids": [3]}
+    assert saved["audience"] == audience
+
+    updated = client.put(path, headers=headers, json={"version": saved["version"], "title": "Đổi tên"})
+    assert updated.status_code == 200
+    assert updated.json()["audience"] == audience
+    assert client.put(path, headers=headers, json={"version": saved["version"], "audience": None}).status_code == 409
+    cleared = client.put(path, headers=headers, json={"version": updated.json()["version"], "audience": None})
+    assert cleared.status_code == 200
+    assert client.get(path, headers=headers).json()["audience"] is None
+    with session_factory() as db:
+        assert db.scalar(select(func.count()).select_from(ExamParticipant)) == 0
+
+
+@pytest.mark.parametrize("audience", [{"class_ids": [999]}, {"student_ids": [1]}])
+def test_draft_rejects_unavailable_audience_ids(audience_api, audience):
+    client, session_factory = audience_api
+    response = client.post("/teacher/exams", headers=authorization(), json={"audience": audience})
+    assert response.status_code == 422
+    with session_factory() as db:
+        assert db.scalar(select(func.count()).select_from(Exam)) == 0

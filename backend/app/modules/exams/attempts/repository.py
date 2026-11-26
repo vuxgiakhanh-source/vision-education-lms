@@ -11,20 +11,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import exists, func, select, text, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
-from app.models.exam import (
-    Exam,
-    ExamAnswerKey,
-    ExamAttempt,
-    ExamAttemptEvent,
-    ExamGradeHistory,
-    ExamLateSubmission,
-    ExamParticipant,
-)
+from app.models.exam import Exam, ExamParticipant
+from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
+from app.models.exam_paper import ExamAnswerKey
 from app.models.user import User
 
 
@@ -75,6 +69,14 @@ class AttemptRepository:
             select(ExamAttempt).where(ExamAttempt.id == attempt_id).execution_options(populate_existing=True)
         ).first()
 
+    def get_exam_status(self, exam_id: int) -> str | None:
+        return self.db.scalar(select(Exam.status).where(Exam.id == exam_id))
+
+    def late_submission_answers(self, attempt_id: int) -> list[dict[str, Any]]:
+        return list(
+            self.db.scalars(select(ExamLateSubmission.answers).where(ExamLateSubmission.attempt_id == attempt_id))
+        )
+
     def is_student_active(self, student_id: int) -> bool:
         return bool(self.db.scalar(select(User.is_active).where(User.id == student_id)))
 
@@ -101,6 +103,7 @@ class AttemptRepository:
                 ExamAttempt.answers_version == base_version,
                 ExamAttempt.deadline_at >= grace_floor,
                 exists().where(User.id == ExamAttempt.student_id, User.is_active.is_(True)),
+                exists().where(Exam.id == ExamAttempt.exam_id, Exam.status == "published"),
             )
             .values(
                 answers=answers,
@@ -192,11 +195,19 @@ class AttemptRepository:
         )
 
     # ----- quét chốt -----
-    def lock_expired_attempt_ids(self, *, cutoff: datetime, limit: int) -> list[int]:
-        """Khóa tối đa `limit` lượt quá hạn. SKIP LOCKED: lượt đang được em nộp hoặc người quét khác giữ thì bỏ qua."""
+    def lock_expired_attempt_ids(
+        self, *, cutoff: datetime, limit: int, exclude: set[int] | None = None
+    ) -> list[int]:
+        """Khóa tối đa `limit` lượt quá hạn. SKIP LOCKED: lượt đang được em nộp hoặc người quét khác giữ thì bỏ qua.
+
+        `exclude`: lượt đã lỗi trong lần quét này, để vòng sau lấy lượt khác thay vì lặp lại đúng lượt lỗi.
+        """
+        conditions = [ExamAttempt.status == "in_progress", ExamAttempt.deadline_at < cutoff]
+        if exclude:
+            conditions.append(ExamAttempt.id.not_in(exclude))
         rows = self.db.execute(
             select(ExamAttempt.id)
-            .where(ExamAttempt.status == "in_progress", ExamAttempt.deadline_at < cutoff)
+            .where(*conditions)
             .order_by(ExamAttempt.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
@@ -224,82 +235,3 @@ class AttemptRepository:
                 client_offset_ms=client_offset_ms, server_at=now, payload=payload,
             )
         )
-
-    # ----- thao tác của giáo viên -----
-    def extend_attempt_deadline(self, attempt_id: int, new_deadline: datetime) -> int:
-        """Chỉ gia hạn lượt đang làm và chỉ kéo dài ra (không rút ngắn)."""
-        result = self.db.execute(
-            update(ExamAttempt)
-            .where(ExamAttempt.id == attempt_id, ExamAttempt.status == "in_progress", ExamAttempt.deadline_at < new_deadline)
-            .values(deadline_at=new_deadline)
-            .execution_options(synchronize_session=False)
-        )
-        return result.rowcount
-
-    def extend_all_in_progress(self, exam_id: int, minutes: int) -> int:
-        """Gia hạn mọi lượt đang làm của kỳ thi bằng một câu lệnh."""
-        result = self.db.execute(
-            update(ExamAttempt)
-            .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress")
-            .values(deadline_at=func.date_add(ExamAttempt.deadline_at, text(f"INTERVAL {int(minutes)} MINUTE")))
-            .execution_options(synchronize_session=False)
-        )
-        return result.rowcount
-
-    def extend_exam_close(self, exam_id: int, minutes: int) -> int:
-        """Dời giờ đóng phòng để em vào muộn sau này cũng được tính theo giờ mới."""
-        result = self.db.execute(
-            update(Exam)
-            .where(Exam.id == exam_id)
-            .values(
-                closes_at=func.date_add(Exam.closes_at, text(f"INTERVAL {int(minutes)} MINUTE")),
-                version=Exam.version + 1,
-            )
-            .execution_options(synchronize_session=False)
-        )
-        return result.rowcount
-
-    def reopen_attempt(self, attempt_id: int, new_deadline: datetime) -> int:
-        """Mở lại lượt đã bị hệ thống tự chốt để em làm tiếp, giữ nguyên đáp án đã lưu.
-
-        Tăng write_epoch để mọi thiết bị đã mất quyền phải đồng bộ lại. Xóa biên nhận cũ vì bài chưa còn là bản nộp.
-        """
-        result = self.db.execute(
-            update(ExamAttempt)
-            .where(ExamAttempt.id == attempt_id, ExamAttempt.status == "auto_submitted")
-            .values(
-                status="in_progress", deadline_at=new_deadline, write_epoch=ExamAttempt.write_epoch + 1,
-                receipt_code=None, submitted_at=None, content_digest=None, submit_request_id=None,
-                score=None, max_score=None,
-            )
-            .execution_options(synchronize_session=False)
-        )
-        return result.rowcount
-
-    def lock_student_attempts(self, exam_id: int, student_id: int) -> list[ExamAttempt]:
-        """Khóa mọi lượt của em trong kỳ thi để hai lần bấm "mở lượt mới" không cùng tính ra một số lượt."""
-        return list(
-            self.db.scalars(
-                select(ExamAttempt)
-                .where(ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student_id)
-                .order_by(ExamAttempt.attempt_no)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-        )
-
-    def insert_extra_attempt(
-        self, *, exam_id: int, student_id: int, attempt_no: int, now: datetime, deadline_at: datetime,
-        granted_by: int, reason: str, shuffle_seed: int,
-    ) -> int:
-        attempt = ExamAttempt(
-            exam_id=exam_id, student_id=student_id, attempt_no=attempt_no, started_at=now, deadline_at=deadline_at,
-            status="in_progress", answers={}, answers_version=0, write_epoch=1, shuffle_seed=shuffle_seed,
-            granted_by=granted_by, grant_reason=reason[:200], last_seen_at=None,
-        )
-        self.db.add(attempt)
-        self.db.flush()
-        return attempt.id
-
-    def get_exam(self, exam_id: int) -> Exam | None:
-        return self.db.scalars(select(Exam).where(Exam.id == exam_id).execution_options(populate_existing=True)).first()

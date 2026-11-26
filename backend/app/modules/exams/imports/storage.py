@@ -1,0 +1,86 @@
+"""Lưu và tìm tệp đề gốc trên đĩa.
+
+Tách khỏi service để luồng phát đề cho học sinh (sau này trả tệp qua Nginx X-Accel-Redirect) dùng lại cùng quy tắc
+đường dẫn: mọi tệp nằm trong <storage_root>/<owner_id>/<sha256>.<kind>.
+"""
+
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import BinaryIO
+from zipfile import BadZipFile
+
+from .readers.safety import MAX_FILE_BYTES, UnsafeFileError, UnsupportedFormatError, detect_format, open_docx_parts
+from .schemas import ExamSourceKind
+
+_SOURCE_CHUNK_SIZE = 64 * 1024
+
+
+@dataclass(frozen=True)
+class StoredSource:
+    storage_path: str
+    sha256: str
+    size_bytes: int
+    kind: ExamSourceKind
+
+
+def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> StoredSource:
+    """Lưu luồng byte từ đầu tệp và trả đường dẫn tương đối so với storage_root."""
+    chunk = file.read(_SOURCE_CHUNK_SIZE)
+    is_pdf = chunk.startswith(b"%PDF-")
+    if not is_pdf and not chunk.startswith(b"PK\x03\x04"):
+        raise UnsupportedFormatError("Tệp tải lên phải là PDF hoặc Word (.docx).")
+
+    owner_directory = storage_root / str(owner_id)
+    owner_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    digest = sha256()
+    size_bytes = 0
+
+    with TemporaryDirectory(dir=owner_directory) as temporary_directory:
+        temporary_file = Path(temporary_directory) / "upload"
+        with temporary_file.open("wb") as output:
+            while chunk:
+                size_bytes += len(chunk)
+                if size_bytes > MAX_FILE_BYTES:
+                    raise UnsafeFileError("Tệp đề vượt quá giới hạn 50 MiB.")
+                digest.update(chunk)
+                output.write(chunk)
+                chunk = file.read(_SOURCE_CHUNK_SIZE)
+
+        kind: ExamSourceKind = "pdf" if is_pdf else "docx"
+        if kind == "docx":
+            data = temporary_file.read_bytes()
+            if detect_format(data) != "docx":
+                raise UnsupportedFormatError("Tệp tải lên phải là PDF hoặc Word (.docx).")
+            try:
+                _, _, _, archive = open_docx_parts(data)
+            except (BadZipFile, RuntimeError, NotImplementedError) as exc:
+                raise UnsafeFileError("Không mở được nội dung Word (.docx).") from exc
+            archive.close()
+        checksum = digest.hexdigest()
+        destination = owner_directory / f"{checksum}.{kind}"
+        if not destination.is_file():
+            # Tệp tạm cùng ổ đĩa, nên tên đích chỉ xuất hiện sau khi tệp đã ghi xong.
+            try:
+                temporary_file.replace(destination)
+            except PermissionError:
+                # Trên Windows, lượt tải cùng SHA-256 có thể vừa tạo tệp đích.
+                if not destination.is_file():
+                    raise
+
+    return StoredSource(
+        storage_path=destination.relative_to(storage_root).as_posix(),
+        sha256=checksum,
+        size_bytes=size_bytes,
+        kind=kind,
+    )
+
+
+def resolve_owned_file(storage_root: Path, owner_id: int, relative_path: str) -> Path | None:
+    """Đường dẫn tuyệt đối của tệp nếu nó nằm đúng thư mục của chủ sở hữu và còn trên đĩa."""
+    owner_root = (storage_root / str(owner_id)).resolve()
+    file_path = (storage_root / relative_path).resolve()
+    if file_path.parent != owner_root or not file_path.is_file():
+        return None
+    return file_path
