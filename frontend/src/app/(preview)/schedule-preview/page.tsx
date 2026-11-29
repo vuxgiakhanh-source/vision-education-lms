@@ -3,5 +3,5 @@ import { StudentSchedulePage } from '../../../features/student/schedule/pages/St
 import { weeklyPreview } from '../../../features/student/schedule/weekly/mock/schedule.mock'
 
 export default function SchedulePreviewRoute() {
-  return <StudentDashboardLayout><StudentSchedulePage preview={weeklyPreview} /></StudentDashboardLayout>
+  return <StudentDashboardLayout user={{ name: 'Cố Định' }}><StudentSchedulePage preview={weeklyPreview} /></StudentDashboardLayout>
 }

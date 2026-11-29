@@ -3,7 +3,8 @@
 import { isAxiosError } from 'axios'
 import { CloudUpload, Eye, FileText, FileUp, FolderOpen, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { uploadExamSource, type UploadedExamSource } from '../imports/sourceFileService'
+import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../imports/sourceFileService'
+import type { AttachedExamPaper } from '../imports/review/reviewPaperService'
 
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024
 const fileTooLargeMessage = 'Tệp đề vượt quá giới hạn 50 MiB.'
@@ -16,27 +17,48 @@ function formatFileSize(bytes: number) {
 }
 
 export function TeacherExamSourceUpload({
+    attachedPaper,
+    sourceFileId,
     onReview,
     confirmDiscardReview,
     onSourceChange,
 }: {
-    onReview: (file: File, source: UploadedExamSource) => void
+    attachedPaper: AttachedExamPaper | null
+    sourceFileId: number | null
+    onReview: (file: File, source: ExamSourceInfo) => void
     // Hỏi trước khi bỏ đáp án đã nhập ở màn duyệt của tệp cũ; trả false nếu cô chọn ở lại.
     confirmDiscardReview: () => boolean
     // Tệp nguồn đổi hoặc bị bỏ: màn duyệt của tệp cũ không còn dùng được.
-    onSourceChange: () => void
+    onSourceChange: (sourceFileId: number | null) => void
 }) {
     const input = useRef<HTMLInputElement>(null)
     const chooseButton = useRef<HTMLButtonElement>(null)
     const previewButton = useRef<HTMLButtonElement>(null)
     const upload = useRef<AbortController | null>(null)
-    const [uploaded, setUploaded] = useState<{ file: File; source: UploadedExamSource } | null>(null)
-    const uploadedFile = uploaded?.file
+    const [currentFile, setCurrentFile] = useState<{ file: File; source: ExamSourceInfo } | null>(null)
+    const [restored, setRestored] = useState<{ id: number; source: ExamSourceInfo | 'failed' } | null>(null)
+    const [revision, setRevision] = useState(0)
+    const current = currentFile?.source.source_file_id === sourceFileId ? currentFile : null
+    const loaded = restored?.id === sourceFileId ? restored.source : null
+    const source = current?.source ?? (loaded === 'failed' ? null : loaded)
+    const selectedPaper = attachedPaper?.sourceFileId === sourceFileId ? attachedPaper : null
     const [uploadingName, setUploadingName] = useState('')
     const [errorMessage, setErrorMessage] = useState('')
     const uploading = Boolean(uploadingName)
+    const [opening, setOpening] = useState(false)
+    const busy = uploading || opening
 
     useEffect(() => () => upload.current?.abort(), [])
+
+    useEffect(() => {
+        if (!sourceFileId || current) return
+        const controller = new AbortController()
+        void getExamSource(sourceFileId, controller.signal).then(
+            (source) => { if (!controller.signal.aborted) setRestored({ id: sourceFileId, source }) },
+            () => { if (!controller.signal.aborted) setRestored({ id: sourceFileId, source: 'failed' }) },
+        )
+        return () => controller.abort()
+    }, [sourceFileId, current, revision])
 
     async function uploadFiles(files: FileList | null) {
         if (!files?.length || upload.current) return
@@ -59,9 +81,9 @@ export function TeacherExamSourceUpload({
         try {
             const source = await uploadExamSource(file, controller.signal)
             if (!controller.signal.aborted) {
-                onSourceChange()
-                setUploaded({ file, source })
-                if (!uploadedFile) requestAnimationFrame(() => previewButton.current?.focus())
+                setCurrentFile({ file, source: { ...source, original_name: file.name, size_bytes: file.size } })
+                onSourceChange(source.source_file_id)
+                if (!sourceFileId) requestAnimationFrame(() => previewButton.current?.focus())
             }
         } catch (error) {
             if (controller.signal.aborted) return
@@ -78,10 +100,35 @@ export function TeacherExamSourceUpload({
 
     function removeFile() {
         if (!confirmDiscardReview()) return
-        onSourceChange()
-        setUploaded(null)
+        onSourceChange(null)
+        setCurrentFile(null)
+        setRestored(null)
         setErrorMessage('')
         requestAnimationFrame(() => chooseButton.current?.focus())
+    }
+
+    async function openReview() {
+        if (!source || upload.current) return
+        if (current) {
+            onReview(current.file, source)
+            return
+        }
+        const controller = new AbortController()
+        upload.current = controller
+        setOpening(true)
+        setErrorMessage('')
+        try {
+            const file = await getExamSourceFile(source, controller.signal)
+            if (!controller.signal.aborted) {
+                setCurrentFile({ file, source })
+                onReview(file, source)
+            }
+        } catch {
+            if (!controller.signal.aborted) setErrorMessage('Chưa mở được tệp đề. Hãy thử xem lại.')
+        } finally {
+            upload.current = null
+            if (!controller.signal.aborted) setOpening(false)
+        }
     }
 
     return (
@@ -89,10 +136,10 @@ export function TeacherExamSourceUpload({
             <div
                 className="exam-dropzone"
                 id="exam-event-dropzone"
-                hidden={Boolean(uploaded)}
+                hidden={sourceFileId !== null}
                 onDragOver={(event) => {
                     event.preventDefault()
-                    if (!uploading) event.currentTarget.dataset.dragging = ''
+                    if (!busy) event.currentTarget.dataset.dragging = ''
                 }}
                 onDragLeave={(event) => {
                     if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
@@ -134,14 +181,30 @@ export function TeacherExamSourceUpload({
                 }}
             />
             <p className={errorMessage ? 'exam-wizard-error' : 'sr-only'} role="alert">{errorMessage}</p>
-            {uploaded && (
+            {sourceFileId !== null && (
                 <div className="exam-upload-file" id="exam-event-file-row">
                     <span className="exam-icon"><FileText aria-hidden="true" /></span>
                     <div className="exam-upload-file-copy">
-                        <strong id="exam-event-file-name">{uploaded.file.name}</strong>
-                        <p id="exam-event-file-meta">{formatFileSize(uploaded.file.size)} · Chờ duyệt</p>
+                        <strong id="exam-event-file-name">{source?.original_name ?? 'Tệp đề đã tải'}</strong>
+                        <p id="exam-event-file-meta">
+                            {source
+                                ? `${formatFileSize(source.size_bytes)} · ${selectedPaper ? 'Đã chọn cho kỳ thi' : 'Chờ duyệt'}`
+                                : loaded === 'failed' ? 'Chưa đọc được thông tin tệp.' : 'Đang lấy thông tin tệp…'}
+                        </p>
+                        {selectedPaper && (
+                            <p className="exam-review-note">
+                                {selectedPaper.title}
+                                {selectedPaper.missing > 0 && ` · Còn ${selectedPaper.missing} câu thiếu đáp án`}
+                            </p>
+                        )}
                     </div>
                     <div className="exam-upload-file-actions" role="group" aria-label="Thao tác với tệp đề thi">
+                        {loaded === 'failed' && !source && (
+                            <button className="exam-button" type="button" disabled={busy} onClick={() => {
+                                setRestored(null)
+                                setRevision(value => value + 1)
+                            }}>Thử lại</button>
+                        )}
                         <button
                             ref={previewButton}
                             className="exam-button"
@@ -149,8 +212,8 @@ export function TeacherExamSourceUpload({
                             id="exam-event-file-preview"
                             aria-label="Xem & duyệt đề"
                             title="Xem & duyệt đề"
-                            disabled={uploading}
-                            onClick={() => onReview(uploaded.file, uploaded.source)}
+                            disabled={busy || !source}
+                            onClick={() => void openReview()}
                         >
                             <Eye aria-hidden="true" />
                         </button>
@@ -160,7 +223,7 @@ export function TeacherExamSourceUpload({
                             id="exam-event-file-replace"
                             aria-label="Đổi tệp"
                             title="Đổi tệp"
-                            disabled={uploading}
+                            disabled={busy}
                             onClick={() => {
                                 if (confirmDiscardReview()) input.current?.click()
                             }}
@@ -173,7 +236,7 @@ export function TeacherExamSourceUpload({
                             id="exam-event-file-remove"
                             aria-label="Bỏ tệp"
                             title="Bỏ tệp"
-                            disabled={uploading}
+                            disabled={busy}
                             onClick={removeFile}
                         >
                             <Trash2 aria-hidden="true" />
@@ -181,8 +244,10 @@ export function TeacherExamSourceUpload({
                     </div>
                 </div>
             )}
-            <p className={uploading ? 'exam-wizard-selection' : 'sr-only'} role="status">
-                {uploading ? `Đang tải ${uploadingName}…` : uploadedFile ? `Đã tải tệp nháp ${uploadedFile.name}.` : ''}
+            <p className={busy ? 'exam-wizard-selection' : 'sr-only'} role="status">
+                {uploading ? `Đang tải ${uploadingName}…` : opening ? 'Đang mở tệp để duyệt…'
+                    : selectedPaper ? `Đã chọn ${selectedPaper.title} cho kỳ thi.`
+                    : source ? `Đã tải tệp nháp ${source.original_name}.` : ''}
             </p>
         </>
     )

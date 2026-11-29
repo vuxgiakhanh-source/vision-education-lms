@@ -4,6 +4,7 @@ const fieldLabels = {
     title: 'Tên kỳ thi',
     description: 'Mô tả',
     paper_id: 'Đề thi',
+    source_file_id: 'Tệp đề đã tải',
     audience: 'Đối tượng tham gia',
     duration_minutes: 'Thời lượng làm bài',
     opens_date: 'Ngày mở',
@@ -47,6 +48,7 @@ export function mergeDraftEdits(
 
     const fields: ExamDraftFields = {
         paper_id: merge('paper_id'),
+        source_file_id: merge('source_file_id'),
         title: merge('title'),
         description: merge('description'),
         opens_at: joinSchedule(merge('opens_date'), merge('opens_time')),
@@ -59,5 +61,8 @@ export function mergeDraftEdits(
 
 export function sameDraftFields(first: ExamDraftFields, second: ExamDraftFields) {
     return sameAudience(first.audience, second.audience) &&
-        (Object.keys(first) as (keyof ExamDraftFields)[]).every((key) => key === 'audience' || first[key] === second[key])
+        (first.source_file_id ?? null) === (second.source_file_id ?? null) &&
+        (Object.keys(first) as (keyof ExamDraftFields)[]).every((key) =>
+            key === 'audience' || key === 'source_file_id' || first[key] === second[key],
+        )
 }

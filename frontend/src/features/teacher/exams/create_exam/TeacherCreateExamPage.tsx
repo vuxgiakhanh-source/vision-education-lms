@@ -6,12 +6,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
     ArrowLeftRight,
     CalendarPlus,
-    Eye,
     FileText,
     Layers,
     MonitorCheck,
-    Pencil,
-    Settings,
     Upload,
 } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
@@ -22,6 +19,7 @@ import { TeacherDocxReview } from '../imports/review/TeacherDocxReview'
 import { TeacherExamSchedule } from './TeacherExamSchedule'
 import { TeacherExamSourceUpload } from './TeacherExamSourceUpload'
 import { TeacherPdfReview } from '../imports/review/TeacherPdfReview'
+import { getAttachedExamPaper, type AttachedExamPaper } from '../imports/review/reviewPaperService'
 import { missingForPublish } from '../drafts/draftService'
 import { useExamDraft } from '../drafts/useExamDraft'
 import './TeacherCreateExamPage.css'
@@ -50,7 +48,6 @@ const leaveReviewMessage = 'Đáp án đã nhập ở màn duyệt đề chưa �
 const sourceOptions = [
     { value: 'upload', label: 'Tải file đề thi', Icon: Upload },
     { value: 'library', label: 'Chọn từ Kho đề & câu hỏi', Icon: Layers },
-    { value: 'manual', label: 'Tạo đề mới', Icon: Pencil },
 ] as const
 
 export function TeacherCreateExamPage(props: Props) {
@@ -71,13 +68,24 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
     const { status, flush } = draft
     const [review, setReview] = useState<{ file: File; url: string; source: UploadedExamSource } | null>(null)
     const [reviewOpen, setReviewOpen] = useState(false)
-    // Màn duyệt đề chưa có nút lưu đáp án: mọi thứ cô nhập ở đó chỉ nằm trong bộ nhớ của trang.
     const [reviewDirty, setReviewDirty] = useState(false)
+    const [attachedPaper, setAttachedPaper] = useState<AttachedExamPaper | null>(null)
     const reviewUrl = review?.url
+    const { paper_id: paperId, source_file_id: sourceFileId } = draft.fields
+    const reviewingCurrentSource = reviewOpen && review?.source.source_file_id === sourceFileId
 
     useEffect(() => {
         if (reviewUrl) return () => URL.revokeObjectURL(reviewUrl)
     }, [reviewUrl])
+
+    useEffect(() => {
+        if (!paperId || !sourceFileId || attachedPaper?.id === paperId) return
+        const controller = new AbortController()
+        void getAttachedExamPaper(paperId, controller.signal).then((paper) => {
+            if (!controller.signal.aborted) setAttachedPaper(paper)
+        }).catch(() => {})
+        return () => controller.abort()
+    }, [paperId, sourceFileId, attachedPaper?.id])
 
     useEffect(() => {
         if (!reviewDirty) return
@@ -109,10 +117,12 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
         return !reviewDirty || window.confirm(leaveReviewMessage)
     }
 
-    function discardReview() {
+    function changeSource(nextSourceFileId: number | null) {
         setReview(null)
         setReviewOpen(false)
         setReviewDirty(false)
+        draft.edit('source_file_id', nextSourceFileId)
+        void flush()
     }
 
     function openReview(file: File, source: UploadedExamSource) {
@@ -129,10 +139,18 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
         requestAnimationFrame(() => document.getElementById('exam-event-file-preview')?.focus())
     }
 
+    function usePaper(paper: AttachedExamPaper, otherEdits: boolean) {
+        draft.edit('paper_id', paper.id)
+        setAttachedPaper(paper)
+        setReviewDirty(otherEdits)
+        closeReview()
+        void flush()
+    }
+
     return (
-        <main className="teacher-reference-main" data-exam-review={reviewOpen ? '' : undefined}>
+        <main className="teacher-reference-main" data-exam-review={reviewingCurrentSource ? '' : undefined}>
             <div id="teacher-exams-view">
-                <div className="exam-wizard" id="exam-wizard" hidden={reviewOpen}>
+                <div className="exam-wizard" id="exam-wizard" hidden={reviewingCurrentSource}>
                     <header className="teacher-page-heading detail-id">
                         <nav className="detail-path" aria-label="Vị trí trong Phòng thi ảo">
                             <ol>
@@ -170,12 +188,13 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                     ) : (
                         <TeacherExamWizard
                             draft={draft}
+                            attachedPaper={attachedPaper?.id === draft.fields.paper_id ? attachedPaper : null}
                             onReview={openReview}
                             confirmDiscardReview={confirmDiscardReview}
-                            onDiscardReview={discardReview}
-                            onPublished={() => {
+                            onSourceChange={changeSource}
+                            onPublished={(id) => {
                                 setReviewDirty(false)
-                                router.replace('/teacher-exams')
+                                router.replace(`/teacher-exams?created=${id}`)
                             }}
                             onDiscard={async () => {
                                 if (window.confirm('Xóa bản nháp này?') && (await draft.discard()))
@@ -184,13 +203,15 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                         />
                     )}
                 </div>
-                {review && (
+                {review && review.source.source_file_id === sourceFileId && (
                     // onChange nổi bọt từ mọi ô nhập của màn duyệt (kể cả phiếu đáp án không điều khiển).
-                    <div hidden={!reviewOpen} onChange={() => setReviewDirty(true)}>
+                    <div hidden={!reviewingCurrentSource} onChange={() => setReviewDirty(true)}>
                         {review.source.kind === 'docx' ? (
-                            <TeacherDocxReview key={review.url} url={review.url} filename={review.file.name} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} />
+                            <TeacherDocxReview key={review.url} url={review.url} filename={review.file.name}
+                                sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
                         ) : (
-                            <TeacherPdfReview key={review.url} pdfUrl={review.url} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} />
+                            <TeacherPdfReview key={review.url} pdfUrl={review.url} filename={review.file.name}
+                                sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
                         )}
                     </div>
                 )}
@@ -201,24 +222,25 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
 
 function TeacherExamWizard({
     draft,
+    attachedPaper,
     onDiscard,
     onReview,
     confirmDiscardReview,
-    onDiscardReview,
+    onSourceChange,
     onPublished,
 }: {
     draft: ReturnType<typeof useExamDraft>
+    attachedPaper: AttachedExamPaper | null
     onDiscard: () => Promise<void>
     onReview: (file: File, source: UploadedExamSource) => void
     confirmDiscardReview: () => boolean
-    onDiscardReview: () => void
-    onPublished: () => void
+    onSourceChange: (sourceFileId: number | null) => void
+    onPublished: (id: number) => void
 }) {
     const { fields, status, message, invalidField, hasDraft, edit, flush, retry, resolveConflict, publish } = draft
     const [source, setSource] = useState<(typeof sourceOptions)[number]['value']>(
-        fields.paper_id ? 'library' : 'upload',
+        fields.paper_id && !fields.source_file_id ? 'library' : 'upload',
     )
-    const [sourceNotice, setSourceNotice] = useState('')
     const [publishing, setPublishing] = useState(false)
     const [problems, setProblems] = useState<string[]>([])
     const [papers, setPapers] = useState<ExamBankChoice[] | 'loading' | 'failed'>('loading')
@@ -228,7 +250,7 @@ function TeacherExamWizard({
         ? papers.find((paper) => paper.paper_id === fields.paper_id)
         : undefined
     const fallbackPaperTitle = fields.paper_id ? `Đề đã chọn (${fields.paper_id})` : 'Chưa chọn đề'
-    const paperTitle = selectedPaper?.title ?? fallbackPaperTitle
+    const paperTitle = selectedPaper?.title ?? attachedPaper?.title ?? fallbackPaperTitle
     const description = fields.description ?? ''
     const canRetry = status === 'local' || status === 'error' || status === 'invalid' || status === 'signedOut'
 
@@ -261,7 +283,7 @@ function TeacherExamWizard({
         const outcome = await publish()
         setPublishing(false)
         if ('result' in outcome) {
-            onPublished()
+            onPublished(outcome.result.exam_id)
             return
         }
         setProblems(outcome.problems)
@@ -333,10 +355,7 @@ function TeacherExamWizard({
                                             name="source"
                                             value={value}
                                             checked={source === value}
-                                            onChange={() => {
-                                                setSource(value)
-                                                setSourceNotice('')
-                                            }}
+                                            onChange={() => setSource(value)}
                                         />
                                         <Icon aria-hidden="true" />
                                         {label}
@@ -349,9 +368,11 @@ function TeacherExamWizard({
                                 hidden={source !== 'upload'}
                             >
                                 <TeacherExamSourceUpload
+                                    attachedPaper={attachedPaper}
+                                    sourceFileId={fields.source_file_id}
                                     onReview={onReview}
                                     confirmDiscardReview={confirmDiscardReview}
-                                    onSourceChange={onDiscardReview}
+                                    onSourceChange={onSourceChange}
                                 />
                             </div>
                             <div data-source-panel="library" hidden={source !== 'library'}>
@@ -366,7 +387,7 @@ function TeacherExamWizard({
                                                 {invalidField === 'paper_id'
                                                     ? message
                                                     : fields.paper_id
-                                                      ? 'Đề trong Kho đề & câu hỏi'
+                                                      ? 'Đề đã gắn vào bản nháp.'
                                                       : 'Chọn một đề từ kho đề.'}
                                             </p>
                                         </div>
@@ -375,119 +396,19 @@ function TeacherExamWizard({
                                         <button
                                             className="exam-button"
                                             type="button"
-                                            disabled={!fields.paper_id}
-                                            onClick={() =>
-                                                setSourceNotice(
-                                                    'Màn xem trước nội dung đề chưa được nối.',
-                                                )
-                                            }
-                                        >
-                                            <Eye aria-hidden="true" />
-                                            Xem trước
-                                        </button>
-                                        <button
-                                            className="exam-button"
-                                            type="button"
                                             onClick={openPicker}
                                         >
                                             <ArrowLeftRight aria-hidden="true" />
-                                            Đổi đề
+                                            {fields.paper_id ? 'Đổi đề' : 'Chọn đề'}
                                         </button>
                                     </div>
                                 </div>
                             </div>
-                            <div
-                                className="exam-fields"
-                                data-source-panel="manual"
-                                hidden={source !== 'manual'}
-                            >
-                                <label>
-                                    Tên đề mới
-                                    <input
-                                        name="manualPaperTitle"
-                                        maxLength={100}
-                                        placeholder="Dùng tên kỳ thi nếu để trống"
-                                        readOnly
-                                    />
-                                </label>
-                                <label>
-                                    Số câu dự kiến
-                                    <input
-                                        name="manualQuestions"
-                                        type="number"
-                                        min={0}
-                                        defaultValue={0}
-                                        readOnly
-                                    />
-                                </label>
-                                <p className="exam-wizard-selection">
-                                    Tạo đề mới trong Kho đề &amp; câu hỏi.
-                                </p>
-                            </div>
-                            {sourceNotice && (
-                                <p className="exam-wizard-selection" role="status">
-                                    {sourceNotice}
-                                </p>
-                            )}
                         </fieldset>
                     </section>
                     <TeacherExamAudience value={fields.audience} onChange={(audience) => edit('audience', audience)} />
                 </div>
                 <div className="exam-create-sections">
-                    <section
-                        className="exam-card exam-fields exam-wizard-config"
-                        aria-labelledby="exam-config-title"
-                        aria-describedby="exam-config-draft-note"
-                    >
-                        <header className="exam-card-head">
-                            <h2 id="exam-config-title">
-                                <Settings aria-hidden="true" />
-                                Cấu hình kỳ thi
-                            </h2>
-                        </header>
-                        <p id="exam-config-draft-note" className="sr-only">
-                            Các tùy chọn này chưa chỉnh được trong bản nháp.
-                        </p>
-                        <div>
-                            <label className="exam-switch-row">
-                                Tự động nộp khi hết giờ{' '}
-                                <input
-                                    className="exam-switch"
-                                    type="checkbox"
-                                    role="switch"
-                                    name="autoSubmit"
-                                    disabled
-                                    defaultChecked
-                                />
-                            </label>
-                            <label className="exam-switch-row">
-                                Cho phép vào trước 10 phút{' '}
-                                <input
-                                    className="exam-switch"
-                                    type="checkbox"
-                                    role="switch"
-                                    name="earlyEntry"
-                                    disabled
-                                    defaultChecked
-                                />
-                            </label>
-                            <label className="exam-switch-row">
-                                Hiển thị kết quả sau khi kết thúc{' '}
-                                <input
-                                    className="exam-switch"
-                                    type="checkbox"
-                                    role="switch"
-                                    name="showResults"
-                                    disabled
-                                    defaultChecked
-                                />
-                            </label>
-                        </div>
-                        <label className="exam-library-saving">
-                            <input type="checkbox" name="keepInLibrary" defaultChecked disabled />
-                            Lưu đề vào Kho đề &amp; câu hỏi sau khi kỳ thi kết thúc
-                        </label>
-                    </section>
                     <TeacherExamSchedule fields={fields} edit={edit} />
                 </div>
             </div>
@@ -623,7 +544,6 @@ function TeacherExamWizard({
                         disabled={!Array.isArray(papers)}
                         onClick={() => {
                             edit('paper_id', paperToPick)
-                            setSourceNotice('')
                             picker.current?.close()
                         }}
                     >

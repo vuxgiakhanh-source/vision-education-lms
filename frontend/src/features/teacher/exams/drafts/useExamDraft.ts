@@ -135,8 +135,9 @@ export function useExamDraft(
     })
 
     const display = useCallback((next: ExamDraftFields) => {
-        currentFields.current = next
-        if (active.current) setFields(next)
+        const fields = { ...next, source_file_id: next.source_file_id ?? null }
+        currentFields.current = fields
+        if (active.current) setFields(fields)
     }, [])
 
     const cancelTimer = useCallback(() => {

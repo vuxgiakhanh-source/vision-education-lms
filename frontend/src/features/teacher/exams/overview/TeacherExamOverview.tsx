@@ -16,7 +16,11 @@ import {
 } from '../drafts/pendingDrafts'
 import { TeacherExamTable } from './TeacherExamTable'
 
-export function TeacherExamOverview({ preview, query }: { preview: boolean; query: string }) {
+export function TeacherExamOverview({ preview, query, createdId }: {
+    preview: boolean
+    query: string
+    createdId: number | null
+}) {
     const router = useRouter()
     const profile = useAuthProfile()
     const teacherId = profile?.id
@@ -157,7 +161,7 @@ export function TeacherExamOverview({ preview, query }: { preview: boolean; quer
                 </button>
             </div>
             <div className="room-overview-body">
-                <TeacherExamTable key={query} preview={preview} initialQuery={query} />
+                <TeacherExamTable key={query} preview={preview} initialQuery={query} createdId={createdId} />
                 <TeacherExamDraftPanel cards={cards} status={Array.isArray(exams) ? 'ready' : exams} />
             </div>
             <dialog ref={bankDialog} className="room-dialog" aria-labelledby="room-bank-title">

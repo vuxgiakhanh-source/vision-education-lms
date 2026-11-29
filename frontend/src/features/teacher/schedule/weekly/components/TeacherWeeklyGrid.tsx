@@ -1,4 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight, MoveHorizontal } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { addCalendarDays, formatDayMonth, formatWeekLabel } from '../../../../../lib/date'
 import { teachingShiftIds, teachingShifts } from '../../../sessions/types/teacherSessionTypes'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
@@ -33,7 +34,7 @@ type TeacherWeeklyGridProps = {
     weekStart: string
     highlightedDate: string
     sessions: TeacherSession[]
-    notice?: string
+    notice?: ReactNode
     onWeekChange: (weekStart: string) => void
     onSelectSession: (session: TeacherSession) => void
 }
@@ -77,7 +78,7 @@ export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, notice
                         <tr>
                             <th scope="col" className={styles.corner}><span className="sr-only">Ca dạy</span></th>
                             {dates.map(({ day, date }) => (
-                                <th key={date} scope="col" data-highlight={date === highlightedDate || undefined} className={styles.day}>
+                                <th key={date} scope="col" aria-current={date === highlightedDate ? 'date' : undefined} className={styles.day}>
                                     <span>{day}</span>
                                     <time dateTime={date}>{formatDayMonth(date)}</time>
                                 </th>
@@ -97,7 +98,7 @@ export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, notice
                                     {dates.map(({ day, date }) => {
                                         const slotSessions = sessionsBySlot.get(`${date}:${shift}`) ?? []
                                         return (
-                                            <td key={date} data-highlight={date === highlightedDate || undefined} className={styles.slot}>
+                                            <td key={date} className={styles.slot}>
                                                 {slotSessions.length > 0 && (
                                                     <div className={styles.slotSessions}>
                                                         {slotSessions.map(session => (

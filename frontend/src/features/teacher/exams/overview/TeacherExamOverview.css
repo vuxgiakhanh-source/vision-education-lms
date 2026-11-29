@@ -614,6 +614,76 @@
 #exam-overview .room-dialog::backdrop {
     background: #10234a60;
 }
+#exam-overview .room-exam-details {
+    width: min(680px, calc(100vw - 28px));
+}
+#exam-overview .room-exam-details:modal,
+#exam-overview .room-participants-scroll {
+    overscroll-behavior: contain;
+}
+#exam-overview .room-exam-details::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+#exam-overview .room-exam-details h1 {
+    font-size: clamp(20px, 3.5vw, 26px);
+    font-weight: 800;
+}
+#exam-overview .room-details-meta {
+    margin-block: 6px 18px;
+    color: #435b80;
+    font-size: 14px;
+}
+#exam-overview .room-participants-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+#exam-overview .room-participants-scroll {
+    max-block-size: min(48dvh, 360px);
+    overflow: auto;
+    border: 1px solid #dce7fa;
+    border-radius: 12px;
+}
+#exam-overview .room-participants-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: start;
+}
+#exam-overview .room-participants-table thead th {
+    position: sticky;
+    inset-block-start: 0;
+    background: #e8f0fd;
+    color: #253e68;
+    font-size: 13px;
+}
+#exam-overview .room-participants-table :is(th, td) {
+    padding: 10px clamp(8px, 2vw, 16px);
+    border-block-end: 1px solid #e2ebfa;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+#exam-overview .room-participants-table tbody tr:last-child > * {
+    border-block-end: 0;
+}
+#exam-overview .room-participants-table td small {
+    display: block;
+    margin-block-start: 4px;
+    color: #435b80;
+}
+#exam-overview .room-participants-table .room-status[data-state='submitted'] {
+    background: #d9f2e7;
+    color: #076348;
+}
+#exam-overview .room-participants-table .room-status[data-state='in_progress'] {
+    background: #dceaff;
+    color: #0958c0;
+}
+#exam-overview .room-participants-feedback {
+    padding-block: 12px;
+    color: #435b80;
+}
 @media (max-width: 780px) {
     #exam-overview .room-panel {
         padding: 15px;

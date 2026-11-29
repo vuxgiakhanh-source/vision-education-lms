@@ -13,6 +13,7 @@ export type TeacherSessionDetails = {
 
 export type TeacherSessionRecord = TeacherSessionDetails & {
     id: number
+    grade?: number
     startsAt: string
     endsAt: string
 }
@@ -20,6 +21,7 @@ export type TeacherSessionRecord = TeacherSessionDetails & {
 export type TeachingSessionResponse = {
     id: number
     class_name: string
+    grade?: number
     topic: string
     teaching_week: number | null
     starts_at: string
@@ -30,6 +32,7 @@ export function toTeacherSessionRecord(session: TeachingSessionResponse): Teache
     return {
         id: session.id,
         className: session.class_name,
+        grade: session.grade,
         topic: session.topic.trim() || 'Buổi học',
         teachingWeek: session.teaching_week ?? undefined,
         date: session.starts_at.slice(0, 10),

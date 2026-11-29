@@ -15,9 +15,14 @@ const SESSION_COLORS = {
         badge: 'bg-[#D8F0DF] text-[#166534]',
     },
     other: {
-        card: 'border-[#F3DEE6] border-l-[#EE4E75] bg-[#FFF2F6]',
-        icon: 'bg-[#FBDDE6] text-[#B92C51]',
-        badge: 'bg-[#FBD7E2] text-[#9D2247]',
+        card: 'border-[#D6E5FB] border-l-[#3972B7] bg-[#EDF4FE]',
+        icon: 'bg-[#DCEAFB] text-[#1A5095]',
+        badge: '',
+    },
+    transferred: {
+        card: 'border-[#D7E3ED] border-l-[#637F9B] bg-[#EEF4F8]',
+        icon: 'bg-[#DCE7EF] text-[#304E68]',
+        badge: 'bg-[#DCE7EF] text-[#304E68]',
     },
 }
 
@@ -47,7 +52,7 @@ function SessionTopicIndicators({ flags }: { flags: NonNullable<WeeklySession['t
 
 export function StudentWeeklySessionCard({ session }: { session: WeeklySession }) {
     const { label, className, topic, topicFlags, status } = session
-    const colors = status === 'mine' ? SESSION_COLORS.mine : SESSION_COLORS.other
+    const colors = SESSION_COLORS[status ?? 'other']
     const statusLabel = status === 'transferred' ? 'Đã chuyển ca' : 'Ca của bạn'
     const StatusIcon = status === 'transferred' ? ArrowLeftRight : Check
     const viewportRef = useRef<HTMLDivElement>(null)
@@ -86,7 +91,7 @@ export function StudentWeeklySessionCard({ session }: { session: WeeklySession }
     }, [className, label, status, topic, topicFlags])
 
     return (
-        <article className={`@container flex min-w-0 flex-[1_0_4rem] flex-col overflow-hidden rounded-[15px] border border-l-4 px-1.5 py-2 text-left shadow-[0_1px_4px_rgba(45,54,88,0.1)] sm:px-2.5 ${colors.card}`}>
+        <article className={`@container flex min-w-0 flex-[1_0_4rem] flex-col overflow-hidden rounded-[15px] border border-l-4 px-1.5 py-2 text-left sm:px-2.5 ${colors.card}`}>
             <div ref={viewportRef} role="group" aria-label="Nội dung buổi học" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
                 <div ref={textRef} className="flex min-w-0 shrink-0 flex-col items-start gap-[0.45em] text-xs leading-tight supports-[font-size:1cqi]:text-[clamp(0.75rem,10cqi,0.875rem)]">
                     <header className="flex max-w-full items-center gap-[0.4em]">
@@ -95,9 +100,9 @@ export function StudentWeeklySessionCard({ session }: { session: WeeklySession }
                         </span>
                         {label && <p className="text-[0.85em] font-semibold text-slate-700">{label}</p>}
                     </header>
-                    {className && <h2 className="max-w-full text-[1.05em] leading-snug font-bold wrap-anywhere text-slate-950">{className}</h2>}
+                    {className && <h2 className="max-w-full text-[1.12em] leading-snug font-extrabold wrap-anywhere text-[#091831]">{className}</h2>}
                     {topic && (
-                        <p className="max-w-full leading-snug font-medium wrap-anywhere text-slate-700">
+                        <p className="max-w-full leading-[1.4] font-medium wrap-anywhere text-[#385574]">
                             {topic}
                         </p>
                     )}

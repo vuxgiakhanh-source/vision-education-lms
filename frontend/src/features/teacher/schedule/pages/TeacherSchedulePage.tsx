@@ -1,9 +1,11 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate } from '../../../../lib/date'
 import { getTeacherSession } from '../../sessions/services/teacherSessionService'
 import { TeacherSessionAdjustmentDialog } from '../../sessions/components/TeacherSessionAdjustmentDialog'
+import { TeacherSessionDialog } from '../../sessions/components/TeacherSessionDialog'
 import { toScheduledTeacherSession } from '../services/teacherScheduleSession'
 import type { TeacherSession } from '../types/teacherScheduleTypes'
 import { TeacherUpcomingSessionCard } from '../upcoming/components/TeacherUpcomingSessionCard'
@@ -17,9 +19,14 @@ function mondayOf(date: string): string {
     return addCalendarDays(date, -((weekday + 6) % 7))
 }
 
-export function TeacherSchedulePage() {
-    const today = formatCenterDate(new Date())
-    const [weekStart, setWeekStart] = useState(() => mondayOf(today))
+type TeacherSchedulePreview = TeacherWeeklySchedule & {
+    today: string
+    upcoming: TeacherSession | null
+}
+
+export function TeacherSchedulePage({ preview }: { preview?: TeacherSchedulePreview }) {
+    const today = preview?.today ?? formatCenterDate(new Date())
+    const [weekStart, setWeekStart] = useState(() => preview?.weekStart ?? mondayOf(today))
     const [week, setWeek] = useState<TeacherWeeklySchedule>()
     const [weekError, setWeekError] = useState(false)
     const [nextSession, setNextSession] = useState<TeacherSession | null>()
@@ -32,6 +39,7 @@ export function TeacherSchedulePage() {
     const scheduleMain = useRef<HTMLElement>(null)
 
     useEffect(() => {
+        if (preview) return
         const controller = new AbortController()
         getTeacherWeeklySchedule(weekStart, controller.signal)
             .then(data => {
@@ -41,9 +49,10 @@ export function TeacherSchedulePage() {
                 if (!controller.signal.aborted) setWeekError(true)
             })
         return () => controller.abort()
-    }, [weekStart, scheduleRevision])
+    }, [preview, weekStart, scheduleRevision])
 
     useEffect(() => {
+        if (preview) return
         const controller = new AbortController()
         getTeacherUpcomingSession(controller.signal)
             .then(data => {
@@ -53,10 +62,10 @@ export function TeacherSchedulePage() {
                 if (!controller.signal.aborted) setUpcomingError(true)
             })
         return () => controller.abort()
-    }, [scheduleRevision])
+    }, [preview, scheduleRevision])
 
     useEffect(() => {
-        if (selectedId === null) return
+        if (preview || selectedId === null) return
         const controller = new AbortController()
         getTeacherSession(selectedId, controller.signal)
             .then(data => {
@@ -69,7 +78,7 @@ export function TeacherSchedulePage() {
                 }
             })
         return () => controller.abort()
-    }, [selectedId])
+    }, [preview, selectedId])
 
     useEffect(() => {
         if (scheduleRevision > 0) scheduleMain.current?.focus()
@@ -99,10 +108,17 @@ export function TeacherSchedulePage() {
         setScheduleRevision(revision => revision + 1)
     }
 
-    const displayedWeek = week?.weekStart === weekStart ? week : undefined
+    const loadedWeek = preview ?? week
+    const displayedWeek = loadedWeek?.weekStart === weekStart ? loadedWeek : undefined
     const sessions = displayedWeek?.sessions ?? []
-    const selected = detail?.id === selectedId ? detail : undefined
-    const notice = weekError ? 'Không tải được lịch của tuần đã chọn.'
+    const selected = preview ? sessions.find(session => session.id === selectedId) : detail?.id === selectedId ? detail : undefined
+    const notice = preview ? (
+        <>
+            {displayedWeek ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'}{' '}
+            <Link href="/teacher-schedule?live=1" className="font-semibold underline underline-offset-2">Xem lịch thật</Link>
+        </>
+    )
+        : weekError ? 'Không tải được lịch của tuần đã chọn.'
         : detailError ? 'Không mở được buổi dạy. Vui lòng thử lại.'
         : selectedId !== null && !selected ? 'Đang tải chi tiết buổi dạy…'
         : savedNotice ? savedNotice
@@ -122,8 +138,10 @@ export function TeacherSchedulePage() {
                     if (session.id !== selectedId) selectSession(session.id)
                 }}
             />
-            <TeacherUpcomingSessionCard session={nextSession} loadError={upcomingError} />
-            {selected && (
+            <TeacherUpcomingSessionCard session={preview ? preview.upcoming : nextSession} loadError={upcomingError} />
+            {selected && (preview ? (
+                <TeacherSessionDialog session={selected} onClose={() => selectSession(null)} />
+            ) : (
                 <TeacherSessionAdjustmentDialog
                     session={selected}
                     sessions={sessions}
@@ -131,7 +149,7 @@ export function TeacherSchedulePage() {
                     onSaved={reloadSchedule}
                     onReload={reloadSchedule}
                 />
-            )}
+            ))}
         </main>
     )
 }

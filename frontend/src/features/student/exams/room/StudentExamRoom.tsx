@@ -1,0 +1,118 @@
+'use client'
+
+import { isAxiosError } from 'axios'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { StudentExamOverview } from '../overview/pages/StudentExamOverview'
+import { StudentExamAttempt } from './StudentExamAttempt'
+import { exitFullscreen, isFullscreen, isFullscreenSupported, requestFullscreen } from './integrity/fullscreen'
+import { listStudentExams, startStudentExam, type StartedExam, type StudentExam } from './studentExamRoomService'
+
+type ExamList = StudentExam[] | 'loading' | 'failed'
+
+function startErrorMessage(error: unknown): string {
+    if (isAxiosError(error)) {
+        const detail: unknown = error.response?.data?.detail
+        if (typeof detail === 'string') return detail
+        if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+            return detail.message
+        }
+    }
+    return 'Không vào được phòng thi. Vui lòng thử lại.'
+}
+
+export function StudentExamRoom() {
+    const [exams, setExams] = useState<ExamList>('loading')
+    const [revision, setRevision] = useState(0)
+    const [starting, setStarting] = useState<number | null>(null)
+    const [startError, setStartError] = useState('')
+    const [started, setStarted] = useState<StartedExam | null>(null)
+    const entryRequest = useRef<AbortController | null>(null)
+    const enteredFullscreen = useRef(false)
+    const leaveFullscreen = useCallback(() => {
+        if (!enteredFullscreen.current) return
+        enteredFullscreen.current = false
+        void exitFullscreen()
+    }, [])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        void listStudentExams(controller.signal).then(items => {
+            if (!controller.signal.aborted) setExams(items)
+        }).catch(() => {
+            if (!controller.signal.aborted) setExams('failed')
+        })
+        return () => controller.abort()
+    }, [revision])
+
+    useEffect(() => () => {
+        entryRequest.current?.abort()
+        leaveFullscreen()
+    }, [leaveFullscreen])
+
+    async function enter(examId: number) {
+        if (entryRequest.current) return
+        const controller = new AbortController()
+        entryRequest.current = controller
+        setStarting(examId)
+        setStartError('')
+        try {
+            if (!isFullscreen()) {
+                if (!isFullscreenSupported()) {
+                    setStartError('Trình duyệt này không bật được chế độ toàn màn hình. Hãy mở kỳ thi bằng trình duyệt có hỗ trợ.')
+                    return
+                }
+                // Bắt đầu ngay từ thao tác bấm, trước khi chờ API tạo lượt thi.
+                const full = await requestFullscreen()
+                if (controller.signal.aborted) {
+                    if (full) void exitFullscreen()
+                    return
+                }
+                if (!full) {
+                    setStartError('Chưa bật được chế độ toàn màn hình. Hãy bấm lại để vào thi.')
+                    return
+                }
+                enteredFullscreen.current = true
+            }
+            const attempt = await startStudentExam(examId, controller.signal)
+            if (controller.signal.aborted) return
+            if (!isFullscreen()) {
+                leaveFullscreen()
+                reloadExams()
+                setStartError('Bạn đã thoát toàn màn hình khi đang mở bài. Bấm Tiếp tục để vào lại ở chế độ toàn màn hình.')
+                return
+            }
+            setStarted(attempt)
+        } catch (error) {
+            leaveFullscreen()
+            if (!controller.signal.aborted) {
+                if (isAxiosError(error) && error.response?.status === 403) reloadExams()
+                setStartError(startErrorMessage(error))
+            }
+        } finally {
+            if (entryRequest.current === controller) entryRequest.current = null
+            if (!controller.signal.aborted) setStarting(null)
+        }
+    }
+
+    function reloadExams() {
+        setExams('loading')
+        setStartError('')
+        setRevision(value => value + 1)
+    }
+
+    if (started) {
+        return (
+            <StudentExamAttempt key={started.attempt_id} started={started} onResumeFullscreen={async () => {
+                const full = await requestFullscreen()
+                if (full) enteredFullscreen.current = true
+                return full
+            }} onBack={() => {
+                leaveFullscreen()
+                setStarted(null)
+                reloadExams()
+            }} />
+        )
+    }
+
+    return <StudentExamOverview exams={exams} starting={starting} startError={startError} onEnter={enter} onReload={reloadExams} />
+}

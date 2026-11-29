@@ -138,3 +138,8 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media (width >= 112.5rem) {
+  :root {
+    --lms-wide-gutter: max(clamp(2.75rem, 2.7vw, 4.75rem), calc((100% - 116rem) / 2));
+  }
+}

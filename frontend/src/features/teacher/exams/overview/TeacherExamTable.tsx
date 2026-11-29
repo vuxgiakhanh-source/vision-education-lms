@@ -1,29 +1,35 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, CalendarDays, FileText, Search } from 'lucide-react'
+import { formatDayMonthYear, formatLocalTimeRange } from '../../../../lib/date'
 import { searchText } from '../../../../lib/text'
+import { listPublishedExams, type PublishedExam } from './publishedExamService'
+import { TeacherExamParticipants } from './TeacherExamParticipants'
 
 const statuses = [
     { value: '', label: 'Tất cả' },
     { value: 'open', label: 'Đang diễn ra' },
     { value: 'upcoming', label: 'Sắp tới' },
     { value: 'ended', label: 'Đã kết thúc' },
+    { value: 'cancelled', label: 'Đã hủy' },
 ] as const
 
 type ExamRow = {
+    id: number
     title: string
     audience: string
     groups: string[]
     date: string
     time: string
-    state: 'open' | 'upcoming' | 'ended'
+    state: PublishedExam['state']
     submitted: number
     total: number
 }
 
 const previewExams: ExamRow[] = [
     {
+        id: 1,
         title: 'Thi thử THPTQG – Lần 1',
         audience: 'Khối 12',
         groups: ['12A', '12B', '12C'],
@@ -34,6 +40,7 @@ const previewExams: ExamRow[] = [
         total: 80,
     },
     {
+        id: 2,
         title: 'Kiểm tra chương Đạo hàm',
         audience: '12A, 12B',
         groups: ['12A', '12B'],
@@ -44,6 +51,7 @@ const previewExams: ExamRow[] = [
         total: 60,
     },
     {
+        id: 3,
         title: 'Kiểm tra 1 tiết – Hàm số',
         audience: '11A',
         groups: ['11A'],
@@ -54,6 +62,7 @@ const previewExams: ExamRow[] = [
         total: 40,
     },
     {
+        id: 4,
         title: 'Ôn tập giữa kỳ I',
         audience: '10A, 10B',
         groups: ['10A', '10B'],
@@ -65,28 +74,73 @@ const previewExams: ExamRow[] = [
     },
 ]
 
-export function TeacherExamTable({ preview, initialQuery }: { preview: boolean; initialQuery: string }) {
+export function TeacherExamTable({ preview, initialQuery, createdId }: {
+    preview: boolean
+    initialQuery: string
+    createdId: number | null
+}) {
     const [selectedStatus, setSelectedStatus] = useState('')
     const [selectedGroup, setSelectedGroup] = useState('')
     const [query, setQuery] = useState(initialQuery)
-    const [dialogRow, setDialogRow] = useState<ExamRow | null>(null)
+    const [selectedExam, setSelectedExam] = useState<number | null>(null)
+    const [exams, setExams] = useState<PublishedExam[] | null>(null)
+    const [failed, setFailed] = useState(false)
+    const [reload, setReload] = useState(0)
     const dialog = useRef<HTMLDialogElement>(null)
-    const rows = preview ? previewExams : []
-    const groups = [
-        ...new Set(
-            rows.flatMap((row) => [row.audience, ...row.groups]).filter((group) => !group.includes(',')),
-        ),
-    ].sort()
+
+    useEffect(() => {
+        if (preview) return
+        const controller = new AbortController()
+        let inFlight = false
+        async function refresh() {
+            if (inFlight || document.visibilityState === 'hidden') return
+            inFlight = true
+            try {
+                const data = await listPublishedExams(controller.signal)
+                if (controller.signal.aborted) return
+                setExams(data)
+                setFailed(false)
+            } catch {
+                if (!controller.signal.aborted) setFailed(true)
+            } finally {
+                inFlight = false
+            }
+        }
+        void refresh()
+        const interval = window.setInterval(refresh, 15_000)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+            controller.abort()
+            window.clearInterval(interval)
+            document.removeEventListener('visibilitychange', refresh)
+        }
+    }, [preview, reload])
+
+    const rows = preview ? previewExams : (exams ?? []).map((exam): ExamRow => ({
+        id: exam.exam_id,
+        title: exam.title,
+        audience: exam.class_names.join(', ') || 'Giao riêng',
+        groups: exam.class_names,
+        date: formatDayMonthYear(exam.opens_at.slice(0, 10)),
+        time: formatLocalTimeRange(exam.opens_at, exam.closes_at),
+        state: exam.state,
+        submitted: exam.submitted_students,
+        total: exam.participants,
+    }))
+    const justCreated = preview ? undefined : rows.find((row) => row.id === createdId)
+    const ordered = justCreated ? [justCreated, ...rows.filter((row) => row.id !== justCreated.id)] : rows
+    const dialogRow = rows.find((row) => row.id === selectedExam)
+    const groups = [...new Set(rows.flatMap((row) => row.groups))].sort()
     const normalizedQuery = searchText(query)
-    const matches = rows.filter(
+    const matches = ordered.filter(
         (row) =>
             (!selectedGroup || row.groups.includes(selectedGroup) || row.audience === selectedGroup) &&
             searchText(row.title).includes(normalizedQuery),
     )
     const visible = matches.filter((row) => !selectedStatus || row.state === selectedStatus)
 
-    function openDetails(row: ExamRow | null) {
-        setDialogRow(row)
+    function openDetails(id: number | null) {
+        setSelectedExam(id)
         dialog.current?.showModal()
     }
 
@@ -157,7 +211,8 @@ export function TeacherExamTable({ preview, initialQuery }: { preview: boolean; 
                 role="region"
                 aria-labelledby="exam-rooms-title"
             >
-                <table className="room-table" aria-labelledby="exam-rooms-title">
+                <table className="room-table">
+                    <caption className="sr-only">Danh sách kỳ thi và số học sinh đã nộp</caption>
                     <thead>
                         <tr>
                             {[
@@ -175,16 +230,16 @@ export function TeacherExamTable({ preview, initialQuery }: { preview: boolean; 
                     </thead>
                     <tbody>
                         {visible.map((row) => {
-                            const percent = Math.floor((100 * row.submitted) / row.total)
+                            const percent = row.total ? Math.floor((100 * row.submitted) / row.total) : 0
                             const status = statuses.find((item) => item.value === row.state)?.label
                             return (
-                                <tr key={row.title}>
+                                <tr key={row.id}>
                                     <th scope="row">
                                         <button
                                             type="button"
                                             className="room-row-title"
                                             aria-haspopup="dialog"
-                                            onClick={() => openDetails(row)}
+                                            onClick={() => openDetails(row.id)}
                                         >
                                             <FileText size={23} aria-hidden="true" />
                                             {row.title}
@@ -208,7 +263,7 @@ export function TeacherExamTable({ preview, initialQuery }: { preview: boolean; 
                                             <span className="room-progress-line">
                                                 <progress
                                                     value={row.submitted}
-                                                    max={row.total}
+                                                    max={row.total || 1}
                                                     aria-label={`Bài đã nộp · ${row.title}`}
                                                 />
                                                 {percent}%
@@ -226,7 +281,16 @@ export function TeacherExamTable({ preview, initialQuery }: { preview: boolean; 
                     </tbody>
                 </table>
             </div>
-            {!visible.length && (
+            {!preview && failed && (
+                <div className="room-empty">
+                    <p role="status">{exams ? 'Chưa cập nhật được danh sách kỳ thi.' : 'Chưa tải được danh sách kỳ thi.'}</p>
+                    <button type="button" className="room-outline mt-2" onClick={() => setReload((value) => value + 1)}>
+                        Thử lại
+                    </button>
+                </div>
+            )}
+            {!preview && exams === null && !failed && <p className="room-empty">Đang tải danh sách kỳ thi…</p>}
+            {(preview || exams !== null) && !visible.length && (
                 <p className="room-empty">
                     {rows.length
                         ? 'Không tìm thấy kỳ thi phù hợp.'
@@ -234,17 +298,21 @@ export function TeacherExamTable({ preview, initialQuery }: { preview: boolean; 
                 </p>
             )}
             {preview && <p className="sr-only">Dữ liệu mẫu từ bản thiết kế</p>}
-            <dialog ref={dialog} className="room-dialog" aria-labelledby="room-details-title">
-                <h2 id="room-details-title">{dialogRow?.title ?? 'Lịch thi'}</h2>
+            <dialog ref={dialog} className="room-dialog room-exam-details" aria-labelledby="room-details-title"
+                onClose={() => setSelectedExam(null)}>
+                <h1 id="room-details-title">{dialogRow?.title ?? 'Lịch thi'}</h1>
                 {dialogRow ? (
-                    <p className="mt-4">
-                        {dialogRow.audience} · {dialogRow.date}, {dialogRow.time} · {dialogRow.submitted}
-                        /{dialogRow.total} bài đã nộp
-                    </p>
+                    <>
+                        <p className="room-details-meta">
+                            {dialogRow.audience} · {dialogRow.date}, {dialogRow.time}
+                            {preview && ` · ${dialogRow.submitted}/${dialogRow.total} bài đã nộp`}
+                        </p>
+                        {!preview && <TeacherExamParticipants key={dialogRow.id} examId={dialogRow.id} />}
+                    </>
                 ) : rows.length ? (
                     <ul className="mt-4 space-y-2">
                         {rows.map((row) => (
-                            <li key={row.title}>
+                                <li key={row.id}>
                                 {row.date}, {row.time} · {row.title}
                             </li>
                         ))}

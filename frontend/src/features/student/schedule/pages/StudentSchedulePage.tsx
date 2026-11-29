@@ -12,6 +12,7 @@ import type { UpcomingSession } from '../upcoming/upcomingScheduleService'
 import { StudentWeeklyGrid } from '../weekly/components/StudentWeeklyGrid'
 import { weeklyScheduleService } from '../weekly/services/weeklyScheduleService'
 import type { WeeklyPreview, WeeklySchedule } from '../weekly/types/weeklyScheduleTypes'
+import styles from '../StudentSchedule.module.css'
 
 export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
     const [scheduleRevision, setScheduleRevision] = useState(0)
@@ -121,7 +122,7 @@ export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
                     onSuccess={completePermanentTransfer}
                 />
             ) : (
-                <div ref={scheduleContent} tabIndex={-1} className="flex min-w-0 flex-1 flex-col gap-3 focus:outline-none">
+                <div ref={scheduleContent} tabIndex={-1} className={styles.schedule}>
                     <p role="status" className={permanentTransferNotice ? 'rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900' : 'sr-only'}>
                         {permanentTransferNotice}
                     </p>
@@ -131,16 +132,15 @@ export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
                             onConfirmed={refreshSchedule}
                         />
                     )}
-                    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 sm:gap-5 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_280px]">
+                    <div className={styles.sections}>
                         <StudentWeeklyGrid
                             week={displayedWeek}
-                            today={today}
+                            today={preview?.today ?? today}
                             onWeekChange={days => setSelectedDate(date => addCalendarDays(date, days))}
-                            subtitle={preview ? `Dữ liệu mẫu · Khối ${preview.grade}` : undefined}
                             loadError={weeklyError}
                         />
-                        <aside className="grid min-w-0 items-start gap-3 self-start md:grid-cols-2 xl:grid-cols-1">
-                            <StudentUpcomingSessionCard session={preview ? null : upcoming} loadError={upcomingError} />
+                        <aside className={styles.rail} aria-label="Buổi học và đổi lịch">
+                            <StudentUpcomingSessionCard session={preview ? preview.upcoming ?? null : upcoming} loadError={upcomingError} />
                             <StudentScheduleTransferButton
                                 onRefreshSchedule={preview ? undefined : refreshSchedule}
                                 onOpenPermanentTransfer={preview ? undefined : () => {

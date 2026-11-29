@@ -11,6 +11,7 @@ export type ExamAudienceOptions = {
 
 export type ExamDraftFields = {
     paper_id: number | null
+    source_file_id: number | null
     title: string | null
     description: string | null
     opens_at: string | null
@@ -30,6 +31,7 @@ export type ScheduleField = 'opens_at' | 'closes_at'
 
 export const emptyExamDraft: ExamDraftFields = {
     paper_id: null,
+    source_file_id: null,
     title: null,
     description: null,
     opens_at: null,
@@ -117,6 +119,7 @@ export function toDraftFields(
         joinSchedule(...splitSchedule(exam[field] ?? exam.schedule_inputs?.[field] ?? null))
     return {
         paper_id: exam.paper_id,
+        source_file_id: exam.source_file_id ?? null,
         title: exam.title?.trim() || null,
         description: exam.description || null,
         opens_at: centerInputTime('opens_at'),

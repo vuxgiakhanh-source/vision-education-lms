@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeftRight, ChevronRight } from 'lucide-react'
 import { StudentTemporaryTransferPicker } from '../temporary_transfers/StudentTemporaryTransferPicker'
+import styles from '../StudentSchedule.module.css'
 
 export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermanentTransfer }: {
     onRefreshSchedule?: () => void
@@ -18,7 +19,7 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
     }, [pickerOpen])
 
     return (
-        <div className="rounded-[22px] border border-[#EAEFF5] bg-white p-3.5 shadow-[0_4px_20px_rgba(20,25,45,0.03)]">
+        <div className={styles.transfer}>
             <button
                 type="button"
                 aria-haspopup="dialog"
@@ -27,11 +28,11 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
                     event.currentTarget.focus()
                     dialog.current?.showModal()
                 }}
-                className="flex min-h-[52px] w-full cursor-pointer items-center justify-between gap-2 rounded-2xl bg-linear-to-r from-[#4543D0] via-[#4A48D6] to-[#3432B0] px-4 py-2 text-left text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(69,67,208,0.28)] transition-colors hover:from-[#3D3BC4] hover:to-[#2C2AA0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+                className={styles.transferButton}
             >
                 <span className="flex items-center gap-2.5">
                     <ArrowLeftRight aria-hidden="true" className="size-[18px] shrink-0" strokeWidth={2.2} />
-                    <span>Đổi lịch học</span>
+                    <span>Đổi lịch</span>
                 </span>
                 <ChevronRight aria-hidden="true" className="size-[18px] shrink-0" strokeWidth={2.2} />
             </button>

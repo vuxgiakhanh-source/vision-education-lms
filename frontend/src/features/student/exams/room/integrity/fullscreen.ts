@@ -1,12 +1,20 @@
 // Toàn màn hình qua API chuẩn, có dự phòng tiền tố webkit (Safari cũ, iPad). iPhone Safari không cho phần tử
-// thường vào toàn màn hình: các hàm ở đây trả false thay vì ném lỗi, phòng thi vẫn chạy bình thường.
+// thường vào toàn màn hình: các hàm ở đây trả false để màn hình gọi xử lý.
 type WebkitDocument = Document & {
     webkitFullscreenEnabled?: boolean
     webkitFullscreenElement?: Element | null
+    webkitExitFullscreen?: () => void
 }
 type WebkitElement = HTMLElement & { webkitRequestFullscreen?: () => void }
 
 export const FULLSCREEN_CHANGE_EVENTS = ['fullscreenchange', 'webkitfullscreenchange'] as const
+
+export function subscribeFullscreen(listener: () => void): () => void {
+    for (const event of FULLSCREEN_CHANGE_EVENTS) document.addEventListener(event, listener)
+    return () => {
+        for (const event of FULLSCREEN_CHANGE_EVENTS) document.removeEventListener(event, listener)
+    }
+}
 
 export function isFullscreenSupported(doc: Document = document): boolean {
     const d = doc as WebkitDocument
@@ -32,7 +40,17 @@ export async function requestFullscreen(element: HTMLElement = document.document
             return true
         }
     } catch {
-        // Bị từ chối (không phải thao tác người dùng, chính sách trình duyệt): không bắt buộc nên bỏ qua.
+        // Trình duyệt có thể từ chối theo chính sách fullscreen.
     }
     return false
+}
+
+export async function exitFullscreen(element: HTMLElement = document.documentElement): Promise<void> {
+    const doc = element.ownerDocument as WebkitDocument
+    try {
+        if (doc.fullscreenElement === element) await doc.exitFullscreen()
+        else if (doc.webkitFullscreenElement === element) doc.webkitExitFullscreen?.()
+    } catch {
+        // Trình duyệt có thể đã thoát toàn màn hình trước khi lệnh hoàn tất.
+    }
 }

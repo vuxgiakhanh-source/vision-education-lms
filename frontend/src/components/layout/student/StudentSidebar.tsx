@@ -1,141 +1,88 @@
-import React from 'react'
-import { usePathname, useRouter } from 'next/navigation'
-import {
-  Home,
-  FileText,
-  Calendar,
-  BookOpen,
-  SquareCheck,
-  Lightbulb,
-  Settings,
-  X,
-} from 'lucide-react'
-import logoImg from '../../../assets/images/logo.webp'
+'use client'
 
-interface NavItem {
-  id: string
-  label: string
-  icon: React.ElementType
-  path?: string
-  active?: boolean
-}
+import Link from 'next/link'
+import Image from 'next/image'
+import { usePathname } from 'next/navigation'
+import { useEffect, useRef } from 'react'
+import { House, FileText, Calendar, BookOpen, SquareCheck, Folder, Settings, X } from 'lucide-react'
+import logo from '../../../assets/images/logo.webp'
+import styles from './StudentLayout.module.css'
 
-interface StudentSidebarProps {
-  isOpen?: boolean
-  onClose?: () => void
-}
+const navigation = [
+  { label: 'Trang chủ', icon: House, href: '/student-dashboard' },
+  { label: 'Phòng thi ảo', icon: FileText, href: '/student-exams' },
+  { label: 'Lịch học', icon: Calendar, href: '/student-schedule' },
+  { label: 'Bài tập', icon: BookOpen, href: '/student-dashboard#homework' },
+  { label: 'Lớp học', icon: SquareCheck, href: '/student-dashboard#overview' },
+  { label: 'Tài liệu', icon: Folder, href: '/student-dashboard#materials' },
+  { label: 'Cài đặt', icon: Settings },
+]
 
-export const StudentSidebar: React.FC<StudentSidebarProps> = ({ isOpen = false, onClose }) => {
-  const pathname = usePathname()
-  const router = useRouter()
-
-  const navItems: NavItem[] = [
-    { id: 'home', label: 'Trang chủ', icon: Home, path: '/student-dashboard' },
-    { id: 'practice', label: 'Luyện đề', icon: FileText, path: '/practice' },
-    { id: 'schedule', label: 'Lịch học', icon: Calendar, path: '/student-schedule' },
-    { id: 'exercises', label: 'Bài tập', icon: BookOpen, path: '/exercises' },
-    { id: 'attendance', label: 'Lớp học', icon: SquareCheck, path: '/attendance' },
-    { id: 'summary', label: 'Tóm tắt kiến thức', icon: Lightbulb, path: '/summary' },
-    { id: 'settings', label: 'Cài đặt', icon: Settings, path: '/settings' },
-  ]
-
-  const handleNavClick = (path?: string) => {
-    if (!path) return
-    router.push(path)
-    if (onClose) onClose()
-  }
-
-  const sidebarContent = (
-    <div className="flex flex-col h-full justify-between select-none py-1">
-      <div>
-        {/* Brand Logo: Cân đối, nhận diện thương hiệu Vision Education sắc nét */}
-        <div className="flex items-center justify-between px-2 pt-3 pb-2">
-          <div className="flex items-center gap-3">
-            <img
-              src={logoImg.src}
-              alt="Vision Education"
-              className="h-9 sm:h-9.5 w-auto object-contain shrink-0"
-            />
-            <div className="flex flex-col">
-              <span className="text-[16px] font-bold text-slate-900 leading-tight tracking-tight">
-                Vision
-              </span>
-              <span className="text-[13.5px] font-semibold text-slate-500 leading-tight tracking-tight">
-                Education
-              </span>
-            </div>
-          </div>
-
-          {/* Close button for mobile drawer */}
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-              aria-label="Đóng menu"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
-        </div>
-
-        {/* Navigation List: Khoảng cách dọc nhịp nhàng, active state tinh tế */}
-        <nav className="mt-7 space-y-1.5 px-0.5">
-          {navItems.map((item) => {
-            const Icon = item.icon
-            const isActive =
-              item.id === 'home'
-                ? pathname === item.path || pathname === '/'
-                : item.path
-                ? pathname.startsWith(item.path)
-                : false
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavClick(item.path)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] wide:text-[15px] wide:py-3 transition-all cursor-pointer text-left ${
-                  isActive
-                    ? 'bg-[#EEF0FD] text-[#5553E6] font-semibold shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                }`}
-              >
-                <Icon
-                  className={`w-[19px] h-[19px] shrink-0 ${
-                    isActive ? 'text-[#5553E6]' : 'text-slate-400'
-                  }`}
-                  strokeWidth={isActive ? 2.2 : 1.8}
-                />
-                <span className="whitespace-nowrap tracking-tight">{item.label}</span>
-              </button>
-            )
-          })}
-        </nav>
+function SidebarNavigation({ activePath, onClose }: { activePath: string; onClose?: () => void }) {
+  return (
+    <>
+      <div className={styles.brand}>
+        <Image src={logo} alt="" />
+        <div><strong>Vision</strong><span>Education</span></div>
+        {onClose && (
+          <button className={styles.drawerClose} type="button" onClick={onClose} aria-label="Đóng menu"><X size={20} aria-hidden="true" /></button>
+        )}
       </div>
-    </div>
+      <nav className={styles.navigation} aria-label="Menu học sinh">
+        {navigation.map(({ label, href, icon: Icon }) => {
+          const content = <><Icon aria-hidden="true" />{label}</>
+          if (href?.includes('#')) {
+            return (
+              <a key={label} href={href} className={styles.navItem} onClick={event => {
+                if (activePath === '/student-dashboard' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                  event.preventDefault()
+                  window.location.hash = href.slice(href.indexOf('#'))
+                }
+                onClose?.()
+              }}>{content}</a>
+            )
+          }
+          return href ? (
+            <Link key={label} href={href} className={styles.navItem} aria-current={activePath === href ? 'page' : undefined} onClick={onClose}>{content}</Link>
+          ) : (
+            <button key={label} type="button" className={styles.navItem} disabled>{content}</button>
+          )
+        })}
+      </nav>
+    </>
   )
+}
+
+export function StudentSidebar({ isOpen, onClose, dashboard }: { isOpen: boolean; onClose: () => void; dashboard: boolean }) {
+  const pathname = usePathname()
+  const drawer = useRef<HTMLDialogElement>(null)
+  const activePath = dashboard ? '/student-dashboard' : pathname === '/schedule-preview' ? '/student-schedule' : pathname
+
+  useEffect(() => {
+    const dialog = drawer.current
+    if (!dialog) return
+    if (isOpen && !dialog.open) dialog.showModal()
+    if (!isOpen && dialog.open) dialog.close()
+  }, [isOpen])
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 64rem)')
+    function closeAtDesktop() {
+      if (desktop.matches) drawer.current?.close()
+    }
+    desktop.addEventListener('change', closeAtDesktop)
+    return () => desktop.removeEventListener('change', closeAtDesktop)
+  }, [])
 
   return (
     <>
-      {/* 1. Desktop Sidebar - Thanh thoát, tỷ lệ hài hòa */}
-      <aside className="hidden lg:flex w-[220px] wide:w-[248px] wide:px-[18px] wide:py-5 bg-[#FAFBFD] h-dvh border-r border-[#EAEFF5] flex-col p-3.5 shrink-0 sticky top-0 z-30">
-        {sidebarContent}
-      </aside>
-
-      {/* 2. Mobile Drawer */}
-      {isOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
-            onClick={onClose}
-          />
-          <div className="fixed inset-y-0 left-0 w-64 bg-white shadow-2xl p-4.5 flex flex-col z-50 animate-in slide-in-from-left duration-200">
-            {sidebarContent}
-          </div>
-        </div>
-      )}
+      <aside className={styles.sidebar}><SidebarNavigation activePath={activePath} /></aside>
+      <dialog
+        ref={drawer} id="student-menu" className={styles.drawer} aria-label="Menu học sinh" onClose={onClose}
+        onClick={event => { if (event.target === event.currentTarget) onClose() }}
+      >
+        <SidebarNavigation activePath={activePath} onClose={onClose} />
+      </dialog>
     </>
   )
 }

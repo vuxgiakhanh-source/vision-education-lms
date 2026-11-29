@@ -118,7 +118,7 @@
     font-weight: 500;
 }
 
-.day[data-highlight] {
+.day[aria-current='date'] {
     background: linear-gradient(115deg, #234e89, #2b639d);
     color: white;
 }
@@ -154,8 +154,6 @@
     background: #f6f8fc;
 }
 
-.slot[data-highlight] { background: #e9f1fc; }
-
 .slotSessions {
     position: absolute;
     inset: 2px;
@@ -173,17 +171,33 @@
     align-items: flex-start;
     min-width: 0;
     border: 1px solid #d6e5fb;
-    border-inline-start: 4px solid #3972b7;
+    border-inline-start: 4px solid var(--session-accent, #3972b7);
     border-radius: 15px;
-    padding: 9px 8px 8px 10px;
-    background: #edf4fe;
+    padding: 9px 7px 8px 8px;
+    background: var(--session-background, #edf4fe);
     text-align: start;
     color: #091a38;
     cursor: pointer;
     overflow-wrap: anywhere;
 }
 
-.session:hover { background: #e4efff; border-color: #90b5e5; }
+.session[data-grade='10'] {
+    --session-accent: #8860bc;
+    --session-background: #f5f0fc;
+    --session-hover-background: #eee6fa;
+}
+
+.session[data-grade='11'] {
+    --session-accent: #278674;
+    --session-background: #edf8f5;
+    --session-hover-background: #e1f3ee;
+}
+
+.session:hover {
+    background: var(--session-hover-background, #e4efff);
+    border-color: #90b5e5;
+    border-inline-start-color: var(--session-accent, #90b5e5);
+}
 .session:focus-visible { outline: 2px solid #216bce; outline-offset: -2px; z-index: 1; }
 
 .nextCard {
@@ -226,11 +240,10 @@
     .page { grid-template-columns: minmax(0, 1fr) max(17.5rem, 22%); padding-block-end: 2.75rem; }
 }
 
-@media (min-width: 64rem) and (min-resolution: 1.24dppx) and (max-resolution: 1.26dppx) {
+@media (min-width: 64rem) {
     .page {
-        /* The reference iframe reserves the full-size sidebar and header. */
-        padding-inline-start: calc(26px + var(--teacher-sidebar-width, 220px) * (1 - var(--chrome-scale, 1)));
-        padding-block-start: calc(1.125rem + 62px * (1 - var(--chrome-scale, 1)));
+        /* The header itself may be zoomed. Match its rendered gutter. */
+        padding-inline: calc(var(--teacher-header-gutter, 26px) * var(--chrome-scale, 1));
     }
 }
 

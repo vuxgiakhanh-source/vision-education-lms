@@ -3,6 +3,7 @@ import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 const SOURCE_FILES_URL = '/teacher/exams/imports/source-files'
 
 export type UploadedExamSource = { source_file_id: number; kind: 'pdf' | 'docx' }
+export type ExamSourceInfo = UploadedExamSource & { original_name: string; size_bytes: number }
 
 export async function uploadExamSource(file: File, signal: AbortSignal): Promise<UploadedExamSource> {
     const formData = new FormData()
@@ -14,6 +15,17 @@ export async function uploadExamSource(file: File, signal: AbortSignal): Promise
         { signal, timeout: 120_000 },
     )
     return data
+}
+
+export async function getExamSource(sourceFileId: number, signal: AbortSignal): Promise<ExamSourceInfo> {
+    return (await authenticatedApi.get<ExamSourceInfo>(`${SOURCE_FILES_URL}/${sourceFileId}`, { signal })).data
+}
+
+export async function getExamSourceFile(source: ExamSourceInfo, signal: AbortSignal): Promise<File> {
+    const { data } = await authenticatedApi.get<Blob>(`${SOURCE_FILES_URL}/${source.source_file_id}/content`, {
+        signal, responseType: 'blob', timeout: 120_000,
+    })
+    return new File([data], source.original_name, { type: data.type })
 }
 
 export type PdfQuestionKind = 'multiple_choice' | 'true_false' | 'short_answer' | 'unknown'

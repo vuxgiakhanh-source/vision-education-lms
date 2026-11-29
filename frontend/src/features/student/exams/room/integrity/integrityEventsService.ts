@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios'
-import { api } from '../../../../lib/axios'
-import { env } from '../../../../lib/config'
+import { api } from '../../../../../lib/axios'
+import { env } from '../../../../../lib/config'
 import type { IntegrityEvent } from './integrityTracker'
 
 const EVENTS_PATH = '/student/exams/attempts/events'

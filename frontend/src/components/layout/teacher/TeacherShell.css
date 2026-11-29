@@ -104,9 +104,12 @@
 }
 
 @media (min-width: 64rem) {
+    [data-teacher-shell] {
+        --teacher-header-gutter: calc(clamp(1rem, calc(1.48vw / var(--chrome-scale, 1)), 1.55rem) + 0.38rem);
+    }
+
     [data-teacher-shell] [data-teacher-content] > header {
-        --page-pad: clamp(1rem, calc(1.48vw / var(--chrome-scale, 1)), 1.55rem);
-        padding-inline: calc(var(--page-pad) + 0.38rem);
+        padding-inline: var(--teacher-header-gutter);
     }
 }
 
@@ -185,9 +188,12 @@
 }
 
 @media (min-width: 112.5rem) {
+    [data-teacher-shell] {
+        --teacher-header-gutter: calc(var(--lms-wide-gutter) / var(--chrome-scale, 1));
+    }
+
     .teacher-reference-main {
-        --banner-gap: calc(clamp(1rem, 1.48vw, 1.55rem) + 0.55rem);
-        margin-inline: 0 auto;
-        padding-inline: var(--banner-gap) calc(47 * var(--u) - var(--banner-gap));
+        max-width: none;
+        padding-inline: var(--lms-wide-gutter);
     }
 }

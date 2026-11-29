@@ -1,0 +1,449 @@
+'use client'
+
+import { isAxiosError } from 'axios'
+import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, Grid2X2, Maximize, Send, Timer, Trash2 } from 'lucide-react'
+import Image from 'next/image'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import logo from '../../../../assets/images/logo.webp'
+import { MathFormula } from '../../../../lib/math'
+import { StudentExamPdf } from './StudentExamPdf'
+import { isFullscreen, subscribeFullscreen } from './integrity/fullscreen'
+import {
+    loadStudentExamImage, saveStudentAnswers, submitStudentAnswers, takeOverStudentAttempt,
+    type StartedExam, type StudentAnswer, type StudentAnswers, type StudentQuestion, type StudentQuestionBlock,
+} from './studentExamRoomService'
+import styles from './StudentExamAttempt.module.css'
+
+const saveIntervalMs = 15_000
+
+function examTiming(deadline: string, serverNow: string, startedAt: string) {
+    const end = Date.parse(deadline)
+    const remaining = end - Date.parse(serverNow)
+    const total = end - Date.parse(startedAt)
+    return {
+        endsAt: performance.now() + Math.max(0, Number.isFinite(remaining) ? remaining : 0),
+        totalMs: Number.isFinite(total) && total > 0 ? total : 1,
+    }
+}
+
+function ExamTimer({ endsAt, totalMs }: ReturnType<typeof examTiming>) {
+    const [now, setNow] = useState(() => performance.now())
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(performance.now()), 250)
+        return () => window.clearInterval(timer)
+    }, [])
+    const remaining = Math.max(0, endsAt - now)
+    const seconds = Math.ceil(remaining / 1000)
+    const urgent = seconds <= 60 || undefined
+    return <>
+        <span className={styles.timer} data-urgent={urgent} role="timer" aria-label="Thời gian còn lại">
+            <Timer aria-hidden="true" />{String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}
+        </span>
+        <progress className={styles.topProgress} data-urgent={urgent} max={totalMs}
+            value={Math.min(remaining, totalMs)} aria-label="Thời gian còn lại của lượt thi" />
+    </>
+}
+
+function complete(question: StudentQuestion, answer?: StudentAnswer) {
+    if (question.type === 'true_false') {
+        const labels = question.statements ?? ['a', 'b', 'c', 'd']
+        return typeof answer === 'object' && labels.every(label => typeof answer[label] === 'boolean')
+    }
+    return typeof answer === 'string' && Boolean(answer.trim())
+}
+
+function requestError(error: unknown, fallback: string) {
+    const detail: unknown = isAxiosError(error) ? error.response?.data?.detail : undefined
+    if (typeof detail === 'string') return detail
+    if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') return detail.message
+    return fallback
+}
+
+type LoadQuestionImage = (reference: string, signal: AbortSignal) => Promise<Blob>
+
+function QuestionImage({ reference, loadImage, alt }: {
+    reference: string
+    loadImage: LoadQuestionImage
+    alt: string
+}) {
+    const [url, setUrl] = useState<string | 'failed' | null>(null)
+    useEffect(() => {
+        const controller = new AbortController()
+        let objectUrl: string | undefined
+        void loadImage(reference, controller.signal).then(blob => {
+            if (controller.signal.aborted) return
+            objectUrl = URL.createObjectURL(blob)
+            setUrl(objectUrl)
+        }).catch(() => {
+            if (!controller.signal.aborted) setUrl('failed')
+        })
+        return () => {
+            controller.abort()
+            if (objectUrl) URL.revokeObjectURL(objectUrl)
+        }
+    }, [reference, loadImage])
+
+    if (url === 'failed') return <span>[Không tải được hình]</span>
+    if (!url) return <span>Đang tải hình…</span>
+
+    return <img className={styles.questionImage} src={url} alt={alt} onError={() => setUrl('failed')} />
+}
+
+function QuestionText({ blocks, edit, loadImage }: {
+    blocks?: StudentQuestionBlock[]
+    edit?: string
+    loadImage: LoadQuestionImage
+}) {
+    if (edit !== undefined) return edit.split(/(\$[^$]+\$)/).map((part, index) =>
+        part.startsWith('$') && part.endsWith('$') ? <MathFormula key={index} latex={part.slice(1, -1)} /> : part,
+    )
+    return blocks?.map((block, index) => {
+        if (block.latex && block.kind === 'formula') return <MathFormula key={index} latex={block.latex} />
+        if (block.kind !== 'text' && block.ref) return <QuestionImage key={`${index}:${block.ref}`} reference={block.ref}
+            loadImage={loadImage} alt={block.text || (block.kind === 'formula' ? 'Công thức trong đề' : 'Hình minh họa trong đề')} />
+        return <span key={index}>{block.kind === 'text' ? block.text : '[Hình hoặc công thức chưa hiển thị]'}</span>
+    })
+}
+
+function AnswerFields({ question, answer, disabled, onAnswer, loadImage }: {
+    question: StudentQuestion
+    answer?: StudentAnswer
+    disabled: boolean
+    onAnswer: (answer: StudentAnswer) => void
+    loadImage: LoadQuestionImage
+}) {
+    const name = useId()
+    const content = question.content
+    return (
+        <fieldset className={styles.answers} disabled={disabled}>
+            <legend className="sr-only">Đáp án câu {question.number}</legend>
+            {question.type === 'multiple_choice' && (question.options ?? ['A', 'B', 'C', 'D']).map(option => (
+                <label key={option} className={styles.choice} data-checked={answer === option || undefined}>
+                    <input type="radio" name={name} checked={answer === option} onChange={() => onAnswer(option)} />
+                    <span className={styles.letter}>{option}</span>
+                    <span className={styles.choiceText}><QuestionText blocks={content?.options[option]} edit={content?.edits[option]} loadImage={loadImage} /></span>
+                </label>
+            ))}
+            {question.type === 'true_false' && (question.statements ?? ['a', 'b', 'c', 'd']).map(label => (
+                <div key={label} className={styles.statement}>
+                    <div className={styles.statementText} id={`${name}-statement-${label}`}>
+                        <span className={styles.statementLetter}><span className="sr-only">Ý </span>{label}</span>
+                        <span className={styles.choiceText}><QuestionText blocks={content?.options[label]} edit={content?.edits[label]} loadImage={loadImage} /></span>
+                    </div>
+                    <fieldset className={styles.statementChoices} aria-labelledby={`${name}-statement-${label}`}>
+                        {[true, false].map(value => (
+                            <label key={String(value)} className={styles.statementChoice}
+                                data-checked={typeof answer === 'object' && answer[label] === value || undefined}>
+                                <input type="radio" name={`${name}-${label}`} checked={typeof answer === 'object' && answer[label] === value}
+                                    onChange={() => onAnswer({ ...(typeof answer === 'object' ? answer : {}), [label]: value })} />
+                                {value ? 'Đúng' : 'Sai'}
+                            </label>
+                        ))}
+                    </fieldset>
+                </div>
+            ))}
+            {question.type === 'short_answer' && (
+                <label className={styles.shortAnswer}>Câu trả lời
+                    <input type="text" maxLength={200} value={typeof answer === 'string' ? answer : ''}
+                        onChange={event => onAnswer(event.target.value)} />
+                </label>
+            )}
+        </fieldset>
+    )
+}
+
+export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
+    started: StartedExam
+    onBack: () => void
+    onResumeFullscreen: () => Promise<boolean>
+}) {
+    const [answers, setAnswers] = useState(started.answers)
+    const startedAt = started.started_at ?? started.server_now
+    const [timing, setTiming] = useState(() => examTiming(started.deadline_at, started.server_now, startedAt))
+    const [questionIndex, setQuestionIndex] = useState(0)
+    const [marked, setMarked] = useState<Set<string>>(() => new Set())
+    const [receipt, setReceipt] = useState(started.receipt_code)
+    const [status, setStatus] = useState(started.answers_version > 0 ? 'Đã tải bài đã lưu' : '')
+    const [error, setError] = useState('')
+    const [working, setWorking] = useState(false)
+    const [locked, setLocked] = useState(false)
+    const [retrySubmit, setRetrySubmit] = useState(false)
+    const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null)
+    const [canWrite, setCanWrite] = useState(started.write_epoch !== null && !started.takeover_required)
+    const [fullscreenError, setFullscreenError] = useState(false)
+    const fullscreen = useSyncExternalStore(subscribeFullscreen, isFullscreen, () => false)
+    const deadlineReached = expiredDeadline === timing.endsAt
+    const attemptEnded = receipt !== null || started.status !== 'in_progress' || deadlineReached
+    const fullscreenPaused = !fullscreen && !attemptEnded
+    const latest = useRef(started.answers)
+    const saved = useRef(started.answers)
+    const auth = useRef({ token: started.attempt_token, epoch: started.write_epoch, version: started.answers_version })
+    const saveTask = useRef<Promise<void> | null>(null)
+    const pendingSave = useRef<StudentAnswers | null>(null)
+    const pendingSubmit = useRef<{ key: string; answers: StudentAnswers } | null>(null)
+    const dialog = useRef<HTMLDialogElement>(null)
+    const fullscreenButton = useRef<HTMLButtonElement>(null)
+    const questionHeading = useRef<HTMLHeadingElement>(null)
+    const { attempt_id: attemptId } = started
+    const loadImage = useCallback<LoadQuestionImage>((reference, signal) =>
+        loadStudentExamImage(attemptId, auth.current.token, reference, signal), [attemptId])
+    const questions = started.paper.sections.flatMap(section => section.questions)
+    const question = questions[questionIndex]
+    const answered = questions.filter(item => complete(item, answers[item.id])).length
+    const lockedInput = !canWrite || working || locked || retrySubmit || attemptEnded
+    const confirmedSave = status.startsWith('Đã')
+
+    useEffect(() => {
+        if (!fullscreenPaused) return
+        dialog.current?.close()
+        fullscreenButton.current?.focus()
+    }, [fullscreenPaused])
+
+    const flush = useCallback(() => {
+        if (saveTask.current) return saveTask.current
+        const { epoch, token, version } = auth.current
+        if (epoch === null || pendingSubmit.current || latest.current === saved.current && !pendingSave.current) {
+            return Promise.resolve()
+        }
+        const snapshot = pendingSave.current ?? latest.current
+        pendingSave.current = snapshot
+        setStatus('Đang lưu…')
+        const request = saveStudentAnswers(attemptId, token, epoch, version, snapshot).then(result => {
+            pendingSave.current = null
+            saved.current = snapshot
+            auth.current = { epoch, token: result.attempt_token ?? token, version: result.answers_version }
+            setTiming(examTiming(result.deadline_at, result.server_now, startedAt))
+            const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
+                .format(new Date(result.server_now))
+            setStatus(latest.current === snapshot ? `Đã tự động lưu lúc ${time}` : 'Đang chờ lưu…')
+        }).catch(reason => {
+            const code = isAxiosError(reason) ? reason.response?.status : undefined
+            if (code && code < 500) {
+                auth.current.epoch = null
+                setLocked(true)
+                setError(requestError(reason, 'Chưa lưu được bài. Hãy mở lại phòng thi để tiếp tục.'))
+            }
+            setStatus('Bài chưa đồng bộ')
+        }).finally(() => { saveTask.current = null })
+        saveTask.current = request
+        return request
+    }, [attemptId, startedAt])
+
+    useEffect(() => {
+        if (receipt !== null || started.status !== 'in_progress') return
+        const { endsAt } = timing
+        const timer = window.setTimeout(() => {
+            dialog.current?.close()
+            setExpiredDeadline(endsAt)
+            // Sau giới hạn chỉnh bài, bộ đệm phía máy chủ vẫn cho đồng bộ bản cuối.
+            if (canWrite && !locked && navigator.onLine) void flush().then(() => flush())
+        }, Math.max(0, endsAt - performance.now()))
+        return () => window.clearTimeout(timer)
+    }, [canWrite, flush, locked, receipt, started.status, timing])
+
+    useEffect(() => {
+        if (receipt || started.status !== 'in_progress') return
+        const sync = () => { if (canWrite && !locked && navigator.onLine) void flush() }
+        const timer = window.setInterval(sync, saveIntervalMs)
+        const warn = (event: BeforeUnloadEvent) => {
+            if (latest.current === saved.current && !pendingSubmit.current) return
+            event.preventDefault()
+        }
+        window.addEventListener('online', sync)
+        window.addEventListener('beforeunload', warn)
+        return () => {
+            window.clearInterval(timer)
+            window.removeEventListener('online', sync)
+            window.removeEventListener('beforeunload', warn)
+        }
+    }, [canWrite, flush, locked, receipt, started.status])
+
+    function edit(value?: StudentAnswer) {
+        if (!question || lockedInput || performance.now() >= timing.endsAt) return
+        const next = { ...latest.current }
+        if (value === undefined || value === '') delete next[question.id]
+        else next[question.id] = value
+        latest.current = next
+        setAnswers(next)
+        setStatus('Đang chờ lưu…')
+    }
+
+    function goTo(index: number) {
+        setQuestionIndex(index)
+        requestAnimationFrame(() => questionHeading.current?.focus())
+    }
+
+    async function changeDevice() {
+        if (working) return
+        setWorking(true)
+        setError('')
+        try {
+            const response = await takeOverStudentAttempt(attemptId, auth.current.token)
+            auth.current = { epoch: response.write_epoch, token: response.attempt_token, version: response.answers_version }
+            latest.current = saved.current = response.answers
+            setAnswers(response.answers)
+            setTiming(examTiming(response.deadline_at, response.server_now, response.started_at ?? startedAt))
+            setCanWrite(response.write_epoch !== null && !response.takeover_required)
+            setReceipt(response.receipt_code)
+        } catch (reason) {
+            setError(requestError(reason, 'Chưa chuyển được lượt thi sang thiết bị này.'))
+        } finally {
+            setWorking(false)
+        }
+    }
+
+    async function submit() {
+        if (working || auth.current.epoch === null) return
+        dialog.current?.close()
+        setWorking(true)
+        setError('')
+        const request = pendingSubmit.current ?? { key: crypto.randomUUID(), answers: latest.current }
+        pendingSubmit.current = request
+        try {
+            await saveTask.current
+            const { token, epoch } = auth.current
+            if (epoch === null) {
+                pendingSubmit.current = null
+                return
+            }
+            const result = await submitStudentAnswers(attemptId, token, epoch, request.key, request.answers)
+            pendingSubmit.current = null
+            setRetrySubmit(false)
+            saved.current = request.answers
+            setReceipt(result.receipt_code)
+            if (result.late) setStatus('Hệ thống đã nhận bản đến sau hạn.')
+        } catch (reason) {
+            setError(requestError(reason, 'Chưa nhận được biên nhận. Bấm Nộp lại để thử cùng bản bài làm.'))
+            const code = isAxiosError(reason) ? reason.response?.status : undefined
+            if (code && code < 500) pendingSubmit.current = null
+            setRetrySubmit(Boolean(pendingSubmit.current))
+        } finally {
+            setWorking(false)
+        }
+    }
+
+    return (
+        <section className={styles.room} data-student-exam-active data-fullscreen-paused={fullscreenPaused || undefined}>
+            {fullscreenPaused && (
+                <section className={styles.fullscreenNotice} aria-labelledby="student-exam-fullscreen">
+                    <Maximize aria-hidden="true" />
+                    <h1 id="student-exam-fullscreen">Bật toàn màn hình để làm tiếp</h1>
+                    <p>Đồng hồ vẫn chạy trong lúc bạn bật lại toàn màn hình.</p>
+                    {fullscreenError && <p role="alert">Trình duyệt chưa bật được toàn màn hình. Hãy thử lại.</p>}
+                    <button ref={fullscreenButton} type="button" className={styles.primary} onClick={async () => {
+                        setFullscreenError(false)
+                        setFullscreenError(!await onResumeFullscreen())
+                    }}>
+                        Tiếp tục toàn màn hình
+                    </button>
+                </section>
+            )}
+            <header className={styles.topbar}>
+                <div className={styles.brand}><Image src={logo} alt="" /><span>Vision<br />Education</span></div>
+                <div className={styles.identity}>
+                    <h1>{started.paper.title}</h1>
+                    <div className={styles.badges}>
+                        <span><GraduationCap aria-hidden="true" />Toán</span>
+                        <span><FileText aria-hidden="true" />{questions.length} câu</span>
+                    </div>
+                </div>
+                {!attemptEnded && (
+                    <div className={styles.topActions}>
+                        <span className={styles.saveStatus} data-confirmed={confirmedSave || undefined} role="status">
+                            {confirmedSave && <CheckCircle2 aria-hidden="true" />}{status}
+                        </span>
+                        <ExamTimer {...timing} />
+                        <button type="button" className={styles.primary} disabled={!canWrite || working || !questions.length || locked}
+                            onClick={() => retrySubmit ? void submit() : dialog.current?.showModal()}>
+                            <Send aria-hidden="true" />{working ? 'Đang xử lý…' : retrySubmit ? 'Nộp lại' : 'Nộp bài'}
+                        </button>
+                    </div>
+                )}
+            </header>
+            {error && <p className={styles.error} role="alert">{error}</p>}
+            {!attemptEnded && !canWrite && started.takeover_required && (
+                <div className={styles.deviceNotice}>
+                    <span>Lượt thi đang mở trên thiết bị khác.</span>
+                    <button type="button" className={styles.secondary} disabled={working} onClick={() => void changeDevice()}>Tiếp tục trên thiết bị này</button>
+                </div>
+            )}
+            {attemptEnded ? (
+                <section className={styles.receipt}>
+                    {receipt && <CheckCircle2 aria-hidden="true" />}
+                    <h2>{receipt ? 'Đã nhận bài thi' : deadlineReached ? 'Đã hết giờ làm bài' : 'Lượt thi đã kết thúc'}</h2>
+                    {deadlineReached && !receipt && <p>Hệ thống sẽ chốt theo đáp án đã lưu.</p>}
+                    {receipt && <p>Mã biên nhận <strong>{receipt}</strong></p>}{status && <p>{status}</p>}
+                    <button type="button" className={styles.secondary} disabled={working || status === 'Đang lưu…'} onClick={onBack}>Về danh sách</button>
+                </section>
+            ) : (
+                <>
+                    <div className={styles.workspace}>
+                        <section className={styles.questionPanel} aria-labelledby="student-exam-question">
+                            <header className={styles.questionHeader}>
+                                <h2 ref={questionHeading} id="student-exam-question" tabIndex={-1}>
+                                    {question ? <><strong>Câu {questionIndex + 1}</strong> / {questions.length}</> : 'Đề thi'}
+                                </h2>
+                                {question && <button type="button" className={styles.iconButton} aria-label="Đánh dấu câu này"
+                                    aria-pressed={marked.has(question.id)} onClick={() => setMarked(previous => {
+                                        const next = new Set(previous)
+                                        if (next.has(question.id)) next.delete(question.id)
+                                        else next.add(question.id)
+                                        return next
+                                    })}><Bookmark aria-hidden="true" /></button>}
+                            </header>
+                            {started.paper.kind === 'pdf' && started.paper.has_file &&
+                                <div className={styles.pdf}><StudentExamPdf attemptId={attemptId} attemptToken={started.attempt_token} /></div>}
+                            {!question && <p className={styles.questionBody}>Kỳ thi chưa có phiếu trả lời.</p>}
+                            {question && <div className={styles.questionBody}>
+                                {started.paper.kind === 'structured' &&
+                                    <p className={styles.stem}><QuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} /></p>}
+                                <AnswerFields key={question.id} question={question} answer={answers[question.id]} disabled={lockedInput} onAnswer={edit} loadImage={loadImage} />
+                            </div>}
+                        </section>
+                        <aside className={styles.questionList} aria-labelledby="student-exam-list">
+                            <h2 id="student-exam-list"><Grid2X2 aria-hidden="true" />Danh sách câu hỏi</h2>
+                            <div className={styles.legend}><span>Đã làm ({answered})</span><span>Chưa làm ({questions.length - answered})</span>
+                                <span><Bookmark aria-hidden="true" />Đã đánh dấu ({marked.size})</span></div>
+                            <div className={styles.grid}>
+                                {questions.map((item, index) => (
+                                    <button key={item.id} type="button" aria-current={index === questionIndex ? 'step' : undefined}
+                                        aria-label={`Câu ${index + 1}${complete(item, answers[item.id]) ? ', đã làm' : ''}${marked.has(item.id) ? ', đã đánh dấu' : ''}`}
+                                        data-answered={complete(item, answers[item.id]) || undefined} onClick={() => goTo(index)}>
+                                        {index + 1}{marked.has(item.id) && <Bookmark aria-hidden="true" />}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className={styles.progress}>
+                                <div><strong>Tiến độ làm bài</strong><strong>{answered} / {questions.length} câu</strong></div>
+                                <progress value={answered} max={Math.max(1, questions.length)} aria-label="Tiến độ làm bài" />
+                            </div>
+                        </aside>
+                    </div>
+                    <footer className={styles.footer}>
+                        <div className={styles.footerActions}>
+                            <button type="button" className={styles.textButton} disabled={!question || answers[question.id] === undefined || lockedInput} onClick={() => edit()}>
+                                <Trash2 aria-hidden="true" />Xóa lựa chọn
+                            </button>
+                        </div>
+                        <div className={styles.footerActions}>
+                            <button type="button" className={styles.secondary} disabled={questionIndex === 0} onClick={() => goTo(questionIndex - 1)}>
+                                <ArrowLeft aria-hidden="true" />Câu trước
+                            </button>
+                            <button type="button" className={styles.primary} disabled={questionIndex + 1 >= questions.length} onClick={() => goTo(questionIndex + 1)}>
+                                Câu tiếp theo<ArrowRight aria-hidden="true" />
+                            </button>
+                        </div>
+                    </footer>
+                </>
+            )}
+            <dialog ref={dialog} className={styles.confirm} aria-labelledby="student-exam-submit-title">
+                <h2 id="student-exam-submit-title">Nộp bài thi?</h2>
+                <p>Bạn đã làm {answered}/{questions.length} câu. Sau khi nộp, bạn không thể sửa đáp án.</p>
+                <div>
+                    <button type="button" className={styles.secondary} onClick={() => dialog.current?.close()}>Làm tiếp</button>
+                    <button type="button" className={styles.primary} onClick={() => void submit()}>Xác nhận nộp</button>
+                </div>
+            </dialog>
+        </section>
+    )
+}
