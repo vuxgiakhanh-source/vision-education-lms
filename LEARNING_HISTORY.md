@@ -7,6 +7,127 @@
 - **5–6** · Nêu được vấn đề, nhưng căn cứ còn yếu hoặc kết luận đi xa hơn dữ kiện.
 - **1–4** · Nhầm vấn đề chính hoặc dựa vào giả định sai làm đổi kết luận.
 
+## Ý chờ ghi vào sổ tay
+
+- [x] **27/11/2026 · Hủy GET ở frontend.** React gọi `controller.abort()` khi dọn effect. Tham số `{ signal }` nối controller với request Axios đã gửi. Nếu bỏ tín hiệu khỏi cấu hình Axios, request vẫn chờ phản hồi, còn `signal.aborted` vẫn giúp callback bỏ qua cập nhật. Backend có thể tiếp tục xử lý request đã nhận. Nếu backend đang gửi response khi frontend hủy, Axios bỏ kết quả của GET cũ. Nếu `.then()` đã chạy trước lúc hủy, nó chỉ cập nhật màn Phòng thi ảo trước khi màn đó bị tháo.
+- [x] **27/11/2026 · Callback.** Hàm được truyền vào cho đoạn code khác gọi. Trong `.then(items => { ... })`, callback là `items => { ... }`. Khi Promise thành công, callback được gọi với danh sách là `items`.
+- [x] **27/11/2026 · Lần từ API đến dữ liệu hiện trên từng dòng.** `visible.map(...)` truyền từng `exam` vào `ExamRow`. Đọc JSX của `ExamRow` để thấy trường nào được vẽ và điều kiện hiện. Đọc Network → Response của `GET /student/exams` để xem toàn bộ trường backend trả.
+
+  - **Phản biện ngày 27/11/2026 · 8/10.** Người dùng gọi `StudentExamRoom` là page vì nó quản lý màn Phòng thi ảo. Cách gọi đúng theo nghĩa màn hình. Khi lần route Next.js, điểm vào là `student-exams/page.tsx`, file render `StudentExamRoom`. Tự kiểm bằng cách mở URL rồi lần từ `page.tsx` xuống component.
+
+  - **Phản biện ngày 30/11/2026 · 8/10.** Người dùng phân biệt khung giờ chung của kỳ thi và trạng thái kết thúc của từng em. Đúng về phạm vi cần cập nhật. Còn thiếu sự phân biệt giữa làm xong đáp án, gửi nộp thành công và hết hạn theo lượt. **Cần luyện** truy trạng thái theo dữ kiện máy chủ. Tự kiểm bằng hai tài khoản cùng kỳ, một tài khoản hết hạn riêng và một tài khoản vẫn còn quyền vào thi, rồi đối chiếu hạn cùng mã biên nhận của từng em.
+
+Ba ý trên đã được gộp vào bài **Luồng mở Phòng thi ảo từ sidebar qua backend đến từng dòng kỳ thi** theo yêu cầu ghi ngay ngày 27/11/2026.
+
+- [x] **27/11/2026 · Rà logic và chi phí của một luồng.** Nêu điều nghiệp vụ phải luôn đúng, chọn một ca biên và đối chiếu hành vi với code. Đếm request, truy vấn, dung lượng hoặc thời gian tại tầng có nghi ngờ. Ví dụ bấm Tiếp tục phải dùng lại lượt và hạn nộp cũ, rồi tách thời gian POST vào thi khỏi thời gian GET tải PDF để tìm chỗ chậm.
+  - **Đo trong DevTools.** Xóa log Network, bấm Vào thi và đọc cột Time của POST `/start` và GET `/paper-file`. Trong Timing, tách Waiting (TTFB) và Content Download. Waterfall cho biết khoảng từ lúc POST bắt đầu đến lúc GET PDF xong. PDF hiện trên màn còn phụ thuộc thời gian render.
+  - **Vì sao mỗi request mất thời gian khác nhau (28/11/2026).** Khác endpoint thì khác công việc, như `/me` đọc hồ sơ còn `/login` kiểm mật khẩu bằng bcrypt. Cùng endpoint vẫn dao động theo dữ liệu, thời gian chờ kết nối DB và tải đồng thời. Thời gian client đo còn gồm truyền mạng. Tự kiểm bằng cách so nhiều lần gọi cùng endpoint và đọc trung bình cùng p95.
+  - **Vì sao đo request/giây (28/11/2026).** RPS đếm số request hoàn thành mỗi giây dưới một kịch bản tải. Đọc cùng loại request, tỷ lệ giữa các loại, p95 và tỷ lệ lỗi. Ví dụ 500 em lưu một lần mỗi 15 giây, rải đều, tạo khoảng 33 request lưu/giây. Tự kiểm bằng cách dự đoán tải đỉnh khi 500 em gửi dồn trong cùng một giây.
+  - **Phân biệt tài nguyên tốn theo endpoint (28/11/2026).** Đăng nhập bcrypt tốn CPU, tải PDF tốn đường truyền, ghi lượt và lưu bài dùng DB, đọc PDF/DOCX chạy bộ phân tích riêng. Cần xem cả chi phí mỗi request và số request đến cùng lúc. Tự kiểm bằng cách tìm request upload và request duyệt tệp riêng trong Network rồi đo mỗi pha.
+  - **Khôi phục bài đang làm khi mất mạng (28/11/2026).** Đáp án đã được server xác nhận có thể khôi phục từ MySQL. Phần chọn khi chưa đồng bộ cần bản nháp theo lượt thi trong trình duyệt để gửi lại khi có mạng, giữ hạn nộp đã cấp. Tự kiểm bằng cách đồng bộ một câu, tắt mạng rồi chọn thêm một câu, mở lại trong cùng trình duyệt và đối chiếu đáp án trước/sau khi mạng trở lại. Backend đã có API lưu, frontend hiện chưa nối nhập và lưu đáp án.
+- [x] **27/11/2026 · Hiểu POST qua dữ liệu trước và sau thao tác.** `POST /student/exams/21/start` yêu cầu backend xử lý việc vào kỳ 21. Nếu học sinh đủ điều kiện và chưa có lượt, backend tạo lượt. Nếu đang có lượt thì trả lại lượt đó. Tự kiểm bằng cách so `attempt_id` trong response khi bấm Vào thi rồi bấm Tiếp tục.
+
+- [x] **27/11/2026 · Điều kiện để chạy toàn bộ dự án local.** Tách môi trường và thư viện đã cài, cấu hình để các phần kết nối, cấu trúc và dữ liệu DB, và các dịch vụ phải chạy. Trong LMS, trình duyệt mở Next.js, frontend gọi FastAPI, FastAPI truy vấn MySQL. Chạy migration khi chuẩn bị DB mới hoặc có migration mới. Tự kiểm bằng cách mở `/health/ready` rồi đăng nhập để thử luồng qua cả ba phần.
+  - **Vai trò công cụ qua luồng đăng nhập (28/11/2026).** Next.js phục vụ trang login, React quản lý form, Axios gửi `POST /login`. Uvicorn nhận HTTP và chuyển vào FastAPI. Backend dùng SQLAlchemy để đọc tài khoản từ MySQL, rồi bcrypt kiểm mật khẩu. Docker Compose bật MySQL, PowerShell gom các lệnh khởi động, và Alembic cập nhật cấu trúc bảng khi có migration mới.
+  - **Kiểm vòng đời phiên bản đang chạy (28/11/2026).** Xem cả cấu hình và phiên bản thực tế. MySQL dev chạy 8.0.46, bản cuối của nhánh đã hết hỗ trợ từ tháng 4/2026. Python 3.12 còn nhận bản vá bảo mật dạng mã nguồn tới tháng 10/2028, nhưng `.venv` trên máy dùng 3.12.10, bản cuối của nhánh có bộ cài Windows. Node.js 24 và Next.js 16 còn trong LTS.
+  - **Chọn phiên bản Python cho LMS (28/11/2026).** Tách vòng đời hỗ trợ khỏi khả năng cài và chạy. `pip --dry-run` tìm được wheel Windows x64 theo các bản ghim hiện có cho cả 3.14.10 và 3.15.2. Đề xuất thử 3.14.10 vì nhánh vẫn nhận sửa lỗi và đã phát hành hơn một năm. Kiểm cài đặt chỉ là bước đầu; trước khi đổi `.venv` của `lms` cần chạy Alembic và bộ test trên môi trường Python mới.
+
+- [x] **28/11/2026 · Chịu tải và tranh chấp dữ liệu khi nhiều học sinh thi.** Worker và pool DB giới hạn tài nguyên phục vụ request. Điều kiện phiên bản khi lưu và khóa dòng khi nộp giữ bài làm nhất quán khi nhiều request đụng cùng lượt. Ở luồng cô lưu đề, gửi lại cùng `client_key` dùng lại đề đã tạo. Tự kiểm bằng cách so hai học sinh khác nhau cùng nộp với cùng một học sinh gửi lại yêu cầu nộp.
+  - **Lần theo hạ tầng Phòng thi ảo.** Nginx chuyển yêu cầu trang đến Next.js và yêu cầu API đến các tiến trình Uvicorn chạy FastAPI. Khi truy vấn đầu tiên cần DB, session mượn connection từ pool. Khi giao dịch kết thúc, MySQL nhả khóa dòng. Khi phần xử lý kết thúc, session đóng trước khi gửi phản hồi và trả connection nào còn giữ. Với PDF, FastAPI kiểm quyền rồi Nginx gửi tệp nếu đã bật cấu hình. Tự kiểm bằng cách chỉ ra A2 đợi ở đâu khi A1 đang khóa lượt của An và Bình nộp bài cùng lúc.
+
+- [x] **28/11/2026 · VCN và subnet của VPS.** VCN là mạng riêng trên Oracle. Card mạng của VPS vào subnet và nhận IP riêng. Truy cập web trực tiếp qua Internet dùng public subnet, public IPv4, route tới Internet Gateway và security rules phù hợp. Tự kiểm trên tab Networking của VPS.
+
+Đã gom năm ý vào **Mạng Oracle cho máy chủ LMS**, **Lần request và đọc số đo của Phòng thi ảo** và **Chạy LMS local và kiểm khi đổi Python**. Đã đồng bộ sổ tay cài trên máy ngày 28/11/2026.
+
+- [x] **28/11/2026 · Đưa app từ VPS ra web.** Phân biệt bản đã chạy trên máy chủ qua SSH tunnel với bản công khai. DNS trỏ hostname đến IP VPS, Oracle và firewall máy cho phép HTTP/HTTPS, Nginx nhận HTTPS, chuyển trang vào Next.js và `/api/` vào FastAPI. MySQL dùng mạng nội bộ. Tự kiểm từ mạng ngoài bằng đường dẫn HTTPS, `/api/health/ready` và luồng đăng nhập đến nộp bài.
+- [x] **29/11/2026 · Ước lượng dung lượng backup LMS.** Đếm riêng dữ liệu MySQL, đề PDF/Word và media tự lưu. Tổng backup phụ thuộc dung lượng từng loại, số mốc giữ và lượng dữ liệu thay đổi giữa các lần backup. Tự kiểm bằng `du` cho kho đề, đo kích thước dump nén và đối chiếu khả năng phục hồi cả đề lẫn bài làm vào môi trường riêng.
+- [x] **29/11/2026 · Budget cảnh báo mềm vs khóa cứng trên cloud.** Budget trên OCI chỉ theo dõi chi tiêu và gửi email cảnh báo hoặc phát OCI Event khi vượt ngưỡng, không tự dừng VM hay chặn trừ tiền; cộng thêm độ trễ dữ liệu chi phí ~24 giờ. Muốn tự tắt máy phải nối thêm Events → OCI Functions gọi API stop instance. Tự kiểm bằng cách mở chi tiết Budget `Limit` trên Console và xem Alert Rules.
+- [x] **29/11/2026 · OCPU và vCPU trên Oracle Cloud (ARM vs x86).** Trên dòng x86 (như E4 Flex), `1 OCPU = 2 vCPU` vì có 2 luồng siêu phân luồng trên một nhân vật lý. Riêng dòng ARM Ampere (`VM.Standard.A1.Flex`), `1 OCPU = 1 nhân vật lý = 1 vCPU` (không siêu phân luồng), nên `4 OCPU` của máy `khanh` hiển thị đúng `4 CPU` trong Linux. Tự kiểm bằng lệnh `nproc` hoặc `lscpu` trên VPS.
+
+- [x] **29/11/2026 · Bcrypt cost.** Mỗi mức tăng khoảng gấp đôi công việc bcrypt. Cost nằm trong hash đã lưu, nên đổi cấu hình tạo hash chỉ ảnh hưởng hash mới. Tự kiểm bằng cách so thời gian `checkpw()` với hai hash thử cost 10 và 12.
+
+Đã đồng bộ năm ý trên vào ba ghi chú **Bcrypt cost và tải đăng nhập**, **Đưa LMS ra Internet và đọc cấu hình CPU**, **Tính dung lượng backup và đọc cảnh báo ngân sách Oracle**.
+
+- [x] **30/11/2026 · Cơ chế băm một chiều của bcrypt, salt và cost.** Lộ hash vẫn không dịch ngược được ra mật khẩu vì thông tin gốc đã bị trộn và cắt gọn; cả server lẫn hacker chỉ băm xuôi để đối chiếu. `cost` và `salt` nằm công khai trong chuỗi DB; `cost` làm chậm tốc độ đoán mò hàng trăm nghìn lần so với hàm băm nhanh, còn `salt` riêng buộc hacker dò từng tài khoản một. Mật khẩu quá yếu vẫn dễ bị đoán trúng theo chiều xuôi. Đã ghi ngay vào bài **Cách bcrypt bảo vệ mật khẩu: băm một chiều, salt và cost** và đồng bộ bản sổ tay cài trên máy ngày 30/11/2026.
+
+## 29/11/2026 · Ngân sách cảnh báo và credit dùng thử trên Oracle Cloud
+
+- **Cho rằng đặt Budget 1 USD sẽ chặn mất tiền · 5/10.** Người dùng chủ động cấu hình Budget `Limit` (`US$1.00`), nhưng nhầm lẫn giữa đặt ngưỡng cảnh báo với cơ chế khóa cứng chi phí. Theo tài liệu OCI, Budgets không tự tắt Compute instance hay chặn thanh toán, và dữ liệu chi tiêu trễ ~24 giờ. **Cần luyện** phân biệt cảnh báo mềm (soft alert) với cơ chế cưỡng chế/tự ngắt (hard cap / automation). Tự kiểm bằng cách mở chi tiết Budget `Limit` xem phần Alert Rules và kiểm tra xem có Event/Function nào gắn vào hay chưa.
+- **Cho rằng có 400 USD credit nên dùng dôi ra không sao · 4/10.** Nhìn thấy khoản `Free trial credits` nhưng nhầm đơn vị `SGD 400.00` thành USD, bỏ qua hạn dùng 30 ngày (`Dec 27, 2026`) và quên rằng tài khoản đã ở chế độ Pay As You Go nên tài nguyên dùng dôi còn chạy sau khi hết trial sẽ chuyển sang trừ tiền thật vào thẻ. **Cần luyện** kiểm đủ ba yếu tố của credit cloud: đơn vị tiền tệ, ngày hết hạn và trạng thái tự tính phí sau khi hết ưu đãi. Tự kiểm bằng cách đối chiếu `1 of 30 days elapsed` và ngày `Dec 27, 2026` trên Subscriptions để đặt lịch rà tài nguyên trước khi hết hạn.
+
+## 29/11/2026 · Đánh giá thử tải giờ vào thi
+
+- **Phản biện đánh giá khả quan của bản thử trên VPS · 6/10.** Chỉ ra trải nghiệm đáng lo ở ca 500 em nhập mật khẩu trong 5 giây, với 357 em phải thử lại. Nhận xét còn chung cho toàn bộ hệ thống. **Cần luyện** gắn kết luận với từng pha và chỉ số. Tự kiểm bằng cách đối chiếu tỷ lệ vào được ngay lần đầu ở ca nhập mật khẩu với tỷ lệ hoàn tất ở ca phần lớn đã có phiên.
+  - **Nhắc lại ngày 29/11/2026 · 6/10.** Người dùng lấy các công ty xử lý đăng nhập quy mô lớn làm căn cứ để đặt lại kỳ vọng. So sánh gợi đúng hướng tìm thêm năng lực xử lý, nhưng còn thiếu thời gian mục tiêu, tốc độ yêu cầu đến và việc từng lượt có xác minh mật khẩu hay dùng phiên sẵn. **Cần luyện** chuyển kỳ vọng thành số lượt xác minh mỗi giây. Tự kiểm bằng cách tính thông lượng cần để 500 lượt hoàn tất trong 10 giây rồi đo cùng kịch bản ở hai mức CPU.
+
+## 29/11/2026 · So sánh 4 OCPU và 4 vCPU
+
+- **Khẳng định 4 OCPU luôn mạnh hơn 4 vCPU · 7/10.** Nắm đúng ưu thế của nhân vật lý tách riêng so với vCPU siêu phân luồng hoặc chia sẻ trên cùng dòng máy. Còn thiếu điều kiện về kiến trúc chip (ARM vs x86), hiệu năng đơn nhân và tải thực tế; ngay trong số đo 500 lượt nhập mật khẩu, 4 vCPU trên Docker i5-13450HX đạt p95 cả đợt 21,997 giây (150 lượt đầu p95 4,263 giây), nhanh hơn 4 OCPU ARM trên `khanh` (28,72 giây và 143 lượt đầu p95 5,53 giây). Tự kiểm bằng cách chạy cùng một kịch bản tải nặng CPU trên hai môi trường và so p95 thay vì chỉ so số lượng nhân.
+
+## 29/11/2026 · Số lượng bản sao lưu và phân tầng backup
+
+- **Phản biện 2–3 bản backup là quá ít · 8/10.** Chỉ ra đúng rủi ro giữ quá ít mốc sao lưu sẽ không quay lại được khi lỗi dữ liệu âm thầm kéo dài nhiều ngày mới phát hiện. Còn thiếu bước tách **snapshot toàn bộ ổ OS trên Oracle** (chỉ cần 2–3 mốc vì code đã ở Git, hạn mức free là 5 bản) khỏi **sao lưu dữ liệu DB và tệp đề ra ngoài** (nhẹ vài MB mỗi bản dump, có thể giữ 30 ngày + theo từng kỳ thi trong mức miễn phí của R2 hoặc ổ máy nhà). Tự kiểm bằng cách mô phỏng lỗi xóa nhầm dữ liệu ngày 1 và phát hiện ngày 5 để đối chiếu tầng nào cứu được và hết bao nhiêu dung lượng.
+
+## 28/11/2026 · Docker và môi trường Python khi phát triển LMS
+
+- **Docker bao trùm vai trò đóng gói của venv · 9/10.** Người dùng phân biệt đúng mức cô lập. Image chứa Python, thư viện và môi trường Linux. `.venv-314` tại máy vẫn có giá trị vì `lms` dùng nó để chạy FastAPI trực tiếp. Khi so tốc độ, đo riêng vòng lặp sửa và khởi động lại với độ trễ request, vì hệ điều hành, đường kết nối DB và cách gắn tệp có thể ảnh hưởng khác nhau. Tự kiểm bằng cách theo dõi Python mà launcher gọi và chạy cùng một test ở hai môi trường.
+
+## 28/11/2026 · Chọn kịch bản thử tải Phòng thi ảo
+
+- **Đánh giá độ trễ trên Oracle so với máy local · 7/10.** Người dùng lưu ý bản Oracle có số đo chậm hơn trong các bước đầu phiên. Nhận định đúng với đăng nhập và mở đề trong hai lượt đo. Còn thiếu tiêu chí nghiệm thu theo thao tác và kịch bản phát tải đồng nhất. **Cần luyện** so p95 trên cùng tỷ lệ xác thực, PDF và cửa sổ phát tải, rồi đối chiếu riêng mốc vào thi với trải nghiệm qua Internet của học sinh.
+
+- **Dùng 500 em vào thi hoặc đăng nhập dồn làm mốc thử · 8/10.** Người dùng chọn đúng hai điểm tải đỉnh và suy ra các thao tác thường ngày có thể nhẹ hơn. Còn thiếu tải duy trì và tải chồng từ luồng khác. Tự kiểm bằng cách thử riêng 500 lượt nhập mật khẩu, thử cả hành trình vào thi/lưu/nộp và đo p95 của một request xem lịch khi các pha này đang chạy.
+
+## 28/11/2026 · Dung lượng truyền dữ liệu của LMS trên Oracle Cloud
+
+- **So dự toán PDF với hạn mức cloud · 8/10.** Người dùng nhận ra 41 GB/năm tải đề theo giả định thấp hơn rất nhiều so với hạn mức Oracle công bố. Bước còn thiếu là kiểm cấu hình cụ thể và phân biệt hạn mức truyền với tốc độ truyền giờ thi. Tự kiểm bằng cách đổi 500 lượt tải PDF 2,05 MB trong một phút ra Mbps rồi so với thông lượng đo từ mạng học sinh đến máy triển khai.
+
+## 28/11/2026 · Điểm nhấn ngày hiện tại trên Lịch dạy
+
+- **Góp ý về nền cột hôm nay · 9/10.** Người dùng xác định đúng tiêu đề thứ và ngày đã đủ đánh dấu hôm nay. Giữ nền thân lưới đồng nhất giúp phân biệt dấu ngày hiện tại với màu theo khối. Ca tự kiểm là cột hôm nay có cả ô trống lẫn ô có buổi.
+
+## 28/11/2026 · Phân cấp thông tin trong Học sinh cần chú ý
+
+- **Góp ý về độ nổi của lý do vắng và nút Nhắc nhở · 9/10.** Người dùng chỉ đúng hai phần khó nhận ra, dẫn mẫu tag **3 câu hỏi** trong cùng dashboard và xác định nút **Nhắc nhở** cần đậm hơn. Dùng tag đỏ và nút xanh để người đọc phân biệt được lý do với thao tác. Tự kiểm trên màn hẹp xem lý do dài có xuống dòng mà không lấn sang nút không.
+
+## 28/11/2026 · Phạm vi thay đổi của nút chốt đề
+
+- **Phản biện về số file · 8/10.** Người dùng hỏi tại sao thay đổi chạm tám file, làm rõ cần đối chiếu phạm vi yêu cầu với diff. Nút chốt có cả lưu nội dung Word và gắn đề vào nháp. Riêng sửa nhãn có thể giữ việc nhận diện tệp đã chốt ở form cha rồi truyền trạng thái cho hàng tệp. Tự kiểm bằng cách lần dữ liệu từ kết quả lưu đề tới nhãn và xác định file nào thực sự cần đổi.
+
+## 27/11/2026 · Đo kiến thức nền qua luồng Vào thi
+
+- **Bài chẩn đoán 3 câu · 4/10.** Đọc điều kiện tạo lượt **4/4**: người dùng giải thích đúng thiếu lượt thì tạo, có lượt thì dùng lại. Làm rõ nút Tiếp tục ứng với lượt đang làm. Lần dữ liệu qua HTTP **0/3**: chưa phân biệt `exam_id` trong POST với `attempt_id` lấy từ response để tạo URL GET. Đọc Timing **0/3**: nhận ra PDF mất 8 giây nhưng chưa dùng số thời gian trước byte đầu và thời gian nhận nội dung để khoanh vùng.
+- **Cần luyện** lần dữ liệu từ response sang request tiếp theo trước. Tự kiểm bằng cách cho một `exam_id` và một `attempt_id` khác nhau, yêu cầu viết URL tải PDF và giải thích vì sao chọn mã đó. Sau khi trả lời được, dùng Network để tách thời gian chờ byte đầu và nhận nội dung.
+- **Luyện lại câu 1 ngày 27/11/2026.** Chọn đúng `87` cho URL tải PDF sau gợi ý phân biệt mã kỳ thi và mã lượt làm bài. Phần tiếp theo là tự chỉ ra request nào trả về mã này và tên trường chứa nó.
+- **Câu hỏi tiếp theo ngày 27/11/2026 · 8/10.** Người dùng nhận ra màn danh sách phải biết lượt đang làm trước khi hiện nút Tiếp tục. Câu hỏi xác định đúng thời điểm UI cần dữ liệu. **Cần luyện** phân biệt response của `GET /student/exams` dùng `state` để hiện nút với response của `POST /student/exams/{exam_id}/start` cấp thông tin lượt để mở PDF. Tự kiểm bằng cách tải lại màn danh sách và tìm `state` cùng `attempt_id` trong response trước khi bấm nút.
+  - **Đối chiếu lại ngày 27/11/2026 · 8/10.** Khi đọc `enter()`, người dùng dùng các nhãn hiện sẵn trên danh sách để suy ra hệ thống đã phân biệt được trạng thái kỳ trước cú bấm. **Cần luyện** tách `exam.state` dùng để hiện trạng thái và nút khỏi `entryRequest.current` dùng để chặn POST vào thi trùng trong lúc chờ. Tự kiểm bằng cách mở danh sách, bấm Tiếp tục và đối chiếu GET danh sách với POST vào thi trong Network.
+
+## 27/11/2026 · Đọc hiểu trước khi review
+
+- **Hỏi reviewer có xem chức năng trước khi đọc code · 8/10.** Người dùng nhận ra cần xác định mục đích và hành vi trước khi lần từng dòng. Cần tách hành vi mong đợi trong yêu cầu khỏi hành vi quan sát được trong demo hoặc test. Tự kiểm bằng cách viết một câu kỳ vọng cho Vào thi, xem luồng chạy rồi đối chiếu với code và một ca biên.
+
+## 27/11/2026 · Hạn phiên và phép thử đăng nhập
+
+- **Nhắc phiên 7 ngày khi bàn tải đăng nhập · 8/10.** Điểm đúng là phiên ghi nhớ có thể giảm số học sinh phải xác minh mật khẩu cùng lúc. Cần phân biệt refresh token học sinh 7 ngày với access token local 30 phút và token riêng của lượt thi. Tự kiểm bằng cách so lần mở lại trình duyệt khi có và khi không chọn Ghi nhớ đăng nhập, rồi xem trang gọi `/auth/refresh` hay yêu cầu nhập lại mật khẩu.
+  - **Đưa phiên có sẵn vào đánh giá 2 vCPU · 8/10.** Người dùng nhắc nhiều học sinh có thể vào LMS mà không nhập lại mật khẩu. Đúng vì 500 lượt refresh riêng đã đạt p95 2,485 giây với 0 lỗi, thấp hơn đáng kể đợt 500 lượt nhập mật khẩu. Chưa biết tỉ lệ thật của ba nhóm access token còn hạn, cần refresh, và cần nhập lại mật khẩu. Tự kiểm bằng cách đo riêng ba nhóm khi học sinh mở LMS trước giờ thi.
+  - **Chọn 2 hay 4 vCPU cho giờ thi (28/11/2026).** Trong phép so sánh Docker giữ RAM 12 GiB, cả hai cấu hình phục vụ đủ 500 em mỗi đợt xác thực hỗn hợp, nhưng p95 vào thi và tải xong PDF giảm từ 8,34–9,17 giây xuống 1,75–1,89 giây. Tự kiểm bằng cách dùng cùng kịch bản trên máy triển khai và so cả p95 lẫn tỷ lệ thành công ngay lần đầu.
+
+## 27/11/2026 · Giao diện trong lượt thi
+
+- **Phản hồi về màn làm bài · 7/10.** Ảnh chụp xác định đúng màn sau khi bấm Vào thi. Code cho thấy bố cục còn là trình xem PDF nằm trong dashboard học sinh, thiếu vùng trả lời và đồng hồ. Phản hồi chưa chỉ ra yếu tố nào cản trở thao tác nhất. Tự kiểm bằng cách tìm hạn giờ, đọc câu đầu và xác định chỗ điền đáp án từ ảnh ở cả desktop và mobile.
+- **Phân biệt thao tác của học sinh với yêu cầu lấy đề · 7/10.** Người dùng chỉ ra hành động bắt đầu từ học sinh. Trên màn hiện tại, nút được bấm là Vào thi; khi API cấp lượt thành công, component PDF tự gửi GET tệp đề. Tự kiểm bằng cách mở Network, bấm Vào thi một lần rồi tìm POST `/start` và GET `/paper-file`.
+  - **Đề giống nhau thì vì sao có 500 lượt tải · 8/10.** Người dùng nhận ra phần nội dung chung có thể phát từ một nơi lưu hoặc một lớp cache. Cần tách số tệp lưu trên máy chủ khỏi số kết nối trình duyệt nhận nội dung. Tự kiểm bằng cách mở cùng một đề trên hai thiết bị và đếm lượt nhận byte ở mỗi thiết bị, rồi so với số tệp đề trong kho.
+
+## 27/11/2026 · Cấu trúc frontend Exam học sinh
+
+- **Phản biện cách tổ chức module · 8/10.** Người dùng chỉ ra các tệp bị dồn cùng chỗ. Kiểm code xác nhận `room/` chứa cả tổng quan, thống kê, preview và lượt thi. Nhận xét nhận diện đúng vấn đề nhưng chưa đặt ranh giới theo trách nhiệm. **Cần luyện** lần từ route đến nơi gọi để tìm phần sở hữu từng tệp. Tự kiểm bằng cách phân biệt tệp dùng trước khi bấm Vào thi và tệp chỉ cần sau khi API đã trả lượt thi.
+
+## 27/11/2026 · Kích thước giao diện Phòng thi ảo
+
+- **Phản hồi màn Phòng thi ảo trông quá lớn · 8/10.** Ảnh chụp cho thấy banner, tab và tiêu đề chiếm nhiều chiều cao. Dữ liệu có hai kỳ thi làm lộ khoảng trống do hai thẻ cùng bị kéo cao. Còn thiếu kích thước viewport và mức zoom để tái hiện sát ảnh. **Cần luyện** mô tả lỗi tỉ lệ giao diện theo môi trường hiển thị. Tự kiểm bằng cách ghi `window.innerWidth`, `window.innerHeight` và mức zoom, rồi thử ở cùng kích thước với hai và bốn kỳ thi.
+  - **Chỉ rõ link thừa sau khi thu gọn · 9/10.** Ảnh cắt đúng link **Luyện đề Đạo hàm** nằm riêng dưới hai thẻ, và yêu cầu bỏ hẳn link khỏi tổng quan đủ rõ để sửa ngay. Đã kiểm link biến mất ở Phòng thi ảo và lối vào từ Tài liệu còn trong code.
+  - **Nhận xét tổng thể vẫn chưa đẹp · 6/10.** Ảnh toàn màn cho thấy các khối, màu và thứ bậc cùng lúc, nhưng phản hồi chưa chỉ rõ yếu tố nào làm bố cục thiếu hài hòa. **Cần luyện** xác định điểm vướng trong phân cấp thị giác. Tự kiểm bằng cách đặt hai ảnh cạnh nhau và chỉ ra vùng hút mắt đầu tiên, rồi đối chiếu với thao tác chính là tìm kỳ thi và vào thi.
+
 ## 26/11/2026 · Thời gian đăng nhập dồn 500 em
 
 - **Phản biện "45–77 giây là quá tệ, kể cả trên CPU máy" · 7/10.** Đúng về trải nghiệm: chờ cả phút để vào thi là không chấp nhận được, và 77 giây chỉ dùng khoảng 34% CPU. Còn thiếu việc tách giới hạn cứng khỏi phần lãng phí: bcrypt cost 12 đo trong container tốn 211 ms CPU mỗi lượt, nên 500 lượt cần tối thiểu khoảng 26 giây trên 4 CPU dù code tốt đến đâu. Phần lãng phí (19–51 giây) đến từ khoảng CPU rảnh khi client chờ `Retry-After` 2–8 giây. **Cần luyện** ước lượng mức sàn trước khi đánh giá số đo. Tự kiểm: nhân chi phí một thao tác với số lượt rồi chia số lõi, so với số đo để biết còn bao nhiêu phần có thể tối ưu.

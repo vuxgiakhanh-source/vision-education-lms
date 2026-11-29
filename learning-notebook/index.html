@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>Sổ tay đọc code LMS</title>
+  <link rel="icon" href="notebook.ico">
+  <link rel="stylesheet" href="notebook.css">
+  <script defer src="lessons.js"></script>
+  <script defer src="notebook.js"></script>
+</head>
+<body>
+  <main class="notebook" aria-label="Sổ tay đọc code LMS">
+    <aside class="sidebar" aria-labelledby="notebook-title">
+      <header class="brand">
+        <img class="book-mark" src="notebook.ico" alt="" width="52" height="52">
+        <div><h1 id="notebook-title">Sổ tay đọc code</h1><p>Vision Education LMS</p></div>
+      </header>
+      <button class="new-note" id="new-note" type="button"><span aria-hidden="true">+</span> Ghi chú mới</button>
+      <search class="search">
+        <label for="note-search">Tìm ghi chú</label>
+        <input id="note-search" name="query" type="search" placeholder="Tên bài hoặc từ khóa" spellcheck="false">
+      </search>
+      <div class="category-filter">
+        <label for="note-category">Chủ đề</label>
+        <select id="note-category" name="category"></select>
+      </div>
+      <h2 class="list-heading">Ghi chú <span id="note-count"></span></h2>
+      <ul id="notes" class="notes" aria-label="Danh sách ghi chú"></ul>
+      <p id="list-empty" class="list-empty" hidden></p>
+      <p class="storage">Lưu trên máy này</p>
+    </aside>
+
+    <div class="workspace">
+      <section class="paper" aria-label="Trang ghi chú">
+        <span class="binding" aria-hidden="true"></span>
+        <div id="reader">
+          <header class="paper-header">
+            <div><div class="note-meta"><span id="reader-category"></span><time id="note-date"></time></div><h2 id="note-title" tabindex="-1"></h2></div>
+            <button id="edit-note" class="secondary" type="button">Chỉnh sửa</button>
+          </header>
+          <article id="note-body" class="note-body" aria-labelledby="note-title"></article>
+        </div>
+
+        <form id="editor" aria-labelledby="editor-heading" hidden>
+          <h2 id="editor-heading">Ghi chú mới</h2>
+          <label for="edit-title">Tiêu đề <span>(bắt buộc)</span></label>
+          <input id="edit-title" name="title" maxlength="140" required>
+          <label for="edit-category">Chủ đề</label>
+          <input id="edit-category" name="category" list="categories" maxlength="60" placeholder="Chọn hoặc nhập chủ đề">
+          <datalist id="categories"></datalist>
+          <div class="editor-tools">
+            <label for="edit-body">Nội dung</label>
+            <div class="format-buttons" role="group" aria-label="Định dạng nội dung">
+              <button type="button" class="secondary" id="heading-selection">Tiêu đề mục</button>
+              <button type="button" class="secondary" id="bold-selection">In đậm</button>
+            </div>
+          </div>
+          <div id="highlight-buttons" class="highlight-buttons" role="group" aria-label="Màu tô nổi bật">
+            <button type="button" class="highlight-tool" data-color="blue">Xanh</button>
+            <button type="button" class="highlight-tool" data-color="red">Đỏ</button>
+            <button type="button" class="highlight-tool" data-color="purple">Tím</button>
+            <button type="button" class="highlight-tool" data-color="yellow">Vàng</button>
+          </div>
+          <textarea id="edit-body" name="body" rows="12" aria-describedby="highlight-help"></textarea>
+          <p id="highlight-help" class="field-help">Chọn chữ rồi bấm cách định dạng. Kết quả sẽ hiện khi lưu.</p>
+          <div class="editor-actions">
+            <button type="submit" class="primary">Lưu ghi chú</button>
+            <button type="button" class="secondary" id="cancel-edit">Hủy</button>
+            <button type="button" class="danger" id="delete-note">Xóa</button>
+          </div>
+        </form>
+
+        <div id="empty-reader" class="empty-reader" hidden>
+          <h2>Chưa có ghi chú</h2>
+          <p>Bấm Ghi chú mới để bắt đầu viết.</p>
+        </div>
+      </section>
+      <p id="status" class="status" role="status"></p>
+    </div>
+  </main>
+</body>
+</html>

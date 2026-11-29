@@ -16,7 +16,7 @@ Vision Education LMS là ứng dụng quản lý học tập cho trung tâm Toá
 | --- | --- |
 | Giao diện | Next.js App Router, React, TypeScript, Tailwind CSS và Axios |
 | API | Python, FastAPI, Uvicorn và Pydantic |
-| Dữ liệu | MySQL 8, SQLAlchemy và Alembic |
+| Dữ liệu | MySQL 8.4 LTS, SQLAlchemy và Alembic |
 | Xác thực | JWT Bearer và bcrypt |
 | Môi trường cục bộ | Docker Compose cho MySQL |
 
@@ -37,11 +37,11 @@ npm --prefix frontend run dev
 
 ## Chạy API và đăng nhập
 
-Cần Python 3.12 và Docker Compose. Mở terminal thứ hai ở thư mục gốc:
+Cần Python 3.14.10 (64 bit) và Docker Compose. Mở terminal thứ hai ở thư mục gốc:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt -c backend\constraints.txt
+py -3.14 -m venv .venv-314
+.\.venv-314\Scripts\python.exe -m pip install -r backend\requirements-dev.txt -c backend\constraints.txt
 
 if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
 if (-not (Test-Path frontend\.env)) { Copy-Item frontend\.env.example frontend\.env }
@@ -50,6 +50,8 @@ if (-not (Test-Path frontend\.env)) { Copy-Item frontend\.env.example frontend\.
 - Trong `backend/.env`, điền các giá trị `MYSQL_*` và `SECRET_KEY` (tối thiểu 32 ký tự, ngắn hơn thì ứng dụng không khởi động). Các biến tùy chọn như `DB_POOL_SIZE`, `ENVIRONMENT`, `LOG_DIR` có giải thích trong `backend/.env.example`. Cấu hình `ALLOWED_ORIGINS=http://localhost:5173` để khớp với địa chỉ frontend ở trên.
 - Trong `frontend/.env`, đặt `NEXT_PUBLIC_API_URL=http://127.0.0.1:8000`. Đổi tên biến nếu đang dùng `VITE_API_URL` từ phiên bản cũ, rồi khởi động lại frontend.
 
+Nếu máy đã có dữ liệu trên MySQL 8.0, hãy xuất SQL từ volume `mysql_data` bằng cấu hình Compose cũ trước khi chuyển. Cấu hình 8.4 dùng volume riêng `mysql84_data`. Nhập bản sao lưu vào 8.4 và kiểm tra dữ liệu trước khi tiếp tục dùng LMS.
+
 Với cơ sở dữ liệu phát triển mới, chạy các lệnh sau trong terminal backend:
 
 ```powershell
@@ -57,9 +59,9 @@ Set-Location backend
 docker compose up -d mysql
 
 # Sau khi MySQL sẵn sàng, áp dụng toàn bộ migration và tạo tài khoản thử.
-..\.venv\Scripts\python.exe -m alembic upgrade head
-..\.venv\Scripts\python.exe -m scripts.seed_users
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+..\.venv-314\Scripts\python.exe -m alembic upgrade head
+..\.venv-314\Scripts\python.exe -m scripts.seed_users
+..\.venv-314\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Dùng số điện thoại và mật khẩu khởi tạo in trên terminal để đăng nhập lần đầu. [Script seed](backend/scripts/seed_users.py) tạo tài khoản thử và hồ sơ học sinh khối 12, đồng thời yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên. Mật khẩu khởi tạo được sinh ngẫu nhiên và chỉ in khi tạo tài khoản. Chạy lại seed vẫn giữ mật khẩu của tài khoản đã có.
@@ -97,17 +99,17 @@ Mặc định `pytest` chỉ chạy test SQLite. Các test MySQL (tranh chấp, 
 
 ```powershell
 Set-Location backend
-..\.venv\Scripts\python.exe -m pytest
+..\.venv-314\Scripts\python.exe -m pytest
 
 # Một lần: tạo DB test riêng trong container MySQL (thay <MYSQL_USER> bằng giá trị trong backend/.env)
 docker exec -it lms_mysql mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS vision_education_lms_test; GRANT ALL ON vision_education_lms_test.* TO '<MYSQL_USER>'@'%';"
 $env:MYSQL_DATABASE = "vision_education_lms_test"
-..\.venv\Scripts\python.exe -m alembic upgrade head
+..\.venv-314\Scripts\python.exe -m alembic upgrade head
 Remove-Item Env:MYSQL_DATABASE
 
 # Mỗi lần chạy đủ bộ test, gồm cả ca MySQL
 $env:LMS_TEST_MYSQL_DATABASE = "vision_education_lms_test"; $env:SCHEDULE_MYSQL_TESTS = "1"
-..\.venv\Scripts\python.exe -m pytest
+..\.venv-314\Scripts\python.exe -m pytest
 ```
 
 Workflow [CI](.github/workflows/ci.yml) chạy cùng bộ test này với MySQL thật, cộng `alembic check` và build frontend.

@@ -50,6 +50,7 @@
   "html.suggest.html5": false,
   "css.suggest.enabled": false,
   "python.analysis.autoImportCompletions": false,
+  "python.analysis.extraPaths": ["./backend"],
   "python.autoComplete.extraPaths": [],
   "github.copilot.enable": {
     "*": false

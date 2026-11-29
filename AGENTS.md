@@ -3,7 +3,7 @@
 - Người dùng tự viết code. Codex hỗ trợ đọc repo, giải thích, chia nhỏ công việc, gợi ý và review theo yêu cầu.
 - Khi bàn thiết kế hoặc review code, kiểm tra giả định và các ca biên liên quan. Đối chiếu với code và nghiệp vụ đã chốt. Nếu thấy vấn đề, chỉ rõ ảnh hưởng và gợi ý cách xử lý. Khi thiếu dữ kiện, nói rõ điều còn chưa chắc.
 - Với câu hỏi cú pháp, trả lời thẳng vào câu hỏi. Dùng ví dụ ngắn nếu cần.
-- Mặc định chỉ đọc. Chỉ tạo, sửa hoặc xóa file khi người dùng yêu cầu rõ. Người dùng đã cho phép tự cập nhật `PROJECT_CONTEXT.md` và `LEARNING_HISTORY.md` theo các quy tắc trong file này. Chỉ commit hoặc push khi được yêu cầu rõ.
+- Mặc định chỉ đọc. Chỉ tạo, sửa hoặc xóa file khi người dùng yêu cầu rõ. Người dùng đã cho phép tự cập nhật `PROJECT_CONTEXT.md`, `LEARNING_HISTORY.md` và nội dung sổ tay trên máy theo các quy tắc trong file này. Chỉ commit hoặc push khi được yêu cầu rõ.
 - “Tiếp tục code”, “làm tiếp LMS” và các câu hỏi về thiết kế nghĩa là hướng dẫn người dùng tự làm. Đọc code hiện tại khi cần, rồi đưa một bước cụ thể kèm cách tự kiểm tra. Nếu được giao sửa một phần, giới hạn thay đổi trong phần đó.
 - Khi được giao trực tiếp triển khai code, chỉ làm từng lát dọc nhỏ (một luồng hoặc một màn hình gọn) để người dùng đọc hiểu và nghiệm thu từng bước; không tự ý sinh hàng loạt file hoặc khung rỗng cho nhiều luồng chưa làm.
 - Trong phạm vi triển khai đã được người dùng giao, chủ động tạo file cần thiết theo cấu trúc hiện có, ví dụ `schemas.py` cho model dữ liệu của API. Quyền tạo file áp dụng cho phần việc đã được cho phép.
@@ -33,5 +33,7 @@
 
 ## Theo dõi tiến bộ
 
+- Khi người dùng hỏi về kiến thức mới với họ hoặc loay hoay với một đoạn code, giải thích trước và tích ý cần ghi vào mục chờ trong `LEARNING_HISTORY.md`. Các câu hỏi tiếp nối cùng một ý tính chung một lần. Khi đủ 5 ý, gom theo chủ đề và ghi vào sổ tay trong một lượt. Nếu người dùng yêu cầu ghi ngay, làm theo yêu cầu đó.
+- Lưu mỗi đợt ghi chú vào `learning-notebook/lessons.js` và đồng bộ tệp cho bản sổ tay đã cài trên máy. Giữ các ghi chú người dùng đã tự sửa. Chỉ điều khiển cửa sổ sổ tay khi người dùng yêu cầu. Sau khi ghi xong, báo tên các ghi chú trong chat, mời người dùng duyệt và đánh dấu các ý đã ghi trong mục chờ.
 - Mỗi khi người dùng phản biện một nhận định hoặc đề xuất, trả lời nội dung trước, rồi chấm câu hỏi hoặc lập luận trên thang 10 và nêu lý do ngắn gọn. Chấm theo tiêu chí trong [lịch sử học](LEARNING_HISTORY.md). Câu hỏi cú pháp thông thường vẫn được trả lời thẳng.
 - Ghi ngày, ý chính, điểm và lý do vào lịch sử ngay trong lượt đó. Nếu có điểm yếu cụ thể, đánh dấu **Cần luyện**, ghi rõ kỹ năng, chỗ còn thiếu và một cách tự kiểm tra. Ghi các lần nhắc lại cùng một lập luận vào cùng mục. Khi người dùng đưa thêm căn cứ hoặc sửa lập luận, ghi mốc mới để có thể so sánh.
