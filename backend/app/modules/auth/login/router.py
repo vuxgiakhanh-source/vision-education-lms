@@ -31,6 +31,7 @@ MAX_CONCURRENT_LOGINS = 4
 # trình duyệt hết hạn rồi gửi lại, máy chủ vẫn băm mật khẩu cho request đã bỏ, CPU kẹt 400% và chỉ 150/500 em vào được.
 MAX_QUEUED_LOGINS = 16
 _login_limiter = RunVar[CapacityLimiter]("login_limiter")
+_login_thread_limiter = RunVar[CapacityLimiter]("login_thread_limiter")
 
 
 def get_login_limiter() -> CapacityLimiter:
@@ -38,6 +39,14 @@ def get_login_limiter() -> CapacityLimiter:
     if limiter is None:
         limiter = CapacityLimiter(MAX_CONCURRENT_LOGINS)
         _login_limiter.set(limiter)
+    return limiter
+
+
+def get_login_thread_limiter() -> CapacityLimiter:
+    limiter = _login_thread_limiter.get(None)
+    if limiter is None:
+        limiter = CapacityLimiter(MAX_CONCURRENT_LOGINS)
+        _login_thread_limiter.set(limiter)
     return limiter
 
 
@@ -66,8 +75,12 @@ async def login(
             # Trình duyệt đã bỏ request (hết hạn chờ, tải lại trang) thì không tốn 200 ms CPU băm mật khẩu cho nó.
             if await request.is_disconnected():
                 return Response(status_code=499)
-            # Băm mật khẩu ngoài vòng lặp sự kiện; số lượt chạy cùng lúc đã được limiter giới hạn.
-            result = await to_thread.run_sync(auth_service.login, login_request)
+            # Băm mật khẩu ngoài vòng lặp sự kiện bằng limiter luồng riêng để không chiếm worker dùng chung của các API khác.
+            result = await to_thread.run_sync(
+                auth_service.login,
+                login_request,
+                limiter=get_login_thread_limiter(),
+            )
         if login_request.remember:
             user_id, role = auth_service.authenticated_account(result)
             set_refresh_cookie(response, await to_thread.run_sync(start_session, user_id, role))
