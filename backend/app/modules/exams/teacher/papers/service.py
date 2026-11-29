@@ -130,6 +130,8 @@ def _build_structure(request: CreatePaperRequest) -> dict[str, Any]:
                 item["page"] = question.page
             if question.top is not None:
                 item["top"] = question.top
+            if question.content is not None:
+                item["content"] = question.content.model_dump()
             questions.append(item)
         sections.append({"title": section.title, "questions": questions})
     return {"sections": sections}

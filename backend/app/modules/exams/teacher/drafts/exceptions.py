@@ -14,6 +14,10 @@ class InvalidDraftAudienceError(Exception):
     pass
 
 
+class DraftSourceUnavailableError(Exception):
+    pass
+
+
 class PaperUnavailableError(Exception):
     """Đề đã chọn không tồn tại hoặc không thuộc giáo viên. Tách khỏi DraftNotFoundError để giao diện không hiểu
     nhầm thành "bản nháp đã mất" (cùng mã 404 trước đây). `code` cho giao diện tô đỏ đúng ô chọn đề."""

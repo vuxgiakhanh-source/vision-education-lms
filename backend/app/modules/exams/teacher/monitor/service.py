@@ -29,6 +29,7 @@ from app.modules.exams.domain.monitor import answered_count, classify
 from app.modules.exams.domain.receipt import content_digest
 
 from .repository import MonitorRepository
+from .schemas import TeacherExamItem
 
 MAX_EXTENSION_MINUTES = 240
 
@@ -102,10 +103,31 @@ class MonitorService:
         self.repo.db.rollback()
         return ExamOverview(students=students, totals=totals)
 
-    def list_exams(self, teacher_id: int) -> list:
+    def list_exams(self, teacher_id: int) -> list[TeacherExamItem]:
         rows = self.repo.list_exams(teacher_id)
+        class_ids = {class_id for row in rows for class_id in (row.audience or {}).get("class_ids", [])}
+        class_names = self.repo.list_class_names(class_ids)
         self.repo.db.rollback()
-        return rows
+        now = self.now_fn()
+        items = []
+        for row in rows:
+            if row.status == "cancelled":
+                state = "cancelled"
+            elif now < row.opens_at:
+                state = "upcoming"
+            elif now <= row.closes_at:
+                state = "open"
+            else:
+                state = "ended"
+            items.append(TeacherExamItem(
+                exam_id=row.id, title=row.title, status=row.status, state=state, opens_at=row.opens_at,
+                closes_at=row.closes_at, duration_minutes=row.duration_minutes, results_visible_at=row.results_visible_at,
+                participants=row.participants, started=row.started, finished=row.finished,
+                submitted_students=row.submitted_students,
+                class_names=[class_names.get(class_id, f"Lớp #{class_id}") for class_id in
+                             (row.audience or {}).get("class_ids", [])],
+            ))
+        return items
 
     def late_submissions(self, exam_id: int, teacher_id: int) -> list:
         if self.repo.get_owned_exam(exam_id, teacher_id) is None:

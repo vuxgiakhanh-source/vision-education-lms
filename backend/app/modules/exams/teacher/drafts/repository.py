@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
+from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
 from app.models.user import User
 
@@ -23,6 +24,17 @@ class ExamDraftRepository:
         self.db.add(exam)
         self.db.flush()
         return exam.id
+
+    def lock_owned_source(self, source_file_id: int, teacher_id: int) -> int | None:
+        return self.db.scalar(
+            select(ExamSourceFile.id)
+            .where(
+                ExamSourceFile.id == source_file_id,
+                ExamSourceFile.owner_id == teacher_id,
+                ExamSourceFile.kind.in_(("pdf", "docx")),
+            )
+            .with_for_update(read=True)
+        )
 
     def list_drafts(self, teacher_id: int) -> Sequence[Exam]:
         return self.db.scalars(self._active_drafts(teacher_id).order_by(Exam.id.desc())).all()

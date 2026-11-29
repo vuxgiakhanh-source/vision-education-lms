@@ -4,7 +4,7 @@ from app.modules.auth.login.router import login_router
 from app.modules.auth.session.router import session_router
 from app.modules.auth.change_password.router import change_password_router
 from app.modules.auth.me.router import me_router
-from app.modules.exams.imports.router import exam_import_router
+from app.modules.exams.teacher.imports.router import exam_import_router
 from app.modules.exams.student.room.router import student_room_router
 from app.modules.exams.teacher.drafts.router import exam_drafts_router
 from app.modules.exams.teacher.exam_bank.router import exam_bank_router

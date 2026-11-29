@@ -49,6 +49,9 @@ class Exam(Base):
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     paper_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("exam_papers.id"), nullable=True)
+    source_file_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exam_source_files.id", name="fk_exams_source_file_id"), nullable=True, index=True,
+    )
     created_by: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)

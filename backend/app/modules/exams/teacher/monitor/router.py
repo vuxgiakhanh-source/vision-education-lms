@@ -54,14 +54,7 @@ Control = Annotated[TeacherControlService, Depends(get_control_service)]
 
 @exam_monitor_router.get("/published")
 def list_published_exams(teacher_id: TeacherId, service: Monitor) -> list[TeacherExamItem]:
-    return [
-        TeacherExamItem(
-            exam_id=row.id, title=row.title, status=row.status, opens_at=row.opens_at, closes_at=row.closes_at,
-            duration_minutes=row.duration_minutes, results_visible_at=row.results_visible_at,
-            participants=row.participants, started=row.started, finished=int(row.finished or 0),
-        )
-        for row in service.list_exams(teacher_id)
-    ]
+    return service.list_exams(teacher_id)
 
 
 @exam_monitor_router.get("/{exam_id}/monitor")

@@ -7,7 +7,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -120,3 +120,16 @@ def get_paper_file(
         accel = f"{settings.exam_file_accel_prefix}{path.parent.name}/{path.name}"
         return Response(media_type="application/pdf", headers={**headers, "X-Accel-Redirect": accel})
     return FileResponse(path, media_type="application/pdf", headers=headers)
+
+
+@student_room_router.get("/attempts/{attempt_id}/paper-image")
+def get_paper_image(
+    reference: Annotated[str, Query(min_length=1, max_length=255)],
+    claims: Annotated[AttemptClaims, Depends(attempt_claims)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+) -> Response:
+    data, media_type = service.paper_image(claims, reference)
+    return Response(data, media_type=media_type, headers={
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })

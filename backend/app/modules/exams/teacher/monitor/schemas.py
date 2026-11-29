@@ -19,6 +19,7 @@ class TeacherExamItem(_CenterTime):
     exam_id: int
     title: str
     status: Literal["published", "cancelled"]
+    state: Literal["upcoming", "open", "ended", "cancelled"]
     opens_at: datetime
     closes_at: datetime
     duration_minutes: int
@@ -26,6 +27,8 @@ class TeacherExamItem(_CenterTime):
     participants: int
     started: int
     finished: int
+    submitted_students: int
+    class_names: list[str]
 
 
 class StudentRow(_CenterTime):

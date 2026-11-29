@@ -17,6 +17,7 @@ from sqlalchemy import and_, case, func, select, text, update
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
+from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamLateSubmission
 from app.models.user import User
@@ -47,8 +48,12 @@ class MonitorRepository:
 
     def list_exams(self, teacher_id: int) -> list[Row]:
         """Kỳ thi đã phát hành hoặc đã hủy của giáo viên, kèm số người thi và số bài đã nộp."""
+        owned_exam_ids = select(Exam.id).where(
+            Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")),
+        )
         participants = (
             select(ExamParticipant.exam_id, func.count().label("participants"))
+            .where(ExamParticipant.exam_id.in_(owned_exam_ids))
             .group_by(ExamParticipant.exam_id)
             .subquery()
         )
@@ -57,23 +62,33 @@ class MonitorRepository:
                 ExamAttempt.exam_id,
                 func.count(func.distinct(ExamAttempt.student_id)).label("started"),
                 func.sum(case((ExamAttempt.status != "in_progress", 1), else_=0)).label("finished"),
+                func.count(func.distinct(case(
+                    (ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.student_id),
+                ))).label("submitted_students"),
             )
+            .where(ExamAttempt.exam_id.in_(owned_exam_ids))
             .group_by(ExamAttempt.exam_id)
             .subquery()
         )
         return list(self.db.execute(
             select(
                 Exam.id, Exam.title, Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes,
-                Exam.results_visible_at,
+                Exam.results_visible_at, Exam.audience,
                 func.coalesce(participants.c.participants, 0).label("participants"),
                 func.coalesce(attempts.c.started, 0).label("started"),
                 func.coalesce(attempts.c.finished, 0).label("finished"),
+                func.coalesce(attempts.c.submitted_students, 0).label("submitted_students"),
             )
             .outerjoin(participants, participants.c.exam_id == Exam.id)
             .outerjoin(attempts, attempts.c.exam_id == Exam.id)
             .where(Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")))
             .order_by(Exam.opens_at.desc(), Exam.id.desc())
         ).all())
+
+    def list_class_names(self, ids: set[int]) -> dict[int, str]:
+        if not ids:
+            return {}
+        return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(ids))).tuples().all())
 
     # ----- bài nộp muộn -----
     def list_late_submissions(self, exam_id: int) -> list[Row]:

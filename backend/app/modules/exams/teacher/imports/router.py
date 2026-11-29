@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 
 from app.core.config import settings
 from app.core.dependencies import require_teacher_access
@@ -10,7 +11,7 @@ from app.database.database import DbSession
 from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
 from .readers.safety import MAX_FILE_BYTES, UnsafeFileError, UnsupportedFormatError
 from .repository import ExamImportRepository
-from .schemas import DocxReviewResponse, ExamSourceUploadResponse, PdfReviewResponse
+from .schemas import DocxReviewResponse, ExamSourceInfo, ExamSourceUploadResponse, PdfReviewResponse
 from .service import ExamImportService
 
 ImportRoute = mapped_error_route({
@@ -53,6 +54,27 @@ def upload_exam_source_file(
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Tệp đề vượt quá giới hạn 50 MiB.")
     source_file_id, kind = service.upload_source(teacher_id, file.filename, file.file)
     return ExamSourceUploadResponse(source_file_id=source_file_id, kind=kind)
+
+
+@exam_import_router.get("/source-files/{source_file_id}", response_model=ExamSourceInfo)
+def get_exam_source(
+    source_file_id: SourceFileId, response: Response, teacher_id: TeacherId, service: ImportService,
+) -> ExamSourceInfo:
+    response.headers["Cache-Control"] = "no-store"
+    source, _ = service.get_source(teacher_id, source_file_id)
+    return source
+
+
+@exam_import_router.get("/source-files/{source_file_id}/content")
+def get_exam_source_content(source_file_id: SourceFileId, teacher_id: TeacherId, service: ImportService) -> FileResponse:
+    source, path = service.get_source(teacher_id, source_file_id)
+    media_type = "application/pdf" if source.kind == "pdf" else (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    return FileResponse(
+        path, media_type=media_type, filename=source.original_name,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @exam_import_router.get("/source-files/{source_file_id}/review", response_model=PdfReviewResponse)

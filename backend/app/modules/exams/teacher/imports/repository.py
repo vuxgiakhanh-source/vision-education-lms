@@ -34,3 +34,12 @@ class ExamImportRepository:
                     ExamSourceFile.kind == kind,
                 )
             )
+
+    def find_source(self, owner_id: int, source_file_id: int):
+        with self.db.begin():
+            return self.db.execute(
+                select(
+                    ExamSourceFile.kind, ExamSourceFile.original_name,
+                    ExamSourceFile.size_bytes, ExamSourceFile.storage_path,
+                ).where(ExamSourceFile.id == source_file_id, ExamSourceFile.owner_id == owner_id)
+            ).one_or_none()

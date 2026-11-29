@@ -13,6 +13,11 @@ class ExamSourceUploadResponse(BaseModel):
     kind: ExamSourceKind
 
 
+class ExamSourceInfo(ExamSourceUploadResponse):
+    original_name: str
+    size_bytes: int
+
+
 class PdfReviewFlag(BaseModel):
     code: str
     message: str

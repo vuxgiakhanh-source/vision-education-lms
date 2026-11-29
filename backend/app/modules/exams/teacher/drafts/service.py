@@ -10,6 +10,7 @@ from .exceptions import (
     DraftConflictError,
     DraftGoneError,
     DraftNotFoundError,
+    DraftSourceUnavailableError,
     ExamNotReadyError,
     InvalidDraftAudienceError,
     PaperUnavailableError,
@@ -42,6 +43,7 @@ class ExamDraftService:
                     existing = self.repository.get_by_autosave_key(teacher_id, key)
                     if existing is not None:
                         return self._active_autosave_id(existing)
+                self._require_owned_source(teacher_id, request.source_file_id)
                 self._require_usable_paper(teacher_id, request.paper_id)
                 self._validate_audience(request.audience)
                 exam = Exam(
@@ -84,8 +86,16 @@ class ExamDraftService:
             exam = self._get_draft(teacher_id, exam_id, for_update=True)
             if exam.version != request.version:
                 raise DraftConflictError("Bản nháp đã được cập nhật ở nơi khác.")
-            self._require_usable_paper(teacher_id, request.paper_id)
             changes = request.model_dump(exclude={"version"})
+            if "source_file_id" not in request.model_fields_set:
+                changes.pop("source_file_id")
+            elif request.source_file_id != exam.source_file_id:
+                self._require_owned_source(teacher_id, request.source_file_id)
+                if exam.source_file_id is not None and exam.paper_id is not None and request.paper_id == exam.paper_id:
+                    attached_paper = self.papers.get_owned(exam.paper_id, teacher_id)
+                    if attached_paper is not None and attached_paper.source_file_id == exam.source_file_id:
+                        changes["paper_id"] = None
+            self._require_usable_paper(teacher_id, changes["paper_id"])
             if "audience" not in request.model_fields_set:
                 changes.pop("audience")
             elif changes["audience"] != exam.audience:
@@ -101,6 +111,7 @@ class ExamDraftService:
             # Giữ lại khóa tự lưu để POST bị gửi lại không dựng lại bản đã xóa.
             exam.discarded_at = clock.center_local_now()
             exam.paper_id = exam.title = exam.description = None
+            exam.source_file_id = None
             exam.opens_at = exam.closes_at = exam.duration_minutes = None
             exam.schedule_inputs = None
             exam.audience = None
@@ -169,6 +180,7 @@ class ExamDraftService:
                 paper.status = "locked"
                 paper.locked_at = now
             exam.status = "published"
+            exam.source_file_id = None
             exam.version += 1
             return PublishExamResponse(exam_id=exam.id, participants=len(participants), skipped_student_ids=skipped)
 
@@ -205,6 +217,10 @@ class ExamDraftService:
     def _require_usable_paper(self, teacher_id: int, paper_id: int | None) -> None:
         if paper_id is not None and self.papers.lock_usable_paper_id(paper_id, teacher_id) is None:
             raise PaperUnavailableError("Đề đã chọn không còn dùng được. Hãy chọn lại đề.")
+
+    def _require_owned_source(self, teacher_id: int, source_file_id: int | None) -> None:
+        if source_file_id is not None and self.repository.lock_owned_source(source_file_id, teacher_id) is None:
+            raise DraftSourceUnavailableError("Tệp đề đã tải không còn dùng được. Hãy chọn tệp khác hoặc bỏ tệp.")
 
     @staticmethod
     def _active_autosave_id(exam: Exam) -> int:

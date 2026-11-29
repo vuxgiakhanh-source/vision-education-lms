@@ -12,13 +12,13 @@ from xml.sax.saxutils import escape
 
 import pytest
 
-from app.modules.exams.imports.readers import (
+from app.modules.exams.teacher.imports.readers import (
     UnsafeFileError,
     UnsupportedFormatError,
     read_exam,
 )
-from app.modules.exams.imports.readers.docx_reader import read_docx
-from app.modules.exams.imports.readers.model import plain
+from app.modules.exams.teacher.imports.readers.docx_reader import read_docx
+from app.modules.exams.teacher.imports.readers.model import plain
 
 NS = (
     'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
@@ -520,7 +520,7 @@ def test_pdf_truncated_file_is_rejected():
 
 
 def test_render_page_returns_png():
-    from app.modules.exams.imports.readers.pdf_reader import render_page
+    from app.modules.exams.teacher.imports.readers.pdf_reader import render_page
 
     png = render_page(make_pdf([["Cau 1. Mot"]]), 0, scale=1.0)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
@@ -576,7 +576,7 @@ def test_word_auto_numbered_questions_and_options_are_read():
 )
 def test_section_kind_from_real_headings(title, kind):
     """R3, R6: tiêu đề có chữ "trắc nghiệm" ở cả ba loại phần; trước đây "điền đáp án" bị xếp trắc nghiệm."""
-    from app.modules.exams.imports.readers.headings import section_kind
+    from app.modules.exams.teacher.imports.readers.headings import section_kind
 
     assert section_kind(title) == kind
 
@@ -664,21 +664,21 @@ def test_true_false_highlight_that_contradicts_the_solution_is_a_conflict():
     ],
 )
 def test_short_answer_value_normalization(raw, value, flag):
-    from app.modules.exams.imports.readers.answer_text import short_answer_value
+    from app.modules.exams.teacher.imports.readers.answer_text import short_answer_value
 
     assert short_answer_value(raw)[:2] == (value, flag)
 
 
 def test_mid_line_short_answer_in_pdf_solution_is_found():
     """PDF Đô Lương: "... = . Đáp số: 67." nằm cuối dòng tính toán, không ở đầu dòng."""
-    from app.modules.exams.imports.readers.answer_text import RE_SHORT_ANSWER_ANYWHERE
+    from app.modules.exams.teacher.imports.readers.answer_text import RE_SHORT_ANSWER_ANYWHERE
 
     assert RE_SHORT_ANSWER_ANYWHERE.search("2CO giảm được lớn nhất là 42,5 tấn. Đáp số: 42,5. ").group(1).strip() == "42,5."
 
 
 # ----- PDF: nhận dấu tô màu và gạch chân của cô (hàm gán vị trí, dữ liệu tổng hợp) -----
 def _pdf_doc_with_questions(*kinds):
-    from app.modules.exams.imports.readers.model import ParsedDocument, Question, Section
+    from app.modules.exams.teacher.imports.readers.model import ParsedDocument, Question, Section
 
     doc = ParsedDocument(source_name="x.pdf", format="pdf")
     section = Section(title="PHẦN", kind=kinds[0])
@@ -695,7 +695,7 @@ def _row(labels_x, top, page_height=800.0):
 
 def test_pdf_highlight_on_option_content_marks_that_option():
     """Mã đề 101: cô tô phần nội dung phương án (vùng màu nằm bên phải nhãn), không tô chữ cái nhãn."""
-    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
@@ -707,7 +707,7 @@ def test_pdf_highlight_on_option_content_marks_that_option():
 
 def test_pdf_colored_underline_below_the_label_marks_that_option():
     """Đề 1-2: nhãn đáp án được gạch chân màu xanh (hình chữ nhật cao ~2pt ngay dưới chữ)."""
-    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
@@ -719,7 +719,7 @@ def test_pdf_colored_underline_below_the_label_marks_that_option():
 
 def test_pdf_true_false_from_highlight_requires_teacher_review():
     """Mã đề 101 câu 2: dấu trên ảnh công thức không hiện ra trên PDF, nên "không tô" chưa chắc là Sai."""
-    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
 
     doc = _pdf_doc_with_questions("true_false")
     labels = _row([("a", 70), ("b", 200), ("c", 330), ("d", 460)], top=110)
@@ -732,7 +732,7 @@ def test_pdf_true_false_from_highlight_requires_teacher_review():
 
 
 def test_pdf_two_highlighted_options_is_a_conflict_not_a_guess():
-    from app.modules.exams.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
@@ -743,7 +743,7 @@ def test_pdf_two_highlighted_options_is_a_conflict_not_a_guess():
 
 
 def test_pdf_gray_or_black_shapes_are_not_marks():
-    from app.modules.exams.imports.readers.pdf_reader import _is_saturated
+    from app.modules.exams.teacher.imports.readers.pdf_reader import _is_saturated
 
     assert _is_saturated((0.0, 1.0, 0.0)) and _is_saturated((1.0, 1.0, 0.0)) and _is_saturated((0.0, 0.0, 1.0))
     assert not _is_saturated((0.5, 0.5, 0.5)) and not _is_saturated(0.0) and not _is_saturated((1.0, 1.0, 1.0))
@@ -889,7 +889,7 @@ def test_exam_code_and_repeated_exam_number_do_not_start_a_new_exam():
     ("Bài toán trong đề 2 cho biết", None), ("x" * 130 + " ĐỀ 2", None),
 ])
 def test_exam_heading_number(line, number):
-    from app.modules.exams.imports.readers.headings import exam_heading_number
+    from app.modules.exams.teacher.imports.readers.headings import exam_heading_number
 
     assert exam_heading_number(line) == number
 
@@ -923,8 +923,8 @@ def test_pdf_numbering_restart_without_heading_starts_a_new_section():
 
 # ----- PDF đúng/sai: dấu tô chỉ được tin khi lời giải độc lập xác nhận đủ từng ý -----
 def _tf_from_highlight_then_solution(statements: dict[str, bool]):
-    from app.modules.exams.imports.readers.model import Question, Section
-    from app.modules.exams.imports.readers.pdf_reader import _apply_solution_answers, _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.model import Question, Section
+    from app.modules.exams.teacher.imports.readers.pdf_reader import _apply_solution_answers, _assign_marks, _decide_marked
 
     doc = _pdf_doc_with_questions("true_false")
     labels = _row([("a", 70), ("b", 200), ("c", 330), ("d", 460)], top=110)
@@ -957,8 +957,8 @@ def test_pdf_true_false_incomplete_solution_does_not_confirm_the_highlight():
 
 def test_pdf_conflicting_highlight_is_not_overwritten_by_the_solution():
     """Hai phương án cùng được tô là xung đột: lời giải không được lặng lẽ thay bằng một gợi ý."""
-    from app.modules.exams.imports.readers.model import Question
-    from app.modules.exams.imports.readers.pdf_reader import _apply_inline, _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.model import Question
+    from app.modules.exams.teacher.imports.readers.pdf_reader import _apply_inline, _assign_marks, _decide_marked
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)

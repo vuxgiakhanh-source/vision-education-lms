@@ -1,35 +1,26 @@
 import json
 import subprocess
 import sys
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from threading import BoundedSemaphore
 from typing import BinaryIO
-from zipfile import BadZipFile, ZipFile
 
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
 from app.models.exam_source import ExamSourceFile
+from app.modules.exams.docx_images import docx_image_type, read_docx_image
 
 from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
-from .readers.safety import MAX_COMPRESSION_RATIO, MAX_FILE_BYTES, UnsafeFileError
+from .readers.safety import MAX_FILE_BYTES, UnsafeFileError
 from .repository import ExamImportRepository
-from .schemas import ExamSourceKind
+from .schemas import ExamSourceInfo, ExamSourceKind
 from .storage import resolve_owned_file, save_source
 
 
-_BACKEND_ROOT = Path(__file__).resolve().parents[4]
+_BACKEND_ROOT = Path(__file__).resolve().parents[5]
 _READER_SLOTS = BoundedSemaphore(2)
 _READER_TIMEOUT = 25
-_MAX_PREVIEW_IMAGE_BYTES = 8 * 1024 * 1024
-_PREVIEW_IMAGE_TYPES = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".bmp": "image/bmp",
-    ".webp": "image/webp",
-}
 
 
 class ExamImportService:
@@ -67,6 +58,18 @@ class ExamImportService:
                     return existing_id, stored.kind
             raise
 
+    def get_source(self, owner_id: int, source_file_id: int) -> tuple[ExamSourceInfo, Path]:
+        row = self.repository.find_source(owner_id, source_file_id)
+        if row is None or row.kind not in ("pdf", "docx"):
+            raise SourceFileNotFoundError("Không tìm thấy tệp đề.")
+        path = resolve_owned_file(self.storage_root, owner_id, row.storage_path)
+        if path is None:
+            raise SourceFileNotFoundError("Không tìm thấy tệp đề.")
+        info = ExamSourceInfo(
+            source_file_id=source_file_id, kind=row.kind, original_name=row.original_name, size_bytes=row.size_bytes,
+        )
+        return info, path
+
     def _get_source_path(self, owner_id: int, source_file_id: int, kind: str) -> Path:
         relative_path = self.repository.find_source_path(owner_id, source_file_id, kind)
         file_path = resolve_owned_file(self.storage_root, owner_id, relative_path) if relative_path else None
@@ -82,7 +85,7 @@ class ExamImportService:
             if file_path.stat().st_size > MAX_FILE_BYTES:
                 raise SourceFileReadError("Tệp vượt quá giới hạn 50 MiB.")
             result = subprocess.run(
-                [sys.executable, "-m", "app.modules.exams.imports.readers", str(file_path), "--json"],
+                [sys.executable, "-m", "app.modules.exams.teacher.imports.readers", str(file_path), "--json"],
                 cwd=_BACKEND_ROOT,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -103,18 +106,7 @@ class ExamImportService:
             _READER_SLOTS.release()
 
     def read_docx_image(self, owner_id: int, source_file_id: int, reference: str) -> tuple[bytes, str]:
-        asset = PurePosixPath(reference)
-        media_type = _PREVIEW_IMAGE_TYPES.get(asset.suffix.lower())
-        if asset.parent != PurePosixPath("word/media") or media_type is None or asset.as_posix() != reference:
+        if docx_image_type(reference) is None:
             raise SourceFileNotFoundError("Không tìm thấy ảnh Word.")
         file_path = self._get_source_path(owner_id, source_file_id, "docx")
-        try:
-            with ZipFile(file_path) as archive:
-                info = archive.getinfo(reference)
-                if (info.file_size > _MAX_PREVIEW_IMAGE_BYTES
-                        or info.file_size > MAX_COMPRESSION_RATIO * max(info.compress_size, 1)):
-                    raise SourceFileReadError("Ảnh Word quá lớn để xem trước.")
-                with archive.open(info) as image:
-                    return image.read(_MAX_PREVIEW_IMAGE_BYTES), media_type
-        except (FileNotFoundError, KeyError, BadZipFile, RuntimeError, NotImplementedError) as exc:
-            raise SourceFileNotFoundError("Không tìm thấy ảnh Word.") from exc
+        return read_docx_image(file_path, reference)

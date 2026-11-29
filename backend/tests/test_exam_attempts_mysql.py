@@ -212,8 +212,13 @@ def test_entry_is_refused_outside_window_or_without_name_or_unpublished(engine, 
             service_for(db, Clock(OPENS)).start(world["exam"], world["students"][3], "d")
 
 
-def test_existing_attempt_can_resume_after_window_closes(engine, world):
+def test_existing_attempt_can_resume_only_while_personal_deadline_is_open(engine, world):
     view = start_attempt(engine, world, Clock(OPENS), index=4)
+    with pytest.raises(NotAllowedToEnter):
+        start_attempt(engine, world, Clock(view.deadline_at), index=4)
+    with Session(engine) as db:
+        db.get(ExamAttempt, view.id).deadline_at = CLOSES + timedelta(minutes=5)
+        db.commit()
     resumed = start_attempt(engine, world, Clock(CLOSES + timedelta(minutes=1)), index=4)
     assert resumed.id == view.id
 

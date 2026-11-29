@@ -55,6 +55,7 @@ MAX_LATE_COPIES = 5
 @dataclass
 class AttemptView:
     id: int
+    started_at: datetime
     deadline_at: datetime
     status: str
     answers: dict[str, Any]
@@ -126,6 +127,8 @@ class AttemptService:
             attempt = self.repo.get_current_attempt(exam_id, student_id)
         if attempt.status != "in_progress":
             return self._view(attempt)
+        if now >= attempt.deadline_at:
+            raise NotAllowedToEnter("Lượt thi của bạn đã hết giờ.")
         # Xét đổi máy bằng last_seen_at CŨ, trước khi làm mới. Máy lạ không được làm mới dấu hiệu "còn sống"
         # của máy đang giữ quyền, nếu không máy thứ hai nào cũng thấy máy đầu vừa hoạt động.
         other_device = bool(device_id) and bool(attempt.device_id) and attempt.device_id != device_id
@@ -395,7 +398,7 @@ class AttemptService:
     @staticmethod
     def _view(attempt: Any, takeover_required: bool = False) -> AttemptView:
         return AttemptView(
-            id=attempt.id, deadline_at=attempt.deadline_at, status=attempt.status,
+            id=attempt.id, started_at=attempt.started_at, deadline_at=attempt.deadline_at, status=attempt.status,
             answers=dict(attempt.answers or {}), answers_version=attempt.answers_version,
             write_epoch=None if takeover_required else attempt.write_epoch, device_id=attempt.device_id,
             shuffle_seed=attempt.shuffle_seed, receipt_code=attempt.receipt_code,

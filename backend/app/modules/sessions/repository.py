@@ -18,6 +18,7 @@ class TeachingSessionRepository:
             select(
                 ClassSession.id,
                 Class.name.label("class_name"),
+                Class.grade,
                 ClassSession.teaching_week,
                 ClassSession.topic,
                 ClassSession.starts_at,

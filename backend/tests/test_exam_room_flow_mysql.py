@@ -29,6 +29,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
+from test_exam_readers import make_docx, p, run
 
 pytestmark = pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
 
@@ -105,6 +106,48 @@ def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5)
 FULL = {"1.1": "B", "2.1": {"a": True, "b": False, "c": True, "d": False}, "3.1": "3.5"}
 
 
+def test_student_can_load_only_images_used_in_their_paper(room):
+    client, ids = room
+    teacher, student = login(ids["teacher"]), login(ids["student"])
+    diagram = "word/media/diagram.png"
+    png = b"\x89PNG\r\n\x1a\n"
+    document = make_docx(p(run("Câu 1. Xem hình.")),
+                         extra_files={diagram: png, "word/media/solution.png": png})
+    source = client.post("/teacher/exams/imports/source-files", headers=teacher,
+                         files={"file": ("de.docx", document)}).json()["source_file_id"]
+    paper = client.post("/teacher/exams/papers", headers=teacher, json={
+        "client_key": str(uuid.uuid4()), "title": "Đề có hình", "source_file_id": source,
+        "sections": [{"questions": [{
+            "number": 1, "type": "short_answer", "answer": "3",
+            "content": {"stem": [{"kind": "image", "ref": diagram, "text": "", "latex": "",
+                                  "needs_conversion": False}], "options": {}},
+        }]}],
+    }).json()["paper_id"]
+    now = center_local_now()
+    exam_url = "/teacher/exams"
+    exam_id = client.post(exam_url, headers=teacher, json={
+        "title": "Thi thử có hình", "paper_id": paper, "duration_minutes": 30,
+        "opens_at": (now - timedelta(minutes=1)).isoformat(),
+        "closes_at": (now + timedelta(hours=1)).isoformat(),
+        "audience": {"student_ids": [ids["student"]]},
+    }).json()["exam_id"]
+    draft_url = f"{exam_url}/{exam_id}"
+    version = client.get(draft_url, headers=teacher).json()["version"]
+    assert client.post(f"{draft_url}/publish", headers=teacher, json={"version": version}).status_code == 200
+
+    started = client.post(f"/student/exams/{exam_id}/start", headers=student,
+                          json={"device_id": "diagram-device"}).json()
+    question = started["paper"]["sections"][0]["questions"][0]
+    assert question["content"]["stem"][0]["ref"] == diagram and "answer" not in question
+    token = bearer(started["attempt_token"])
+    url = f"/student/exams/attempts/{started['attempt_id']}/paper-image"
+    image = client.get(url, headers=token, params={"reference": diagram})
+    assert image.status_code == 200 and image.content == png and image.headers["content-type"] == "image/png"
+    assert client.get(url, headers=student, params={"reference": diagram}).status_code == 403
+    for reference in ("word/media/solution.png", "word/media/../document.xml"):
+        assert client.get(url, headers=token, params={"reference": reference}).status_code == 404
+
+
 def test_trial_exam_end_to_end(room):
     client, ids = room
     exam_id = publish_exam(client, ids)
@@ -124,7 +167,8 @@ def test_trial_exam_end_to_end(room):
     # Đề phía học sinh: đủ câu để dựng phiếu, không có trường đáp án nào.
     questions = [q for s in state["paper"]["sections"] for q in s["questions"]]
     assert [q["id"] for q in questions] == ["1.1", "2.1", "3.1"]
-    assert all(set(q) <= {"id", "number", "type", "options", "statements", "page"} for q in questions)
+    assert all(set(q) <= {"id", "number", "type", "options", "statements", "page", "content"} for q in questions)
+    assert all(q.get("content") is None for q in questions)
 
     paper_file = client.get(f"/student/exams/attempts/{attempt_id}/paper-file", headers=bearer(token))
     assert paper_file.status_code == 200 and paper_file.content == PDF
@@ -198,9 +242,22 @@ def test_sweeper_closes_abandoned_attempts_and_a_late_submit_is_kept_aside(room)
     state = client.post(f"/student/exams/{exam_id}/start", headers=student, json={"device_id": "device-aaaa"}).json()
     client.put(f"/student/exams/attempts/{state['attempt_id']}/answers", headers=bearer(state["attempt_token"]),
                json={"epoch": 1, "base_version": 0, "answers": {"1.1": "B"}})
-    later = center_local_now() + timedelta(minutes=30)
     with Session(engine) as db:
-        assert AttemptService(AttemptRepository(db), now_fn=lambda: later).sweep() >= 1
+        db.get(ExamAttempt, state["attempt_id"]).deadline_at = center_local_now() - timedelta(minutes=1)
+        db.commit()
+
+    assert client.get("/student/exams", headers=student).json()[0]["state"] == "closed"
+    assert client.post(f"/student/exams/{exam_id}/start", headers=student,
+                       json={"device_id": "device-aaaa"}).status_code == 403
+    classmate = login(ids["classmate"])
+    assert client.get("/student/exams", headers=classmate).json()[0]["state"] == "open"
+    assert client.post(f"/student/exams/{exam_id}/start", headers=classmate,
+                       json={"device_id": "device-bbbb"}).status_code == 200
+
+    with Session(engine) as db:
+        assert AttemptService(AttemptRepository(db)).sweep() == 1
+    item = client.get("/student/exams", headers=student).json()[0]
+    assert item["state"] == "submitted" and item["receipt_code"]
     late = client.post(f"/student/exams/attempts/{state['attempt_id']}/submit", headers=bearer(state["attempt_token"]),
                        json={"epoch": 1, "request_id": "late-0001", "answers": FULL})
     assert late.status_code == 200 and late.json()["late"] and late.json()["status"] == "auto_submitted"
@@ -216,8 +273,11 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
     student = login(ids["student"])
 
     published = client.get("/teacher/exams/published", headers=teacher).json()
-    assert [(e["exam_id"], e["participants"], e["finished"]) for e in published] == [(exam_id, 2, 0)]
+    assert [(e["exam_id"], e["participants"], e["submitted_students"], e["state"]) for e in published] == [
+        (exam_id, 2, 0, "open"),
+    ]
     assert client.get("/teacher/exams/published", headers=other).json() == []
+    assert client.get("/teacher/exams/published", headers=student).status_code == 403
 
     state = client.post(f"/student/exams/{exam_id}/start", headers=student, json={"device_id": "device-aaaa"}).json()
     attempt_id, token = state["attempt_id"], state["attempt_token"]
@@ -272,7 +332,29 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
     mate = client.post(f"/student/exams/{exam_id}/start", headers=login(ids["classmate"]), json={"device_id": "device-cccc"}).json()
     assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=other, json={"reason": "x"}).status_code == 404
     assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=teacher, json={"reason": "Lộ đề"}).status_code == 200
+    assert client.get("/teacher/exams/published", headers=teacher).json()[0]["state"] == "cancelled"
     blocked = client.put(f"/student/exams/attempts/{mate['attempt_id']}/answers", headers=bearer(mate["attempt_token"]),
                          json={"epoch": 1, "base_version": 0, "answers": {"1.1": "A"}})
     assert blocked.status_code == 403
     assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=teacher, json={"reason": "Lộ đề"}).status_code == 409
+
+
+def test_published_exam_counts_students_with_a_submission_once(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    teacher, student = login(ids["teacher"]), login(ids["student"])
+    for index in range(2):
+        state = client.post(f"/student/exams/{exam_id}/start", headers=student,
+                            json={"device_id": "device-aaaa"}).json()
+        response = client.post(f"/student/exams/attempts/{state['attempt_id']}/submit",
+                               headers=bearer(state["attempt_token"]),
+                               json={"epoch": state["write_epoch"], "request_id": f"retry-exam-{index}", "answers": FULL})
+        assert response.status_code == 200, response.text
+        if index == 0:
+            extra = client.post(f"/teacher/exams/{exam_id}/students/{ids['student']}/extra-attempt",
+                                headers=teacher, json={"reason": "Cho phép thi lại", "minutes": 15})
+            assert extra.status_code == 200, extra.text
+
+    row = client.get("/teacher/exams/published", headers=teacher).json()[0]
+    assert row["participants"] == row["finished"] == 2
+    assert row["submitted_students"] == 1

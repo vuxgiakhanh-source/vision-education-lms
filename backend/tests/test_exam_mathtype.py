@@ -11,9 +11,9 @@ import zipfile
 import pytest
 from test_exam_readers import NS, RELS, eq, opts, p, run  # noqa: F401  (trợ giúp dựng tệp Word thử)
 
-from app.modules.exams.imports.readers import docx_reader
-from app.modules.exams.imports.readers.docx_reader import read_docx
-from app.modules.exams.imports.readers.mathtype import (
+from app.modules.exams.teacher.imports.readers import docx_reader
+from app.modules.exams.teacher.imports.readers.docx_reader import read_docx
+from app.modules.exams.teacher.imports.readers.mathtype import (
     MAX_OBJECT_BYTES,
     Formula,
     tex_from_equation_stream,

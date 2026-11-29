@@ -123,11 +123,32 @@ def test_invalid_papers_are_rejected_without_writing(paper_api, overrides, expec
         assert db.scalar(select(func.count()).select_from(ExamPaper)) == 0
 
 
-def test_docx_source_creates_a_structured_paper(paper_api):
-    client, session_factory = paper_api
-    paper_id = client.post("/teacher/exams/papers", headers=authorization(), json=pdf_paper(source_file_id=53)).json()["paper_id"]
-    with session_factory() as db:
-        assert db.get(ExamPaper, paper_id).kind == "structured"
+def test_reviewed_docx_content_and_answers_can_be_attached_to_a_draft(paper_api):
+    client, _ = paper_api
+    headers = authorization()
+    content = {
+        "stem": [{"kind": "formula", "text": "", "ref": "word/media/a.png", "latex": "x^2", "needs_conversion": False}],
+        "options": {},
+        "edits": {"stem": "Tính $x^2$ khi x = 2."},
+    }
+    body = pdf_paper(source_file_id=53, sections=[{
+        "title": "Phần III",
+        "questions": [{"number": 1, "type": "short_answer", "content": content, "answer": "4"}],
+    }])
+    saved = client.post("/teacher/exams/papers", headers=headers, json=body)
+    assert saved.status_code == 201
+    paper_id = saved.json()["paper_id"]
+    assert saved.json()["missing"] == []
+
+    paper = client.get(f"/teacher/exams/papers/{paper_id}", headers=headers).json()
+    assert (paper["kind"], paper["visibility"]) == ("structured", "private")
+    assert paper["sections"][0]["questions"][0]["content"] == content
+    assert paper["answers"] == {"1.1": "4"}
+
+    draft = client.post("/teacher/exams", headers=headers, json={"paper_id": paper_id})
+    assert draft.status_code == 201
+    exam = client.get(f"/teacher/exams/{draft.json()['exam_id']}", headers=headers)
+    assert exam.json()["paper_id"] == paper_id
 
 
 def test_answers_can_be_completed_later_with_version_check(paper_api):

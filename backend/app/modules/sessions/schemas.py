@@ -8,6 +8,7 @@ class TeachingSessionResponse(BaseModel):
 
     id: int
     class_name: str
+    grade: int
     teaching_week: int | None
     topic: str
     starts_at: datetime

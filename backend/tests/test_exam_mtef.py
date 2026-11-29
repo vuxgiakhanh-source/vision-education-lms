@@ -16,9 +16,9 @@ import time
 import pytest
 from mtef_fixtures import FIXTURES
 
-from app.modules.exams.imports.readers.mathtype import formula_from_equation_stream, tex_from_equation_stream
-from app.modules.exams.imports.readers.mtef import MtefError, UnsupportedFormula, parse
-from app.modules.exams.imports.readers.mtef_latex import VERIFIED_FEATURES, decode
+from app.modules.exams.teacher.imports.readers.mathtype import formula_from_equation_stream, tex_from_equation_stream
+from app.modules.exams.teacher.imports.readers.mtef import MtefError, UnsupportedFormula, parse
+from app.modules.exams.teacher.imports.readers.mtef_latex import VERIFIED_FEATURES, decode
 
 
 def stream(name: str) -> bytes:

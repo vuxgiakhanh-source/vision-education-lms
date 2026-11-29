@@ -71,7 +71,10 @@ def test_weekly_spans_grades_and_preserves_same_slot(teacher_api):
     response = teacher_api.get(WEEKLY, headers=authorization())
     assert response.status_code == 200
     assert response.json()["week_start"] == "2026-11-23"
-    assert [(item["id"], item["class_name"]) for item in response.json()["sessions"]] == [(1, "12A"), (2, "11A")]
+    assert [(item["id"], item["class_name"], item["grade"]) for item in response.json()["sessions"]] == [
+        (1, "12A", 12),
+        (2, "11A", 11),
+    ]
 
 
 def test_upcoming_excludes_ongoing_and_cancelled_sessions(teacher_api, monkeypatch):

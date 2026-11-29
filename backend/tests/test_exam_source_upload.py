@@ -16,9 +16,9 @@ from app.database.database import get_session_factory
 from app.main import app
 from app.models.exam_source import ExamSourceFile
 from app.models.user import User
-from app.modules.exams.imports import router as upload_router
-from app.modules.exams.imports.repository import ExamImportRepository
-from app.modules.exams.imports.service import ExamImportService
+from app.modules.exams.teacher.imports import router as upload_router
+from app.modules.exams.teacher.imports.repository import ExamImportRepository
+from app.modules.exams.teacher.imports.service import ExamImportService
 from test_exam_readers import make_docx, make_pdf, opts, p, run
 
 

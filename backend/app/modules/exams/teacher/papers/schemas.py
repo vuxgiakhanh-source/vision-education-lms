@@ -19,6 +19,20 @@ DEFAULT_OPTIONS: list[str] = ["A", "B", "C", "D"]
 DEFAULT_STATEMENTS: list[str] = ["a", "b", "c", "d"]
 
 
+class PaperContentBlock(BaseModel):
+    kind: Literal["text", "formula", "image"]
+    text: str
+    ref: str
+    latex: str
+    needs_conversion: bool
+
+
+class PaperQuestionContent(BaseModel):
+    stem: list[PaperContentBlock]
+    options: dict[str, list[PaperContentBlock]]
+    edits: dict[str, str] = Field(default_factory=dict)
+
+
 class PaperQuestionIn(BaseModel):
     number: int = Field(gt=0, le=500)
     type: QuestionType
@@ -28,6 +42,7 @@ class PaperQuestionIn(BaseModel):
     # Vị trí câu trên PDF để học sinh mở đúng trang. Không dùng cho đề dạng câu.
     page: int | None = Field(default=None, gt=0, le=2000)
     top: float | None = Field(default=None, ge=0)
+    content: PaperQuestionContent | None = None
     # Đáp án cô đã chọn, có thể để trống và bổ sung sau. Thiếu đáp án thì chưa phát hành được.
     answer: OptionLabel | dict[StatementLabel, bool] | ShortText | list[ShortText] | None = None
 
@@ -76,6 +91,7 @@ class PaperQuestionOut(BaseModel):
     statements: list[str] | None = None
     page: int | None = None
     top: float | None = None
+    content: PaperQuestionContent | None = None
 
 
 class PaperSectionOut(BaseModel):

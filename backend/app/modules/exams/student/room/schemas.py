@@ -2,9 +2,10 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_serializer
+from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
 
 from app.core.clock import to_center_iso
+from app.modules.exams.docx_images import docx_image_type
 
 DeviceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=64)]
 
@@ -31,6 +32,24 @@ class StartRequest(BaseModel):
     device_id: DeviceId
 
 
+class StudentQuestionBlock(BaseModel):
+    kind: Literal["text", "formula", "image"]
+    text: str = ""
+    latex: str = ""
+    ref: str = ""
+
+    @field_validator("ref")
+    @classmethod
+    def browser_image_reference(cls, value: str) -> str:
+        return value if docx_image_type(value) else ""
+
+
+class StudentQuestionContent(BaseModel):
+    stem: list[StudentQuestionBlock]
+    options: dict[str, list[StudentQuestionBlock]]
+    edits: dict[str, str] = Field(default_factory=dict)
+
+
 class PaperQuestion(BaseModel):
     id: str
     number: int
@@ -38,6 +57,7 @@ class PaperQuestion(BaseModel):
     options: list[str] | None = None
     statements: list[str] | None = None
     page: int | None = None
+    content: StudentQuestionContent | None = None
 
 
 class PaperSection(BaseModel):
@@ -55,6 +75,7 @@ class StudentPaper(BaseModel):
 class AttemptState(_CenterTime):
     attempt_id: int
     status: str
+    started_at: datetime
     deadline_at: datetime
     server_now: datetime
     answers: dict[str, Any]

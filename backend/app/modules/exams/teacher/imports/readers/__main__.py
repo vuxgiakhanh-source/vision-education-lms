@@ -1,4 +1,4 @@
-"""Chạy thử: python -m app.modules.exams.imports.readers <tệp> [--json] [--verbose]"""
+"""Chạy thử: python -m app.modules.exams.teacher.imports.readers <tệp> [--json] [--verbose]"""
 
 from __future__ import annotations
 

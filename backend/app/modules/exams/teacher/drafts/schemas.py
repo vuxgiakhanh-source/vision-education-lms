@@ -39,6 +39,7 @@ class ExamAudienceOptions(BaseModel):
 
 class ExamDraftFields(BaseModel):
     paper_id: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
+    source_file_id: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None = None
     description: str | None = Field(default=None, max_length=200)
     opens_at: datetime | None = None
@@ -112,6 +113,7 @@ class ExamDraftResponse(BaseModel):
     version: int
     autosave_key: str | None
     paper_id: int | None
+    source_file_id: int | None
     title: str | None
     description: str | None
     opens_at: datetime | None

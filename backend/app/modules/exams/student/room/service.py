@@ -12,7 +12,9 @@ from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, AttemptView, Progress, SubmitResult
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token, renewed_token, verify_attempt_token
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
-from app.modules.exams.imports.storage import resolve_owned_file
+from app.modules.exams.docx_images import docx_image_type, read_docx_image
+from app.modules.exams.teacher.imports.exceptions import SourceFileNotFoundError, SourceFileReadError
+from app.modules.exams.teacher.imports.storage import resolve_owned_file
 
 from .repository import StudentRoomRepository
 from .schemas import (
@@ -30,7 +32,7 @@ from .schemas import (
 
 # Trường của câu hỏi học sinh được thấy. Danh sách cho phép (không phải danh sách cấm) để trường mới thêm vào
 # structure sau này, kể cả lỡ chứa đáp án, không tự lộ ra.
-_STUDENT_QUESTION_FIELDS = ("id", "number", "type", "options", "statements", "page")
+_STUDENT_QUESTION_FIELDS = ("id", "number", "type", "options", "statements", "page", "content")
 
 
 class StudentRoomService:
@@ -54,7 +56,7 @@ class StudentRoomService:
             if row.attempt_status in ("submitted", "auto_submitted"):
                 state = "submitted"
             elif row.attempt_status == "in_progress":
-                state = "in_progress"
+                state = "closed" if row.deadline_at is not None and now >= row.deadline_at else "in_progress"
             elif now < row.opens_at:
                 state = "upcoming"
             elif now <= row.closes_at:
@@ -105,10 +107,7 @@ class StudentRoomService:
 
     def paper_file(self, claims: AttemptClaims) -> Path:
         """Tệp PDF gốc của đề, chỉ cho em đang có lượt trong kỳ thi đó."""
-        exam_id = self.repository.get_attempt_exam_id(claims.attempt_id, claims.student_id)
-        paper = self.repository.get_exam_paper(exam_id) if exam_id else None
-        source = self.repository.get_source_file(paper.source_file_id) if paper and paper.source_file_id else None
-        self.repository.db.rollback()
+        _, source = self._attempt_paper_and_source(claims)
         if source is None or source.kind != "pdf":
             raise ExamNotFound("Kỳ thi không có tệp đề.")
         path = resolve_owned_file(self.storage_root, source.owner_id, source.storage_path)
@@ -116,7 +115,37 @@ class StudentRoomService:
             raise ExamNotFound("Không tìm thấy tệp đề.")
         return path
 
+    def paper_image(self, claims: AttemptClaims, reference: str) -> tuple[bytes, str]:
+        if not docx_image_type(reference):
+            raise ExamNotFound("Không tìm thấy ảnh trong đề thi.")
+        paper, source = self._attempt_paper_and_source(claims)
+        if source is None or source.kind != "docx":
+            raise ExamNotFound("Không tìm thấy ảnh trong đề thi.")
+
+        references = set()
+        for section in (paper.structure or {}).get("sections", []):
+            for question in section.get("questions", []):
+                content = question.get("content") or {}
+                for blocks in (content.get("stem", []), *content.get("options", {}).values()):
+                    references.update(block.get("ref") for block in blocks if block.get("kind") in ("image", "formula"))
+        if reference not in references:
+            raise ExamNotFound("Không tìm thấy ảnh trong đề thi.")
+        path = resolve_owned_file(self.storage_root, source.owner_id, source.storage_path)
+        if path is None:
+            raise ExamNotFound("Không tìm thấy tệp đề.")
+        try:
+            return read_docx_image(path, reference)
+        except (SourceFileNotFoundError, SourceFileReadError) as error:
+            raise ExamNotFound("Không đọc được ảnh trong đề thi.") from error
+
     # ----- trợ giúp -----
+    def _attempt_paper_and_source(self, claims: AttemptClaims):
+        exam_id = self.repository.get_attempt_exam_id(claims.attempt_id, claims.student_id)
+        paper = self.repository.get_exam_paper(exam_id) if exam_id else None
+        source = self.repository.get_source_file(paper.source_file_id) if paper and paper.source_file_id else None
+        self.repository.db.rollback()
+        return paper, source
+
     def _paper(self, exam_id: int) -> StudentPaper:
         row = self.repository.get_exam_paper(exam_id)
         self.repository.db.rollback()
@@ -135,7 +164,8 @@ class StudentRoomService:
 
     def _state(self, view: AttemptView, student_id: int) -> AttemptState:
         return AttemptState(
-            attempt_id=view.id, status=view.status, deadline_at=view.deadline_at, server_now=self.now_fn(),
+            attempt_id=view.id, status=view.status, started_at=view.started_at,
+            deadline_at=view.deadline_at, server_now=self.now_fn(),
             answers=view.answers, answers_version=view.answers_version, write_epoch=view.write_epoch,
             takeover_required=view.takeover_required, receipt_code=view.receipt_code,
             attempt_token=issue_attempt_token(attempt_id=view.id, student_id=student_id, deadline_at=view.deadline_at),
