@@ -47,7 +47,7 @@ def normalize_short(value: str) -> str:
     return " ".join(text.casefold().split())
 
 
-def _short_matches(given: Any, correct: Any) -> bool:
+def short_matches(given: Any, correct: Any) -> bool:
     if not isinstance(given, str) or not given.strip():
         return False
     accepted = correct if isinstance(correct, list) else [correct]
@@ -81,7 +81,7 @@ def grade(key: Mapping[str, Any], scoring: Mapping[str, Any], answers: Mapping[s
             earned = _true_false_points(given, correct, tf_table)
         elif kind == "short_answer":
             maximum += short_points
-            earned = short_points if _short_matches(given, correct) else Decimal(0)
+            earned = short_points if short_matches(given, correct) else Decimal(0)
         else:
             raise ValueError(f"Loại câu không hỗ trợ: {kind!r}")
         per_question[qid] = earned

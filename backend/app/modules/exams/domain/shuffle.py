@@ -16,7 +16,15 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-DISPLAY_LABELS = "ABCD"
+DISPLAY_LABELS = "ABCDEF"
+DOCX_SHUFFLE_VERSION = 1
+
+_SHARED_CONTEXT = re.compile(
+    r"\bdùng\s+chung\b|\b(?:trên|dưới)\s+đây\s+(?:để|cho)\s+trả\s+lời\b|"
+    r"\b(?:câu|các\s+câu)\s+\d+\s*(?:đến|tới|và|,|[-–—])\s*(?:câu\s+)?\d+\b|"
+    r"\b(?:ở|từ|theo)\s+câu\s+(?:\d+|trước|sau)\b",
+    re.IGNORECASE,
+)
 
 # Phương án nhắc tới phương án khác: không được tráo.
 _REFERS_TO_OTHER_OPTION = re.compile(
@@ -51,6 +59,11 @@ class SectionOrder:
 def options_are_shufflable(option_texts: Sequence[str]) -> bool:
     """False nếu có phương án nhắc tới phương án khác ("cả A và B đều đúng")."""
     return not any(_REFERS_TO_OTHER_OPTION.search(text or "") for text in option_texts)
+
+
+def has_shared_context(text: str) -> bool:
+    """Nhận diện các tham chiếu liên câu trong nội dung Word đã trích."""
+    return bool(_SHARED_CONTEXT.search(text))
 
 
 def _rank(seed: int, scope: str, item_id: str) -> str:

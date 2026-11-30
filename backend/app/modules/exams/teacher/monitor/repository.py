@@ -20,6 +20,9 @@ from sqlalchemy.orm import Session
 from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamLateSubmission
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.exam_source import ExamSourceFile
+from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
 from app.models.user import User
 
 
@@ -90,6 +93,40 @@ class MonitorRepository:
             return {}
         return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(ids))).tuples().all())
 
+    def list_submitted_results(self, exam_id: int) -> list[Row]:
+        return list(self.db.execute(
+            select(
+                ExamAttempt.id.label("attempt_id"), ExamAttempt.attempt_no, ExamAttempt.student_id, User.full_name,
+                Class.name.label("class_name"), ExamAttempt.submitted_at, ExamAttempt.score, ExamAttempt.max_score,
+            )
+            .select_from(ExamAttempt)
+            .join(User, User.id == ExamAttempt.student_id)
+            .outerjoin(ExamParticipant, and_(
+                ExamParticipant.exam_id == ExamAttempt.exam_id, ExamParticipant.student_id == ExamAttempt.student_id,
+            ))
+            .outerjoin(Class, Class.id == ExamParticipant.class_id)
+            .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status.in_(("submitted", "auto_submitted")))
+            .order_by(ExamAttempt.submitted_at, ExamAttempt.id)
+        ).all())
+
+    def get_submitted_attempt(self, exam_id: int, attempt_id: int, teacher_id: int) -> Row | None:
+        return self.db.execute(
+            select(
+                ExamAttempt, User.full_name, Exam.title, ExamPaper.kind, ExamPaper.structure, ExamPaper.source_file_id,
+                ExamSourceFile.kind.label("source_kind"), ExamAnswerKey.key.label("answer_key"),
+            )
+            .select_from(ExamAttempt)
+            .join(Exam, Exam.id == ExamAttempt.exam_id)
+            .join(User, User.id == ExamAttempt.student_id)
+            .join(ExamPaper, ExamPaper.id == Exam.paper_id)
+            .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
+            .outerjoin(ExamAnswerKey, ExamAnswerKey.paper_id == ExamPaper.id)
+            .where(
+                ExamAttempt.id == attempt_id, ExamAttempt.exam_id == exam_id, Exam.created_by == teacher_id,
+                ExamAttempt.status.in_(("submitted", "auto_submitted")),
+            )
+        ).first()
+
     # ----- bài nộp muộn -----
     def list_late_submissions(self, exam_id: int) -> list[Row]:
         return list(self.db.execute(
@@ -159,6 +196,7 @@ class MonitorRepository:
             select(
                 ExamParticipant.student_id,
                 User.full_name,
+                Class.name.label("class_name"),
                 ExamAttempt.id.label("attempt_id"),
                 ExamAttempt.attempt_no,
                 ExamAttempt.status,
@@ -181,6 +219,7 @@ class MonitorRepository:
             )
             .select_from(ExamParticipant)
             .join(User, User.id == ExamParticipant.student_id)
+            .outerjoin(Class, Class.id == ExamParticipant.class_id)
             .outerjoin(
                 latest,
                 and_(latest.c.exam_id == ExamParticipant.exam_id, latest.c.student_id == ExamParticipant.student_id),
@@ -286,6 +325,7 @@ class MonitorRepository:
         attempt = ExamAttempt(
             exam_id=exam_id, student_id=student_id, attempt_no=attempt_no, started_at=now, deadline_at=deadline_at,
             status="in_progress", answers={}, answers_version=0, write_epoch=1, shuffle_seed=shuffle_seed,
+            shuffle_version=DOCX_SHUFFLE_VERSION,
             granted_by=granted_by, grant_reason=reason[:200], last_seen_at=None,
         )
         self.db.add(attempt)

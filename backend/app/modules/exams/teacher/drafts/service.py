@@ -87,6 +87,8 @@ class ExamDraftService:
             if exam.version != request.version:
                 raise DraftConflictError("Bản nháp đã được cập nhật ở nơi khác.")
             changes = request.model_dump(exclude={"version"})
+            if "show_correct_answers" not in request.model_fields_set:
+                changes.pop("show_correct_answers")
             if "source_file_id" not in request.model_fields_set:
                 changes.pop("source_file_id")
             elif request.source_file_id != exam.source_file_id:

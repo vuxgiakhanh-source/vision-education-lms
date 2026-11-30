@@ -55,6 +55,7 @@ class PaperQuestion(BaseModel):
     number: int
     type: Literal["multiple_choice", "true_false", "short_answer"]
     options: list[str] | None = None
+    option_labels: dict[str, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     statements: list[str] | None = None
     page: int | None = None
     content: StudentQuestionContent | None = None
@@ -70,6 +71,16 @@ class StudentPaper(BaseModel):
     title: str
     sections: list[PaperSection]
     has_file: bool
+
+
+class StudentExamReview(_CenterTime):
+    paper: StudentPaper
+    receipt_code: str | None
+    score: Decimal | None
+    max_score: Decimal | None
+    answers: dict[str, Any]
+    correct_answers: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+    short_answer_matches: dict[str, bool] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AttemptState(_CenterTime):
@@ -135,7 +146,7 @@ class Receipt(_CenterTime):
     submitted_at: datetime
     content_digest: str
     late: bool
-    # Chỉ có khi giáo viên đã cho xem kết quả (results_visible_at đã tới).
+    # Điểm của lượt đã chấm, độc lập với quyền xem đáp án đúng.
     score: Decimal | None = None
     max_score: Decimal | None = None
 

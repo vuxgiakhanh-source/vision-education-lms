@@ -1,17 +1,14 @@
-"""Truy vấn phía học sinh: danh sách kỳ thi của em, đề để làm bài, tệp đề gốc.
-
-Không bao giờ đọc exam_answer_keys: API học sinh không được chạm vào đáp án.
-"""
+"""Truy vấn phía học sinh: kỳ thi, đề làm bài và bài đã nộp của chính em."""
 
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Row, and_, func, select
+from sqlalchemy import Row, and_, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
-from app.models.exam_paper import ExamPaper
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 
 
@@ -50,9 +47,10 @@ class StudentRoomRepository:
     def get_exam_paper(self, exam_id: int) -> Row | None:
         """Đề của kỳ thi: chỉ cấu trúc phiếu (không đáp án) và tệp nguồn."""
         return self.db.execute(
-            select(Exam.id, Exam.title, Exam.results_visible_at, ExamPaper.kind, ExamPaper.structure,
-                   ExamPaper.source_file_id, ExamPaper.created_by)
+            select(Exam.id, Exam.title, Exam.closes_at, Exam.show_correct_answers, ExamPaper.id.label("paper_id"), ExamPaper.kind, ExamPaper.structure,
+                   ExamPaper.source_file_id, ExamPaper.created_by, ExamSourceFile.kind.label("source_kind"))
             .join(ExamPaper, ExamPaper.id == Exam.paper_id)
+            .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
             .where(Exam.id == exam_id)
         ).first()
 
@@ -67,7 +65,27 @@ class StudentRoomRepository:
             .where(ExamSourceFile.id == source_file_id)
         ).first()
 
-    def get_results_visible_at(self, attempt_id: int) -> datetime | None:
+    def get_review_attempt(self, exam_id: int, student_id: int) -> ExamAttempt | None:
         return self.db.scalar(
-            select(Exam.results_visible_at).join(ExamAttempt, ExamAttempt.exam_id == Exam.id).where(ExamAttempt.id == attempt_id)
+            select(ExamAttempt)
+            .join(Exam, Exam.id == ExamAttempt.exam_id)
+            .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id, ExamParticipant.student_id == student_id))
+            .where(Exam.id == exam_id, Exam.status == "published", ExamAttempt.student_id == student_id)
+            .order_by(ExamAttempt.attempt_no.desc()).limit(1)
         )
+
+    def answers_can_be_released(self, exam_id: int, *, room_closed: bool) -> bool:
+        unfinished = exists().where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress")
+        if room_closed:
+            return bool(self.db.scalar(select(~unfinished)))
+
+        submitted = exists().where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == ExamParticipant.student_id,
+            ExamAttempt.status.in_(("submitted", "auto_submitted")),
+        ).correlate(ExamParticipant)
+        absent = exists().where(ExamParticipant.exam_id == exam_id, ~submitted)
+        return bool(self.db.scalar(select(~unfinished & ~absent)))
+
+    def get_correct_answers(self, paper_id: int) -> dict:
+        key = self.db.scalar(select(ExamAnswerKey.key).where(ExamAnswerKey.paper_id == paper_id)) or {}
+        return {question_id: entry["correct"] for question_id, entry in key.items()}

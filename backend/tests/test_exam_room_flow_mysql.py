@@ -77,13 +77,14 @@ def room(monkeypatch, tmp_path):
         db.execute(delete(User).where(User.id.in_(list(ids.values()))))
 
 
-def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5):
+def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5, docx_sections=None, show_correct_answers=False):
     teacher = login(ids["teacher"])
+    file = ("de.docx", make_docx(p(run("Đề thử")))) if docx_sections else ("de.pdf", BytesIO(PDF), "application/pdf")
     source = client.post("/teacher/exams/imports/source-files", headers=teacher,
-                         files={"file": ("de.pdf", BytesIO(PDF), "application/pdf")}).json()["source_file_id"]
+                         files={"file": file}).json()["source_file_id"]
     paper = client.post("/teacher/exams/papers", headers=teacher, json={
         "client_key": str(uuid.uuid4()), "title": "Đề thử", "source_file_id": source,
-        "sections": [
+        "sections": docx_sections or [
             {"title": "PHẦN I", "questions": [{"number": 1, "type": "multiple_choice", "page": 1, "answer": "B"}]},
             {"title": "PHẦN II", "questions": [{"number": 1, "type": "true_false", "answer": {"a": True, "b": False, "c": True, "d": False}}]},
             {"title": "PHẦN III", "questions": [{"number": 1, "type": "short_answer", "answer": "3,5"}]},
@@ -95,6 +96,7 @@ def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5)
         "title": "Thi thử", "paper_id": paper.json()["paper_id"], "opens_at": opens.isoformat(),
         "closes_at": (opens + timedelta(minutes=minutes_open)).isoformat(), "duration_minutes": duration,
         "audience": {"student_ids": [ids["student"], ids["classmate"]]},
+        "show_correct_answers": show_correct_answers,
     }).json()["exam_id"]
     version = client.get(f"/teacher/exams/{exam_id}", headers=teacher).json()["version"]
     published = client.post(f"/teacher/exams/{exam_id}/publish", headers=teacher, json={"version": version})
@@ -187,6 +189,7 @@ def test_trial_exam_end_to_end(room):
 
     # Token của bạn khác không dùng được cho lượt này.
     other = client.post(f"/student/exams/{exam_id}/start", headers=login(ids["classmate"]), json={"device_id": "device-bbbb"}).json()
+    assert other["paper"] == state["paper"]
     assert client.put(path, headers=bearer(other["attempt_token"]),
                       json={"epoch": 1, "base_version": 1, "answers": {"1.1": "D"}}).status_code == 403
 
@@ -199,7 +202,8 @@ def test_trial_exam_end_to_end(room):
     assert receipt.status_code == 200
     body = receipt.json()
     assert body["status"] == "submitted" and len(body["receipt_code"]) == 10 and not body["late"]
-    assert body["score"] is None  # chưa tới giờ cô cho xem kết quả
+    assert body["score"] is not None and body["score"] == body["max_score"]
+    assert "correct_answers" not in body
     again = client.post(f"/student/exams/attempts/{attempt_id}/submit", headers=bearer(token), json=submit)
     assert again.status_code == 200 and again.json()["receipt_code"] == body["receipt_code"]
     after = client.put(path, headers=bearer(token), json={"epoch": 1, "base_version": 1, "answers": {"1.1": "D"}})
@@ -209,6 +213,139 @@ def test_trial_exam_end_to_end(room):
     with Session(engine) as db:
         attempt = db.get(ExamAttempt, attempt_id)
         assert attempt.score == attempt.max_score  # chấm đúng cả "3.5" so với đáp án "3,5"
+
+
+@pytest.mark.parametrize("scenario", ["all_submitted", "disabled", "absent", "still_working"])
+def test_review_releases_answers_only_when_allowed(room, scenario):
+    client, ids = room
+    exam_id = publish_exam(client, ids, show_correct_answers=scenario != "disabled")
+    url = f"/student/exams/{exam_id}/review"
+    student = login(ids["student"])
+    classmate = login(ids["classmate"])
+
+    def start(headers, device):
+        response = client.post(f"/student/exams/{exam_id}/start", headers=headers, json={"device_id": device})
+        assert response.status_code == 200
+        return response.json()
+
+    def submit(state, request_id):
+        response = client.post(f"/student/exams/attempts/{state['attempt_id']}/submit",
+                               headers=bearer(state["attempt_token"]),
+                               json={"epoch": 1, "request_id": request_id, "answers": FULL})
+        assert response.status_code == 200, response.text
+        assert response.json()["score"] == response.json()["max_score"]
+        assert "correct_answers" not in response.json()
+
+    first = start(student, "device-aaaa")
+    assert client.get(url, headers=student).status_code == 404
+    submit(first, "review-first")
+    own = client.get(url, headers=student)
+    assert own.status_code == 200 and own.headers["Cache-Control"] == "private, no-store"
+    assert own.json()["paper"] == first["paper"] and own.json()["answers"] == FULL
+    assert own.json()["score"] is not None
+    assert "correct_answers" not in own.json()
+    assert "short_answer_matches" not in own.json()
+    assert client.get(url, headers=login(ids["outsider"])).status_code == 404
+    assert client.get(url + "/paper-file", headers=classmate).status_code == 404
+    assert client.get(url + "/paper-file", headers=student).content == PDF
+
+    if scenario in ("all_submitted", "disabled", "still_working"):
+        second = start(classmate, "device-bbbb")
+        assert "correct_answers" not in client.get(url, headers=student).json()
+        if scenario != "still_working":
+            submit(second, "review-second")
+    if scenario in ("absent", "still_working"):
+        with SessionLocal.begin() as db:
+            db.get(Exam, exam_id).closes_at = center_local_now() - timedelta(minutes=1)
+
+    opened = client.get(url, headers=student).json()
+    if scenario in ("all_submitted", "absent"):
+        assert opened["correct_answers"]["1.1"] == "B"
+        assert opened["short_answer_matches"] == {"3.1": True}
+        private_review = client.get(url, headers=student, params={"include_answers": False}).json()
+        assert "correct_answers" not in private_review and "short_answer_matches" not in private_review
+    else:
+        assert "correct_answers" not in opened
+        assert "short_answer_matches" not in opened
+    if scenario == "still_working":
+        with SessionLocal.begin() as db:
+            db.get(ExamAttempt, second["attempt_id"]).deadline_at = center_local_now() - timedelta(minutes=1)
+        with SessionLocal() as db:
+            assert AttemptService(AttemptRepository(db)).sweep() >= 1
+        assert client.get(url, headers=classmate).json()["score"] is not None
+        assert client.get(url, headers=student).json()["correct_answers"]["1.1"] == "B"
+
+
+def test_docx_shuffle_is_stable_and_grades_original_option_ids(room, monkeypatch):
+    client, ids = room
+    block = {"kind": "text", "text": "Nội dung phương án", "ref": "", "latex": "", "needs_conversion": False}
+    choices = {label: [{**block, "text": f"Phương án gốc {index}"}] for index, label in enumerate("ABCD", start=1)}
+    tf_answers = {"a": True, "b": False, "c": True, "d": False}
+    multiple_choice = [
+        {"number": number, "type": "multiple_choice", "answer": "B", "content": {"stem": [], "options": choices}}
+        for number in range(1, 5)
+    ]
+    multiple_choice[1]["content"] = {"stem": [], "options": {**choices, "D": [{**block, "text": "Cả A và B đều đúng"}]}}
+    true_false = [
+        {"number": number, "type": "true_false", "answer": tf_answers} for number in range(1, 4)
+    ]
+    exam_id = publish_exam(client, ids, docx_sections=[
+        {"title": "Trắc nghiệm", "questions": multiple_choice},
+        {"title": "Đúng/Sai", "questions": true_false},
+        {"title": "Dữ kiện dùng chung cho câu 1 đến câu 2", "questions": multiple_choice[:2]},
+    ])
+    seeds = iter((1, 2))
+    monkeypatch.setattr("app.modules.exams.attempts.service.secrets.randbits", lambda _: next(seeds))
+
+    def start(name, device):
+        response = client.post(f"/student/exams/{exam_id}/start", headers=login(ids[name]), json={"device_id": device})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = start("student", "device-aaaa")
+    classmate = start("classmate", "device-bbbb")
+    assert first["paper"] != classmate["paper"]
+    assert start("student", "device-aaaa")["paper"] == first["paper"]
+    second_device = start("student", "device-cccc")
+    assert second_device["takeover_required"] and second_device["paper"] == first["paper"]
+
+    choice_section, tf_section, shared_section = [section["questions"] for section in first["paper"]["sections"]]
+    assert [q["id"] for q in choice_section] == ["1.3", "1.2", "1.1", "1.4"]
+    assert [q["number"] for q in choice_section] == [1, 2, 3, 4]
+    assert [q["id"] for q in tf_section] == ["2.2", "2.3", "2.1"]
+    assert all(q["statements"] == list("abcd") for q in tf_section)
+    assert [q["id"] for q in shared_section] == ["3.1", "3.2"]
+
+    by_id = {q["id"]: q for q in choice_section}
+    assert by_id["1.2"]["options"] == list("ABCD") and "option_labels" not in by_id["1.2"]
+    assert by_id["1.1"]["options"] == list("ADBC")
+    assert by_id["1.1"]["option_labels"]["B"] == "C"
+    assert by_id["1.1"]["content"]["options"]["B"][0]["text"] == "Phương án gốc 2"
+    assert all("answer" not in q for q in choice_section + tf_section + shared_section)
+
+    # Lượt đã tạo trước migration dùng phiên bản 0, dù seed đã được ghi từ trước.
+    with SessionLocal.begin() as db:
+        db.get(ExamAttempt, classmate["attempt_id"]).shuffle_version = 0
+    old_sections = start("classmate", "device-bbbb")["paper"]["sections"]
+    assert [q["id"] for q in old_sections[0]["questions"]] == ["1.1", "1.2", "1.3", "1.4"]
+
+    answers = {q["id"]: "B" for q in choice_section + shared_section} | {q["id"]: tf_answers for q in tf_section}
+    receipt = client.post(f"/student/exams/attempts/{first['attempt_id']}/submit", headers=bearer(first["attempt_token"]),
+                          json={"epoch": 1, "request_id": "shuffle-submit", "answers": answers})
+    assert receipt.status_code == 200, receipt.text
+    reviewed = client.get(f"/student/exams/{exam_id}/review", headers=login(ids["student"]))
+    assert reviewed.json()["paper"] == first["paper"] and reviewed.json()["answers"] == answers
+    result_path = f"/teacher/exams/{exam_id}/attempts/{first['attempt_id']}/review"
+    teacher_review = client.get(result_path, headers=login(ids["teacher"]))
+    assert teacher_review.status_code == 200, teacher_review.text
+    assert teacher_review.json()["paper"] == first["paper"] and teacher_review.json()["answers"] == answers
+    assert client.get(result_path, headers=login(ids["other_teacher"])).status_code == 404
+    assert client.get(result_path, headers=login(ids["student"])).status_code == 403
+    assert client.get(f"/teacher/exams/{exam_id}/attempts/{classmate['attempt_id']}/review",
+                      headers=login(ids["teacher"])).status_code == 404
+    with Session(engine) as db:
+        attempt = db.get(ExamAttempt, first["attempt_id"])
+        assert attempt.score == attempt.max_score
 
 
 def test_second_device_and_teacher_extension_renew_the_token(room):
@@ -320,6 +457,11 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
 
     csv_text = client.get(f"/teacher/exams/{exam_id}/results.csv", headers=teacher).content.decode("utf-8-sig")
     assert receipt in csv_text and "ma_bien_nhan" in csv_text
+    results = client.get(f"/teacher/exams/{exam_id}/results", headers=teacher).json()
+    assert [(row["attempt_id"], row["attempt_no"]) for row in results] == [(attempt_id, 1)]
+    assert client.get(f"/teacher/exams/{exam_id}/results", headers=other).status_code == 404
+    grade_csv = client.get(f"/teacher/exams/{exam_id}/results.csv?submitted_only=true", headers=teacher)
+    assert grade_csv.status_code == 200 and len(grade_csv.content.decode("utf-8-sig").splitlines()) == 2
 
     # Điểm ẩn cho tới khi cô công bố.
     assert client.put(f"/teacher/exams/{exam_id}/results-visibility", headers=teacher,
@@ -358,3 +500,6 @@ def test_published_exam_counts_students_with_a_submission_once(room):
     row = client.get("/teacher/exams/published", headers=teacher).json()[0]
     assert row["participants"] == row["finished"] == 2
     assert row["submitted_students"] == 1
+    results = client.get(f"/teacher/exams/{exam_id}/results", headers=teacher).json()
+    assert [result["attempt_no"] for result in results] == [1, 2]
+    assert {result["student_id"] for result in results} == {ids["student"]}

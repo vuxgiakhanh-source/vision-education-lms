@@ -65,6 +65,7 @@ class AttemptView:
     device_id: str | None
     shuffle_seed: int | None
     receipt_code: str | None
+    shuffle_version: int = 0
     takeover_required: bool = False
     # Bộ đếm rời màn hình máy chủ đang giữ: máy mới hoặc tab mới đếm tiếp từ đây, không về 0.
     integrity: dict[str, int] = field(default_factory=dict)
@@ -401,7 +402,7 @@ class AttemptService:
             id=attempt.id, started_at=attempt.started_at, deadline_at=attempt.deadline_at, status=attempt.status,
             answers=dict(attempt.answers or {}), answers_version=attempt.answers_version,
             write_epoch=None if takeover_required else attempt.write_epoch, device_id=attempt.device_id,
-            shuffle_seed=attempt.shuffle_seed, receipt_code=attempt.receipt_code,
+            shuffle_seed=attempt.shuffle_seed, receipt_code=attempt.receipt_code, shuffle_version=attempt.shuffle_version,
             takeover_required=takeover_required,
             integrity={
                 "away_count": attempt.away_count or 0, "away_ms": attempt.away_ms or 0,

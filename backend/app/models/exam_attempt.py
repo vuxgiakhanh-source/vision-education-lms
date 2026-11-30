@@ -57,6 +57,8 @@ class ExamAttempt(Base):
     device_id = Column(String(64), nullable=True)
     # Hạt giống tráo câu/phương án, chốt lúc bắt đầu và không đổi (xem domain/shuffle.py).
     shuffle_seed = Column(BigInteger, nullable=True)
+    # 0 giữ thứ tự gốc cho lượt đã mở trước khi triển khai trộn đề.
+    shuffle_version = Column(Integer, nullable=False, server_default="0")
     last_sync_at = Column(DateTime, nullable=True)
     last_seen_at = Column(DateTime, nullable=True)
     # Số liệu cho cô theo dõi. Do trình duyệt báo, chỉ để cân nhắc, không tự trừ điểm hay khóa bài.

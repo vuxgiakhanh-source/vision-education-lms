@@ -22,6 +22,8 @@ from app.modules.exams.http_errors import ExamDomainRoute
 from .repository import MonitorRepository
 from .schemas import (
     ActionResult,
+    ExamResultReview,
+    ExamResultRow,
     ExtraAttemptRequest,
     LateDecisionRequest,
     LateSubmissionItem,
@@ -61,30 +63,56 @@ def list_published_exams(teacher_id: TeacherId, service: Monitor) -> list[Teache
 def monitor_exam(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> MonitorResponse:
     overview = service.overview(exam_id, teacher_id)
     return MonitorResponse(
-        server_now=center_local_now(), totals=overview.totals,
+        server_now=center_local_now(), totals=overview.totals, exam=overview.exam,
         students=[StudentRow(**vars(s)) for s in overview.students],
     )
 
 
 @exam_monitor_router.get("/{exam_id}/results.csv")
-def export_results(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> Response:
+def export_results(exam_id: ExamId, teacher_id: TeacherId, service: Monitor, submitted_only: bool = False) -> Response:
     """Bảng đối soát: mỗi em một dòng, có mã biên nhận và mã băm bài nộp để so với biên nhận em giữ."""
-    overview = service.overview(exam_id, teacher_id)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["student_id", "ho_ten", "trang_thai", "luot", "nop_luc", "diem", "diem_toi_da",
-                     "ma_bien_nhan", "ma_bam_bai_nop", "so_lan_roi_man_hinh"])
-    for s in overview.students:
-        writer.writerow([
-            s.student_id, s.full_name, s.state, s.attempt_no or "", to_center_iso(s.submitted_at) if s.submitted_at else "",
-            s.score if s.score is not None else "", s.max_score if s.max_score is not None else "",
-            s.receipt_code or "", s.content_digest or "", s.away_count,
-        ])
+    if submitted_only:
+        writer.writerow(["student_id", "ho_ten", "lop", "luot", "nop_luc", "diem", "diem_toi_da"])
+        for s in service.results(exam_id, teacher_id):
+            writer.writerow([
+                s.student_id, _csv_text(s.full_name), _csv_text(s.class_name or "Giao riêng"), s.attempt_no,
+                to_center_iso(s.submitted_at) if s.submitted_at else "", s.score, s.max_score,
+            ])
+    else:
+        overview = service.overview(exam_id, teacher_id)
+        writer.writerow(["student_id", "ho_ten", "trang_thai", "luot", "nop_luc", "diem", "diem_toi_da",
+                         "ma_bien_nhan", "ma_bam_bai_nop", "so_lan_roi_man_hinh"])
+        for s in overview.students:
+            writer.writerow([
+                s.student_id, _csv_text(s.full_name), s.state, s.attempt_no or "",
+                to_center_iso(s.submitted_at) if s.submitted_at else "", s.score, s.max_score,
+                s.receipt_code or "", s.content_digest or "", s.away_count,
+            ])
     # BOM để Excel mở đúng tiếng Việt.
     return Response(
         "﻿" + buffer.getvalue(), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="ket-qua-ky-thi-{exam_id}.csv"', "Cache-Control": "no-store"},
     )
+
+
+def _csv_text(value: str) -> str:
+    return "'" + value if value.lstrip()[:1] in ("=", "+", "-", "@") or value.startswith(("\t", "\r", "\n")) else value
+
+
+@exam_monitor_router.get("/{exam_id}/results")
+def list_exam_results(exam_id: ExamId, teacher_id: TeacherId, service: Monitor, response: Response) -> list[ExamResultRow]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.results(exam_id, teacher_id)
+
+
+@exam_monitor_router.get("/{exam_id}/attempts/{attempt_id}/review")
+def review_exam_result(
+    exam_id: ExamId, attempt_id: Annotated[int, Path(gt=0)], teacher_id: TeacherId, service: Monitor, response: Response,
+) -> ExamResultReview:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.review_result(exam_id, attempt_id, teacher_id)
 
 
 @exam_monitor_router.post("/{exam_id}/extend")

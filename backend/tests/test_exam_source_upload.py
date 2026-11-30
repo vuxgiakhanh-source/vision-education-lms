@@ -173,7 +173,7 @@ def test_upload_commits_source_and_reuses_id_for_same_teacher(upload_client, upl
 def test_upload_rejects_invalid_request_without_saving_source(
     upload_client, upload_session_factory, tmp_path, monkeypatch, user_id, content, file_limit, status_code,
 ):
-    monkeypatch.setattr(upload_router, "MAX_FILE_BYTES", file_limit)
+    monkeypatch.setattr(upload_router, "MAX_UPLOAD_BYTES", file_limit)
     files = {"file": ("de.pdf", content, "application/pdf")} if content is not None else None
     headers = authorization(user_id) if user_id is not None else {}
     response = upload_client.post(UPLOAD_URL, headers=headers, files=files)
@@ -182,6 +182,17 @@ def test_upload_rejects_invalid_request_without_saving_source(
     assert not list(tmp_path.iterdir())
     with upload_session_factory() as db:
         assert db.scalar(select(func.count()).select_from(ExamSourceFile)) == 0
+
+
+def test_upload_limit_is_exactly_50_mb(upload_client):
+    headers = authorization(1)
+    content = PDF.ljust(50_000_000, b" ")
+    accepted = upload_client.post(UPLOAD_URL, headers=headers, files={"file": ("de.pdf", content, "application/pdf")})
+    assert accepted.status_code == 200
+
+    rejected = upload_client.post(UPLOAD_URL, headers=headers, files={"file": ("de.pdf", content + b" ", "application/pdf")})
+    assert rejected.status_code == 413
+    assert rejected.json()["detail"] == "Tệp đề vượt quá giới hạn 50 MB."
 
 
 def _xlsx() -> bytes:

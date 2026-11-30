@@ -16,6 +16,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -62,6 +63,7 @@ class Exam(Base):
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     late_entry_policy: Mapped[str] = mapped_column(String(20), nullable=False, default="cut_at_close")
     results_visible_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    show_correct_answers: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="draft")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -13,7 +13,6 @@ from zipfile import BadZipFile
 
 from .readers.safety import (
     LEGACY_OFFICE_MESSAGE,
-    MAX_FILE_BYTES,
     OLE_MAGIC,
     UNSUPPORTED_MESSAGE,
     XLSX_MESSAGE,
@@ -24,6 +23,8 @@ from .readers.safety import (
 )
 from .schemas import ExamSourceKind
 
+MAX_UPLOAD_BYTES = 50_000_000
+UPLOAD_TOO_LARGE_MESSAGE = "Tệp đề vượt quá giới hạn 50 MB."
 _SOURCE_CHUNK_SIZE = 64 * 1024
 
 
@@ -55,8 +56,8 @@ def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> StoredSour
         with temporary_file.open("wb") as output:
             while chunk:
                 size_bytes += len(chunk)
-                if size_bytes > MAX_FILE_BYTES:
-                    raise UnsafeFileError("Tệp đề vượt quá giới hạn 50 MiB.")
+                if size_bytes > MAX_UPLOAD_BYTES:
+                    raise UnsafeFileError(UPLOAD_TOO_LARGE_MESSAGE)
                 digest.update(chunk)
                 output.write(chunk)
                 chunk = file.read(_SOURCE_CHUNK_SIZE)

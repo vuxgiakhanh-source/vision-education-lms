@@ -23,15 +23,24 @@ from sqlalchemy.exc import IntegrityError
 from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
 from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
-from app.modules.exams.domain.grading import DEFAULT_SCORING, grade
+from app.modules.exams.domain.grading import DEFAULT_SCORING, grade, short_matches
 from app.modules.exams.domain.integrity import FLAGGED, OK, assess
 from app.modules.exams.domain.monitor import answered_count, classify
+from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.domain.receipt import content_digest
 
 from .repository import MonitorRepository
-from .schemas import TeacherExamItem
+from .schemas import ExamMonitorInfo, ExamResultReview, ExamResultRow, ExamState, TeacherExamItem
 
 MAX_EXTENSION_MINUTES = 240
+
+
+def _exam_state(status: str, opens_at: datetime, closes_at: datetime, now: datetime) -> ExamState:
+    if status == "cancelled":
+        return "cancelled"
+    if now < opens_at:
+        return "upcoming"
+    return "open" if now <= closes_at else "ended"
 
 
 @dataclass
@@ -55,6 +64,7 @@ class StudentStatus:
     fullscreen_exit_count: int
     offline_count: int
     extra_attempt_reason: str | None
+    class_name: str | None = None
     receipt_code: str | None = None
     content_digest: str | None = None
     # "ok" / "warning" / "flagged" kèm lý do tiếng Việt (domain/integrity.py). Chỉ để cô xem lại, không tự trừ điểm.
@@ -66,6 +76,7 @@ class StudentStatus:
 class ExamOverview:
     students: list[StudentStatus]
     totals: dict[str, int]
+    exam: ExamMonitorInfo | None = None
 
 
 class MonitorService:
@@ -74,9 +85,20 @@ class MonitorService:
         self.now_fn = now_fn
 
     def overview(self, exam_id: int, teacher_id: int) -> ExamOverview:
-        if self.repo.get_owned_exam(exam_id, teacher_id) is None:
+        exam = self.repo.get_owned_exam(exam_id, teacher_id)
+        if exam is None:
             raise ExamNotFound("Không tìm thấy kỳ thi.")
         now = self.now_fn()
+        info = None
+        if exam.status != "draft":
+            class_ids = (exam.audience or {}).get("class_ids", [])
+            names = self.repo.list_class_names(set(class_ids))
+            info = ExamMonitorInfo(
+                title=exam.title, state=_exam_state(exam.status, exam.opens_at, exam.closes_at, now),
+                opens_at=exam.opens_at, closes_at=exam.closes_at, duration_minutes=exam.duration_minutes,
+                class_names=[names.get(key, f"Lớp #{key}") for key in class_ids],
+                description=exam.description, show_correct_answers=exam.show_correct_answers,
+            )
         students: list[StudentStatus] = []
         for row in self.repo.list_participants_with_latest_attempt(exam_id):
             state = classify(status=row.status, last_seen_at=row.last_seen_at, now=now)
@@ -88,7 +110,8 @@ class MonitorService:
             integrity = assess(**counters)
             students.append(
                 StudentStatus(
-                    student_id=row.student_id, full_name=row.full_name, state=state, attempt_id=row.attempt_id,
+                    student_id=row.student_id, full_name=row.full_name, class_name=row.class_name,
+                    state=state, attempt_id=row.attempt_id,
                     attempt_no=row.attempt_no, answered=answered_count(row.answers), current_item=row.current_item,
                     started_at=row.started_at, deadline_at=row.deadline_at, last_seen_at=row.last_seen_at,
                     seconds_since_seen=seen, submitted_at=row.submitted_at, score=row.score, max_score=row.max_score,
@@ -101,7 +124,7 @@ class MonitorService:
         totals["total"] = len(students)
         totals["flagged"] = sum(s.integrity == FLAGGED for s in students)
         self.repo.db.rollback()
-        return ExamOverview(students=students, totals=totals)
+        return ExamOverview(students=students, totals=totals, exam=info)
 
     def list_exams(self, teacher_id: int) -> list[TeacherExamItem]:
         rows = self.repo.list_exams(teacher_id)
@@ -111,16 +134,9 @@ class MonitorService:
         now = self.now_fn()
         items = []
         for row in rows:
-            if row.status == "cancelled":
-                state = "cancelled"
-            elif now < row.opens_at:
-                state = "upcoming"
-            elif now <= row.closes_at:
-                state = "open"
-            else:
-                state = "ended"
             items.append(TeacherExamItem(
-                exam_id=row.id, title=row.title, status=row.status, state=state, opens_at=row.opens_at,
+                exam_id=row.id, title=row.title, status=row.status,
+                state=_exam_state(row.status, row.opens_at, row.closes_at, now), opens_at=row.opens_at,
                 closes_at=row.closes_at, duration_minutes=row.duration_minutes, results_visible_at=row.results_visible_at,
                 participants=row.participants, started=row.started, finished=row.finished,
                 submitted_students=row.submitted_students,
@@ -128,6 +144,34 @@ class MonitorService:
                              (row.audience or {}).get("class_ids", [])],
             ))
         return items
+
+    def results(self, exam_id: int, teacher_id: int) -> list[ExamResultRow]:
+        exam = self.repo.get_owned_exam(exam_id, teacher_id)
+        if exam is None or exam.status == "draft":
+            raise ExamNotFound("Không tìm thấy kỳ thi.")
+        rows = [ExamResultRow(**row._mapping) for row in self.repo.list_submitted_results(exam_id)]
+        self.repo.db.rollback()
+        return rows
+
+    def review_result(self, exam_id: int, attempt_id: int, teacher_id: int) -> ExamResultReview:
+        row = self.repo.get_submitted_attempt(exam_id, attempt_id, teacher_id)
+        if row is None:
+            raise ExamNotFound("Không tìm thấy bài đã nộp.")
+        attempt = row.ExamAttempt
+        paper = build_exam_paper(row, attempt.shuffle_seed, attempt.shuffle_version)
+        correct = {key: value["correct"] for key, value in (row.answer_key or {}).items()}
+        answers = attempt.answers or {}
+        result = ExamResultReview(
+            attempt_no=attempt.attempt_no, full_name=row.full_name, submitted_at=attempt.submitted_at,
+            score=attempt.score, max_score=attempt.max_score, paper=paper, source_file_id=row.source_file_id,
+            answers=answers, correct_answers=correct, short_answer_matches={
+                question["id"]: short_matches(answers[question["id"]], correct[question["id"]])
+                for section in paper["sections"] for question in section["questions"]
+                if question["type"] == "short_answer" and question["id"] in answers and question["id"] in correct
+            },
+        )
+        self.repo.db.rollback()
+        return result
 
     def late_submissions(self, exam_id: int, teacher_id: int) -> list:
         if self.repo.get_owned_exam(exam_id, teacher_id) is None:

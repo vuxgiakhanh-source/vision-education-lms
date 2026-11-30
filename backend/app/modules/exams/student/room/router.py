@@ -5,6 +5,7 @@
 - Lỗi nghiệp vụ được đổi sang mã HTTP ở một chỗ dùng chung (exams/http_errors.py), kèm `code` ổn định.
 """
 
+from pathlib import Path as FilePath
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
@@ -31,6 +32,7 @@ from .schemas import (
     StartRequest,
     StartResponse,
     StudentExamItem,
+    StudentExamReview,
     SubmitRequest,
     TakeOverRequest,
 )
@@ -60,6 +62,34 @@ def list_my_exams(
     service: Annotated[StudentRoomService, Depends(get_room_service)],
 ) -> list[StudentExamItem]:
     return service.list_exams(student_id)
+
+
+@student_room_router.get("/{exam_id}/review")
+def review_exam(
+    exam_id: Annotated[int, Path(gt=0)], response: Response,
+    student_id: Annotated[int, Depends(require_student_access)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    include_answers: bool = True,
+) -> StudentExamReview:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.review(exam_id, student_id, include_answers=include_answers)
+
+
+@student_room_router.get("/{exam_id}/review/paper-file")
+def get_review_paper_file(
+    exam_id: Annotated[int, Path(gt=0)], student_id: Annotated[int, Depends(require_student_access)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+) -> Response:
+    return _pdf_response(service.paper_file(service.review_source_claims(exam_id, student_id)))
+
+
+@student_room_router.get("/{exam_id}/review/paper-image")
+def get_review_paper_image(
+    exam_id: Annotated[int, Path(gt=0)], reference: Annotated[str, Query(min_length=1, max_length=255)],
+    student_id: Annotated[int, Depends(require_student_access)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+) -> Response:
+    return _image_response(*service.paper_image(service.review_source_claims(exam_id, student_id), reference))
 
 
 @student_room_router.post("/{exam_id}/start")
@@ -112,7 +142,10 @@ def get_paper_file(
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
 ) -> Response:
-    path = service.paper_file(claims)
+    return _pdf_response(service.paper_file(claims))
+
+
+def _pdf_response(path: FilePath) -> Response:
     headers = {"Cache-Control": "private, no-store"}
     if settings.exam_file_accel_prefix:
         # Sau Nginx: chỉ trả đường dẫn nội bộ <chủ đề>/<tệp>, Nginx tự gửi tệp từ cùng thư mục lưu đề
@@ -128,7 +161,10 @@ def get_paper_image(
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
 ) -> Response:
-    data, media_type = service.paper_image(claims, reference)
+    return _image_response(*service.paper_image(claims, reference))
+
+
+def _image_response(data: bytes, media_type: str) -> Response:
     return Response(data, media_type=media_type, headers={
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",

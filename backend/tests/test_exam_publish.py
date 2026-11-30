@@ -88,6 +88,12 @@ def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_
         assert db.get(Exam, exam_id).status == "published"
     again = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
     assert again.status_code == 200 and again.json()["participants"] == 2
+    monitor = client.get(f"/teacher/exams/{exam_id}/monitor", headers=authorization())
+    assert monitor.status_code == 200
+    details = monitor.json()
+    assert details["exam"]["class_names"] == ["12A"]
+    assert details["exam"]["state"] == "upcoming"
+    assert [(row["student_id"], row["class_name"]) for row in details["students"]] == [(10, "12A"), (13, None)]
     assert client.get("/teacher/exams/drafts", headers=authorization()).json() == []  # không còn là nháp
     # Đề đã khóa: không sửa đáp án được nữa.
     assert client.put("/teacher/exams/papers/50/answers", headers=authorization(),

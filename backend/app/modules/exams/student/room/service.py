@@ -9,9 +9,11 @@ from datetime import datetime
 from pathlib import Path
 
 from app.core.clock import center_local_now
-from app.modules.exams.attempts.service import AttemptService, AttemptView, Progress, SubmitResult
+from app.modules.exams.attempts.service import AttemptService, AttemptView, Progress
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token, renewed_token, verify_attempt_token
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
+from app.modules.exams.domain.grading import short_matches
+from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.docx_images import docx_image_type, read_docx_image
 from app.modules.exams.teacher.imports.exceptions import SourceFileNotFoundError, SourceFileReadError
 from app.modules.exams.teacher.imports.storage import resolve_owned_file
@@ -26,14 +28,10 @@ from .schemas import (
     SaveResponse,
     StartResponse,
     StudentExamItem,
+    StudentExamReview,
     StudentPaper,
     SubmitRequest,
 )
-
-# Trường của câu hỏi học sinh được thấy. Danh sách cho phép (không phải danh sách cấm) để trường mới thêm vào
-# structure sau này, kể cả lỡ chứa đáp án, không tự lộ ra.
-_STUDENT_QUESTION_FIELDS = ("id", "number", "type", "options", "statements", "page", "content")
-
 
 class StudentRoomService:
     def __init__(
@@ -74,12 +72,40 @@ class StudentRoomService:
     # ----- vào phòng -----
     def start(self, exam_id: int, student_id: int, device_id: str) -> StartResponse:
         view = self.attempts.start(exam_id, student_id, device_id)
-        paper = self._paper(exam_id)
+        paper = self._paper(exam_id, view)
         return StartResponse(**self._state(view, student_id).model_dump(), paper=paper)
 
     def take_over(self, claims: AttemptClaims, device_id: str) -> AttemptState:
         view = self.attempts.take_over(claims.attempt_id, claims.student_id, device_id)
         return self._state(view, claims.student_id)
+
+    def review(self, exam_id: int, student_id: int, *, include_answers: bool) -> StudentExamReview:
+        attempt = self._require_review_attempt(exam_id, student_id)
+        row = self.repository.get_exam_paper(exam_id)
+        if row is None:
+            raise ExamNotFound("Không tìm thấy đề thi.")
+        correct = None
+        if include_answers and row.show_correct_answers and self.repository.answers_can_be_released(
+            exam_id, room_closed=self.now_fn() > row.closes_at,
+        ):
+            correct = self.repository.get_correct_answers(row.paper_id)
+        paper = StudentPaper.model_validate(build_exam_paper(row, attempt.shuffle_seed, attempt.shuffle_version))
+        short_answer_matches = None if correct is None else {
+            question.id: short_matches(attempt.answers[question.id], correct[question.id])
+            for section in paper.sections for question in section.questions
+            if question.type == "short_answer" and question.id in attempt.answers and question.id in correct
+        }
+        result = StudentExamReview(
+            paper=paper,
+            receipt_code=attempt.receipt_code, score=attempt.score, max_score=attempt.max_score,
+            answers=attempt.answers, correct_answers=correct, short_answer_matches=short_answer_matches,
+        )
+        self.repository.db.rollback()
+        return result
+
+    def review_source_claims(self, exam_id: int, student_id: int) -> AttemptClaims:
+        attempt = self._require_review_attempt(exam_id, student_id)
+        return AttemptClaims(attempt_id=attempt.id, student_id=student_id)
 
     # ----- làm bài -----
     def save(self, claims: AttemptClaims, request: SaveRequest) -> SaveResponse:
@@ -99,7 +125,11 @@ class StudentRoomService:
             claims.attempt_id, claims.student_id, epoch=request.epoch, answers=request.answers,
             request_id=request.request_id,
         )
-        return self._receipt(result)
+        return Receipt(
+            attempt_id=result.attempt_id, status=result.status, receipt_code=result.receipt_code,
+            submitted_at=result.submitted_at, content_digest=result.content_digest, late=result.late,
+            score=result.score, max_score=result.max_score,
+        )
 
     def record_events(self, request: EventsRequest) -> int:
         claims = verify_attempt_token(request.attempt_token)
@@ -139,6 +169,12 @@ class StudentRoomService:
             raise ExamNotFound("Không đọc được ảnh trong đề thi.") from error
 
     # ----- trợ giúp -----
+    def _require_review_attempt(self, exam_id: int, student_id: int):
+        attempt = self.repository.get_review_attempt(exam_id, student_id)
+        if attempt is None or attempt.status not in ("submitted", "auto_submitted"):
+            raise ExamNotFound("Không tìm thấy bài đã nộp của bạn.")
+        return attempt
+
     def _attempt_paper_and_source(self, claims: AttemptClaims):
         exam_id = self.repository.get_attempt_exam_id(claims.attempt_id, claims.student_id)
         paper = self.repository.get_exam_paper(exam_id) if exam_id else None
@@ -146,21 +182,12 @@ class StudentRoomService:
         self.repository.db.rollback()
         return paper, source
 
-    def _paper(self, exam_id: int) -> StudentPaper:
+    def _paper(self, exam_id: int, view: AttemptView) -> StudentPaper:
         row = self.repository.get_exam_paper(exam_id)
         self.repository.db.rollback()
         if row is None:
             raise NotAllowedToEnter("Kỳ thi chưa có đề.")
-        sections = [
-            {
-                "title": section.get("title", ""),
-                "questions": [
-                    {k: q[k] for k in _STUDENT_QUESTION_FIELDS if k in q} for q in section.get("questions", [])
-                ],
-            }
-            for section in (row.structure or {}).get("sections", [])
-        ]
-        return StudentPaper(kind=row.kind, title=row.title, sections=sections, has_file=row.source_file_id is not None)
+        return StudentPaper.model_validate(build_exam_paper(row, view.shuffle_seed, view.shuffle_version))
 
     def _state(self, view: AttemptView, student_id: int) -> AttemptState:
         return AttemptState(
@@ -172,17 +199,6 @@ class StudentRoomService:
             integrity=view.integrity,
         )
 
-    def _receipt(self, result: SubmitResult) -> Receipt:
-        visible_at = self.repository.get_results_visible_at(result.attempt_id)
-        self.repository.db.rollback()
-        show = visible_at is not None and visible_at <= self.now_fn()
-        return Receipt(
-            attempt_id=result.attempt_id, status=result.status, receipt_code=result.receipt_code,
-            submitted_at=result.submitted_at, content_digest=result.content_digest, late=result.late,
-            score=result.score if show else None, max_score=result.max_score if show else None,
-        )
-
-
 def _progress(progress: ProgressIn | None) -> Progress | None:
     if progress is None:
         return None
@@ -191,4 +207,3 @@ def _progress(progress: ProgressIn | None) -> Progress | None:
         away_ms=progress.away_ms, fullscreen_exit_count=progress.fullscreen_exit_count,
         offline_count=progress.offline_count,
     )
-

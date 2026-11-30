@@ -9,10 +9,11 @@ from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
 from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
-from .readers.safety import MAX_FILE_BYTES, UnsafeFileError, UnsupportedFormatError
+from .readers.safety import UnsafeFileError, UnsupportedFormatError
 from .repository import ExamImportRepository
 from .schemas import DocxReviewResponse, ExamSourceInfo, ExamSourceUploadResponse, PdfReviewResponse
 from .service import ExamImportService
+from .storage import MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE_MESSAGE
 
 ImportRoute = mapped_error_route({
     SourceFileNotFoundError: status.HTTP_404_NOT_FOUND,
@@ -40,7 +41,7 @@ ImportService = Annotated[ExamImportService, Depends(get_import_service)]
     responses={
         status.HTTP_401_UNAUTHORIZED: {"description": "Phiên đăng nhập không hợp lệ."},
         status.HTTP_403_FORBIDDEN: {"description": "Tài khoản không có quyền tải đề."},
-        status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Tệp đề vượt quá 50 MiB."},
+        status.HTTP_413_CONTENT_TOO_LARGE: {"description": UPLOAD_TOO_LARGE_MESSAGE},
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE: {"description": "Tệp tải lên phải là PDF hoặc Word (.docx)."},
     },
 )
@@ -50,8 +51,8 @@ def upload_exam_source_file(
     service: ImportService,
 ) -> ExamSourceUploadResponse:
     # Multipart đã được đọc ở đây. Mẫu Nginx giới hạn toàn bộ request ở 55 MiB trước FastAPI.
-    if file.size is not None and file.size > MAX_FILE_BYTES:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Tệp đề vượt quá giới hạn 50 MiB.")
+    if file.size is not None and file.size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, UPLOAD_TOO_LARGE_MESSAGE)
     source_file_id, kind = service.upload_source(teacher_id, file.filename, file.file)
     return ExamSourceUploadResponse(source_file_id=source_file_id, kind=kind)
 

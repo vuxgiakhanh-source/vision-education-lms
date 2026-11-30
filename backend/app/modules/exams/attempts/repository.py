@@ -20,6 +20,7 @@ from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
 from app.models.exam_paper import ExamAnswerKey
 from app.models.user import User
+from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
 
 
 class AttemptRepository:
@@ -49,7 +50,7 @@ class AttemptRepository:
         stmt = mysql_insert(ExamAttempt).values(
             exam_id=exam_id, student_id=student_id, attempt_no=1, started_at=now,
             deadline_at=deadline_at, status="in_progress", answers={}, answers_version=0,
-            write_epoch=1, device_id=device_id, shuffle_seed=shuffle_seed,
+            write_epoch=1, device_id=device_id, shuffle_seed=shuffle_seed, shuffle_version=DOCX_SHUFFLE_VERSION,
             last_seen_at=now,
         )
         self.db.execute(stmt.on_duplicate_key_update(id=ExamAttempt.id))

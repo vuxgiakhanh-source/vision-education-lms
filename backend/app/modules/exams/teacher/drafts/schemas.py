@@ -47,6 +47,7 @@ class ExamDraftFields(BaseModel):
     schedule_inputs: dict[Literal["opens_at", "closes_at"], str] | None = None
     duration_minutes: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
     audience: ExamDraftAudience | None = None
+    show_correct_answers: bool = Field(default=False, strict=True)
 
     @field_validator("opens_at", "closes_at")
     @classmethod
@@ -121,6 +122,7 @@ class ExamDraftResponse(BaseModel):
     schedule_inputs: dict[str, str] | None
     duration_minutes: int | None
     audience: ExamDraftAudience | None
+    show_correct_answers: bool
 
     @field_serializer("opens_at", "closes_at")
     def serialize_center_time(self, value: datetime | None) -> str | None:

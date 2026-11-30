@@ -5,8 +5,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
 
 from app.core.clock import CENTER_TZ, to_center_iso
+from app.modules.exams.student.room.schemas import StudentPaper
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+ExamState = Literal["upcoming", "open", "ended", "cancelled"]
 
 
 class _CenterTime(BaseModel):
@@ -19,7 +21,7 @@ class TeacherExamItem(_CenterTime):
     exam_id: int
     title: str
     status: Literal["published", "cancelled"]
-    state: Literal["upcoming", "open", "ended", "cancelled"]
+    state: ExamState
     opens_at: datetime
     closes_at: datetime
     duration_minutes: int
@@ -34,6 +36,7 @@ class TeacherExamItem(_CenterTime):
 class StudentRow(_CenterTime):
     student_id: int
     full_name: str
+    class_name: str | None = None
     state: str
     attempt_id: int | None
     attempt_no: int | None
@@ -58,11 +61,47 @@ class StudentRow(_CenterTime):
     integrity_reasons: list[str]
 
 
+class ExamMonitorInfo(_CenterTime):
+    title: str
+    state: ExamState
+    opens_at: datetime
+    closes_at: datetime
+    duration_minutes: int
+    class_names: list[str]
+    description: str | None
+    show_correct_answers: bool
+
+
 class MonitorResponse(_CenterTime):
+    exam: ExamMonitorInfo | None = None
     server_now: datetime
     # Đếm theo trạng thái làm bài, thêm "total" và "flagged" (số em bị đánh dấu đỏ).
     totals: dict[str, int]
     students: list[StudentRow]
+
+
+class ExamResultRow(_CenterTime):
+    attempt_id: int
+    attempt_no: int
+    student_id: int
+    full_name: str
+    class_name: str | None
+    submitted_at: datetime | None
+    score: Decimal | None
+    max_score: Decimal | None
+
+
+class ExamResultReview(_CenterTime):
+    attempt_no: int
+    full_name: str
+    submitted_at: datetime | None
+    score: Decimal | None
+    max_score: Decimal | None
+    paper: StudentPaper
+    source_file_id: int | None
+    answers: dict[str, Any]
+    correct_answers: dict[str, Any]
+    short_answer_matches: dict[str, bool]
 
 
 class MinutesAndReason(BaseModel):
