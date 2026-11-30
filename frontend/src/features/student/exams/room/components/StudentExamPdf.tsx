@@ -3,13 +3,12 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
-import { loadStudentExamPdf } from './studentExamRoomService'
 
 const pageButton = 'grid size-10 cursor-pointer place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:cursor-default disabled:opacity-40'
 
 type PdfState = { url: string; document: PDFDocumentProxy | null } | 'loading' | 'failed'
 
-export function StudentExamPdf({ attemptId, attemptToken }: { attemptId: number; attemptToken: string }) {
+export function StudentExamPdf({ loadPdf }: { loadPdf: (signal: AbortSignal) => Promise<Blob> }) {
     const [pdf, setPdf] = useState<PdfState>('loading')
     const [revision, setRevision] = useState(0)
     const [pageNumber, setPageNumber] = useState(1)
@@ -21,7 +20,7 @@ export function StudentExamPdf({ attemptId, attemptToken }: { attemptId: number;
 
         async function load() {
             const [file, { getDocument, GlobalWorkerOptions }] = await Promise.all([
-                loadStudentExamPdf(attemptId, attemptToken, controller.signal),
+                loadPdf(controller.signal),
                 import('pdfjs-dist'),
             ])
             if (controller.signal.aborted) return
@@ -46,7 +45,7 @@ export function StudentExamPdf({ attemptId, attemptToken }: { attemptId: number;
             if (url) URL.revokeObjectURL(url)
             void task?.destroy().catch(() => {})
         }
-    }, [attemptId, attemptToken, revision])
+    }, [loadPdf, revision])
 
     if (pdf === 'loading') return <p role="status" className="py-10 text-center text-sm text-slate-600">Đang tải đề PDF…</p>
     if (pdf === 'failed') return (

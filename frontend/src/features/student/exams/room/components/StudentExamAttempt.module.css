@@ -1,9 +1,9 @@
 .room {
-    --ink: #111c49;
-    --muted: #526480;
+    --ink: #091a38;
+    --muted: #536b8d;
     --blue: #075dff;
-    --line: #e0e9fb;
-    --pill: #edf3ff;
+    --line: var(--dashboard-card-line);
+    --pill: var(--dashboard-soft-blue);
     --surface: #fbfdff;
     display: flex;
     flex-direction: column;
@@ -206,6 +206,29 @@
 
 .shortAnswer { display: grid; gap: .4rem; font-weight: 700; }
 .shortAnswer input { min-block-size: 2.75rem; border: 1px solid #acbfe0; border-radius: .65rem; padding-inline: .75rem; }
+.answers [data-result="correct"] { --result-ink: #166534; --result-fill: #ecfdf3; --result-line: #86d5a2; }
+.answers [data-result="incorrect"] { --result-ink: #a11d34; --result-fill: #fff0f2; --result-line: #ec9baa; }
+.answers :is(.choice, .statementChoice)[data-result], .answers .shortAnswer[data-result] input {
+    border-color: var(--result-line);
+    background: var(--result-fill);
+    color: var(--result-ink);
+}
+.answers .choice[data-result] .letter { background: var(--result-fill); color: var(--result-ink); }
+.answers .shortAnswer[data-result] > span { color: var(--result-ink); }
+.answerResultIcon { display: inline-flex; align-items: center; gap: .35rem; flex: none; color: var(--result-ink); }
+.answerResultIcon svg { inline-size: 1rem; block-size: 1rem; }
+.choice .answerResultIcon {
+    margin-inline-start: auto;
+    border: 1px solid var(--result-line);
+    border-radius: 999px;
+    padding: .3rem .5rem;
+    font-size: .75rem;
+    font-weight: 750;
+}
+@container exam-question (width < 30rem) {
+    .choice .answerResultIcon { border: 0; padding: 0; }
+    .answerResultLabel { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .pdf { max-block-size: min(41rem, 65dvh); overflow: auto; border-block-end: 1px solid var(--line); }
 
 .questionList { padding: clamp(.9rem, 1.8vw, 1.8rem); }
@@ -269,7 +292,7 @@
     cursor: pointer;
     font-weight: 750;
 }
-.primary { background: linear-gradient(115deg, #0064ff, #064af2); color: #fff; }
+.primary { background: var(--dashboard-action-fill); color: #fff; }
 .secondary { border-color: #cadcff; background: #fff; color: #074bcc; }
 .footerActions :is(.primary, .secondary) { border-radius: 999px; padding-inline: clamp(.8rem, 2vw, 2rem); }
 .textButton, .iconButton { color: var(--ink); }
@@ -285,6 +308,163 @@
 .receipt > svg { margin-inline: auto; color: #078168; }
 .receipt h2 { font-weight: 850; }
 .receipt button { margin-block-start: .8rem; }
+
+.releasedReview {
+    inline-size: 100%;
+    min-block-size: 0;
+    background: transparent;
+}
+.reviewBanner {
+    margin-block-end: .5rem;
+    padding: .55rem .8rem;
+    border-radius: 1rem;
+    background: var(--page-banner-fill);
+    color: #fff;
+}
+.reviewBannerPath,
+.reviewToolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .3rem .6rem;
+    min-inline-size: 0;
+}
+.reviewBannerIcon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 2rem;
+    aspect-ratio: 1;
+    border-radius: .7rem;
+    background: #ffffff1f;
+}
+.reviewBannerPath { font-size: 1.08rem; line-height: 1.3; font-weight: 750; letter-spacing: -.02em; }
+.reviewBannerCurrent { display: flex; align-items: center; gap: .6rem; }
+.reviewBannerCurrent h1[tabindex="-1"]:focus { outline: none; }
+.reviewBannerSeparator {
+    flex: none;
+    inline-size: .23rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #b6cce9;
+}
+.reviewToolbar {
+    gap: .4rem .75rem;
+    margin-block-end: .75rem;
+    padding-inline: .1rem;
+}
+.reviewPaperTitle { color: var(--ink); font-size: .95rem; font-weight: 750; overflow-wrap: anywhere; }
+.reviewBack {
+    display: inline-flex;
+    align-items: center;
+    gap: .6rem;
+    min-block-size: 2rem;
+    border-radius: .4rem;
+    cursor: pointer;
+    color: inherit;
+}
+.reviewBack:hover { text-decoration: underline; text-underline-offset: .18em; }
+.room .reviewBack:focus-visible { outline-color: #fff; }
+.reviewScore {
+    display: flex;
+    align-items: baseline;
+    gap: .4rem;
+    padding: .22rem .5rem;
+    border-radius: .55rem;
+    background: #e4edfc;
+    color: #254782;
+    font-size: .77rem;
+    font-weight: 700;
+}
+.reviewScore strong { font-size: 1.03rem; font-variant-numeric: tabular-nums; }
+.releasedLayout { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; gap: .75rem; }
+.releasedQuestion {
+    padding: .8rem;
+    border: 1px solid var(--line);
+    border-radius: .85rem;
+    background: var(--dashboard-card-fill);
+    box-shadow: var(--dashboard-card-shadow);
+}
+.releasedQuestionNumber {
+    display: inline-flex;
+    margin-block-end: .45rem;
+    padding: .15rem .45rem;
+    border-radius: .4rem;
+    background: var(--pill);
+    color: #254782;
+    font-size: .78rem;
+    font-weight: 800;
+}
+.releasedQuestion .stem { margin-block-end: .65rem; font-size: 1rem; line-height: 1.45; }
+.releasedQuestion .answers { gap: .38rem; }
+.releasedQuestion :is(.choice, .statement) { gap: .35rem .6rem; padding: .38rem .52rem; border-radius: .6rem; }
+.releasedQuestion .choice { min-block-size: 2.5rem; font-size: .95rem; }
+.releasedQuestion .choice input { inline-size: .95rem; block-size: .95rem; }
+.releasedQuestion .letter { inline-size: 1.55rem; block-size: 1.45rem; }
+.releasedQuestion .statementText { gap: .43rem; font-size: .95rem; line-height: 1.4; }
+.releasedQuestion .statementLetter { inline-size: 1.3rem; block-size: 1.3rem; border-radius: .35rem; font-size: .8rem; }
+.releasedQuestion .statementChoices { grid-template-columns: repeat(2, 4.9rem); }
+.releasedQuestion .statementChoice { min-block-size: 2rem; gap: .23rem; padding-inline: .32rem; font-size: .78rem; }
+.releasedQuestion .statementChoice input { inline-size: .85rem; block-size: .85rem; }
+.releasedQuestion .answerResultIcon svg { inline-size: .84rem; block-size: .84rem; }
+.releasedNav {
+    align-self: start;
+    padding: .65rem;
+    border: 1px solid var(--line);
+    border-radius: .8rem;
+    background: var(--dashboard-card-fill);
+    box-shadow: var(--dashboard-card-shadow);
+}
+.releasedNavHeading { margin-block-end: .45rem; font-size: .84rem; font-weight: 800; }
+.releasedNav .grid { gap: .28rem; }
+.releasedNav .grid button { min-block-size: 2rem; border-radius: .46rem; font-size: .8rem; }
+@container exam-room (width >= 46rem) {
+    .releasedLayout {
+        grid-template-columns: minmax(0, 1fr) 11.5rem;
+        grid-template-areas: "questions navigation";
+    }
+    .releasedLayout > div { grid-area: questions; }
+    .releasedNav {
+        grid-area: navigation;
+        position: sticky;
+        inset-block-start: 4.75rem;
+        max-block-size: calc(100dvh - 5.75rem);
+        overflow-y: auto;
+    }
+}
+@container exam-room (width < 46rem) {
+    .releasedNav {
+        position: sticky;
+        inset-block-start: .35rem;
+        z-index: 2;
+        padding: .3rem .45rem;
+        box-shadow: 0 2px 8px #142f5620;
+    }
+    .releasedNavHeading {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .releasedNav .grid {
+        display: flex;
+        overflow-x: auto;
+        overscroll-behavior-inline: contain;
+        padding: .22rem;
+        scrollbar-width: thin;
+    }
+    .releasedNav .grid button { flex: 0 0 2.25rem; min-block-size: 2.25rem; }
+    .releasedQuestion { scroll-margin-block-start: 4rem; }
+}
+@container exam-question (width < 30rem) {
+    .releasedQuestion .statementChoices {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding-inline-start: 1.73rem;
+    }
+}
 
 @media (width >= 112.5rem) {
     .topbar, .workspace, .footer { padding-inline: var(--lms-wide-gutter); }

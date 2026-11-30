@@ -2,10 +2,14 @@
 
 import { isAxiosError } from 'axios'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { StudentExamOverview } from '../overview/pages/StudentExamOverview'
-import { StudentExamAttempt } from './StudentExamAttempt'
-import { exitFullscreen, isFullscreen, isFullscreenSupported, requestFullscreen } from './integrity/fullscreen'
-import { listStudentExams, startStudentExam, type StartedExam, type StudentExam } from './studentExamRoomService'
+import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
+import { StudentExamOverview } from '../../overview/pages/StudentExamOverview'
+import { StudentExamAttempt } from '../components/StudentExamAttempt'
+import { StudentExamReview } from '../components/StudentExamReview'
+import { exitFullscreen, isFullscreen, isFullscreenSupported, requestFullscreen } from '../integrity/fullscreen'
+import { listStudentExams, startStudentExam } from '../services/studentExamRoomService'
+import { readStudentAttemptDraft, writeStudentAttemptDraft, type StudentAttemptDraft } from '../storage/studentAttemptDraft'
+import type { StartedExam, StudentExam } from '../types/studentExamRoomTypes'
 
 type ExamList = StudentExam[] | 'loading' | 'failed'
 
@@ -20,12 +24,16 @@ function startErrorMessage(error: unknown): string {
     return 'Không vào được phòng thi. Vui lòng thử lại.'
 }
 
-export function StudentExamRoom() {
+export function StudentExamRoomPage() {
+    const profile = useAuthProfile()
     const [exams, setExams] = useState<ExamList>('loading')
     const [revision, setRevision] = useState(0)
     const [starting, setStarting] = useState<number | null>(null)
     const [startError, setStartError] = useState('')
-    const [started, setStarted] = useState<StartedExam | null>(null)
+    const [started, setStarted] = useState<(StartedExam & {
+        examId: number; draftKey: string; restoredDraft: StudentAttemptDraft | null
+    }) | null>(null)
+    const [review, setReview] = useState<{ examId: number; includeAnswers: boolean } | null>(null)
     const entryRequest = useRef<AbortController | null>(null)
     const enteredFullscreen = useRef(false)
     const leaveFullscreen = useCallback(() => {
@@ -50,7 +58,7 @@ export function StudentExamRoom() {
     }, [leaveFullscreen])
 
     async function enter(examId: number) {
-        if (entryRequest.current) return
+        if (entryRequest.current || !profile) return
         const controller = new AbortController()
         entryRequest.current = controller
         setStarting(examId)
@@ -81,7 +89,9 @@ export function StudentExamRoom() {
                 setStartError('Bạn đã thoát toàn màn hình khi đang mở bài. Bấm Tiếp tục để vào lại ở chế độ toàn màn hình.')
                 return
             }
-            setStarted(attempt)
+            const draftKey = `lms-student-exam-draft:${profile.id}:${examId}:${attempt.attempt_id}`
+            if (attempt.status !== 'in_progress') writeStudentAttemptDraft(draftKey, null)
+            setStarted({ ...attempt, examId, draftKey, restoredDraft: readStudentAttemptDraft(draftKey, attempt) })
         } catch (error) {
             leaveFullscreen()
             if (!controller.signal.aborted) {
@@ -100,9 +110,21 @@ export function StudentExamRoom() {
         setRevision(value => value + 1)
     }
 
+    if (review) {
+        return <StudentExamReview {...review} onBack={() => {
+            setReview(null)
+            reloadExams()
+        }} />
+    }
+
     if (started) {
         return (
-            <StudentExamAttempt key={started.attempt_id} started={started} onResumeFullscreen={async () => {
+            <StudentExamAttempt key={started.attempt_id} started={started} examId={started.examId}
+                draftKey={started.draftKey} restoredDraft={started.restoredDraft} onReview={() => {
+                leaveFullscreen()
+                setReview({ examId: started.examId, includeAnswers: false })
+                setStarted(null)
+            }} onResumeFullscreen={async () => {
                 const full = await requestFullscreen()
                 if (full) enteredFullscreen.current = true
                 return full
@@ -114,5 +136,6 @@ export function StudentExamRoom() {
         )
     }
 
-    return <StudentExamOverview exams={exams} starting={starting} startError={startError} onEnter={enter} onReload={reloadExams} />
+    return <StudentExamOverview exams={exams} starting={starting} startError={startError} onEnter={enter}
+        onReview={(examId) => setReview({ examId, includeAnswers: true })} onReload={reloadExams} />
 }

@@ -1,17 +1,19 @@
 'use client'
 
 import { isAxiosError } from 'axios'
-import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, Grid2X2, Maximize, Send, Timer, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, Grid2X2, Maximize, Send, Timer, Trash2, X } from 'lucide-react'
 import Image from 'next/image'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import logo from '../../../../assets/images/logo.webp'
-import { MathFormula } from '../../../../lib/math'
+import logo from '../../../../../assets/images/logo.webp'
+import { MathFormula } from '../../../../../lib/math'
 import { StudentExamPdf } from './StudentExamPdf'
-import { isFullscreen, subscribeFullscreen } from './integrity/fullscreen'
+import { isFullscreen, subscribeFullscreen } from '../integrity/fullscreen'
 import {
-    loadStudentExamImage, saveStudentAnswers, submitStudentAnswers, takeOverStudentAttempt,
-    type StartedExam, type StudentAnswer, type StudentAnswers, type StudentQuestion, type StudentQuestionBlock,
-} from './studentExamRoomService'
+    loadStudentExamImage, loadStudentExamPdf, loadStudentExamReview, saveStudentAnswers, submitStudentAnswers, takeOverStudentAttempt,
+} from '../services/studentExamRoomService'
+import { writeStudentAttemptDraft, type StudentAttemptDraft } from '../storage/studentAttemptDraft'
+import type { ExamScore, StartedExam, StudentAnswer, StudentAnswers, StudentQuestion, StudentQuestionBlock } from '../types/studentExamRoomTypes'
+import { formatExamScore } from '../utils/formatExamScore'
 import styles from './StudentExamAttempt.module.css'
 
 const saveIntervalMs = 15_000
@@ -61,13 +63,25 @@ function requestError(error: unknown, fallback: string) {
 
 type LoadQuestionImage = (reference: string, signal: AbortSignal) => Promise<Blob>
 
-function QuestionImage({ reference, loadImage, alt }: {
+function QuestionImage({ reference, loadImage, alt, lazy }: {
     reference: string
     loadImage: LoadQuestionImage
     alt: string
+    lazy: boolean
 }) {
     const [url, setUrl] = useState<string | 'failed' | null>(null)
+    const [nearViewport, setNearViewport] = useState(!lazy)
+    const placeholder = useRef<HTMLSpanElement>(null)
     useEffect(() => {
+        if (nearViewport || !placeholder.current) return
+        const observer = new IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting) setNearViewport(true)
+        }, { rootMargin: '200px' })
+        observer.observe(placeholder.current)
+        return () => observer.disconnect()
+    }, [nearViewport])
+    useEffect(() => {
+        if (!nearViewport) return
         const controller = new AbortController()
         let objectUrl: string | undefined
         void loadImage(reference, controller.signal).then(blob => {
@@ -81,18 +95,19 @@ function QuestionImage({ reference, loadImage, alt }: {
             controller.abort()
             if (objectUrl) URL.revokeObjectURL(objectUrl)
         }
-    }, [reference, loadImage])
+    }, [reference, loadImage, nearViewport])
 
     if (url === 'failed') return <span>[Không tải được hình]</span>
-    if (!url) return <span>Đang tải hình…</span>
+    if (!url) return <span ref={placeholder}>{nearViewport ? 'Đang tải hình…' : '[Hình minh họa]'}</span>
 
     return <img className={styles.questionImage} src={url} alt={alt} onError={() => setUrl('failed')} />
 }
 
-function QuestionText({ blocks, edit, loadImage }: {
+export function QuestionText({ blocks, edit, loadImage, lazyImages = false }: {
     blocks?: StudentQuestionBlock[]
     edit?: string
     loadImage: LoadQuestionImage
+    lazyImages?: boolean
 }) {
     if (edit !== undefined) return edit.split(/(\$[^$]+\$)/).map((part, index) =>
         part.startsWith('$') && part.endsWith('$') ? <MathFormula key={index} latex={part.slice(1, -1)} /> : part,
@@ -100,70 +115,106 @@ function QuestionText({ blocks, edit, loadImage }: {
     return blocks?.map((block, index) => {
         if (block.latex && block.kind === 'formula') return <MathFormula key={index} latex={block.latex} />
         if (block.kind !== 'text' && block.ref) return <QuestionImage key={`${index}:${block.ref}`} reference={block.ref}
-            loadImage={loadImage} alt={block.text || (block.kind === 'formula' ? 'Công thức trong đề' : 'Hình minh họa trong đề')} />
+            loadImage={loadImage} lazy={lazyImages} alt={block.text || (block.kind === 'formula' ? 'Công thức trong đề' : 'Hình minh họa trong đề')} />
         return <span key={index}>{block.kind === 'text' ? block.text : '[Hình hoặc công thức chưa hiển thị]'}</span>
     })
 }
 
-function AnswerFields({ question, answer, disabled, onAnswer, loadImage }: {
+type AnswerResult = 'correct' | 'incorrect'
+
+function choiceResult(choice: string | boolean, answer: unknown, correct: unknown): AnswerResult | undefined {
+    if (typeof correct !== typeof choice) return undefined
+    if (choice === correct) return 'correct'
+    return choice === answer ? 'incorrect' : undefined
+}
+
+function AnswerResultIcon({ result, compact = false }: { result: AnswerResult; compact?: boolean }) {
+    return <span className={styles.answerResultIcon}>
+        {result === 'correct' ? <CheckCircle2 aria-hidden="true" /> : <X aria-hidden="true" />}
+        <span className={compact ? 'sr-only' : styles.answerResultLabel}>{result === 'correct' ? 'Đáp án đúng' : 'Bạn chọn sai'}</span>
+    </span>
+}
+
+export function AnswerFields({ question, answer, correct, shortAnswerMatches, disabled, onAnswer, loadImage, lazyImages }: {
     question: StudentQuestion
     answer?: StudentAnswer
+    correct?: StudentAnswer | string[]
+    shortAnswerMatches?: boolean
     disabled: boolean
     onAnswer: (answer: StudentAnswer) => void
     loadImage: LoadQuestionImage
+    lazyImages?: boolean
 }) {
     const name = useId()
     const content = question.content
+    const correctStatements = correct && typeof correct === 'object' && !Array.isArray(correct) ? correct : undefined
+    const shortResult = shortAnswerMatches === undefined ? undefined : shortAnswerMatches ? 'correct' : 'incorrect'
     return (
         <fieldset className={styles.answers} disabled={disabled}>
             <legend className="sr-only">Đáp án câu {question.number}</legend>
-            {question.type === 'multiple_choice' && (question.options ?? ['A', 'B', 'C', 'D']).map(option => (
-                <label key={option} className={styles.choice} data-checked={answer === option || undefined}>
-                    <input type="radio" name={name} checked={answer === option} onChange={() => onAnswer(option)} />
-                    <span className={styles.letter}>{option}</span>
-                    <span className={styles.choiceText}><QuestionText blocks={content?.options[option]} edit={content?.edits[option]} loadImage={loadImage} /></span>
-                </label>
-            ))}
+            {question.type === 'multiple_choice' && (question.options ?? ['A', 'B', 'C', 'D']).map(option => {
+                const result = choiceResult(option, answer, correct)
+                return (
+                    <label key={option} className={styles.choice} data-checked={answer === option || undefined} data-result={result}>
+                        <input type="radio" name={name} checked={answer === option} onChange={() => onAnswer(option)} />
+                        <span className={styles.letter}>{question.option_labels?.[option] ?? option}</span>
+                        <span className={styles.choiceText}><QuestionText blocks={content?.options[option]} edit={content?.edits[option]} loadImage={loadImage} lazyImages={lazyImages} /></span>
+                        {result && <AnswerResultIcon result={result} />}
+                    </label>
+                )
+            })}
             {question.type === 'true_false' && (question.statements ?? ['a', 'b', 'c', 'd']).map(label => (
                 <div key={label} className={styles.statement}>
                     <div className={styles.statementText} id={`${name}-statement-${label}`}>
                         <span className={styles.statementLetter}><span className="sr-only">Ý </span>{label}</span>
-                        <span className={styles.choiceText}><QuestionText blocks={content?.options[label]} edit={content?.edits[label]} loadImage={loadImage} /></span>
+                        <span className={styles.choiceText}><QuestionText blocks={content?.options[label]} edit={content?.edits[label]} loadImage={loadImage} lazyImages={lazyImages} /></span>
                     </div>
                     <fieldset className={styles.statementChoices} aria-labelledby={`${name}-statement-${label}`}>
-                        {[true, false].map(value => (
-                            <label key={String(value)} className={styles.statementChoice}
-                                data-checked={typeof answer === 'object' && answer[label] === value || undefined}>
-                                <input type="radio" name={`${name}-${label}`} checked={typeof answer === 'object' && answer[label] === value}
-                                    onChange={() => onAnswer({ ...(typeof answer === 'object' ? answer : {}), [label]: value })} />
-                                {value ? 'Đúng' : 'Sai'}
-                            </label>
-                        ))}
+                        {[true, false].map(value => {
+                            const result = choiceResult(value, typeof answer === 'object' ? answer[label] : undefined, correctStatements?.[label])
+                            return (
+                                <label key={String(value)} className={styles.statementChoice} data-result={result}
+                                    data-checked={typeof answer === 'object' && answer[label] === value || undefined}>
+                                    <input type="radio" name={`${name}-${label}`} checked={typeof answer === 'object' && answer[label] === value}
+                                        onChange={() => onAnswer({ ...(typeof answer === 'object' ? answer : {}), [label]: value })} />
+                                    {value ? 'Đúng' : 'Sai'}
+                                    {result && <AnswerResultIcon result={result} compact />}
+                                </label>
+                            )
+                        })}
                     </fieldset>
                 </div>
             ))}
             {question.type === 'short_answer' && (
-                <label className={styles.shortAnswer}>Câu trả lời
+                <label className={styles.shortAnswer} data-result={shortResult}>Câu trả lời
                     <input type="text" maxLength={200} value={typeof answer === 'string' ? answer : ''}
                         onChange={event => onAnswer(event.target.value)} />
+                    {shortResult && <span>{shortResult === 'correct' ? 'Bạn trả lời đúng' : 'Bạn trả lời sai'}</span>}
                 </label>
             )}
         </fieldset>
     )
 }
 
-export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
+export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, onBack, onReview, onResumeFullscreen }: {
     started: StartedExam
+    examId: number
+    draftKey: string
+    restoredDraft: StudentAttemptDraft | null
     onBack: () => void
+    onReview: () => void
     onResumeFullscreen: () => Promise<boolean>
 }) {
-    const [answers, setAnswers] = useState(started.answers)
+    const [answers, setAnswers] = useState(restoredDraft?.answers ?? started.answers)
     const startedAt = started.started_at ?? started.server_now
     const [timing, setTiming] = useState(() => examTiming(started.deadline_at, started.server_now, startedAt))
     const [questionIndex, setQuestionIndex] = useState(0)
     const [marked, setMarked] = useState<Set<string>>(() => new Set())
     const [receipt, setReceipt] = useState(started.receipt_code)
-    const [status, setStatus] = useState(started.answers_version > 0 ? 'Đã tải bài đã lưu' : '')
+    const [score, setScore] = useState<ExamScore | null>(null)
+    const [status, setStatus] = useState(restoredDraft
+        ? 'Khôi phục từ bản lưu tạm, chờ đồng bộ.'
+        : started.answers_version > 0 ? 'Đã tải bài đã lưu' : '')
     const [error, setError] = useState('')
     const [working, setWorking] = useState(false)
     const [locked, setLocked] = useState(false)
@@ -175,11 +226,12 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
     const deadlineReached = expiredDeadline === timing.endsAt
     const attemptEnded = receipt !== null || started.status !== 'in_progress' || deadlineReached
     const fullscreenPaused = !fullscreen && !attemptEnded
-    const latest = useRef(started.answers)
+    const latest = useRef(restoredDraft?.answers ?? started.answers)
     const saved = useRef(started.answers)
     const auth = useRef({ token: started.attempt_token, epoch: started.write_epoch, version: started.answers_version })
     const saveTask = useRef<Promise<void> | null>(null)
-    const pendingSave = useRef<StudentAnswers | null>(null)
+    const pendingSave = useRef<StudentAnswers | null>(restoredDraft?.sent ?? null)
+    const draftClosed = useRef(false)
     const pendingSubmit = useRef<{ key: string; answers: StudentAnswers } | null>(null)
     const dialog = useRef<HTMLDialogElement>(null)
     const fullscreenButton = useRef<HTMLButtonElement>(null)
@@ -187,17 +239,33 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
     const { attempt_id: attemptId } = started
     const loadImage = useCallback<LoadQuestionImage>((reference, signal) =>
         loadStudentExamImage(attemptId, auth.current.token, reference, signal), [attemptId])
+    const loadPdf = useCallback((signal: AbortSignal) =>
+        loadStudentExamPdf(attemptId, started.attempt_token, signal), [attemptId, started.attempt_token])
     const questions = started.paper.sections.flatMap(section => section.questions)
     const question = questions[questionIndex]
     const answered = questions.filter(item => complete(item, answers[item.id])).length
     const lockedInput = !canWrite || working || locked || retrySubmit || attemptEnded
     const confirmedSave = status.startsWith('Đã')
+    const formattedScore = score && formatExamScore(score)
 
     useEffect(() => {
         if (!fullscreenPaused) return
         dialog.current?.close()
         fullscreenButton.current?.focus()
     }, [fullscreenPaused])
+
+    const persistDraft = useCallback(() => {
+        const { epoch, version } = auth.current
+        if (draftClosed.current || epoch === null) return false
+        return writeStudentAttemptDraft(draftKey, latest.current === saved.current ? null : {
+            epoch, version, answers: latest.current, sent: pendingSave.current,
+        })
+    }, [draftKey])
+
+    const clearDraft = useCallback(() => {
+        draftClosed.current = true
+        writeStudentAttemptDraft(draftKey, null)
+    }, [draftKey])
 
     const flush = useCallback(() => {
         if (saveTask.current) return saveTask.current
@@ -207,11 +275,13 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
         }
         const snapshot = pendingSave.current ?? latest.current
         pendingSave.current = snapshot
+        persistDraft()
         setStatus('Đang lưu…')
         const request = saveStudentAnswers(attemptId, token, epoch, version, snapshot).then(result => {
             pendingSave.current = null
             saved.current = snapshot
             auth.current = { epoch, token: result.attempt_token ?? token, version: result.answers_version }
+            persistDraft()
             setTiming(examTiming(result.deadline_at, result.server_now, startedAt))
             const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
                 .format(new Date(result.server_now))
@@ -227,7 +297,7 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
         }).finally(() => { saveTask.current = null })
         saveTask.current = request
         return request
-    }, [attemptId, startedAt])
+    }, [attemptId, persistDraft, startedAt])
 
     useEffect(() => {
         if (receipt !== null || started.status !== 'in_progress') return
@@ -242,8 +312,33 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
     }, [canWrite, flush, locked, receipt, started.status, timing])
 
     useEffect(() => {
+        if (score || working || (!deadlineReached && started.status === 'in_progress')) return
+        const controller = new AbortController()
+        let timer: number | undefined
+        async function checkResult() {
+            try {
+                const result = await loadStudentExamReview(examId, false, controller.signal)
+                if (controller.signal.aborted) return
+                clearDraft()
+                setScore(result)
+                setReceipt(result.receipt_code)
+            } catch (error) {
+                if (!controller.signal.aborted && (!isAxiosError(error) || !error.response || error.response.status === 404 || error.response.status >= 500)) {
+                    timer = window.setTimeout(checkResult, 5_000)
+                }
+            }
+        }
+        void checkResult()
+        return () => {
+            controller.abort()
+            window.clearTimeout(timer)
+        }
+    }, [clearDraft, deadlineReached, examId, score, started.status, working])
+
+    useEffect(() => {
         if (receipt || started.status !== 'in_progress') return
         const sync = () => { if (canWrite && !locked && navigator.onLine) void flush() }
+        if (restoredDraft) sync()
         const timer = window.setInterval(sync, saveIntervalMs)
         const warn = (event: BeforeUnloadEvent) => {
             if (latest.current === saved.current && !pendingSubmit.current) return
@@ -256,7 +351,7 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
             window.removeEventListener('online', sync)
             window.removeEventListener('beforeunload', warn)
         }
-    }, [canWrite, flush, locked, receipt, started.status])
+    }, [canWrite, flush, locked, receipt, restoredDraft, started.status])
 
     function edit(value?: StudentAnswer) {
         if (!question || lockedInput || performance.now() >= timing.endsAt) return
@@ -265,7 +360,7 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
         else next[question.id] = value
         latest.current = next
         setAnswers(next)
-        setStatus('Đang chờ lưu…')
+        setStatus(persistDraft() ? 'Lưu tạm trên thiết bị, chờ đồng bộ.' : 'Chưa lưu được trên thiết bị, chờ đồng bộ.')
     }
 
     function goTo(index: number) {
@@ -281,6 +376,8 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
             const response = await takeOverStudentAttempt(attemptId, auth.current.token)
             auth.current = { epoch: response.write_epoch, token: response.attempt_token, version: response.answers_version }
             latest.current = saved.current = response.answers
+            pendingSave.current = null
+            writeStudentAttemptDraft(draftKey, null)
             setAnswers(response.answers)
             setTiming(examTiming(response.deadline_at, response.server_now, response.started_at ?? startedAt))
             setCanWrite(response.write_epoch !== null && !response.takeover_required)
@@ -307,13 +404,15 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
                 return
             }
             const result = await submitStudentAnswers(attemptId, token, epoch, request.key, request.answers)
+            clearDraft()
             pendingSubmit.current = null
             setRetrySubmit(false)
             saved.current = request.answers
             setReceipt(result.receipt_code)
+            setScore(result)
             if (result.late) setStatus('Hệ thống đã nhận bản đến sau hạn.')
         } catch (reason) {
-            setError(requestError(reason, 'Chưa nhận được biên nhận. Bấm Nộp lại để thử cùng bản bài làm.'))
+            setError(requestError(reason, 'Chưa xác nhận được bài đã nộp. Bấm Nộp lại để gửi lại bài.'))
             const code = isAxiosError(reason) ? reason.response?.status : undefined
             if (code && code < 500) pendingSubmit.current = null
             setRetrySubmit(Boolean(pendingSubmit.current))
@@ -372,8 +471,12 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
                     {receipt && <CheckCircle2 aria-hidden="true" />}
                     <h2>{receipt ? 'Đã nhận bài thi' : deadlineReached ? 'Đã hết giờ làm bài' : 'Lượt thi đã kết thúc'}</h2>
                     {deadlineReached && !receipt && <p>Hệ thống sẽ chốt theo đáp án đã lưu.</p>}
-                    {receipt && <p>Mã biên nhận <strong>{receipt}</strong></p>}{status && <p>{status}</p>}
-                    <button type="button" className={styles.secondary} disabled={working || status === 'Đang lưu…'} onClick={onBack}>Về danh sách</button>
+                    {status && <p>{status}</p>}
+                    {formattedScore && <p role="status">Điểm <strong>{formattedScore}</strong></p>}
+                    <div className="flex flex-wrap justify-center gap-2">
+                        {receipt && <button type="button" className={styles.primary} onClick={onReview}>Xem bài làm</button>}
+                        <button type="button" className={styles.secondary} disabled={working || status === 'Đang lưu…'} onClick={onBack}>Về danh sách</button>
+                    </div>
                 </section>
             ) : (
                 <>
@@ -392,7 +495,7 @@ export function StudentExamAttempt({ started, onBack, onResumeFullscreen }: {
                                     })}><Bookmark aria-hidden="true" /></button>}
                             </header>
                             {started.paper.kind === 'pdf' && started.paper.has_file &&
-                                <div className={styles.pdf}><StudentExamPdf attemptId={attemptId} attemptToken={started.attempt_token} /></div>}
+                                <div className={styles.pdf}><StudentExamPdf loadPdf={loadPdf} /></div>}
                             {!question && <p className={styles.questionBody}>Kỳ thi chưa có phiếu trả lời.</p>}
                             {question && <div className={styles.questionBody}>
                                 {started.paper.kind === 'structured' &&

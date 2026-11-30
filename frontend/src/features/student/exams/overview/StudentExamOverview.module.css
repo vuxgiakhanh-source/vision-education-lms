@@ -2,7 +2,7 @@
   --exam-ink: #091a38;
   --exam-muted: #536b8d;
   --exam-blue: #0856bd;
-  --exam-line: #e6edf7;
+  --exam-line: var(--dashboard-card-line);
   container: student-exams / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -64,9 +64,9 @@
   min-inline-size: 0;
   padding: clamp(.92rem, 1.5cqi, 1.22rem);
   border: 1px solid var(--exam-line);
-  border-radius: 1.05rem;
-  background: linear-gradient(150deg, #fbfcfe, #f8fafd);
-  box-shadow: 0 12px 24px #21457909, 0 2px 5px #21457904;
+  border-radius: var(--dashboard-card-radius);
+  background: var(--dashboard-card-fill);
+  box-shadow: var(--dashboard-card-shadow);
 }
 
 .panelHeader {
@@ -176,7 +176,7 @@
   min-inline-size: 6.45rem;
   padding-inline: .75rem;
   border-radius: .6rem;
-  background: linear-gradient(115deg, #234e89, #2b639d);
+  background: var(--dashboard-action-fill);
   box-shadow: 0 4px 12px #15468027;
   color: white;
   cursor: pointer;

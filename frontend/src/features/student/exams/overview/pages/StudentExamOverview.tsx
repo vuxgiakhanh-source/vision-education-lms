@@ -3,7 +3,7 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import { StudentPageBanner } from '../../../../../components/layout/student/StudentPageBanner'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import { StudentExamScores, type StudentScoreSummary } from '../components/StudentExamScores'
-import type { StudentExam } from '../../room/studentExamRoomService'
+import type { StudentExam } from '../../room/types/studentExamRoomTypes'
 import styles from '../StudentExamOverview.module.css'
 
 const views = [
@@ -28,11 +28,12 @@ type ExamOverviewProps = {
     starting: number | null
     startError: string
     onEnter: (examId: number) => void
+    onReview?: (examId: number) => void
     onReload: () => void
     previewScores?: StudentScoreSummary
 }
 
-export function StudentExamOverview({ exams, starting, startError, onEnter, onReload, previewScores }: ExamOverviewProps) {
+export function StudentExamOverview({ exams, starting, startError, onEnter, onReview, onReload, previewScores }: ExamOverviewProps) {
     const [view, setView] = useState<(typeof views)[number]['id']>('exams')
     const [filter, setFilter] = useState('all')
     const tabId = useId()
@@ -123,7 +124,7 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
                         </p>
                     ) : (
                         <ul className={styles.examList}>
-                            {visible.map(exam => <ExamRow key={exam.exam_id} exam={exam} starting={starting} onEnter={onEnter} />)}
+                            {visible.map(exam => <ExamRow key={exam.exam_id} exam={exam} starting={starting} onEnter={onEnter} onReview={onReview} />)}
                         </ul>
                     )}
                 </section>
@@ -134,7 +135,10 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
     )
 }
 
-function ExamRow({ exam, starting, onEnter }: { exam: StudentExamListItem; starting: number | null; onEnter: (examId: number) => void }) {
+function ExamRow({ exam, starting, onEnter, onReview }: {
+    exam: StudentExamListItem; starting: number | null
+    onEnter: (examId: number) => void; onReview?: (examId: number) => void
+}) {
     const [expanded, setExpanded] = useState(false)
     const canEnter = exam.state === 'open' || exam.state === 'in_progress'
     const state = states[exam.state]
@@ -152,13 +156,14 @@ function ExamRow({ exam, starting, onEnter }: { exam: StudentExamListItem; start
                     <span><Clock3 aria-hidden="true" />{exam.duration_minutes} phút</span>
                     {exam.question_count !== undefined && <span><GraduationCap aria-hidden="true" />{exam.question_count} câu</span>}
                 </div>
-                {exam.state === 'submitted' && exam.receipt_code && <p className="mt-1 text-xs wrap-break-word text-[#455e80]">Mã biên nhận {exam.receipt_code}</p>}
             </div>
             <div className={styles.rowActions}>
                 <span className={styles.badge}>{state.label}</span>
                 {canEnter ? <button type="button" disabled={starting !== null} onClick={() => onEnter(exam.exam_id)} className={styles.enter} aria-describedby={detailId}>
                     <Play size={15} aria-hidden="true" />{starting === exam.exam_id ? 'Đang vào…' : exam.state === 'open' ? 'Vào thi' : 'Tiếp tục'}
-                </button> : <button type="button" className={styles.detailsButton} aria-label={`Giờ mở và đóng của ${exam.title}`} aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>
+                </button> : exam.state === 'submitted' && onReview ? (
+                    <button type="button" className={styles.enter} onClick={() => onReview(exam.exam_id)}>Xem bài làm</button>
+                ) : <button type="button" className={styles.detailsButton} aria-label={`Giờ mở và đóng của ${exam.title}`} aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>
                     <ChevronRight size={20} aria-hidden="true" />
                 </button>}
             </div>

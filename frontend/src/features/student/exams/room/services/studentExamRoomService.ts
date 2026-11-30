@@ -1,51 +1,10 @@
-import { api } from '../../../../lib/axios'
-import { authenticatedApi } from '../../../auth/session/authenticatedApi'
+import { api } from '../../../../../lib/axios'
+import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
+import type { AttemptState, ExamScore, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
 
 const studentExams = '/student/exams'
 const deviceStorageKey = 'lms-exam-device-id'
 let temporaryDeviceId: string | undefined
-
-export type StudentExam = {
-    exam_id: number
-    title: string
-    opens_at: string
-    closes_at: string
-    duration_minutes: number
-    state: 'upcoming' | 'open' | 'in_progress' | 'submitted' | 'closed'
-    receipt_code: string | null
-}
-
-export type StudentAnswer = string | Record<string, boolean>
-export type StudentAnswers = Record<string, StudentAnswer>
-
-export type StudentQuestionBlock = { kind: 'text' | 'formula' | 'image'; text: string; latex: string; ref?: string }
-export type StudentQuestion = {
-    id: string
-    number: number
-    type: 'multiple_choice' | 'true_false' | 'short_answer'
-    options?: string[] | null
-    statements?: string[] | null
-    page?: number | null
-    content?: { stem: StudentQuestionBlock[]; options: Record<string, StudentQuestionBlock[]>; edits: Record<string, string> } | null
-}
-
-type AttemptState = {
-    attempt_id: number
-    attempt_token: string
-    status: string
-    started_at?: string
-    deadline_at: string
-    server_now: string
-    answers: StudentAnswers
-    answers_version: number
-    write_epoch: number | null
-    takeover_required: boolean
-    receipt_code: string | null
-}
-
-export type StartedExam = AttemptState & {
-    paper: { kind: 'pdf' | 'structured'; title: string; has_file: boolean; sections: { title: string; questions: StudentQuestion[] }[] }
-}
 
 function getDeviceId(): string {
     try {
@@ -66,6 +25,23 @@ export async function listStudentExams(signal: AbortSignal): Promise<StudentExam
     return data
 }
 
+export async function loadStudentExamReview(examId: number, includeAnswers: boolean, signal: AbortSignal) {
+    return (await authenticatedApi.get<StudentExamReviewData>(`${studentExams}/${examId}/review`, {
+        params: { include_answers: includeAnswers }, signal,
+    })).data
+}
+
+export async function loadStudentReviewPdf(examId: number, signal: AbortSignal): Promise<Blob> {
+    const { data } = await authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-file`, { responseType: 'blob', signal })
+    return requirePdf(data)
+}
+
+export async function loadStudentReviewImage(examId: number, reference: string, signal: AbortSignal): Promise<Blob> {
+    return (await authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-image`, {
+        params: { reference }, responseType: 'blob', signal,
+    })).data
+}
+
 export async function startStudentExam(examId: number, signal: AbortSignal): Promise<StartedExam> {
     const { data } = await authenticatedApi.post<StartedExam>(
         `${studentExams}/${examId}/start`, { device_id: getDeviceId() }, { signal },
@@ -80,6 +56,10 @@ export async function loadStudentExamPdf(attemptId: number, attemptToken: string
         responseType: 'blob',
         signal,
     })
+    return requirePdf(data)
+}
+
+function requirePdf(data: Blob) {
     if (data.size === 0 || data.type.split(';')[0] !== 'application/pdf') {
         throw new Error('Máy chủ chưa trả tệp PDF hợp lệ.')
     }
@@ -105,7 +85,7 @@ export async function saveStudentAnswers(attemptId: number, token: string, epoch
 }
 
 export async function submitStudentAnswers(attemptId: number, token: string, epoch: number, requestId: string, answers: StudentAnswers) {
-    return (await api.post<{ receipt_code: string; late: boolean }>(
+    return (await api.post<ExamScore & { receipt_code: string; late: boolean }>(
         `${studentExams}/attempts/${attemptId}/submit`,
         { epoch, request_id: requestId, answers },
         { headers: { Authorization: `Bearer ${token}` } },

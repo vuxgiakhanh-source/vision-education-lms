@@ -1,4 +1,4 @@
-import { StudentExamRoom } from '../../../features/student/exams/room/StudentExamRoom'
+import { StudentExamRoomPage } from '../../../features/student/exams/room/pages/StudentExamRoomPage'
 
 export default async function StudentExamsRoute({
     searchParams,
@@ -10,5 +10,5 @@ export default async function StudentExamsRoute({
         return <StudentExamPreview />
     }
 
-    return <StudentExamRoom />
+    return <StudentExamRoomPage />
 }
