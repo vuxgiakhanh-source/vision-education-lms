@@ -1,0 +1,175 @@
+import { useEffect, useRef, useState } from 'react'
+import { BarChart3, Download, ExternalLink, List, Search, TrendingDown, TrendingUp } from 'lucide-react'
+import { searchText } from '../../../../../lib/text'
+import { getTeacherExamResults, type TeacherExamResult } from './teacherExamResultsService'
+import { TeacherExamResultReview } from './TeacherExamResultReview'
+import { examScoreNumber } from '../teacherExamStatus'
+import detailStyles from '../TeacherExamDetails.module.css'
+import styles from './TeacherExamResults.module.css'
+
+const metrics = [
+    { label: 'Điểm cao nhất', tone: 'high', icon: TrendingUp },
+    { label: 'Điểm thấp nhất', tone: 'low', icon: TrendingDown },
+    { label: 'Điểm trung bình', tone: 'average', icon: BarChart3 },
+] as const
+
+export function TeacherExamResults({ examId }: { examId: number }) {
+    const [results, setResults] = useState<TeacherExamResult[] | null>(null)
+    const [failed, setFailed] = useState(false)
+    const [revision, setRevision] = useState(0)
+    const [selectedClass, setSelectedClass] = useState('')
+    const [query, setQuery] = useState('')
+    const [exporting, setExporting] = useState(false)
+    const [exportError, setExportError] = useState(false)
+    const [selected, setSelected] = useState<TeacherExamResult | null>(null)
+    const dialog = useRef<HTMLDialogElement>(null)
+
+    useEffect(() => {
+        if (selected && !dialog.current?.open) dialog.current?.showModal()
+    }, [selected])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        let pending = false
+        async function refresh() {
+            if (document.hidden || pending || controller.signal.aborted) return
+            pending = true
+            try {
+                const next = await getTeacherExamResults(examId, controller.signal)
+                if (!controller.signal.aborted) {
+                    setResults(next)
+                    setFailed(false)
+                }
+            } catch {
+                if (!controller.signal.aborted) setFailed(true)
+            } finally {
+                pending = false
+            }
+        }
+        void refresh()
+        const interval = window.setInterval(refresh, 15_000)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+            controller.abort()
+            window.clearInterval(interval)
+            document.removeEventListener('visibilitychange', refresh)
+        }
+    }, [examId, revision])
+
+    const rows = results ?? []
+    const scored = rows.flatMap(row => {
+        const score = Number(row.score)
+        const scale = Number(row.max_score)
+        return row.score != null && Number.isFinite(score) && Number.isFinite(scale) && scale > 0 ? [{ row, score, scale }] : []
+    })
+    const firstScale = scored[0]?.scale
+    const scale = firstScale !== undefined && scored.every(item => item.scale === firstScale) ? firstScale : 10
+    const values = new Map(scored.map(item => [item.row.attempt_id, item.score * scale / item.scale]))
+    const scores = [...values.values()]
+    const highest = Math.max(...scores)
+    const lowest = Math.min(...scores)
+    const statistics = [highest, lowest, scores.reduce((total, value) => total + value, 0) / scores.length]
+    const classes = [...new Set(rows.map(row => row.class_name ?? 'Giao riêng'))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
+    const term = searchText(query.trim())
+    const visible = rows.filter(row =>
+        (!selectedClass || (row.class_name ?? 'Giao riêng') === selectedClass) && searchText(row.full_name).includes(term),
+    )
+
+    async function exportWorkbook() {
+        if (exporting) return
+        setExporting(true)
+        setExportError(false)
+        try {
+            const { downloadExamResultsWorkbook } = await import('./downloadExamResultsWorkbook')
+            await downloadExamResultsWorkbook(examId, rows)
+        } catch {
+            setExportError(true)
+        } finally {
+            setExporting(false)
+        }
+    }
+
+    return (
+        <>
+            <dl className={styles.resultMetrics} aria-label="Điểm của các lượt đã chấm">
+                {metrics.map(({ label, tone, icon: Icon }, index) => (
+                    <div key={tone} className={styles.resultMetric} data-tone={tone}>
+                        <span className={styles.metricIcon} aria-hidden="true"><Icon /></span>
+                        <div>
+                            <dt>{label}</dt>
+                            <dd>{scores.length ? `${examScoreNumber.format(statistics[index])}/${examScoreNumber.format(scale)}` : '—'}</dd>
+                        </div>
+                    </div>
+                ))}
+            </dl>
+            <section className={detailStyles.panel} aria-labelledby="teacher-exam-results-title">
+                <div className={styles.resultsToolbar}>
+                    <h2 id="teacher-exam-results-title"><List aria-hidden="true" />Bảng điểm</h2>
+                    <div className={`${detailStyles.filters} ${styles.resultsFilters}`}>
+                        <button className={styles.exportButton} type="button" onClick={() => void exportWorkbook()} disabled={exporting || !rows.length}>
+                            <Download size={17} aria-hidden="true" />{exporting ? 'Đang xuất…' : 'Xuất bảng điểm'}
+                        </button>
+                        <select aria-label="Lọc học sinh theo lớp" value={selectedClass} onChange={event => setSelectedClass(event.target.value)}>
+                            <option value="">Tất cả lớp</option>
+                            {classes.map(name => <option key={name}>{name}</option>)}
+                        </select>
+                        <label className={detailStyles.search}>
+                            <Search size={18} aria-hidden="true" />
+                            <input type="search" aria-label="Tìm học sinh" placeholder="Tìm học sinh…" value={query} onChange={event => setQuery(event.target.value)} />
+                        </label>
+                    </div>
+                </div>
+                {failed && <p className={detailStyles.notice} role="status">
+                    {results ? 'Chưa cập nhật được bảng điểm.' : 'Chưa tải được bảng điểm.'}{' '}
+                    <button type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
+                </p>}
+                {exportError && <p className={detailStyles.notice} role="alert">Chưa xuất được bảng điểm. Vui lòng thử lại.</p>}
+                {!results && !failed && <p className={detailStyles.notice} role="status">Đang tải bảng điểm…</p>}
+                {results && !visible.length && <p className={detailStyles.notice} role="status">
+                    {rows.length ? 'Không tìm thấy học sinh phù hợp.' : 'Chưa có bài đã nộp.'}
+                </p>}
+                {visible.length > 0 && <div className={detailStyles.tableScroll} tabIndex={0} role="region" aria-label="Bảng kết quả thi">
+                    <table className={detailStyles.table}>
+                        <thead><tr>{['Học sinh', 'Lớp', 'Lượt làm', 'Giờ nộp', 'Điểm thi', 'Thao tác'].map(label => (
+                            <th key={label} scope="col">{label}</th>
+                        ))}</tr></thead>
+                        <tbody>
+                            {visible.map(row => {
+                                const value = values.get(row.attempt_id)
+                                const mark = highest > lowest && value === highest ? 'high' : highest > lowest && value === lowest ? 'low' : undefined
+                                return (
+                                    <tr key={row.attempt_id}>
+                                        <th scope="row"><span className={detailStyles.studentName}>
+                                            <span className={detailStyles.avatar} aria-hidden="true">{row.full_name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi')}</span>
+                                            {row.full_name}
+                                        </span></th>
+                                        <td>{row.class_name ?? 'Giao riêng'}</td>
+                                        <td>Lượt {row.attempt_no}</td>
+                                        <td>{row.submitted_at?.slice(11, 16) || '—'}</td>
+                                        <td>{value === undefined ? 'Chờ chấm' : (
+                                            <strong className={styles.resultScore} data-tone={mark}>
+                                                {examScoreNumber.format(Number(row.score))}/{examScoreNumber.format(Number(row.max_score))}
+                                                {mark && <span>{mark === 'high' ? 'Cao nhất' : 'Thấp nhất'}</span>}
+                                            </strong>
+                                        )}</td>
+                                        <td><button type="button" className={styles.reviewButton} aria-label={`Xem bài của ${row.full_name}, lượt ${row.attempt_no}`}
+                                            onClick={() => setSelected(row)}>
+                                            <ExternalLink size={16} aria-hidden="true" />Xem bài
+                                        </button></td>
+                                    </tr>
+                                )
+                            })}
+                        </tbody>
+                    </table>
+                </div>}
+            </section>
+            <dialog ref={dialog} className={styles.resultDialog} aria-labelledby="teacher-exam-review-title" onClose={() => setSelected(null)}>
+                <header>
+                    <h2 id="teacher-exam-review-title">Bài làm của {selected?.full_name}</h2>
+                    <form method="dialog"><button className={styles.exportButton}>Đóng</button></form>
+                </header>
+                {selected && <TeacherExamResultReview key={selected.attempt_id} examId={examId} attemptId={selected.attempt_id} />}
+            </dialog>
+        </>
+    )
+}

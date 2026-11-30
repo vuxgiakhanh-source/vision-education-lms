@@ -9,7 +9,6 @@ import {
     getExamDraft,
     getExamDraftByKey,
     isPaperUnavailable,
-    newExamFields,
     publishExam,
     publishProblems,
     toDraftFields,
@@ -135,7 +134,7 @@ export function useExamDraft(
     })
 
     const display = useCallback((next: ExamDraftFields) => {
-        const fields = { ...next, source_file_id: next.source_file_id ?? null }
+        const fields = { ...next, source_file_id: next.source_file_id ?? null, show_correct_answers: next.show_correct_answers ?? false }
         currentFields.current = fields
         if (active.current) setFields(fields)
     }, [])
@@ -350,7 +349,7 @@ export function useExamDraft(
                         saved = await getExamDraftByKey(draftKey, controller.signal)
                     } catch (error) {
                         if (!start || draftErrorStatus(error) !== 404) throw error
-                        const fields = newExamFields()
+                        const fields = emptyExamDraft
                         const entry = {
                             key: draftKey,
                             examId: null,
@@ -391,7 +390,7 @@ export function useExamDraft(
                     setStatus('saved')
                     void flush()
                 } else {
-                    display(newExamFields())
+                    display(emptyExamDraft)
                     setStatus('idle')
                 }
             } catch (error) {

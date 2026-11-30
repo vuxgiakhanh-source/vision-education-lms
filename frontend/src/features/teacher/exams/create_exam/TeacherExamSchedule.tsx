@@ -1,12 +1,88 @@
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, Clock } from 'lucide-react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { minutesBetweenCenterTimes } from '../../../../lib/date'
 import { joinSchedule, splitSchedule, type ScheduleField } from '../drafts/draftService'
 import type { useExamDraft } from '../drafts/useExamDraft'
 
+const minutes = Array.from({ length: 60 }, (_, number) => String(number).padStart(2, '0'))
+const hours = minutes.slice(0, 24)
+
+function ExamTimePicker({ label, value, onChange }: {
+    label: string
+    value: string
+    onChange: (time: string) => void
+}) {
+    const id = useId()
+    const trigger = useRef<HTMLButtonElement>(null)
+    const panel = useRef<HTMLDialogElement>(null)
+    const [hour, setHour] = useState('')
+    const [minute, setMinute] = useState('')
+
+    function closePicker() {
+        const dialog = panel.current
+        if (typeof dialog?.hidePopover === 'function') dialog.hidePopover()
+        else dialog?.close()
+        trigger.current?.focus()
+    }
+
+    function chooseTime(time: string) {
+        onChange(time && value.startsWith(`${time}:`) ? value : time)
+        closePicker()
+    }
+
+    return (
+        <div className="exam-time-picker">
+            <span>{label}</span>
+            <button
+                ref={trigger}
+                className="exam-button exam-time-trigger"
+                type="button"
+                popoverTarget={id}
+                aria-label={`${label}: ${value || 'Chọn giờ'}`}
+                onClick={() => {
+                    const [savedHour = '', savedMinute = ''] = value.split(':')
+                    setHour(savedHour)
+                    setMinute(savedMinute)
+                    if (typeof panel.current?.showPopover !== 'function') panel.current?.showModal()
+                }}
+            >
+                {value || 'Chọn giờ'}
+                <Clock aria-hidden="true" />
+            </button>
+            <dialog id={id} ref={panel} popover="auto" className="exam-time-panel" aria-label={label}>
+                <div className="exam-time-options">
+                    <label>
+                        Giờ
+                        <select size={5} value={hour} onChange={(event) => setHour(event.target.value)}>
+                            <option value="" hidden />
+                            {hours.map((item) => <option key={item}>{item}</option>)}
+                        </select>
+                    </label>
+                    <label>
+                        Phút
+                        <select size={5} value={minute} onChange={(event) => setMinute(event.target.value)}>
+                            <option value="" hidden />
+                            {minutes.map((item) => <option key={item}>{item}</option>)}
+                        </select>
+                    </label>
+                </div>
+                <div className="exam-time-actions">
+                    <button className="exam-button" type="button" onClick={closePicker}>Hủy</button>
+                    {value && <button className="exam-button" type="button" onClick={() => chooseTime('')}>Xóa giờ</button>}
+                    <button className="exam-button exam-primary" type="button" disabled={!hour || !minute} onClick={() => chooseTime(`${hour}:${minute}`)}>
+                        Xong
+                    </button>
+                </div>
+            </dialog>
+        </div>
+    )
+}
+
 export function TeacherExamSchedule({
     fields,
     edit,
-}: Pick<ReturnType<typeof useExamDraft>, 'fields' | 'edit'>) {
+    sectionAlert,
+}: Pick<ReturnType<typeof useExamDraft>, 'fields' | 'edit'> & { sectionAlert: ReactNode }) {
     const [date, time] = splitSchedule(fields.opens_at)
     const [closeDate, closeTime] = splitSchedule(fields.closes_at)
     const { duration_minutes: duration } = fields
@@ -25,6 +101,7 @@ export function TeacherExamSchedule({
                 <h2 id="exam-event-schedule-title">
                     <CalendarDays aria-hidden="true" />
                     Thời gian thi
+                    {sectionAlert}
                 </h2>
             </header>
             <fieldset className="exam-timing-window">
@@ -38,22 +115,17 @@ export function TeacherExamSchedule({
                             required
                             value={date}
                             onChange={(event) => {
-                                updateDateTime('opens_at', event.target.value, time)
+                                const nextDate = event.target.value
+                                updateDateTime('opens_at', nextDate, time)
+                                if (nextDate && !closeDate) updateDateTime('closes_at', nextDate, closeTime)
                             }}
                         />
                     </label>
-                    <label>
-                        Giờ mở
-                        <input
-                            name="time"
-                            type="time"
-                            required
-                            value={time}
-                            onChange={(event) => {
-                                updateDateTime('opens_at', date, event.target.value)
-                            }}
-                        />
-                    </label>
+                    <ExamTimePicker
+                        label="Giờ mở"
+                        value={time}
+                        onChange={(nextTime) => updateDateTime('opens_at', date, nextTime)}
+                    />
                 </div>
                 <div className="exam-timing-row">
                     <label>
@@ -68,18 +140,11 @@ export function TeacherExamSchedule({
                             }}
                         />
                     </label>
-                    <label>
-                        Giờ đóng
-                        <input
-                            name="closeTime"
-                            type="time"
-                            required
-                            value={closeTime}
-                            onChange={(event) => {
-                                updateDateTime('closes_at', closeDate, event.target.value)
-                            }}
-                        />
-                    </label>
+                    <ExamTimePicker
+                        label="Giờ đóng"
+                        value={closeTime}
+                        onChange={(nextTime) => updateDateTime('closes_at', closeDate, nextTime)}
+                    />
                 </div>
             </fieldset>
             <label>
@@ -106,7 +171,7 @@ export function TeacherExamSchedule({
                 role="status"
             >
                 {!Number.isFinite(windowMinutes) || !duration ? (
-                    'Nhập giờ mở, giờ đóng và thời lượng làm bài.'
+                    'Chọn giờ mở, giờ đóng và nhập thời lượng làm bài.'
                 ) : windowMinutes <= 0 ? (
                     'Giờ đóng phải sau giờ mở.'
                 ) : (

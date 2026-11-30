@@ -1,5 +1,5 @@
 import { ChevronRight, UserRoundPlus, Users, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { searchText } from '../../../../lib/text'
 import { getExamAudienceOptions, type ExamAudienceOptions, type ExamDraftAudience } from '../drafts/draftService'
 
@@ -8,9 +8,11 @@ const emptyAudience: ExamDraftAudience = { class_ids: [], student_ids: [] }
 export function TeacherExamAudience({
     value,
     onChange,
+    sectionAlert,
 }: {
     value: ExamDraftAudience | null
     onChange: (audience: ExamDraftAudience | null) => void
+    sectionAlert: ReactNode
 }) {
     const { class_ids: classes, student_ids: students } = value ?? emptyAudience
     const [options, setOptions] = useState<ExamAudienceOptions | 'loading' | 'failed'>('loading')
@@ -43,10 +45,8 @@ export function TeacherExamAudience({
                 <header className="exam-card-head">
                     <h2 id="exam-event-audience-label">
                         <Users aria-hidden="true" />
-                        Đối tượng tham gia{' '}
-                        <span className="exam-required" aria-hidden="true">
-                            *
-                        </span>
+                        Đối tượng tham gia
+                        {sectionAlert}
                     </h2>
                 </header>
                 <div className="exam-wizard-audience">

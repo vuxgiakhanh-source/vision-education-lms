@@ -1,0 +1,156 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { BarChart3, Home, MonitorCheck, Settings, Timer, Users } from 'lucide-react'
+import { isAxiosError } from 'axios'
+import { formatLocalDateTimeRange } from '../../../../lib/date'
+import { getExamMonitor, type ExamMonitor } from '../overview/publishedExamService'
+import { TeacherExamProgress } from './TeacherExamProgress'
+import { TeacherExamParticipants } from './TeacherExamParticipants'
+import { TeacherExamResults } from './results/TeacherExamResults'
+import { TeacherExamSettings } from './settings/TeacherExamSettings'
+import type { ExamStudentFilter } from './teacherExamStatus'
+import styles from './TeacherExamDetails.module.css'
+
+const views = [
+    { id: 'overview', label: 'Tổng quan', icon: Home },
+    { id: 'students', label: 'Học sinh', icon: Users },
+    { id: 'results', label: 'Kết quả', icon: BarChart3 },
+    { id: 'settings', label: 'Cài đặt', icon: Settings },
+] as const
+
+const stateLabels = { open: 'Đang diễn ra', upcoming: 'Sắp tới', ended: 'Đã kết thúc', cancelled: 'Đã hủy' }
+
+function RoomCountdown({ endsAt }: { endsAt: number }) {
+    const [now, setNow] = useState(() => performance.now())
+
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            const current = performance.now()
+            setNow(current)
+            if (current >= endsAt) window.clearInterval(timer)
+        }, 250)
+        return () => window.clearInterval(timer)
+    }, [endsAt])
+
+    const seconds = Math.ceil((endsAt - now) / 1000)
+    if (seconds <= 0) return null
+
+    const hours = Math.floor(seconds / 3600)
+    const minutes = String(Math.floor(seconds / 60) % 60).padStart(2, '0')
+    const remainder = String(seconds % 60).padStart(2, '0')
+
+    return (
+        <span className={styles.countdown} role="timer">
+            <Timer size={16} aria-hidden="true" />
+            Phòng đóng sau
+            <strong>{hours > 0 ? `${hours}:` : ''}{minutes}:{remainder}</strong>
+        </span>
+    )
+}
+
+export function TeacherExamDetails({ examId, view, studentFilter, settingsStudent }: {
+    examId: number; view: (typeof views)[number]['id']; studentFilter: ExamStudentFilter; settingsStudent?: number
+}) {
+    const [data, setData] = useState<(ExamMonitor & { roomEndsAt: number | null }) | null>(null)
+    const [error, setError] = useState<'missing' | 'network' | null>(null)
+    const [revision, setRevision] = useState(0)
+
+    useEffect(() => {
+        const controller = new AbortController()
+        let pending = false
+        async function refresh() {
+            if (pending || document.hidden || controller.signal.aborted) return
+            pending = true
+            try {
+                const next = await getExamMonitor(examId, controller.signal)
+                if (controller.signal.aborted) return
+                const remaining = next.exam?.state === 'open'
+                    ? Date.parse(next.exam.closes_at) - Date.parse(next.server_now)
+                    : 0
+                setData(next.exam ? {
+                    ...next,
+                    roomEndsAt: Number.isFinite(remaining) && remaining > 0 ? performance.now() + remaining : null,
+                } : null)
+                setError(next.exam ? null : 'missing')
+            } catch (failure) {
+                if (controller.signal.aborted) return
+                const code = isAxiosError(failure) ? failure.response?.status : undefined
+                if (code === 403 || code === 404) {
+                    setData(null)
+                    setError('missing')
+                } else {
+                    setError('network')
+                }
+            } finally {
+                pending = false
+            }
+        }
+        void refresh()
+        const timer = window.setInterval(refresh, 15_000)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+            controller.abort()
+            window.clearInterval(timer)
+            document.removeEventListener('visibilitychange', refresh)
+        }
+    }, [examId, revision])
+
+    const exam = data?.exam
+    const students = data?.students ?? []
+    const schedule = exam && formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
+
+    return (
+        <main className={`teacher-reference-main ${styles.page}`}>
+            <header className={styles.banner}>
+                <nav aria-label="Vị trí trong Phòng thi ảo">
+                    <ol className={styles.bannerPath}>
+                        <li>
+                            <Link href="/teacher-exams" className={styles.bannerLink}>
+                                <span className={styles.bannerIcon}><MonitorCheck aria-hidden="true" /></span>
+                                Phòng thi ảo
+                            </Link>
+                        </li>
+                        <li className={styles.bannerCurrent} aria-current="page">
+                            <span className={styles.bannerSeparator} aria-hidden="true" />
+                            <h1>{exam?.title ?? 'Chi tiết kỳ thi'}</h1>
+                        </li>
+                    </ol>
+                </nav>
+                {exam && <span className={styles.examState} data-state={exam.state}>{stateLabels[exam.state]}</span>}
+                {data?.roomEndsAt != null && <RoomCountdown endsAt={data.roomEndsAt} />}
+            </header>
+            {exam && <div className={styles.examMeta}>
+                <p>{exam.class_names.join(', ') || 'Giao riêng'} <span aria-hidden="true">·</span> {schedule}</p>
+            </div>}
+            {error === 'missing' && <p className={styles.notice} role="alert">Không tìm thấy kỳ thi.</p>}
+            {error === 'network' && <div className={styles.notice} role="status">
+                {data ? 'Chưa cập nhật được dữ liệu kỳ thi.' : 'Chưa tải được dữ liệu kỳ thi.'}{' '}
+                <button type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
+            </div>}
+            {!data && !error && <p className={styles.notice} role="status">Đang tải kỳ thi…</p>}
+            {exam && <>
+                <nav className={styles.tabs} aria-label="Các mục của kỳ thi">
+                    {views.map(({ id, label, icon: Icon }) => (
+                        <Link key={id} href={id === 'students' ? `/teacher-exams/${examId}` : `/teacher-exams/${examId}?tab=${id}`}
+                            aria-current={view === id ? 'page' : undefined} scroll={false}>
+                            <Icon aria-hidden="true" />{label}
+                        </Link>
+                    ))}
+                </nav>
+                {view === 'students' ? (
+                    <TeacherExamParticipants key={studentFilter} examId={examId} students={students} initialFilter={studentFilter}
+                        serverNow={data?.server_now ?? ''} canExtend={exam.state !== 'cancelled'} />
+                ) : view === 'results' ? (
+                    <TeacherExamResults examId={examId} />
+                ) : view === 'overview' ? (
+                    <TeacherExamProgress examId={examId} students={students} description={exam.description} />
+                ) : (
+                    <TeacherExamSettings key={settingsStudent ?? 'settings'} examId={examId} exam={exam} students={students}
+                        serverNow={data?.server_now ?? ''} initialStudent={settingsStudent} onRefresh={() => setRevision(value => value + 1)} />
+                )}
+            </>}
+        </main>
+    )
+}

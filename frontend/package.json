@@ -13,6 +13,7 @@
   "dependencies": {
     "@hookform/resolvers": "^5.9.0",
     "axios": "^1.19.0",
+    "docx-preview": "0.4.1",
     "katex": "0.16.22",
     "lucide-react": "^1.48.0",
     "next": "^16.4.6",
@@ -21,6 +22,7 @@
     "react-dom": "^19.2.8",
     "react-hook-form": "^7.85.0",
     "tailwindcss": "^4.3.3",
+    "write-excel-file": "4.1.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {

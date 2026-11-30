@@ -32,10 +32,10 @@
     flex-direction: column;
     min-width: 0;
     padding: 1.2rem;
-    border: 1px solid #e0e9fa;
-    border-radius: 1.35rem;
-    background: linear-gradient(150deg, #fbfcfe, #f8fafd);
-    box-shadow: 0 12px 24px #21457909, 0 2px 5px #21457904;
+    border: 1px solid var(--dashboard-card-line);
+    border-radius: var(--dashboard-card-radius);
+    background: var(--dashboard-card-fill);
+    box-shadow: var(--dashboard-card-shadow);
 }
 
 #exam-overview .room-draft-heading {
@@ -314,10 +314,10 @@
 #exam-overview .room-panel {
     min-width: 0;
     padding: clamp(0.85rem, 2.1dvh, 1.25rem) clamp(0.9rem, 1.35vw, 1.5rem) clamp(0.85rem, 2.8dvh, 1.65rem);
-    border: 1px solid #e0e9fa;
-    border-radius: 25px;
-    background: #f8fafd;
-    box-shadow: 0 13px 32px #1f447e10;
+    border: 1px solid var(--dashboard-card-line);
+    border-radius: var(--dashboard-card-radius);
+    background: var(--dashboard-card-fill);
+    box-shadow: var(--dashboard-card-shadow);
 }
 #exam-overview .room-panel-head {
     display: flex;
@@ -409,33 +409,6 @@
 #exam-overview .room-search:focus-within {
     border-color: #166bce;
 }
-#exam-overview .room-tabs {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 0 10px;
-    border-bottom: 1px solid #e0e9f6;
-    margin-top: 12px;
-    overflow: auto;
-}
-#exam-overview .room-tabs button {
-    min-height: 45px;
-    padding: 7px clamp(12px, 2.1vw, 34px);
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: #253d64;
-    font: inherit;
-    font-size: clamp(13px, 1vw, 16px);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-}
-#exam-overview .room-tabs button[aria-pressed='true'] {
-    background: #d4e6fe;
-    color: #0754b8;
-    font-weight: 800;
-}
 #exam-overview .room-table-wrap {
     max-width: 100%;
     overflow: auto;
@@ -457,7 +430,7 @@
     position: sticky;
     inset-block-start: 0;
     z-index: 2;
-    background: #e8eef9;
+    background: var(--dashboard-soft-blue);
 }
 #exam-overview .room-table th,
 #exam-overview .room-table td {
@@ -466,7 +439,8 @@
     white-space: nowrap;
 }
 #exam-overview .room-table tbody :is(th, td) {
-    height: clamp(3.1rem, 6.8dvh, 4rem);
+    height: clamp(3.55rem, 7.5dvh, 4.4rem);
+    padding-block: clamp(0.65rem, 1.3dvh, 0.85rem);
     border-bottom: 1px solid #e3ebf7;
 }
 #exam-overview .room-table tbody th {
@@ -542,10 +516,9 @@
     #exam-overview .room-banner { min-height: 4.55rem; }
     #exam-overview .room-action { min-height: 5.15rem; }
     #exam-overview .room-calendar { min-height: 2.55rem; }
-    #exam-overview .room-tabs { margin-top: 0.45rem; padding-bottom: 0.35rem; }
-    #exam-overview .room-tabs button, #exam-overview .room-filters :is(select, .room-search) { min-height: 2.35rem; }
+    #exam-overview .room-filters :is(select, .room-search) { min-height: 2.35rem; }
     #exam-overview .room-panel { padding-block: 0.85rem; }
-    #exam-overview .room-table tbody :is(th, td) { height: 3.15rem; }
+    #exam-overview .room-table tbody :is(th, td) { height: 3.6rem; }
 }
 #exam-overview .room-progress progress::-webkit-progress-bar {
     background: #dfe8f6;

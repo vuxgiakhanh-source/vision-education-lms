@@ -10,12 +10,11 @@ import {
     type DocxReviewBlock, type DocxReviewQuestion, type DocxReviewResult,
 } from '../sourceFileService'
 
-const emptyDraft: DocxDraft = { answers: {}, edits: {}, checked: false }
+const emptyDraft: DocxDraft = { answers: {}, edits: {} }
 
-function isDocxQuestionReviewed(question: DocxReviewQuestion, draft?: DocxDraft) {
+function hasCompleteDocxAnswer(question: DocxReviewQuestion, draft?: DocxDraft) {
     if (!draft) return false
     const kind = draft.kind ?? question.kind
-    if (!draft.checked && question.flags.some((flag) => flag.code === 'formula_unverified')) return false
     if (kind === 'multiple_choice') return Boolean(draft.answers.choice)
     if (kind === 'short_answer') return Boolean(draft.answers.short?.trim())
     if (kind === 'true_false') {
@@ -25,8 +24,9 @@ function isDocxQuestionReviewed(question: DocxReviewQuestion, draft?: DocxDraft)
     return false
 }
 
-export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, onUsePaper }: {
+export function TeacherDocxReview({ url, file, filename, sourceFileId, open, onBack, onUsePaper }: {
     url: string
+    file: File
     filename: string
     sourceFileId: number
     open: boolean
@@ -42,6 +42,7 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, o
     const [attempt, setAttempt] = useState(0)
     const [partIndex, setPartIndex] = useState(0)
     const [questionIndex, setQuestionIndex] = useState(0)
+    const [visitedQuestions, setVisitedQuestions] = useState<Set<string>>(() => new Set())
     const [drafts, setDrafts] = useState<Record<string, DocxDraft>>({})
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
@@ -51,6 +52,13 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, o
     const key = `${partIndex}:${questionIndex}`
     const currentExam = part?.exam ?? 1
     const hasMultipleExams = parts.some((item) => (item.exam ?? 1) !== currentExam)
+
+    function selectQuestion(nextPart: number, nextQuestion: number) {
+        if (nextPart === partIndex && nextQuestion === questionIndex) return
+        if (question) setVisitedQuestions((visited) => visited.has(key) ? visited : new Set(visited).add(key))
+        setPartIndex(nextPart)
+        setQuestionIndex(nextQuestion)
+    }
 
     useEffect(() => { if (open) backButton.current?.focus() }, [open])
     useEffect(() => {
@@ -75,8 +83,7 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, o
                     questions.push(buildDocxPaperQuestion(item, drafts[`${index}:${itemIndex}`] ?? emptyDraft))
                 } catch (error) {
                     if (!(error instanceof Error)) throw error
-                    setPartIndex(index)
-                    setQuestionIndex(itemIndex)
+                    selectQuestion(index, itemIndex)
                     setSaveError(`Câu ${item.number}: ${error.message}`)
                     requestAnimationFrame(() => errorMessage.current?.focus())
                     return
@@ -131,18 +138,7 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, o
                         </div>
                         <a className="exam-button" href={url} download={filename} aria-label="Tải tệp Word gốc"><Download aria-hidden="true" /></a>
                     </header>
-                    <div className="exam-review-viewport exam-docx-source" role="region" tabIndex={0} aria-label="Nội dung trích từ Word">
-                        <p className="exam-review-note">Nội dung trích từ Word. Tải tệp gốc để xem bố cục và công thức đầy đủ.</p>
-                        {open && question && (
-                            <article key={key} className="exam-docx-original">
-                                <h3>Câu {question.number}</h3>
-                                <div><DocxBlocks blocks={question.stem} sourceFileId={sourceFileId} /></div>
-                                {Object.entries(question.options).map(([option, blocks]) => (
-                                    <div key={option}><strong>{option}. </strong><DocxBlocks blocks={blocks} sourceFileId={sourceFileId} /></div>
-                                ))}
-                            </article>
-                        )}
-                    </div>
+                    {open && <DocxFilePreview file={file} url={url} />}
                 </section>
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-docx-questions-title">
                     <header className="exam-review-toolbar">
@@ -165,10 +161,7 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, o
                                 <div className="exam-review-pdf-selectors">
                                     <label>
                                         Phần
-                                        <select value={partIndex} onChange={(event) => {
-                                            setPartIndex(Number(event.target.value))
-                                            setQuestionIndex(0)
-                                        }}>
+                                        <select value={partIndex} onChange={(event) => selectQuestion(Number(event.target.value), 0)}>
                                             <ReviewPartOptions parts={parts} />
                                         </select>
                                     </label>
@@ -176,10 +169,12 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, o
                                 <TeacherReviewQuestionStrip
                                     questions={part.questions.map((item, index) => ({
                                         number: item.number,
-                                        reviewed: isDocxQuestionReviewed(item, drafts[`${partIndex}:${index}`]),
+                                        reviewed: hasCompleteDocxAnswer(item, drafts[`${partIndex}:${index}`]),
+                                        visited: visitedQuestions.has(`${partIndex}:${index}`),
                                     }))}
                                     currentIndex={questionIndex}
-                                    onSelect={setQuestionIndex}
+                                    onSelect={(index) => selectQuestion(partIndex, index)}
+                                    completedLabel="Đã có đáp án"
                                 />
                                 <DocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
                                     onChange={(draft) => {
@@ -210,6 +205,63 @@ export function TeacherDocxReview({ url, filename, sourceFileId, open, onBack, o
     )
 }
 
+function DocxFilePreview({ file, url }: { file: File; url: string }) {
+    const [preview, setPreview] = useState<{ html: string } | 'failed' | null>(null)
+    useEffect(() => {
+        let cancelled = false
+        async function render() {
+            try {
+                const { renderAsync } = await import('docx-preview')
+                if (cancelled) return
+                const container = document.implementation.createHTMLDocument().body
+                await renderAsync(file, container, undefined, { useBase64URL: true, renderAltChunks: false })
+                container.querySelectorAll('a[href]').forEach((link) => link.removeAttribute('href'))
+                if (!cancelled) {
+                    setPreview({ html: `<!doctype html><html lang="vi"><head><meta charset="utf-8">
+                        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+                        <style>body { margin: 0; }</style></head><body>${container.innerHTML}</body></html>` })
+                }
+            } catch {
+                if (!cancelled) setPreview('failed')
+            }
+        }
+        void render()
+        return () => { cancelled = true }
+    }, [file])
+
+    return (
+        <div className="exam-review-viewport exam-docx-file-preview">
+            {preview === null ? <p className="exam-review-source-message" role="status">Đang mở tệp Word…</p>
+                : preview === 'failed' ? <p className="exam-review-source-message" role="status">
+                    Chưa hiển thị được tệp Word. <a href={url} download>Tải tệp gốc</a> để mở bằng Word.
+                </p>
+                    : <iframe title="Toàn bộ đề Word" sandbox="allow-same-origin" srcDoc={preview.html}
+                        onLoad={(event) => enableDocxZoom(event.currentTarget)} />}
+        </div>
+    )
+}
+
+function enableDocxZoom(frame: HTMLIFrameElement) {
+    const doc = frame.contentDocument
+    const surface = doc?.scrollingElement
+    if (!doc || !surface) return
+    // Cho trang cha bắt cử chỉ trong khung. Sandbox vẫn chặn script của tài liệu.
+    let scale = 1
+    doc.addEventListener('wheel', (event) => {
+        if (!event.ctrlKey || !event.cancelable) return
+        event.preventDefault()
+        const mode = event.deltaMode
+        const delta = event.deltaY * (mode === WheelEvent.DOM_DELTA_LINE ? 16 : mode === WheelEvent.DOM_DELTA_PAGE ? frame.clientHeight : 1)
+        const nextScale = Math.min(2.5, Math.max(0.65, scale * Math.exp(-delta * 0.003)))
+        if (nextScale === scale) return
+        const ratio = nextScale / scale
+        const left = (surface.scrollLeft + event.clientX) * ratio - event.clientX
+        const top = (surface.scrollTop + event.clientY) * ratio - event.clientY
+        doc.body.style.zoom = String(nextScale)
+        surface.scrollTo(left, top)
+        scale = nextScale
+    }, { passive: false })
+}
 
 function DocxBlocks({ blocks, sourceFileId }: { blocks: DocxReviewBlock[]; sourceFileId: number }) {
     return blocks.map((block, index) => {
@@ -278,7 +330,7 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
     // toàn công thức thành "A. .").
     const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? blocks.map(blockText).join('')
     const contentFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? <DocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
-    const setAnswer = (key: string, value: string) => onChange({ ...draft, checked: false, answers: { ...draft.answers, [key]: value } })
+    const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
     const suggestion = question.answer.status === 'suggested' ? question.answer.value : null
 
     return (
@@ -287,7 +339,9 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
                 <div className="exam-review-pdf-card-title">
                     <h3>Câu {question.number}</h3>
                     <span className="exam-review-badge">{questionKindLabel[kind]}</span>
-                    <span className="exam-review-pdf-card-state" data-confirmed={draft.checked || undefined}>{draft.checked ? 'Đã đối chiếu' : 'Cần đối chiếu'}</span>
+                    {question.flags.some((flag) => flag.code === 'formula_unverified') && (
+                        <span className="exam-review-pdf-card-state">Cần đối chiếu</span>
+                    )}
                 </div>
                 <button className="exam-button" type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil aria-hidden="true" /> {editing ? 'Xong' : 'Sửa'}</button>
             </header>
@@ -296,7 +350,7 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
                     Loại câu
                     <select value={draft.kind ?? ''} onChange={(event) => onChange({
                         ...draft, kind: (event.target.value || undefined) as DocxQuestionKind | undefined,
-                        answers: {}, checked: false,
+                        answers: {},
                     })}>
                         <option value="">Chọn loại câu</option>
                         {docxQuestionOptions(question, 'multiple_choice').length >= 2 && <option value="multiple_choice">Trắc nghiệm</option>}
@@ -311,7 +365,7 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
                         <label className="exam-review-pdf-extracted-label" key={id}>
                             {label}
                             <textarea value={textFor(id, blocks)} onChange={(event) => onChange({
-                                ...draft, checked: false, edits: { ...draft.edits, [id]: event.target.value },
+                                ...draft, edits: { ...draft.edits, [id]: event.target.value },
                             })} />
                         </label>
                     ))}
@@ -352,10 +406,6 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
                     <label>Đáp án <input value={draft.answers.short ?? ''} onChange={(event) => setAnswer('short', event.target.value)} /></label>
                 </div>
             )}
-            <label className="exam-review-pdf-question-checked">
-                <input type="checkbox" checked={draft.checked} onChange={(event) => onChange({ ...draft, checked: event.target.checked })} />
-                Đã đối chiếu với tệp Word
-            </label>
         </article>
     )
 }

@@ -2,12 +2,12 @@
 
 import { isAxiosError } from 'axios'
 import { CloudUpload, Eye, FileText, FileUp, FolderOpen, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../imports/sourceFileService'
 import type { AttachedExamPaper } from '../imports/review/reviewPaperService'
 
-const MAX_SOURCE_BYTES = 50 * 1024 * 1024
-const fileTooLargeMessage = 'Tệp đề vượt quá giới hạn 50 MiB.'
+const MAX_SOURCE_BYTES = 50_000_000
+const fileTooLargeMessage = 'Tệp đề vượt quá giới hạn 50 MB.'
 const fileNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 })
 
 function formatFileSize(bytes: number) {
@@ -20,12 +20,14 @@ export function TeacherExamSourceUpload({
     attachedPaper,
     sourceFileId,
     onReview,
+    openReviewRef,
     confirmDiscardReview,
     onSourceChange,
 }: {
     attachedPaper: AttachedExamPaper | null
     sourceFileId: number | null
     onReview: (file: File, source: ExamSourceInfo) => void
+    openReviewRef: Ref<() => Promise<void>>
     // Hỏi trước khi bỏ đáp án đã nhập ở màn duyệt của tệp cũ; trả false nếu cô chọn ở lại.
     confirmDiscardReview: () => boolean
     // Tệp nguồn đổi hoặc bị bỏ: màn duyệt của tệp cũ không còn dùng được.
@@ -108,9 +110,9 @@ export function TeacherExamSourceUpload({
     }
 
     async function openReview() {
-        if (!source || upload.current) return
+        if (!sourceFileId || upload.current) return
         if (current) {
-            onReview(current.file, source)
+            onReview(current.file, current.source)
             return
         }
         const controller = new AbortController()
@@ -118,10 +120,11 @@ export function TeacherExamSourceUpload({
         setOpening(true)
         setErrorMessage('')
         try {
-            const file = await getExamSourceFile(source, controller.signal)
+            const reviewSource = source ?? await getExamSource(sourceFileId, controller.signal)
+            const file = await getExamSourceFile(reviewSource, controller.signal)
             if (!controller.signal.aborted) {
-                setCurrentFile({ file, source })
-                onReview(file, source)
+                setCurrentFile({ file, source: reviewSource })
+                onReview(file, reviewSource)
             }
         } catch {
             if (!controller.signal.aborted) setErrorMessage('Chưa mở được tệp đề. Hãy thử xem lại.')
@@ -130,6 +133,8 @@ export function TeacherExamSourceUpload({
             if (!controller.signal.aborted) setOpening(false)
         }
     }
+
+    useImperativeHandle(openReviewRef, () => openReview)
 
     return (
         <>
@@ -154,7 +159,7 @@ export function TeacherExamSourceUpload({
                 <CloudUpload aria-hidden="true" />
                 <div>
                     <strong>Kéo thả tệp đề thi</strong>
-                    <p id="exam-event-file-hint">PDF, DOCX · tối đa 50 MiB</p>
+                    <p id="exam-event-file-hint">PDF, DOCX · Tối đa 50 MB</p>
                 </div>
                 <button
                     ref={chooseButton}

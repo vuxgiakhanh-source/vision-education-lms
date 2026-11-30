@@ -6,9 +6,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
     ArrowLeftRight,
     CalendarPlus,
+    CircleAlert,
     FileText,
     Layers,
     MonitorCheck,
+    Settings,
     Upload,
 } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
@@ -20,7 +22,7 @@ import { TeacherExamSchedule } from './TeacherExamSchedule'
 import { TeacherExamSourceUpload } from './TeacherExamSourceUpload'
 import { TeacherPdfReview } from '../imports/review/TeacherPdfReview'
 import { getAttachedExamPaper, type AttachedExamPaper } from '../imports/review/reviewPaperService'
-import { missingForPublish } from '../drafts/draftService'
+import { examPublishProblems } from '../drafts/draftService'
 import { useExamDraft } from '../drafts/useExamDraft'
 import './TeacherCreateExamPage.css'
 
@@ -49,6 +51,13 @@ const sourceOptions = [
     { value: 'upload', label: 'Tải file đề thi', Icon: Upload },
     { value: 'library', label: 'Chọn từ Kho đề & câu hỏi', Icon: Layers },
 ] as const
+
+const sectionAlert = (
+    <span className="exam-section-alert">
+        <CircleAlert aria-hidden="true" />
+        <span className="sr-only"> — Cần kiểm tra</span>
+    </span>
+)
 
 export function TeacherCreateExamPage(props: Props) {
     const profile = useAuthProfile()
@@ -93,7 +102,7 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
             event.preventDefault()
             event.returnValue = ''
         }
-        // Chặn mọi liên kết trong ứng dụng (đường dẫn, nút Hủy, menu bên) trước khi Next.js chuyển trang.
+        // Chặn mọi liên kết trong ứng dụng (đường dẫn, nút Quay lại, menu bên) trước khi Next.js chuyển trang.
         const confirmLeave = (event: MouseEvent) => {
             if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
             const link = event.target instanceof Element ? event.target.closest('a[href]') : null
@@ -207,7 +216,7 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                     // onChange nổi bọt từ mọi ô nhập của màn duyệt (kể cả phiếu đáp án không điều khiển).
                     <div hidden={!reviewingCurrentSource} onChange={() => setReviewDirty(true)}>
                         {review.source.kind === 'docx' ? (
-                            <TeacherDocxReview key={review.url} url={review.url} filename={review.file.name}
+                            <TeacherDocxReview key={review.url} url={review.url} file={review.file} filename={review.file.name}
                                 sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
                         ) : (
                             <TeacherPdfReview key={review.url} pdfUrl={review.url} filename={review.file.name}
@@ -238,11 +247,15 @@ function TeacherExamWizard({
     onPublished: (id: number) => void
 }) {
     const { fields, status, message, invalidField, hasDraft, edit, flush, retry, resolveConflict, publish } = draft
+    const missingAnswers = attachedPaper?.sourceFileId === fields.source_file_id ? attachedPaper.missing : 0
+    const readiness = examPublishProblems(fields, { missingAnswers })
     const [source, setSource] = useState<(typeof sourceOptions)[number]['value']>(
         fields.paper_id && !fields.source_file_id ? 'library' : 'upload',
     )
     const [publishing, setPublishing] = useState(false)
-    const [problems, setProblems] = useState<string[]>([])
+    const [problems, setProblems] = useState<{ message: string; openReview?: boolean }[]>([])
+    const problemsDialog = useRef<HTMLDialogElement>(null)
+    const openSourceReview = useRef<() => Promise<void>>(null)
     const [papers, setPapers] = useState<ExamBankChoice[] | 'loading' | 'failed'>('loading')
     const [paperToPick, setPaperToPick] = useState<number | null>(null)
     const picker = useRef<HTMLDialogElement>(null)
@@ -264,18 +277,30 @@ function TeacherExamWizard({
         return () => controller.abort()
     }, [])
 
+    useEffect(() => {
+        const dialog = problemsDialog.current
+        if (problems.length > 0 && dialog && !dialog.open) dialog.showModal()
+    }, [problems])
+
     function openPicker() {
         setPaperToPick(fields.paper_id)
         picker.current?.showModal()
     }
 
+    function openReviewFromProblems() {
+        problemsDialog.current?.close()
+        setSource('upload')
+        void openSourceReview.current?.()
+    }
+
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (publishing) return
-        const missing = missingForPublish(fields)
-        setProblems(missing)
+        const missing = Object.entries(examPublishProblems(fields, { missingAnswers })).flatMap(([section, messages]) =>
+            messages.map((message) => ({ message, openReview: section === 'paper' && fields.source_file_id !== null })),
+        )
         if (missing.length) {
-            requestAnimationFrame(() => document.getElementById('exam-publish-problems')?.focus())
+            setProblems(missing)
             return
         }
         if (!hasDraft) edit('title', fields.title)
@@ -286,8 +311,7 @@ function TeacherExamWizard({
             onPublished(outcome.result.exam_id)
             return
         }
-        setProblems(outcome.problems)
-        requestAnimationFrame(() => document.getElementById('exam-publish-problems')?.focus())
+        setProblems(outcome.problems.map((message) => ({ message })))
     }
 
     return (
@@ -307,6 +331,7 @@ function TeacherExamWizard({
                             <h2 id="exam-event-info-title">
                                 <FileText aria-hidden="true" />
                                 Thông tin kỳ thi
+                                {(readiness.title.length > 0 || readiness.paper.length > 0) && sectionAlert}
                             </h2>
                         </header>
                         <label>
@@ -371,6 +396,7 @@ function TeacherExamWizard({
                                     attachedPaper={attachedPaper}
                                     sourceFileId={fields.source_file_id}
                                     onReview={onReview}
+                                    openReviewRef={openSourceReview}
                                     confirmDiscardReview={confirmDiscardReview}
                                     onSourceChange={onSourceChange}
                                 />
@@ -406,10 +432,44 @@ function TeacherExamWizard({
                             </div>
                         </fieldset>
                     </section>
-                    <TeacherExamAudience value={fields.audience} onChange={(audience) => edit('audience', audience)} />
+                    <TeacherExamAudience
+                        value={fields.audience}
+                        onChange={(audience) => edit('audience', audience)}
+                        sectionAlert={readiness.audience.length > 0 && sectionAlert}
+                    />
                 </div>
                 <div className="exam-create-sections">
-                    <TeacherExamSchedule fields={fields} edit={edit} />
+                    <TeacherExamSchedule fields={fields} edit={edit} sectionAlert={readiness.schedule.length > 0 && sectionAlert} />
+                    <section className="exam-card exam-config-card" aria-labelledby="exam-config-title">
+                        <header className="exam-card-head">
+                            <h2 id="exam-config-title">
+                                <Settings aria-hidden="true" />
+                                Cấu hình kỳ thi
+                            </h2>
+                        </header>
+                        <div className="exam-config-list">
+                            <label>
+                                <span>Tự động nộp bài khi hết giờ <small>Luôn bật</small></span>
+                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} defaultChecked disabled />
+                            </label>
+                            <label>
+                                Cho phép vào trước 10 phút
+                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} defaultChecked aria-describedby="exam-config-preview" />
+                            </label>
+                            <label>
+                                <span>Cho học sinh xem đáp án <small>Khi mọi em đã nộp hoặc phòng đã đóng và các lượt đã chốt</small></span>
+                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }}
+                                    checked={fields.show_correct_answers} onChange={(event) => edit('show_correct_answers', event.target.checked)} />
+                            </label>
+                            <label>
+                                Lưu đề vào Kho đề &amp; câu hỏi
+                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} defaultChecked aria-describedby="exam-config-preview" />
+                            </label>
+                        </div>
+                        <p id="exam-config-preview" className="exam-config-preview">
+                            Điểm hiện ngay sau khi chấm. Vào sớm và lưu Kho đề đang ở chế độ xem thử.
+                        </p>
+                    </section>
                 </div>
             </div>
             <footer className="exam-wizard-footer">
@@ -421,16 +481,6 @@ function TeacherExamWizard({
                               ? message || saveMessage[status]
                               : saveMessage[status]}
                     </p>
-                    {problems.length > 0 && (
-                        <div id="exam-publish-problems" className="exam-wizard-error" role="alert" tabIndex={-1}>
-                            Chưa tạo được kỳ thi:
-                            <ul>
-                                {problems.map((problem) => (
-                                    <li key={problem}>{problem}</li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
                 </div>
                 {canRetry && (
                     <button
@@ -483,13 +533,43 @@ function TeacherExamWizard({
                         void flush()
                     }}
                 >
-                    Hủy
+                    Quay lại
                 </Link>
                 <button className="exam-button exam-primary" type="submit" disabled={publishing}>
                     <CalendarPlus aria-hidden="true" />
                     Tạo kỳ thi
                 </button>
             </footer>
+            <dialog
+                className="exam-card exam-publish-dialog"
+                ref={problemsDialog}
+                aria-labelledby="exam-publish-title"
+                aria-describedby="exam-publish-problems"
+                onClose={() => setProblems([])}
+            >
+                <header className="exam-card-head">
+                    <h1 id="exam-publish-title">
+                        <CircleAlert aria-hidden="true" />
+                        Chưa tạo được kỳ thi
+                    </h1>
+                </header>
+                <ul id="exam-publish-problems" className="exam-publish-problems">
+                    {problems.map(({ message, openReview }) => (
+                        <li key={message}>
+                            {openReview ? (
+                                <button className="exam-publish-review-action" type="button" onClick={openReviewFromProblems}>
+                                    {message}
+                                </button>
+                            ) : message}
+                        </li>
+                    ))}
+                </ul>
+                <div className="exam-paper-picker-actions">
+                    <button className="exam-button exam-primary" type="button" autoFocus onClick={() => problemsDialog.current?.close()}>
+                        Quay lại chỉnh sửa
+                    </button>
+                </div>
+            </dialog>
             <dialog
                 className="exam-card exam-fields exam-paper-picker"
                 ref={picker}

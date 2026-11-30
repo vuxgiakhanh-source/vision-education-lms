@@ -21,10 +21,14 @@ export async function getExamSource(sourceFileId: number, signal: AbortSignal): 
     return (await authenticatedApi.get<ExamSourceInfo>(`${SOURCE_FILES_URL}/${sourceFileId}`, { signal })).data
 }
 
-export async function getExamSourceFile(source: ExamSourceInfo, signal: AbortSignal): Promise<File> {
-    const { data } = await authenticatedApi.get<Blob>(`${SOURCE_FILES_URL}/${source.source_file_id}/content`, {
+export async function loadExamSourceContent(sourceFileId: number, signal: AbortSignal): Promise<Blob> {
+    return (await authenticatedApi.get<Blob>(`${SOURCE_FILES_URL}/${sourceFileId}/content`, {
         signal, responseType: 'blob', timeout: 120_000,
-    })
+    })).data
+}
+
+export async function getExamSourceFile(source: ExamSourceInfo, signal: AbortSignal): Promise<File> {
+    const data = await loadExamSourceContent(source.source_file_id, signal)
     return new File([data], source.original_name, { type: data.type })
 }
 

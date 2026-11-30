@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, CalendarPlus, Layers, MonitorCheck } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { listExamBankChoices, type ExamBankChoice } from '../exam_bank/examBankService'
-import { listExamDrafts, newExamFields, type ExamDraft } from '../drafts/draftService'
+import { emptyExamDraft, listExamDrafts, type ExamDraft } from '../drafts/draftService'
 import { TeacherExamDraftPanel } from '../drafts/TeacherExamDraftPanel'
 import {
     isLocalDraftDeleted,
@@ -93,7 +93,7 @@ export function TeacherExamOverview({ preview, query, createdId }: {
     function startDraft() {
         if (teacherId === undefined) return
         const key = crypto.randomUUID()
-        const fields = newExamFields()
+        const fields = emptyExamDraft
         writePendingDraft(teacherId, { key, examId: null, version: null, fields, base: fields })
         router.push(`/teacher-exams/new?draft=${key}&start=1`)
     }

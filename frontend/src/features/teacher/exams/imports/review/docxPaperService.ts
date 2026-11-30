@@ -4,7 +4,6 @@ export type DocxQuestionKind = Exclude<PdfQuestionKind, 'unknown'>
 export type DocxDraft = {
     answers: Record<string, string>
     edits: Record<string, string>
-    checked: boolean
     kind?: DocxQuestionKind
 }
 

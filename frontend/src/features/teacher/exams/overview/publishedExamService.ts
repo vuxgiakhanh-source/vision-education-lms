@@ -20,11 +20,26 @@ export type ExamMonitorStudent = {
     student_id: number
     full_name: string
     state: 'not_started' | 'in_progress' | 'disconnected' | 'submitted' | 'auto_submitted'
+    class_name: string | null
+    attempt_id: number | null
+    deadline_at: string | null
+    started_at: string | null
+    submitted_at: string | null
+    score: string | number | null
+    max_score: string | number | null
 }
 
-export async function listExamMonitorStudents(examId: number, signal: AbortSignal): Promise<ExamMonitorStudent[]> {
-    const { data } = await authenticatedApi.get<{ students: ExamMonitorStudent[] }>(
+export type ExamMonitorInfo = Pick<PublishedExam, 'title' | 'state' | 'opens_at' | 'closes_at' | 'class_names'> & {
+    duration_minutes: number
+    description: string | null
+    show_correct_answers: boolean
+}
+
+export type ExamMonitor = { exam: ExamMonitorInfo | null; students: ExamMonitorStudent[]; server_now: string }
+
+export async function getExamMonitor(examId: number, signal: AbortSignal): Promise<ExamMonitor> {
+    const { data } = await authenticatedApi.get<ExamMonitor>(
         `/teacher/exams/${examId}/monitor`, { signal },
     )
-    return data.students
+    return data
 }

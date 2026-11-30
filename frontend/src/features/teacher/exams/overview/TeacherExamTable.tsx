@@ -1,14 +1,13 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { ArrowRight, CalendarDays, FileText, Search } from 'lucide-react'
 import { formatDayMonthYear, formatLocalTimeRange } from '../../../../lib/date'
 import { searchText } from '../../../../lib/text'
 import { listPublishedExams, type PublishedExam } from './publishedExamService'
-import { TeacherExamParticipants } from './TeacherExamParticipants'
 
 const statuses = [
-    { value: '', label: 'Tất cả' },
     { value: 'open', label: 'Đang diễn ra' },
     { value: 'upcoming', label: 'Sắp tới' },
     { value: 'ended', label: 'Đã kết thúc' },
@@ -132,12 +131,12 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
     const dialogRow = rows.find((row) => row.id === selectedExam)
     const groups = [...new Set(rows.flatMap((row) => row.groups))].sort()
     const normalizedQuery = searchText(query)
-    const matches = ordered.filter(
+    const visible = ordered.filter(
         (row) =>
             (!selectedGroup || row.groups.includes(selectedGroup) || row.audience === selectedGroup) &&
+            (!selectedStatus || row.state === selectedStatus) &&
             searchText(row.title).includes(normalizedQuery),
     )
-    const visible = matches.filter((row) => !selectedStatus || row.state === selectedStatus)
 
     function openDetails(id: number | null) {
         setSelectedExam(id)
@@ -159,18 +158,6 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                     Xem lịch thi <ArrowRight size={19} aria-hidden="true" />
                 </button>
             </header>
-            <div className="room-tabs" role="group" aria-label="Trạng thái kỳ thi">
-                {statuses.map(({ value, label }) => (
-                    <button
-                        type="button"
-                        key={value}
-                        aria-pressed={selectedStatus === value}
-                        onClick={() => setSelectedStatus(value)}
-                    >
-                        {label} ({matches.filter((row) => !value || row.state === value).length})
-                    </button>
-                ))}
-            </div>
             <div className="room-filters">
                 <select
                     aria-label="Lọc kỳ thi theo lớp hoặc khối"
@@ -188,7 +175,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                     onChange={(event) => setSelectedStatus(event.target.value)}
                 >
                     <option value="">Tất cả trạng thái</option>
-                    {statuses.slice(1).map(({ value, label }) => (
+                    {statuses.map(({ value, label }) => (
                         <option key={value} value={value}>
                             {label}
                         </option>
@@ -235,15 +222,17 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                             return (
                                 <tr key={row.id}>
                                     <th scope="row">
-                                        <button
-                                            type="button"
-                                            className="room-row-title"
-                                            aria-haspopup="dialog"
-                                            onClick={() => openDetails(row.id)}
-                                        >
-                                            <FileText size={23} aria-hidden="true" />
-                                            {row.title}
-                                        </button>
+                                        {preview ? (
+                                            <button type="button" className="room-row-title" aria-haspopup="dialog" onClick={() => openDetails(row.id)}>
+                                                <FileText size={23} aria-hidden="true" />
+                                                {row.title}
+                                            </button>
+                                        ) : (
+                                            <Link className="room-row-title" href={`/teacher-exams/${row.id}`}>
+                                                <FileText size={23} aria-hidden="true" />
+                                                {row.title}
+                                            </Link>
+                                        )}
                                     </th>
                                     <td>{row.audience}</td>
                                     <td>
@@ -305,9 +294,8 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                     <>
                         <p className="room-details-meta">
                             {dialogRow.audience} · {dialogRow.date}, {dialogRow.time}
-                            {preview && ` · ${dialogRow.submitted}/${dialogRow.total} bài đã nộp`}
+                            {` · ${dialogRow.submitted}/${dialogRow.total} bài đã nộp`}
                         </p>
-                        {!preview && <TeacherExamParticipants key={dialogRow.id} examId={dialogRow.id} />}
                     </>
                 ) : rows.length ? (
                     <ul className="mt-4 space-y-2">

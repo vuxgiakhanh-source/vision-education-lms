@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
-import { formatCenterDate, formatCenterDateTime, minutesBetweenCenterTimes } from '../../../../lib/date'
+import { formatCenterDateTime, minutesBetweenCenterTimes } from '../../../../lib/date'
 
 export type ExamDraftAudience = { class_ids: number[]; student_ids: number[] }
 
@@ -18,6 +18,7 @@ export type ExamDraftFields = {
     closes_at: string | null
     duration_minutes: number | null
     audience: ExamDraftAudience | null
+    show_correct_answers: boolean
 }
 
 export type ExamDraft = ExamDraftFields & {
@@ -38,17 +39,7 @@ export const emptyExamDraft: ExamDraftFields = {
     closes_at: null,
     duration_minutes: null,
     audience: null,
-}
-
-export function newExamFields(): ExamDraftFields {
-    const tomorrow = new Date(Date.now() + 86_400_000)
-    const date = formatCenterDate(tomorrow)
-    return {
-        ...emptyExamDraft,
-        opens_at: date + 'T08:00:00',
-        closes_at: date + 'T08:45:00',
-        duration_minutes: 45,
-    }
+    show_correct_answers: false,
 }
 
 const examsUrl = '/teacher/exams'
@@ -125,6 +116,7 @@ export function toDraftFields(
         opens_at: centerInputTime('opens_at'),
         closes_at: centerInputTime('closes_at'),
         duration_minutes: exam.duration_minutes,
+        show_correct_answers: exam.show_correct_answers ?? false,
         audience: exam.audience?.class_ids.length || exam.audience?.student_ids.length
             ? {
                   class_ids: [...new Set(exam.audience.class_ids)].sort((a, b) => a - b),
@@ -188,21 +180,41 @@ export function publishProblems(error: unknown): string[] {
 
 // Kiểm tra trước ở trình duyệt các điều kiện phát hành không cần dữ liệu máy chủ, cùng thứ tự với backend.
 // Đề có đủ đáp án và lớp có học sinh hay không vẫn do API kiểm tra khi phát hành.
-export function missingForPublish(fields: ExamDraftFields, now = new Date()): string[] {
-    const problems: string[] = []
-    if (!fields.title?.trim()) problems.push('chưa có tên kỳ thi')
+export function examPublishProblems(
+    fields: ExamDraftFields,
+    { missingAnswers = 0, now = new Date() }: { missingAnswers?: number; now?: Date } = {},
+) {
+    const schedule: string[] = []
     const [openDate, openTime] = splitSchedule(fields.opens_at)
     const [closeDate, closeTime] = splitSchedule(fields.closes_at)
     const windowMinutes = openDate && openTime && closeDate && closeTime && fields.opens_at && fields.closes_at
         ? minutesBetweenCenterTimes(fields.opens_at, fields.closes_at)
         : NaN
-    if (!Number.isFinite(windowMinutes)) problems.push('chưa đủ giờ mở và giờ đóng phòng')
-    else if (windowMinutes <= 0) problems.push('giờ đóng phải sau giờ mở')
+    if (!openDate) schedule.push('Chưa chọn ngày mở phòng.')
+    if (!openTime) schedule.push('Chưa chọn giờ mở phòng.')
+    if (!closeDate) schedule.push('Chưa chọn ngày đóng phòng.')
+    if (!closeTime) schedule.push('Chưa chọn giờ đóng phòng.')
+    if (!Number.isFinite(windowMinutes)) {
+        if (!schedule.length) schedule.push('Ngày giờ mở hoặc đóng phòng chưa hợp lệ.')
+    } else if (windowMinutes <= 0) schedule.push('Giờ đóng phòng phải sau giờ mở phòng.')
     else if (fields.closes_at && minutesBetweenCenterTimes(formatCenterDateTime(now), fields.closes_at) <= 0)
-        problems.push('giờ đóng phòng đã qua')
-    if (!fields.duration_minutes) problems.push('chưa có thời lượng làm bài')
-    else if (windowMinutes > 0 && windowMinutes < fields.duration_minutes) problems.push('thời lượng làm bài dài hơn khung mở phòng')
-    if (!fields.paper_id) problems.push('chưa chọn đề')
-    if (!fields.audience?.class_ids.length && !fields.audience?.student_ids.length) problems.push('chưa chọn lớp hoặc học sinh dự thi')
-    return problems
+        schedule.push('Giờ đóng phòng đã qua.')
+    if (fields.duration_minutes === null) schedule.push('Chưa nhập thời lượng làm bài.')
+    else if (!Number.isInteger(fields.duration_minutes) || fields.duration_minutes < 1)
+        schedule.push('Thời lượng làm bài phải là số nguyên dương.')
+    else if (windowMinutes > 0 && windowMinutes < fields.duration_minutes)
+        schedule.push('Thời lượng làm bài dài hơn khung mở phòng.')
+    const paper: string[] = []
+    if (!fields.paper_id) {
+        paper.push(fields.source_file_id ? 'Chưa duyệt xong đáp án đề thi.' : 'Chưa chọn đề thi.')
+    } else if (missingAnswers > 0) {
+        paper.push(`Chưa duyệt xong đáp án đề thi. Còn ${missingAnswers} câu chưa có đáp án.`)
+    }
+    return {
+        title: fields.title?.trim() ? [] : ['Chưa nhập tên kỳ thi.'],
+        schedule,
+        paper,
+        audience: fields.audience?.class_ids.length || fields.audience?.student_ids.length
+            ? [] : ['Chưa chọn lớp hoặc học sinh dự thi.'],
+    }
 }
