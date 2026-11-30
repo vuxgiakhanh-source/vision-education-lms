@@ -3,8 +3,8 @@
   --blue: #0856bd;
   --ink: #091a38;
   --muted: #536b8d;
-  --line: #e6edf7;
-  --shadow: 0 12px 24px #21457909, 0 2px 5px #21457904;
+  --line: var(--dashboard-card-line);
+  --shadow: var(--dashboard-card-shadow);
   color: #0a1c3c;
   font-size: var(--student-unit);
   font-synthesis: none;

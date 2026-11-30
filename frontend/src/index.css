@@ -41,6 +41,16 @@ body {
 
 /* Dashboard spacing follows available width; short windows scroll naturally. */
 :root {
+  --dashboard-card-line: #e6edf7;
+  --dashboard-card-fill: linear-gradient(150deg, #fbfcfe, #f8fafd);
+  --dashboard-card-shadow: 0 12px 24px #21457909, 0 2px 5px #21457904;
+  --dashboard-card-radius: 1.35rem;
+  --dashboard-soft-blue: #eaf1fb;
+  --dashboard-action-ink: #075dc6;
+  --dashboard-action-fill: linear-gradient(115deg, #234e89, #2b639d);
+  --page-banner-fill:
+    linear-gradient(151deg, transparent 43%, #3e84c130 43.2%, transparent 74%),
+    linear-gradient(100deg, #12294b, #1b3e6d 58%, #24558d);
   --banner-h: 155px;
   --banner-title-size: 19px;
   --banner-sub-size: 12.5px;

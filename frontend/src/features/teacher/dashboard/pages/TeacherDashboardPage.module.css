@@ -104,10 +104,10 @@
     min-width: 0;
     padding-inline: calc(21 * var(--unit));
     padding-block-end: calc(11 * var(--unit));
-    border: 1px solid #e6edf7;
-    border-radius: 1.35rem;
-    background: linear-gradient(150deg, #fbfcfe, #f8fafd);
-    box-shadow: 0 12px 24px #21457909, 0 2px 5px #21457904;
+    border: 1px solid var(--dashboard-card-line);
+    border-radius: var(--dashboard-card-radius);
+    background: var(--dashboard-card-fill);
+    box-shadow: var(--dashboard-card-shadow);
 }
 
 .metric {
