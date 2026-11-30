@@ -9,6 +9,11 @@
 
 ## Ý chờ ghi vào sổ tay
 
+- [ ] **30/11/2026 · Phân biệt Mb, MB và MiB.** `b` là bit, `B` là byte, 1 B = 8 b. `1 MB` là 1.000.000 byte, còn `1 MiB` là 1.048.576 byte. Giới hạn tải đề của LMS dùng `50 * 1024 * 1024` byte, tức 50 MiB hay khoảng 52,43 MB. Tự kiểm bằng cách đọc biểu thức giới hạn trong `TeacherExamSourceUpload.tsx` và đổi từ byte sang MB.
+  - **Phản biện ngày 30/11/2026 · 8/10.** Người dùng thấy MiB không quen thuộc trên màn tải đề. Đúng về cách viết cho người dùng. Đổi sang MB cần quy đổi số để nhãn vẫn khớp giới hạn tính bằng byte.
+
+- **Phản biện ngày 30/11/2026 · 8/10.** Người dùng nêu tự động nộp bài khi hết giờ là hành vi phổ biến và muốn mặc định bật. Đúng trọng tâm: đây là quy tắc vận hành kỳ thi, và code đã có đường chốt lượt quá hạn. Mức độ phổ biến của tính năng không cho biết tác vụ chốt trên môi trường đang chạy có hoạt động hay không. Tự kiểm bằng một lượt đã lưu đáp án rồi hết giờ, đối chiếu trạng thái và biên nhận.
+
 - [x] **27/11/2026 · Hủy GET ở frontend.** React gọi `controller.abort()` khi dọn effect. Tham số `{ signal }` nối controller với request Axios đã gửi. Nếu bỏ tín hiệu khỏi cấu hình Axios, request vẫn chờ phản hồi, còn `signal.aborted` vẫn giúp callback bỏ qua cập nhật. Backend có thể tiếp tục xử lý request đã nhận. Nếu backend đang gửi response khi frontend hủy, Axios bỏ kết quả của GET cũ. Nếu `.then()` đã chạy trước lúc hủy, nó chỉ cập nhật màn Phòng thi ảo trước khi màn đó bị tháo.
 - [x] **27/11/2026 · Callback.** Hàm được truyền vào cho đoạn code khác gọi. Trong `.then(items => { ... })`, callback là `items => { ... }`. Khi Promise thành công, callback được gọi với danh sách là `items`.
 - [x] **27/11/2026 · Lần từ API đến dữ liệu hiện trên từng dòng.** `visible.map(...)` truyền từng `exam` vào `ExamRow`. Đọc JSX của `ExamRow` để thấy trường nào được vẽ và điều kiện hiện. Đọc Network → Response của `GET /student/exams` để xem toàn bộ trường backend trả.
