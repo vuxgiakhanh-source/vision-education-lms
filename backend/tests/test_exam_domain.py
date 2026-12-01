@@ -188,6 +188,9 @@ def test_short_answer_normalization(given, correct, ok):
 def test_normalize_short_examples():
     assert normalize_short("3,50") == "3.5"
     assert normalize_short("0,0") == "0"
+    assert normalize_short(".5") == normalize_short("0.5")
+    assert normalize_short("−5") == normalize_short("-5")
+    assert normalize_short("1 2") != normalize_short("12")
     assert normalize_short("  Abc   Def ") == "abc def"
 
 

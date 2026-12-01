@@ -15,6 +15,7 @@ from .exceptions import (
     DraftSourceUnavailableError,
     ExamNotReadyError,
     InvalidDraftAudienceError,
+    InvalidDraftFieldsError,
     PaperUnavailableError,
 )
 from .repository import ExamDraftRepository
@@ -36,6 +37,7 @@ DraftRoute = mapped_error_route({
     DraftGoneError: status.HTTP_410_GONE,
     DraftSourceUnavailableError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     InvalidDraftAudienceError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    InvalidDraftFieldsError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     PaperUnavailableError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     ExamNotReadyError: status.HTTP_422_UNPROCESSABLE_CONTENT,
 })

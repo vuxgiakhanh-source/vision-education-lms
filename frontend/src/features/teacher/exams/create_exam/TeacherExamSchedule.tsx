@@ -153,6 +153,7 @@ export function TeacherExamSchedule({
                     name="duration"
                     type="number"
                     min={1}
+                    step={1}
                     required
                     value={duration ?? ''}
                     onChange={(event) =>

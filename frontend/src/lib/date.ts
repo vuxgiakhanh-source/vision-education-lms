@@ -19,9 +19,14 @@ export function formatCenterDateTime(date: Date): string {
     return new Date(date.getTime() + CENTER_UTC_OFFSET_MS).toISOString().slice(0, 19)
 }
 
+export function parseCenterDateTime(value: string): number {
+    const hasOffset = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+    return Date.parse(hasOffset ? value : value + CENTER_UTC_OFFSET)
+}
+
 // Số phút giữa hai thời điểm giờ trung tâm dạng YYYY-MM-DDTHH:MM[:SS]; NaN nếu chuỗi không hợp lệ.
 export function minutesBetweenCenterTimes(start: string, end: string): number {
-    return (Date.parse(end + CENTER_UTC_OFFSET) - Date.parse(start + CENTER_UTC_OFFSET)) / 60_000
+    return (parseCenterDateTime(end) - parseCenterDateTime(start)) / 60_000
 }
 
 export function formatLocalDate(date: Date): string {

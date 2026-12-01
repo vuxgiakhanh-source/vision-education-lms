@@ -4,6 +4,9 @@ Tách khỏi service để luồng phát đề cho học sinh (sau này trả t�
 đường dẫn: mọi tệp nằm trong <storage_root>/<owner_id>/<sha256>.<kind>.
 """
 
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -36,8 +39,28 @@ class StoredSource:
     kind: ExamSourceKind
 
 
-def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> StoredSource:
-    """Lưu luồng byte từ đầu tệp và trả đường dẫn tương đối so với storage_root."""
+@contextmanager
+def lock_source_storage(storage_root: Path, owner_id: int) -> Iterator[None]:
+    """Nối việc ghi tệp với giao dịch metadata, đồng bộ với tiến trình dọn tệp."""
+    owner_directory = storage_root / str(owner_id)
+    owner_directory.mkdir(mode=0o750, parents=True, exist_ok=True)
+    with (owner_directory / ".sources.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        # Đóng descriptor giải phóng khóa trên cả hai nền tảng.
+        yield
+
+
+@contextmanager
+def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> Iterator[StoredSource]:
+    """Kiểm tệp trước, rồi giữ khóa từ lúc đặt tên đích đến khi bên gọi lưu xong metadata."""
     chunk = file.read(_SOURCE_CHUNK_SIZE)
     is_pdf = chunk.startswith(b"%PDF-")
     if chunk.startswith(OLE_MAGIC):
@@ -77,21 +100,20 @@ def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> StoredSour
             archive.close()
         checksum = digest.hexdigest()
         destination = owner_directory / f"{checksum}.{kind}"
-        if not destination.is_file():
-            # Tệp tạm cùng ổ đĩa, nên tên đích chỉ xuất hiện sau khi tệp đã ghi xong.
-            try:
-                temporary_file.replace(destination)
-            except PermissionError:
-                # Trên Windows, lượt tải cùng SHA-256 có thể vừa tạo tệp đích.
-                if not destination.is_file():
-                    raise
-
-    return StoredSource(
-        storage_path=destination.relative_to(storage_root).as_posix(),
-        sha256=checksum,
-        size_bytes=size_bytes,
-        kind=kind,
-    )
+        with lock_source_storage(storage_root, owner_id):
+            if not destination.is_file():
+                # Tệp tạm cùng ổ đĩa, nên tên đích chỉ xuất hiện sau khi tệp đã ghi xong.
+                try:
+                    temporary_file.replace(destination)
+                except PermissionError:
+                    if not destination.is_file():
+                        raise
+            yield StoredSource(
+                storage_path=destination.relative_to(storage_root).as_posix(),
+                sha256=checksum,
+                size_bytes=size_bytes,
+                kind=kind,
+            )
 
 
 def resolve_owned_file(storage_root: Path, owner_id: int, relative_path: str) -> Path | None:

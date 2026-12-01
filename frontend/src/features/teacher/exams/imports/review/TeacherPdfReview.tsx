@@ -7,22 +7,27 @@ import { TeacherPdfQuestionCard, type PdfQuestionDraft } from './TeacherPdfQuest
 import { readPdfWorksheetQuestions, TeacherPdfWorksheetPart, type WorksheetQuestionKind } from './TeacherPdfWorksheet'
 import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
 import { ReviewPartOptions } from './reviewParts'
-import { reviewPaperError, saveReviewPaper, type AttachedExamPaper } from './reviewPaperService'
+import { getSavedReviewPaper, reviewPaperError, saveReviewPaper, type AttachedExamPaper } from './reviewPaperService'
 import { loadPdfReview, type PdfQuestionKind, type PdfReviewResult } from '../sourceFileService'
 
 type WorksheetPart = { id: number; count: number; kind?: WorksheetQuestionKind; answers?: string[][] }
 type ReviewablePdfKind = Exclude<PdfQuestionKind, 'unknown'>
 
-export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack, onUsePaper }: {
+export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
     pdfUrl: string
     filename: string
     sourceFileId: number
+    savedPaperId: number | null
     open: boolean
     onBack: () => void
     onUsePaper: (paper: AttachedExamPaper, otherEdits: boolean) => void
 }) {
     const backButton = useRef<HTMLButtonElement>(null)
     const nextPartId = useRef(1)
+    const initialPaperId = useRef(savedPaperId)
+    const savedWorksheet = useRef<AttachedExamPaper | null>(null)
+    const worksheetChanged = useRef(false)
+    const [restoring, setRestoring] = useState(savedPaperId !== null)
     const worksheet = useRef<HTMLFormElement>(null)
     const reviewBody = useRef<HTMLDivElement>(null)
     const saveErrorMessage = useRef<HTMLParagraphElement>(null)
@@ -72,6 +77,39 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack,
         return () => controller.abort()
     }, [attempt, sourceFileId])
 
+    useEffect(() => {
+        if (initialPaperId.current === null) return
+        const controller = new AbortController()
+        void getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal).then(paper => {
+            if (controller.signal.aborted || !paper) return
+            if (!paper.sections.length || paper.sections.some(section => !section.questions.length
+                || section.questions.some(question => question.type !== section.questions[0].type))) {
+                setSaveError('Không thể khôi phục phiếu có nhiều loại câu trong cùng một phần.')
+                return
+            }
+            setParts(paper.sections.map(({ questions }, index) => ({
+                id: index + 1,
+                count: questions.length,
+                kind: questions[0].type,
+                answers: questions.map(question => {
+                    const answer = paper.answers[question.id]
+                    if (question.type !== 'true_false') return typeof answer === 'string' ? [answer] : []
+                    const labels = question.statements ?? ['a', 'b', 'c', 'd']
+                    return labels.map(label => answer && typeof answer === 'object' && !Array.isArray(answer) && label in answer
+                        ? answer[label] ? 'Đúng' : 'Sai' : '')
+                }),
+            })))
+            nextPartId.current = paper.sections.length + 1
+            savedWorksheet.current = { id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length }
+            setMode('worksheet')
+        }).catch(() => {
+            if (!controller.signal.aborted) setSaveError('Chưa tải được phiếu đã lưu. Hãy làm mới trang rồi thử lại.')
+        }).finally(() => {
+            if (!controller.signal.aborted) setRestoring(false)
+        })
+        return () => controller.abort()
+    }, [sourceFileId])
+
     function openWorksheet() {
         setMode('worksheet')
         requestAnimationFrame(() => worksheet.current?.querySelector('input')?.focus())
@@ -90,6 +128,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack,
                 answers: item.questions.map((_, index) => drafts[`${partIndex}:${index}`]?.answers ?? []),
             }]
         })
+        worksheetChanged.current = true
         setParts(suggested)
         openWorksheet()
     }
@@ -111,6 +150,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack,
     }
 
     function addPart() {
+        worksheetChanged.current = true
         const id = nextPartId.current++
         setParts((previous) => [...previous, { id, count: 0 }])
         requestAnimationFrame(() => worksheet.current?.lastElementChild?.querySelector('select')?.focus())
@@ -123,7 +163,11 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack,
 
     async function usePaper(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (mode !== 'worksheet' || saveInProgress.current) return
+        if (mode !== 'worksheet' || saveInProgress.current || restoring) return
+        if (!worksheetChanged.current && savedWorksheet.current) {
+            onUsePaper(savedWorksheet.current, false)
+            return
+        }
         if (parts.length > 20) {
             showSaveError('Một đề có tối đa 20 phần.')
             return
@@ -161,7 +205,10 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack,
         setSaveError('')
         try {
             const saved = await saveReviewPaper(paper, key)
-            onUsePaper({ id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }, false)
+            const attached = { id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }
+            savedWorksheet.current = attached
+            worksheetChanged.current = false
+            onUsePaper(attached, false)
         } catch (error) {
             showSaveError(reviewPaperError(error))
         } finally {
@@ -221,9 +268,12 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack,
                             <button className="exam-button" type="button" aria-pressed={mode === 'worksheet'} onClick={() => setMode('worksheet')}>Phiếu trả lời</button>
                         </div>
                     </header>
-                    <div className="exam-review-pdf-parts" ref={reviewBody} inert={saving}>
+                    <div className="exam-review-pdf-parts" ref={reviewBody} inert={saving || restoring}>
                         <form id="exam-pdf-worksheet" className="exam-review-pdf-worksheet" ref={worksheet}
-                            hidden={mode !== 'worksheet'} noValidate onSubmit={usePaper} onChange={() => setSaveError('')}>
+                            hidden={mode !== 'worksheet'} noValidate onSubmit={usePaper} onChange={() => {
+                                worksheetChanged.current = true
+                                setSaveError('')
+                            }}>
                             {parts.map(({ id, kind, answers }, index) => (
                                 <TeacherPdfWorksheetPart
                                     key={id}
@@ -232,7 +282,10 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, open, onBack,
                                     initialKind={kind}
                                     initialAnswers={answers}
                                     onCount={(count) => setParts((previous) => previous.map((part) => part.id === id ? { ...part, count } : part))}
-                                    onRemove={parts.length > 1 ? () => setParts((previous) => previous.filter((part) => part.id !== id)) : undefined}
+                                    onRemove={parts.length > 1 ? () => {
+                                        worksheetChanged.current = true
+                                        setParts((previous) => previous.filter((part) => part.id !== id))
+                                    } : undefined}
                                 />
                             ))}
                         </form>

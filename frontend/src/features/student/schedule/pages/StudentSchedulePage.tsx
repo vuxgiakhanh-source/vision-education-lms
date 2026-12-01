@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { addCalendarDays, formatLocalDate } from '../../../../lib/date'
+import { addCalendarDays, formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
 import { StudentScheduleTransferButton } from '../components/StudentScheduleTransferButton'
 import { StudentPermanentTransferFlow } from '../permanent_transfers/StudentPermanentTransferFlow'
 import type { PermanentTransferResult } from '../permanent_transfers/permanentTransferService'
@@ -16,7 +16,7 @@ import styles from '../StudentSchedule.module.css'
 
 export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
     const [scheduleRevision, setScheduleRevision] = useState(0)
-    const [today, setToday] = useState(() => formatLocalDate(new Date()))
+    const [today, setToday] = useState(() => formatCenterDate(new Date()))
     const [selectedDate, setSelectedDate] = useState(() => preview?.weekStart ?? today)
     const [week, setWeek] = useState<WeeklySchedule | null>(null)
     const [weeklyError, setWeeklyError] = useState<string>()
@@ -33,9 +33,10 @@ export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
         function syncToday() {
             window.clearTimeout(midnightTimer)
             const now = new Date()
-            setToday(formatLocalDate(now))
-            const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
-            midnightTimer = window.setTimeout(syncToday, nextMidnight.getTime() - now.getTime())
+            const centerDate = formatCenterDate(now)
+            setToday(centerDate)
+            const nextMidnight = parseCenterDateTime(`${addCalendarDays(centerDate, 1)}T00:00`)
+            midnightTimer = window.setTimeout(syncToday, nextMidnight - now.getTime())
         }
 
         function syncWhenVisible() {
@@ -136,7 +137,11 @@ export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
                         <StudentWeeklyGrid
                             week={displayedWeek}
                             today={preview?.today ?? today}
-                            onWeekChange={days => setSelectedDate(date => addCalendarDays(date, days))}
+                            onWeekChange={days => {
+                                setWeek(null)
+                                setWeeklyError(undefined)
+                                setSelectedDate(date => addCalendarDays(date, days))
+                            }}
                             loadError={weeklyError}
                         />
                         <aside className={styles.rail} aria-label="Buổi học và đổi lịch">

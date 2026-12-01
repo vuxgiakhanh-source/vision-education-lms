@@ -427,8 +427,12 @@ export function useExamDraft(
     }, [addStoredEdits, cancelTimer, display, draftKey, examId, flush, sessionChanged, start, teacherId])
 
     function edit<Key extends keyof ExamDraftFields>(name: Key, value: ExamDraftFields[Key]) {
+        editFields({ [name]: value })
+    }
+
+    function editFields(changes: Partial<ExamDraftFields>) {
         if (deleting.current || published.current) return
-        const next = { ...currentFields.current, [name]: value }
+        const next = { ...currentFields.current, ...changes }
         const current = identity.current
         if (current.key && isLocalDraftDeleted(teacherId, current.key)) {
             setStatus('gone')
@@ -457,7 +461,7 @@ export function useExamDraft(
         }
         display(next)
         setHasDraft(true)
-        if (name === invalidField) setInvalidField(null)
+        if (invalidField && invalidField in changes) setInvalidField(null)
         if (conflict.current) return
         setStatus('pending')
         cancelTimer()
@@ -594,6 +598,7 @@ export function useExamDraft(
         invalidField,
         hasDraft,
         edit,
+        editFields,
         flush,
         retry,
         resolveConflict,

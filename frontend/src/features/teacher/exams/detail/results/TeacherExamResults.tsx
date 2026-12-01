@@ -17,6 +17,7 @@ export function TeacherExamResults({ examId }: { examId: number }) {
     const [results, setResults] = useState<TeacherExamResult[] | null>(null)
     const [failed, setFailed] = useState(false)
     const [revision, setRevision] = useState(0)
+    const [showHistory, setShowHistory] = useState(false)
     const [selectedClass, setSelectedClass] = useState('')
     const [query, setQuery] = useState('')
     const [exporting, setExporting] = useState(false)
@@ -56,8 +57,9 @@ export function TeacherExamResults({ examId }: { examId: number }) {
         }
     }, [examId, revision])
 
-    const rows = results ?? []
-    const scored = rows.flatMap(row => {
+    const currentRows = results?.filter(row => row.is_current !== false) ?? []
+    const rows = showHistory ? results ?? [] : currentRows
+    const scored = currentRows.flatMap(row => {
         const score = Number(row.score)
         const scale = Number(row.max_score)
         return row.score != null && Number.isFinite(score) && Number.isFinite(scale) && scale > 0 ? [{ row, score, scale }] : []
@@ -81,7 +83,7 @@ export function TeacherExamResults({ examId }: { examId: number }) {
         setExportError(false)
         try {
             const { downloadExamResultsWorkbook } = await import('./downloadExamResultsWorkbook')
-            await downloadExamResultsWorkbook(examId, rows)
+            await downloadExamResultsWorkbook(examId, currentRows)
         } catch {
             setExportError(true)
         } finally {
@@ -91,7 +93,7 @@ export function TeacherExamResults({ examId }: { examId: number }) {
 
     return (
         <>
-            <dl className={styles.resultMetrics} aria-label="Điểm của các lượt đã chấm">
+            <dl className={styles.resultMetrics} aria-label="Điểm của lượt tính điểm mới nhất">
                 {metrics.map(({ label, tone, icon: Icon }, index) => (
                     <div key={tone} className={styles.resultMetric} data-tone={tone}>
                         <span className={styles.metricIcon} aria-hidden="true"><Icon /></span>
@@ -106,7 +108,12 @@ export function TeacherExamResults({ examId }: { examId: number }) {
                 <div className={styles.resultsToolbar}>
                     <h2 id="teacher-exam-results-title"><List aria-hidden="true" />Bảng điểm</h2>
                     <div className={`${detailStyles.filters} ${styles.resultsFilters}`}>
-                        <button className={styles.exportButton} type="button" onClick={() => void exportWorkbook()} disabled={exporting || !rows.length}>
+                        {results?.some(row => row.is_current === false) && (
+                            <button className={styles.exportButton} type="button" aria-pressed={showHistory} onClick={() => setShowHistory(value => !value)}>
+                                Lịch sử lượt thi
+                            </button>
+                        )}
+                        <button className={styles.exportButton} type="button" onClick={() => void exportWorkbook()} disabled={exporting || !currentRows.length}>
                             <Download size={17} aria-hidden="true" />{exporting ? 'Đang xuất…' : 'Xuất bảng điểm'}
                         </button>
                         <select aria-label="Lọc học sinh theo lớp" value={selectedClass} onChange={event => setSelectedClass(event.target.value)}>
@@ -144,9 +151,9 @@ export function TeacherExamResults({ examId }: { examId: number }) {
                                             {row.full_name}
                                         </span></th>
                                         <td>{row.class_name ?? 'Giao riêng'}</td>
-                                        <td>Lượt {row.attempt_no}</td>
+                                        <td>Lượt {row.attempt_no}{row.is_current === false ? ' · Lượt cũ' : ''}</td>
                                         <td>{row.submitted_at?.slice(11, 16) || '—'}</td>
-                                        <td>{value === undefined ? 'Chờ chấm' : (
+                                        <td>{row.score == null ? 'Chờ chấm' : (
                                             <strong className={styles.resultScore} data-tone={mark}>
                                                 {examScoreNumber.format(Number(row.score))}/{examScoreNumber.format(Number(row.max_score))}
                                                 {mark && <span>{mark === 'high' ? 'Cao nhất' : 'Thấp nhất'}</span>}

@@ -46,7 +46,7 @@ REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 FORMULA_CH = ""
 IMAGE_CH = ""
 
-BROWSER_IMAGE_EXT = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
+BROWSER_IMAGE_EXT = {"png", "jpg", "jpeg", "gif", "bmp", "webp"}
 
 RE_SECTION = re.compile(r"^\s*PH[ẦA]N\s+([IVX]+|\d+)\b", re.IGNORECASE)
 RE_DECLARED = re.compile(r"từ\s+câu\s*(\d+)\s*(?:đến|tới|-)\s*(?:câu\s*)?(\d+)", re.IGNORECASE)

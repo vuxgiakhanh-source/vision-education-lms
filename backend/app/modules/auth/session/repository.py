@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.enums.user_role import UserRole
@@ -41,15 +41,19 @@ class SessionRepository:
     def revoke_family(self, family: str, now: datetime) -> None:
         self.db.execute(
             update(RefreshToken)
-            .where(RefreshToken.family == family, RefreshToken.revoked_at.is_(None))
-            .values(revoked_at=now)
+            .where(RefreshToken.family == family, self._refreshable())
+            .values(revoked_at=func.coalesce(RefreshToken.revoked_at, now), replaced_by_id=None)
         )
 
     def revoke_user(self, user_id: int, now: datetime, keep_family: str | None = None) -> None:
-        statement = update(RefreshToken).where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+        statement = update(RefreshToken).where(RefreshToken.user_id == user_id, self._refreshable())
         if keep_family is not None:
             statement = statement.where(RefreshToken.family != keep_family)
-        self.db.execute(statement.values(revoked_at=now))
+        self.db.execute(statement.values(revoked_at=func.coalesce(RefreshToken.revoked_at, now), replaced_by_id=None))
+
+    @staticmethod
+    def _refreshable():
+        return or_(RefreshToken.revoked_at.is_(None), RefreshToken.replaced_by_id.is_not(None))
 
     def family_of(self, token_hash: str, user_id: int) -> str | None:
         return self.db.scalar(

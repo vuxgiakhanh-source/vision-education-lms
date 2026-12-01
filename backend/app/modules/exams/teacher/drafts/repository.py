@@ -56,9 +56,11 @@ class ExamDraftRepository:
         """(học sinh, lớp) của các đăng ký còn hiệu lực tại thời điểm `at`, chỉ tài khoản đang hoạt động."""
         return self.db.execute(
             select(ClassEnrollment.student_id, ClassEnrollment.class_id)
+            .join(Class, Class.id == ClassEnrollment.class_id)
             .join(User, User.id == ClassEnrollment.student_id)
             .where(
                 ClassEnrollment.class_id.in_(class_ids),
+                or_(Class.ends_at.is_(None), Class.ends_at > at),
                 ClassEnrollment.starts_at <= at,
                 or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > at),
                 User.is_active.is_(True),

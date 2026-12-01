@@ -13,9 +13,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import and_, case, func, select, text, update
+from sqlalchemy import and_, case, exists, func, select, text, update
 from sqlalchemy.engine import Row
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
@@ -94,10 +94,17 @@ class MonitorRepository:
         return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(ids))).tuples().all())
 
     def list_submitted_results(self, exam_id: int) -> list[Row]:
+        newer = aliased(ExamAttempt)
+        has_newer = exists().where(
+            newer.exam_id == ExamAttempt.exam_id,
+            newer.student_id == ExamAttempt.student_id,
+            newer.attempt_no > ExamAttempt.attempt_no,
+        )
         return list(self.db.execute(
             select(
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.attempt_no, ExamAttempt.student_id, User.full_name,
                 Class.name.label("class_name"), ExamAttempt.submitted_at, ExamAttempt.score, ExamAttempt.max_score,
+                (~has_newer).label("is_current"),
             )
             .select_from(ExamAttempt)
             .join(User, User.id == ExamAttempt.student_id)
@@ -279,7 +286,7 @@ class MonitorRepository:
         """Dời giờ đóng phòng để em vào muộn sau này cũng được tính theo giờ mới. Chỉ kỳ thi của chính giáo viên."""
         result = self.db.execute(
             update(Exam)
-            .where(Exam.id == exam_id, Exam.created_by == teacher_id)
+            .where(Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status == "published")
             .values(
                 closes_at=func.date_add(Exam.closes_at, text(f"INTERVAL {int(minutes)} MINUTE")),
                 version=Exam.version + 1,

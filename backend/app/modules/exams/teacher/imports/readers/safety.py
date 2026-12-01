@@ -69,9 +69,13 @@ def open_docx_parts(data: bytes) -> tuple[bytes, bytes, list[str], zipfile.ZipFi
     if sum(i.file_size for i in infos) > MAX_TOTAL_UNCOMPRESSED:
         raise UnsafeFileError("Tệp giải nén quá lớn.")
 
-    document = read_docx_part(zf, "word/document.xml", required=True)
-    rels = read_docx_part(zf, "word/_rels/document.xml.rels", required=False)
-    return document, rels, zf.namelist(), zf
+    try:
+        document = read_docx_part(zf, "word/document.xml", required=True)
+        rels = read_docx_part(zf, "word/_rels/document.xml.rels", required=False)
+        return document, rels, zf.namelist(), zf
+    except Exception:
+        zf.close()
+        raise
 
 
 def read_docx_part(zf: zipfile.ZipFile, name: str, required: bool = False) -> bytes:
@@ -84,10 +88,15 @@ def read_docx_part(zf: zipfile.ZipFile, name: str, required: bool = False) -> by
         return b""
     if info.file_size > MAX_XML_BYTES:
         raise UnsafeFileError("Nội dung Word quá lớn.")
-    if info.compress_size and info.file_size / info.compress_size > MAX_COMPRESSION_RATIO:
+    limit = min(MAX_XML_BYTES, info.compress_size * MAX_COMPRESSION_RATIO)
+    if info.file_size > limit:
         raise UnsafeFileError("Tệp có tỷ lệ nén bất thường.")
-    content = zf.read(name)
-    head = content[:4096].upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
+    with zf.open(info) as part:
+        content = part.read(limit + 1)
+    if len(content) != info.file_size or len(content) > limit:
+        raise UnsafeFileError("Tệp Word có kích thước giải nén không hợp lệ.")
+    # Bỏ byte đệm để kiểm cả khai báo XML dùng UTF-16 hoặc UTF-32.
+    declarations = content.replace(b"\x00", b"").upper()
+    if b"<!DOCTYPE" in declarations or b"<!ENTITY" in declarations:
         raise UnsafeFileError("Tệp chứa khai báo XML không được phép.")
     return content

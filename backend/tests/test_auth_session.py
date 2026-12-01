@@ -142,6 +142,27 @@ def test_logout_ends_the_session(env):
     assert refresh(client, token).status_code == 401
 
 
+def test_logout_disables_grace_for_already_rotated_token(env):
+    client, _, _ = env
+    login(client)
+    rotated = client.cookies[REFRESH_COOKIE]
+    assert refresh(client).status_code == 200
+    assert client.post("/auth/logout").status_code == 204
+    assert refresh(client, rotated).status_code == 401
+
+
+def test_regular_password_change_requires_current_password(env):
+    client, _, _ = env
+    access = login(client).json()["access_token"]
+    headers = {"Authorization": f"Bearer {access}"}
+    for current in (None, "incorrect"):
+        response = client.put("/change-password", json={
+            "new_password": "mat-khau-moi-2026", "current_password": current,
+        }, headers=headers)
+        assert response.status_code == 400
+    assert login(client).status_code == 200
+
+
 def test_locked_account_cannot_refresh(env):
     client, _, factory = env
     login(client)
@@ -156,11 +177,14 @@ def test_password_change_keeps_this_device_and_ends_other_devices(env):
     client, _, _ = env
     other = TestClient(app)
     login(other)
+    other_rotated = other.cookies[REFRESH_COOKIE]
+    assert refresh(other).status_code == 200
     other_token = other.cookies[REFRESH_COOKIE]
     access = login(client).json()["access_token"]
     response = client.put(
-        "/change-password", json={"new_password": "mat-khau-moi-2026"}, headers={"Authorization": f"Bearer {access}"},
+        "/change-password", json={"new_password": "mat-khau-moi-2026", "current_password": "pw"}, headers={"Authorization": f"Bearer {access}"},
     )
     assert response.status_code == 200, response.text
     assert refresh(client).status_code == 200
     assert refresh(other, other_token).status_code == 401
+    assert refresh(other, other_rotated).status_code == 401

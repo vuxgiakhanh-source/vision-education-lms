@@ -7,6 +7,7 @@ from app.core.dependencies import ACCOUNT_LOCKED_DETAIL, get_current_user_id
 from app.core.security import InvalidPasswordError
 from .exceptions import (
     EmptyNewPasswordException,
+    IncorrectCurrentPasswordError,
     PasswordUnchangedException,
     UserLockedException,
     UserNotFoundException,
@@ -28,6 +29,8 @@ def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Mật khẩu mới không được để trống :)"
         )
+    except IncorrectCurrentPasswordError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Mật khẩu hiện tại không đúng hoặc chưa được nhập.")
     except PasswordUnchangedException:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

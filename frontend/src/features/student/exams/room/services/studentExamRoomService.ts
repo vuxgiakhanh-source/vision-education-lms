@@ -1,4 +1,5 @@
 import { api } from '../../../../../lib/axios'
+import type { IntegrityCounters } from '../integrity/integrityTracker'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { AttemptState, ExamScore, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
 
@@ -76,10 +77,13 @@ export async function loadStudentExamImage(attemptId: number, attemptToken: stri
     return data
 }
 
-export async function saveStudentAnswers(attemptId: number, token: string, epoch: number, version: number, answers: StudentAnswers) {
+export async function saveStudentAnswers(
+    attemptId: number, token: string, epoch: number, version: number, answers: StudentAnswers,
+    progress: IntegrityCounters,
+) {
     return (await api.put<{ answers_version: number; deadline_at: string; server_now: string; attempt_token: string | null }>(
         `${studentExams}/attempts/${attemptId}/answers`,
-        { epoch, base_version: version, answers },
+        { epoch, base_version: version, answers, progress },
         { headers: { Authorization: `Bearer ${token}` } },
     )).data
 }

@@ -8,6 +8,7 @@ class ChangePasswordRepository:
         return (
             self.db.query(User)
             .filter(User.id == user_id)
+            .with_for_update()
             .first()
         )
     def change_password(self, user: User, new_hashed_password):

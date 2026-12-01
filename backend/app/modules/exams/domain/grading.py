@@ -19,7 +19,7 @@ DEFAULT_SCORING: dict[str, Any] = {
     "short_answer": "0.5",
 }
 
-_NUMBER = re.compile(r"^[+-]?\d+(?:[.,]\d+)?$")
+_NUMBER = re.compile(r"[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)")
 
 
 @dataclass
@@ -39,9 +39,9 @@ def _dec(value: Any) -> Decimal:
 def normalize_short(value: str) -> str:
     """Chuẩn hóa đáp số: bỏ khoảng trắng thừa, dấu phẩy thập phân thành dấu chấm, bỏ số 0 thừa ở cuối."""
     text = unicodedata.normalize("NFC", value).strip()
-    compact = text.replace(" ", "")
-    if _NUMBER.match(compact):
-        number = _dec(compact.replace(",", "."))
+    numeric = text.replace("−", "-")
+    if _NUMBER.fullmatch(numeric):
+        number = _dec(numeric.replace(",", "."))
         normalized = format(number.normalize(), "f")
         return "0" if normalized in ("-0", "") else normalized
     return " ".join(text.casefold().split())
@@ -77,6 +77,8 @@ def grade(key: Mapping[str, Any], scoring: Mapping[str, Any], answers: Mapping[s
             maximum += mc_points
             earned = mc_points if isinstance(given, str) and given == correct else Decimal(0)
         elif kind == "true_false":
+            if not 1 <= len(correct) < len(tf_table):
+                raise ValueError(f"Câu {qid} có số ý đúng/sai vượt thang điểm.")
             maximum += _dec(tf_table[len(correct)])
             earned = _true_false_points(given, correct, tf_table)
         elif kind == "short_answer":

@@ -52,7 +52,9 @@ class ScheduleRepository:
             select(SessionsTransfer)
             .where(
                 SessionsTransfer.student_id == student_id,
-                SessionsTransfer.replacement_sessions_id.is_not(None),
+                SessionsTransfer.replacement_sessions_id.in_(
+                    select(ClassSession.id).where(ClassSession.status == "scheduled")
+                ),
                 SessionsTransfer.superseded_at.is_(None),
                 SessionsTransfer.requires_confirmation.is_(False),
                 or_(
@@ -162,6 +164,7 @@ class ScheduleRepository:
         self, *, student_id: int, grade: int, now: datetime
     ) -> SessionAssignment | None:
         current_session = aliased(ClassSession)
+        replacement = aliased(ClassSession)
         attended_session = aliased(ClassSession)
         progress = self.get_current_schedule_progress(student_id, grade, now)
         has_attended_teaching_week = (
@@ -187,16 +190,21 @@ class ScheduleRepository:
                     SessionsTransfer.requires_confirmation.is_(False),
                 ),
             )
+            .outerjoin(replacement, and_(
+                replacement.id == SessionsTransfer.replacement_sessions_id,
+                replacement.status == "scheduled",
+            ))
             .join(
                 current_session,
                 current_session.id
-                == func.coalesce(SessionsTransfer.replacement_sessions_id, ClassSession.id),
+                == func.coalesce(replacement.id, ClassSession.id),
             )
             .where(
                 Class.grade == grade,
                 ~has_attended_teaching_week,
                 current_session.status == "scheduled",
                 current_session.ends_at >= now,
+                ClassEnrollment.starts_at <= now,
                 or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > now),
             )
             .order_by(

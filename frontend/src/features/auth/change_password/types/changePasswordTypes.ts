@@ -1,5 +1,6 @@
 export type ChangePasswordFormData = {
     newPassword: string
+    currentPassword?: string
     confirmNewPassword: string
 }
 

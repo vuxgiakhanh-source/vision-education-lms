@@ -76,6 +76,8 @@ def export_results(exam_id: ExamId, teacher_id: TeacherId, service: Monitor, sub
     if submitted_only:
         writer.writerow(["student_id", "ho_ten", "lop", "luot", "nop_luc", "diem", "diem_toi_da"])
         for s in service.results(exam_id, teacher_id):
+            if not s.is_current:
+                continue
             writer.writerow([
                 s.student_id, _csv_text(s.full_name), _csv_text(s.class_name or "Giao riêng"), s.attempt_no,
                 to_center_iso(s.submitted_at) if s.submitted_at else "", s.score, s.max_score,

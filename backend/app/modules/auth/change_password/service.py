@@ -1,5 +1,6 @@
 from .exceptions import (
-    EmptyNewPasswordException, 
+    EmptyNewPasswordException,
+    IncorrectCurrentPasswordError,
     PasswordUnchangedException,
     UserLockedException,
     UserNotFoundException,
@@ -18,13 +19,17 @@ class ChangePasswordService:
         self.sessions = sessions
 
     def change_password(self, request: ChangePasswordRequest, user_id: int, refresh_token: str | None = None):
-        if not request.new_password:
+        if not request.new_password.strip():
             raise EmptyNewPasswordException()
         user = self.repository.find_user_by_id(user_id)
         if not user:
             raise UserNotFoundException()
         if not user.is_active:
             raise UserLockedException()
+        if not user.must_change_password and (
+            not request.current_password or not verify_password(request.current_password, user.hashed_password)
+        ):
+            raise IncorrectCurrentPasswordError()
         if verify_password(request.new_password, user.hashed_password):
             raise PasswordUnchangedException()
         validate_new_password_length(request.new_password)

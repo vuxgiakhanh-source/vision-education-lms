@@ -1,3 +1,5 @@
+import type { IntegrityCounters } from '../integrity/integrityTracker'
+
 export type StudentExam = {
     exam_id: number
     title: string
@@ -26,6 +28,7 @@ export type StudentQuestion = {
 export type AttemptState = {
     attempt_id: number
     attempt_token: string
+    integrity?: IntegrityCounters
     status: string
     started_at?: string
     deadline_at: string

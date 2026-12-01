@@ -67,7 +67,7 @@ class SessionService:
 
     def refresh(self, raw_token: str | None) -> RefreshResult:
         now = self.now_fn()
-        token = self.repository.lock_by_hash(hash_token(raw_token)) if raw_token else None
+        token = self.repository.lock_by_hash(hash_token(raw_token)) if raw_token and raw_token.isascii() else None
         try:
             if token is None or token.expires_at <= now:
                 raise SessionInvalidError("Phiên đăng nhập đã hết hạn.")
@@ -96,7 +96,7 @@ class SessionService:
 
     def revoke(self, raw_token: str | None) -> None:
         """Đăng xuất: thu hồi cả họ phiên của token này (mọi token đã đổi từ cùng một lần đăng nhập)."""
-        if not raw_token:
+        if not raw_token or not raw_token.isascii():
             return
         token = self.repository.lock_by_hash(hash_token(raw_token))
         if token is not None:
@@ -109,7 +109,7 @@ class SessionService:
         Giữ phiên của chính máy đang đổi (`keep_raw_token`): em đăng nhập lần đầu có tick "Ghi nhớ" bị bắt đổi mật
         khẩu ngay, không được mất luôn phiên vừa chọn.
         """
-        keep = self.repository.family_of(hash_token(keep_raw_token), user_id) if keep_raw_token else None
+        keep = self.repository.family_of(hash_token(keep_raw_token), user_id) if keep_raw_token and keep_raw_token.isascii() else None
         self.repository.revoke_user(user_id, self.now_fn(), keep_family=keep)
 
     def _issue(self, user_id: int, family: str, now: datetime, expires_at: datetime) -> tuple[IssuedSession, int]:

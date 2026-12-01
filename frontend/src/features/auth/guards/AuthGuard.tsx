@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { meService } from '../me/services/meService'
-import { getAccessToken, refreshAccessToken, subscribeAccessToken, tokenUserId } from '../session/accessToken'
+import { getAccessToken, refreshAccessToken, subscribeAccessToken, tokenUserId, signOut } from '../session/accessToken'
 import type { MeResponse, UserRole } from '../me/types/meTypes'
 
 type AuthGuardProps = {
@@ -96,6 +96,7 @@ function PasswordChangeGuard({ children, requiredRole }: AuthGuardProps) {
             <main className="p-6">
                 <h1 className="text-xl font-semibold">Không có quyền truy cập</h1>
                 <p className="mt-2">Tài khoản của bạn chưa được cấp quyền vào khu vực này.</p>
+                <button className="mt-3 rounded-md border px-4 py-2" type="button" onClick={() => void signOut()}>Đăng xuất</button>
             </main>
         )
     }

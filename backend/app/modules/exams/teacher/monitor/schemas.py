@@ -81,6 +81,7 @@ class MonitorResponse(_CenterTime):
 
 
 class ExamResultRow(_CenterTime):
+    is_current: bool
     attempt_id: int
     attempt_no: int
     student_id: int

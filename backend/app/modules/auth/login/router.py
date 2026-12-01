@@ -18,7 +18,7 @@ from .exceptions import (
     UserNotFoundException,
     WrongPasswordException,
 )
-from app.modules.auth.session.router import SessionStarter, get_session_starter, set_refresh_cookie
+from app.modules.auth.session.router import SessionStarter, clear_refresh_cookie, get_session_starter, set_refresh_cookie
 
 from .schemas import LoginRequest, LoginResponse
 from .service import LoginService, get_auth_service
@@ -84,6 +84,8 @@ async def login(
         if login_request.remember:
             user_id, role = auth_service.authenticated_account(result)
             set_refresh_cookie(response, await to_thread.run_sync(start_session, user_id, role))
+        else:
+            clear_refresh_cookie(response)
         return result
     except UserNotFoundException:
         raise HTTPException(

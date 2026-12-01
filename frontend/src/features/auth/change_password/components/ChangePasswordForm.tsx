@@ -1,12 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { changePasswordSchema } from '../schemas/changePasswordSchema'
+import { meService } from '../../me/services/meService'
 import { changePasswordService } from '../services/changePasswordService'
 import { MAX_PASSWORD_BYTES, MIN_NEW_PASSWORD_CHARACTERS } from '../../passwordPolicy'
 import type { ChangePasswordFormData } from '../types/changePasswordTypes'
@@ -16,6 +17,7 @@ export function ChangePasswordForm() {
     const [showNewPassword, setShowNewPassword] = useState(false)
     const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false)
     const [successMessage, setSuccessMessage] = useState<string | null>(null)
+    const [firstChange, setFirstChange] = useState<boolean | 'failed'>()
 
     const router = useRouter()
 
@@ -28,13 +30,31 @@ export function ChangePasswordForm() {
         resolver: zodResolver(changePasswordSchema)
     })
 
+    useEffect(() => {
+        const controller = new AbortController()
+        void meService.getMe(controller.signal).then(profile => {
+            if (!controller.signal.aborted) setFirstChange(profile.must_change_password)
+        }).catch(() => {
+            if (!controller.signal.aborted) setFirstChange('failed')
+        })
+        return () => controller.abort()
+    }, [])
+
+    useEffect(() => {
+        if (!successMessage) return
+        const timer = window.setTimeout(() => router.replace('/'), 1_500)
+        return () => window.clearTimeout(timer)
+    }, [router, successMessage])
+
     async function onSubmit(data: ChangePasswordFormData) {
+        if (successMessage || typeof firstChange !== 'boolean') return
+        if (!firstChange && !data.currentPassword) {
+            setError('currentPassword', { message: 'Nhập mật khẩu hiện tại.' })
+            return
+        }
         try {
             const res = await changePasswordService.changePassword(data)
             setSuccessMessage(res.message)
-            setTimeout(() => {
-                router.replace('/')
-            }, 1500)
         } catch (error) {
             const detail = isAxiosError<{ detail?: unknown }>(error) ? error.response?.data?.detail : undefined
             const message = typeof detail === 'string' && detail.trim()
@@ -74,6 +94,13 @@ export function ChangePasswordForm() {
 
             {/* Form */}
             <form className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
+                {firstChange === 'failed' && <p role="alert">Chưa tải được tài khoản. Hãy làm mới trang rồi thử lại.</p>}
+                {firstChange === false && <label className="block text-sm font-medium text-slate-700">
+                    Mật khẩu hiện tại
+                    <input type="password" autoComplete="current-password" required {...register('currentPassword')}
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3" />
+                    {errors.currentPassword && <span role="alert">{errors.currentPassword.message}</span>}
+                </label>}
                 {/* Mật khẩu mới */}
                 <div className="space-y-1.5">
                     <label htmlFor="new-password" className="block text-[12px] font-semibold text-[#374151]">
@@ -173,7 +200,7 @@ export function ChangePasswordForm() {
                 {/* Nút Đổi mật khẩu */}
                 <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || Boolean(successMessage) || typeof firstChange !== 'boolean'}
                     className="w-full py-3.5 bg-gradient-to-r from-[#5a60ec] to-[#7076f7] hover:from-[#4f55e0] hover:to-[#6369eb] active:scale-[0.99] text-white font-medium text-sm rounded-[14px] transition-all shadow-[0_10px_25px_rgba(90,96,236,0.35)] cursor-pointer mt-2"
                 >
                     {isSubmitting ? "Đang xử lí..." : "Đổi mật khẩu"}

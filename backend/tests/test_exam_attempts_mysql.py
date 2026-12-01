@@ -544,6 +544,12 @@ def test_extra_attempt_granted_by_teacher_becomes_the_current_one(engine, world)
     resumed = start_attempt(engine, world, Clock(OPENS + timedelta(minutes=1)), index=31)
     assert resumed.id != first.id  # lượt có attempt_no lớn nhất là lượt hiện hành
     with Session(engine) as db:
+        now = Clock(OPENS + timedelta(minutes=2))
+        a = service_for(db, now).start(world["exam"], sid, "dev-A")
+        b = service_for(db, now).start(world["exam"], sid, "dev-B")
+        assert a.device_id == "dev-A" and a.write_epoch is not None
+        assert b.takeover_required and b.write_epoch is None
+    with Session(engine) as db:
         db.add(ExamAttempt(exam_id=world["exam"], student_id=sid, attempt_no=2, started_at=OPENS, deadline_at=CLOSES,
                            status="in_progress", answers={}, answers_version=0, write_epoch=1))
         with pytest.raises(IntegrityError):

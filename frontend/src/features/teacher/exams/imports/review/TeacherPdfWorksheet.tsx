@@ -40,7 +40,8 @@ export function TeacherPdfWorksheetPart({ id, index, initialKind = 'multiple_cho
                     <input type="number" name={`${id}:count`} min={1} max={200} step={1} inputMode="numeric" defaultValue={initialAnswers.length || ''} onChange={(event) => {
                         const field = event.currentTarget
                         if (field.validity.badInput || (field.value && !field.validity.valid)) return
-                        const next = field.value ? field.valueAsNumber : 0
+                        if (!field.value) return
+                        const next = field.valueAsNumber
                         setCount(next)
                         onCount(next)
                     }} />

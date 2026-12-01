@@ -52,7 +52,7 @@ def create_access_token(payload: dict, expires_delta: timedelta):
 #4 Giải mã token truy cập
 def decode_access_token(access_token: str) -> dict:
     SECRET_KEY = settings.secret_key
-    payload = jwt.decode(access_token, SECRET_KEY, algorithms=[ALGORITHM])
+    payload = jwt.decode(access_token, SECRET_KEY, algorithms=[ALGORITHM], options={"require_exp": True})
     # Token có phạm vi (ví dụ lượt thi) cũng mang "id" nhưng chỉ dùng cho đúng một việc.
     # Từ chối ở đây để nó không bao giờ làm token đăng nhập chung.
     if "scope" in payload:
@@ -72,7 +72,7 @@ def create_scoped_token(payload: dict, scope: str, expires_at: datetime) -> str:
 
 
 def decode_scoped_token(token: str, scope: str) -> dict:
-    payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
+    payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM], options={"require_exp": True})
     if payload.get("scope") != scope:
         raise JWTError("Token không đúng phạm vi")
     return payload

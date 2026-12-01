@@ -72,7 +72,7 @@ export function TeacherPdfQuestionCard({ document, question, draft, nextTop, onC
             )}
             {kind === 'true_false' && (
                 <div className="exam-review-pdf-card-statements">
-                    <label>Số ý <input type="number" min={1} max={26} step={1} defaultValue={slotCount} onChange={(event) => {
+                    <label>Số ý <input type="number" min={1} max={4} step={1} defaultValue={slotCount} onChange={(event) => {
                         const field = event.currentTarget
                         if (field.value && field.validity.valid) onChange({ ...draft, answers: Array.from({ length: field.valueAsNumber }, (_, i) => draft.answers[i] ?? '') })
                     }} /></label>

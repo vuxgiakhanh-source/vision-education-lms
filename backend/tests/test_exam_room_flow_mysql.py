@@ -502,4 +502,5 @@ def test_published_exam_counts_students_with_a_submission_once(room):
     assert row["submitted_students"] == 1
     results = client.get(f"/teacher/exams/{exam_id}/results", headers=teacher).json()
     assert [result["attempt_no"] for result in results] == [1, 2]
+    assert [result["is_current"] for result in results] == [False, True]
     assert {result["student_id"] for result in results} == {ids["student"]}

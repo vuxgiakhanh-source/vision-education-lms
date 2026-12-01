@@ -8,6 +8,9 @@ import logo from '../../../../../assets/images/logo.webp'
 import { MathFormula } from '../../../../../lib/math'
 import { StudentExamPdf } from './StudentExamPdf'
 import { isFullscreen, subscribeFullscreen } from '../integrity/fullscreen'
+import type { IntegrityCounters } from '../integrity/integrityTracker'
+import { useExamIntegrity } from '../integrity/useExamIntegrity'
+import { StudentExamIntegrityBanner } from '../integrity/StudentExamIntegrityBanner'
 import {
     loadStudentExamImage, loadStudentExamPdf, loadStudentExamReview, saveStudentAnswers, submitStudentAnswers, takeOverStudentAttempt,
 } from '../services/studentExamRoomService'
@@ -23,15 +26,16 @@ function examTiming(deadline: string, serverNow: string, startedAt: string) {
     const remaining = end - Date.parse(serverNow)
     const total = end - Date.parse(startedAt)
     return {
-        endsAt: performance.now() + Math.max(0, Number.isFinite(remaining) ? remaining : 0),
+        deadlineAt: end,
+        endsAt: Date.now() + Math.max(0, Number.isFinite(remaining) ? remaining : 0),
         totalMs: Number.isFinite(total) && total > 0 ? total : 1,
     }
 }
 
 function ExamTimer({ endsAt, totalMs }: ReturnType<typeof examTiming>) {
-    const [now, setNow] = useState(() => performance.now())
+    const [now, setNow] = useState(() => Date.now())
     useEffect(() => {
-        const timer = window.setInterval(() => setNow(performance.now()), 250)
+        const timer = window.setInterval(() => setNow(Date.now()), 250)
         return () => window.clearInterval(timer)
     }, [])
     const remaining = Math.max(0, endsAt - now)
@@ -49,7 +53,7 @@ function ExamTimer({ endsAt, totalMs }: ReturnType<typeof examTiming>) {
 function complete(question: StudentQuestion, answer?: StudentAnswer) {
     if (question.type === 'true_false') {
         const labels = question.statements ?? ['a', 'b', 'c', 'd']
-        return typeof answer === 'object' && labels.every(label => typeof answer[label] === 'boolean')
+        return answer != null && typeof answer === 'object' && labels.every(label => typeof answer[label] === 'boolean')
     }
     return typeof answer === 'string' && Boolean(answer.trim())
 }
@@ -109,15 +113,16 @@ export function QuestionText({ blocks, edit, loadImage, lazyImages = false }: {
     loadImage: LoadQuestionImage
     lazyImages?: boolean
 }) {
-    if (edit !== undefined) return edit.split(/(\$[^$]+\$)/).map((part, index) =>
+    const editedText = edit?.split(/(\$[^$]+\$)/).map((part, index) =>
         part.startsWith('$') && part.endsWith('$') ? <MathFormula key={index} latex={part.slice(1, -1)} /> : part,
     )
-    return blocks?.map((block, index) => {
+    const originalBlocks = edit === undefined ? blocks : blocks?.filter(block => block.kind !== 'text' && !block.latex)
+    return <>{editedText}{originalBlocks?.map((block, index) => {
         if (block.latex && block.kind === 'formula') return <MathFormula key={index} latex={block.latex} />
         if (block.kind !== 'text' && block.ref) return <QuestionImage key={`${index}:${block.ref}`} reference={block.ref}
             loadImage={loadImage} lazy={lazyImages} alt={block.text || (block.kind === 'formula' ? 'Công thức trong đề' : 'Hình minh họa trong đề')} />
         return <span key={index}>{block.kind === 'text' ? block.text : '[Hình hoặc công thức chưa hiển thị]'}</span>
-    })
+    })}</>
 }
 
 type AnswerResult = 'correct' | 'incorrect'
@@ -147,6 +152,7 @@ export function AnswerFields({ question, answer, correct, shortAnswerMatches, di
 }) {
     const name = useId()
     const content = question.content
+    const statementAnswers = answer != null && typeof answer === 'object' ? answer : undefined
     const correctStatements = correct && typeof correct === 'object' && !Array.isArray(correct) ? correct : undefined
     const shortResult = shortAnswerMatches === undefined ? undefined : shortAnswerMatches ? 'correct' : 'incorrect'
     return (
@@ -171,12 +177,12 @@ export function AnswerFields({ question, answer, correct, shortAnswerMatches, di
                     </div>
                     <fieldset className={styles.statementChoices} aria-labelledby={`${name}-statement-${label}`}>
                         {[true, false].map(value => {
-                            const result = choiceResult(value, typeof answer === 'object' ? answer[label] : undefined, correctStatements?.[label])
+                            const result = choiceResult(value, statementAnswers?.[label], correctStatements?.[label])
                             return (
                                 <label key={String(value)} className={styles.statementChoice} data-result={result}
-                                    data-checked={typeof answer === 'object' && answer[label] === value || undefined}>
-                                    <input type="radio" name={`${name}-${label}`} checked={typeof answer === 'object' && answer[label] === value}
-                                        onChange={() => onAnswer({ ...(typeof answer === 'object' ? answer : {}), [label]: value })} />
+                                    data-checked={statementAnswers?.[label] === value || undefined}>
+                                    <input type="radio" name={`${name}-${label}`} checked={statementAnswers?.[label] === value}
+                                        onChange={() => onAnswer({ ...statementAnswers, [label]: value })} />
                                     {value ? 'Đúng' : 'Sai'}
                                     {result && <AnswerResultIcon result={result} compact />}
                                 </label>
@@ -223,24 +229,34 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const [canWrite, setCanWrite] = useState(started.write_epoch !== null && !started.takeover_required)
     const [fullscreenError, setFullscreenError] = useState(false)
     const fullscreen = useSyncExternalStore(subscribeFullscreen, isFullscreen, () => false)
-    const deadlineReached = expiredDeadline === timing.endsAt
+    const deadlineReached = expiredDeadline === timing.deadlineAt
     const attemptEnded = receipt !== null || started.status !== 'in_progress' || deadlineReached
     const fullscreenPaused = !fullscreen && !attemptEnded
+    const [integrityCounters, setIntegrityCounters] = useState(started.integrity)
     const latest = useRef(restoredDraft?.answers ?? started.answers)
     const saved = useRef(started.answers)
+    const savedProgress = useRef<IntegrityCounters | undefined>(started.integrity)
     const auth = useRef({ token: started.attempt_token, epoch: started.write_epoch, version: started.answers_version })
     const saveTask = useRef<Promise<void> | null>(null)
+    const finalSave = useRef<Promise<void> | null>(null)
     const pendingSave = useRef<StudentAnswers | null>(restoredDraft?.sent ?? null)
     const draftClosed = useRef(false)
     const pendingSubmit = useRef<{ key: string; answers: StudentAnswers } | null>(null)
+    const submitting = useRef(false)
     const dialog = useRef<HTMLDialogElement>(null)
     const fullscreenButton = useRef<HTMLButtonElement>(null)
     const questionHeading = useRef<HTMLHeadingElement>(null)
     const { attempt_id: attemptId } = started
+    const getAttemptToken = useCallback(() => auth.current.token, [])
+    const integrity = useExamIntegrity({
+        attemptId, getAttemptToken, serverCounters: integrityCounters,
+        enabled: !attemptEnded && canWrite && !locked,
+    })
+    const { getProgress } = integrity
     const loadImage = useCallback<LoadQuestionImage>((reference, signal) =>
         loadStudentExamImage(attemptId, auth.current.token, reference, signal), [attemptId])
     const loadPdf = useCallback((signal: AbortSignal) =>
-        loadStudentExamPdf(attemptId, started.attempt_token, signal), [attemptId, started.attempt_token])
+        loadStudentExamPdf(attemptId, auth.current.token, signal), [attemptId])
     const questions = started.paper.sections.flatMap(section => section.questions)
     const question = questions[questionIndex]
     const answered = questions.filter(item => complete(item, answers[item.id])).length
@@ -270,16 +286,20 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const flush = useCallback(() => {
         if (saveTask.current) return saveTask.current
         const { epoch, token, version } = auth.current
-        if (epoch === null || pendingSubmit.current || latest.current === saved.current && !pendingSave.current) {
+        const progress = getProgress()
+        const progressChanged = Object.entries(progress).some(([key, value]) =>
+            value !== (savedProgress.current?.[key as keyof IntegrityCounters] ?? 0))
+        if (epoch === null || pendingSubmit.current || latest.current === saved.current && !pendingSave.current && !progressChanged) {
             return Promise.resolve()
         }
         const snapshot = pendingSave.current ?? latest.current
         pendingSave.current = snapshot
         persistDraft()
         setStatus('Đang lưu…')
-        const request = saveStudentAnswers(attemptId, token, epoch, version, snapshot).then(result => {
+        const request = saveStudentAnswers(attemptId, token, epoch, version, snapshot, progress).then(result => {
             pendingSave.current = null
             saved.current = snapshot
+            savedProgress.current = progress
             auth.current = { epoch, token: result.attempt_token ?? token, version: result.answers_version }
             persistDraft()
             setTiming(examTiming(result.deadline_at, result.server_now, startedAt))
@@ -297,29 +317,40 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
         }).finally(() => { saveTask.current = null })
         saveTask.current = request
         return request
-    }, [attemptId, persistDraft, startedAt])
+    }, [attemptId, getProgress, persistDraft, startedAt])
 
     useEffect(() => {
         if (receipt !== null || started.status !== 'in_progress') return
-        const { endsAt } = timing
-        const timer = window.setTimeout(() => {
+        const { endsAt, deadlineAt } = timing
+        function closeWhenDue() {
+            if (Date.now() < endsAt) return
             dialog.current?.close()
-            setExpiredDeadline(endsAt)
+            if (expiredDeadline === deadlineAt) return
+            setExpiredDeadline(deadlineAt)
             // Sau giới hạn chỉnh bài, bộ đệm phía máy chủ vẫn cho đồng bộ bản cuối.
-            if (canWrite && !locked && navigator.onLine) void flush().then(() => flush())
-        }, Math.max(0, endsAt - performance.now()))
-        return () => window.clearTimeout(timer)
-    }, [canWrite, flush, locked, receipt, started.status, timing])
+            if (canWrite && !locked && navigator.onLine) finalSave.current = flush().then(flush)
+        }
+        const timer = window.setTimeout(closeWhenDue, Math.max(0, endsAt - Date.now()))
+        window.addEventListener('focus', closeWhenDue)
+        document.addEventListener('visibilitychange', closeWhenDue)
+        return () => {
+            window.clearTimeout(timer)
+            window.removeEventListener('focus', closeWhenDue)
+            document.removeEventListener('visibilitychange', closeWhenDue)
+        }
+    }, [canWrite, expiredDeadline, flush, locked, receipt, started.status, timing])
 
     useEffect(() => {
-        if (score || working || (!deadlineReached && started.status === 'in_progress')) return
+        if (score || working || retrySubmit || (!deadlineReached && started.status === 'in_progress')) return
         const controller = new AbortController()
         let timer: number | undefined
         async function checkResult() {
+            await (finalSave.current ?? saveTask.current)
+            if (controller.signal.aborted) return
             try {
                 const result = await loadStudentExamReview(examId, false, controller.signal)
                 if (controller.signal.aborted) return
-                clearDraft()
+                if (latest.current === saved.current && !pendingSave.current) clearDraft()
                 setScore(result)
                 setReceipt(result.receipt_code)
             } catch (error) {
@@ -333,7 +364,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             controller.abort()
             window.clearTimeout(timer)
         }
-    }, [clearDraft, deadlineReached, examId, score, started.status, working])
+    }, [clearDraft, deadlineReached, examId, retrySubmit, score, started.status, working])
 
     useEffect(() => {
         if (receipt || started.status !== 'in_progress') return
@@ -354,7 +385,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     }, [canWrite, flush, locked, receipt, restoredDraft, started.status])
 
     function edit(value?: StudentAnswer) {
-        if (!question || lockedInput || performance.now() >= timing.endsAt) return
+        if (!question || lockedInput || Date.now() >= timing.endsAt) return
         const next = { ...latest.current }
         if (value === undefined || value === '') delete next[question.id]
         else next[question.id] = value
@@ -381,6 +412,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             setAnswers(response.answers)
             setTiming(examTiming(response.deadline_at, response.server_now, response.started_at ?? startedAt))
             setCanWrite(response.write_epoch !== null && !response.takeover_required)
+            savedProgress.current = response.integrity
+            setIntegrityCounters(response.integrity)
             setReceipt(response.receipt_code)
         } catch (reason) {
             setError(requestError(reason, 'Chưa chuyển được lượt thi sang thiết bị này.'))
@@ -390,7 +423,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     }
 
     async function submit() {
-        if (working || auth.current.epoch === null) return
+        if (working || submitting.current || auth.current.epoch === null) return
+        submitting.current = true
         dialog.current?.close()
         setWorking(true)
         setError('')
@@ -417,6 +451,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             if (code && code < 500) pendingSubmit.current = null
             setRetrySubmit(Boolean(pendingSubmit.current))
         } finally {
+            submitting.current = false
             setWorking(false)
         }
     }
@@ -460,6 +495,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                 )}
             </header>
             {error && <p className={styles.error} role="alert">{error}</p>}
+            {!attemptEnded && canWrite && <StudentExamIntegrityBanner {...integrity} />}
             {!attemptEnded && !canWrite && started.takeover_required && (
                 <div className={styles.deviceNotice}>
                     <span>Lượt thi đang mở trên thiết bị khác.</span>
@@ -474,6 +510,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                     {status && <p>{status}</p>}
                     {formattedScore && <p role="status">Điểm <strong>{formattedScore}</strong></p>}
                     <div className="flex flex-wrap justify-center gap-2">
+                        {retrySubmit && !receipt && <button type="button" className={styles.primary} disabled={working || locked} onClick={() => void submit()}>Nộp lại</button>}
                         {receipt && <button type="button" className={styles.primary} onClick={onReview}>Xem bài làm</button>}
                         <button type="button" className={styles.secondary} disabled={working || status === 'Đang lưu…'} onClick={onBack}>Về danh sách</button>
                     </div>
@@ -495,7 +532,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                                     })}><Bookmark aria-hidden="true" /></button>}
                             </header>
                             {started.paper.kind === 'pdf' && started.paper.has_file &&
-                                <div className={styles.pdf}><StudentExamPdf loadPdf={loadPdf} /></div>}
+                                <div className={styles.pdf}><StudentExamPdf loadPdf={loadPdf} allowExternal={false} /></div>}
                             {!question && <p className={styles.questionBody}>Kỳ thi chưa có phiếu trả lời.</p>}
                             {question && <div className={styles.questionBody}>
                                 {started.paper.kind === 'structured' &&
@@ -543,8 +580,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                 <h2 id="student-exam-submit-title">Nộp bài thi?</h2>
                 <p>Bạn đã làm {answered}/{questions.length} câu. Sau khi nộp, bạn không thể sửa đáp án.</p>
                 <div>
-                    <button type="button" className={styles.secondary} onClick={() => dialog.current?.close()}>Làm tiếp</button>
-                    <button type="button" className={styles.primary} onClick={() => void submit()}>Xác nhận nộp</button>
+                    <button type="button" className={styles.secondary} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
+                    <button type="button" className={styles.primary} disabled={working || attemptEnded || locked || !canWrite} onClick={() => void submit()}>Xác nhận nộp</button>
                 </div>
             </dialog>
         </section>

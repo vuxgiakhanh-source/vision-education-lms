@@ -124,11 +124,18 @@ class AttemptService:
                 deadline_at=compute_deadline(now, exam.closes_at, exam.duration_minutes),
                 device_id=device_id, shuffle_seed=secrets.randbits(62),
             )
-            self.db.commit()
-            attempt = self.repo.get_current_attempt(exam_id, student_id)
+            attempt = self.repo.get_current_attempt(exam_id, student_id, for_update=True)
+        else:
+            attempt = self.repo.lock_attempt(attempt.id, student_id)
+        if attempt is None:
+            self.db.rollback()
+            raise NotAllowedToEnter("Không tìm thấy lượt thi.")
         if attempt.status != "in_progress":
-            return self._view(attempt)
+            view = self._view(attempt)
+            self.db.rollback()
+            return view
         if now >= attempt.deadline_at:
+            self.db.rollback()
             raise NotAllowedToEnter("Lượt thi của bạn đã hết giờ.")
         # Xét đổi máy bằng last_seen_at CŨ, trước khi làm mới. Máy lạ không được làm mới dấu hiệu "còn sống"
         # của máy đang giữ quyền, nếu không máy thứ hai nào cũng thấy máy đầu vừa hoạt động.
@@ -140,15 +147,22 @@ class AttemptService:
             )
             if first_alive:
                 # Máy đầu còn hoạt động: em phải xác nhận chuyển máy. Không trả epoch để máy này chưa ghi được.
+                view = self._view(attempt, takeover_required=True)
                 self.db.rollback()
-                return self._view(attempt, takeover_required=True)
+                return view
             # Máy đầu đã im lâu (mất mạng, hết pin): chuyển quyền ghi luôn. Tăng epoch để máy cũ có tỉnh lại
             # cũng bị từ chối, bảo đảm mỗi lúc chỉ một máy ghi.
-            self.repo.take_over_write(attempt_id=attempt.id, student_id=student_id, device_id=device_id, now=now)
+            updated = self.repo.take_over_write(
+                attempt_id=attempt.id, student_id=student_id, device_id=device_id, now=now,
+            )
+            if updated != 1:
+                self.db.rollback()
+                raise AttemptClosed("Lượt thi không còn đang làm.")
         else:
-            self.repo.touch(attempt.id, now)
+            self.repo.touch(attempt.id, now, device_id=device_id)
+        view = self._view(self.repo.lock_attempt(attempt.id, student_id))
         self.db.commit()
-        return self._view(self.repo.get_attempt(attempt.id))
+        return view
 
     def take_over(self, attempt_id: int, student_id: int, device_id: str) -> AttemptView:
         """Em xác nhận chuyển sang máy này. Máy cũ gửi epoch cũ sẽ bị từ chối."""
@@ -158,11 +172,12 @@ class AttemptService:
         updated = self.repo.take_over_write(
             attempt_id=attempt_id, student_id=student_id, device_id=device_id, now=self.now_fn()
         )
-        self.db.commit()
         if updated != 1:
+            self.db.rollback()
             raise AttemptClosed("Lượt thi không còn đang làm.")
-        attempt = self.repo.get_attempt(attempt_id)
-        return self._view(attempt)
+        view = self._view(self.repo.lock_attempt(attempt_id, student_id))
+        self.db.commit()
+        return view
 
     # ----- lưu bài -----
     def sync(
@@ -235,12 +250,12 @@ class AttemptService:
         if self.repo.get_exam_status(attempt.exam_id) != "published":
             self.db.rollback()
             raise NotAllowedToEnter("Kỳ thi không còn mở.")
-        if attempt.status != "in_progress":
-            return self._keep_late_copy(attempt, answers, digest, now)
-
         if attempt.write_epoch != epoch:
             self.db.rollback()
             raise EpochMismatch("Thiết bị khác đang giữ quyền ghi.")
+
+        if attempt.status != "in_progress":
+            return self._keep_late_copy(attempt, answers, digest, now)
 
         late = not is_within_grace(now, attempt.deadline_at, self.grace_seconds)
         if late:
@@ -456,6 +471,9 @@ class AttemptService:
         if not self.repo.is_student_active(student_id):
             self.db.rollback()
             raise NotAllowedToEnter("Tài khoản đã bị khóa.")
+        if self.repo.get_exam_status(attempt.exam_id) != "published":
+            self.db.rollback()
+            raise NotAllowedToEnter("Kỳ thi không còn mở.")
         room = MAX_EVENTS_PER_ATTEMPT - self.repo.count_events(attempt_id)
         last_seq = self.repo.max_client_seq(attempt_id)
         written = 0
@@ -469,7 +487,7 @@ class AttemptService:
             if payload is not None and len(json.dumps(payload, ensure_ascii=False)) > MAX_EVENT_PAYLOAD_BYTES:
                 continue
             seq = event.get("seq")
-            if isinstance(seq, int):
+            if type(seq) is int:
                 if seq <= last_seq:
                     continue
                 last_seq = seq
@@ -478,7 +496,7 @@ class AttemptService:
             offset = event.get("offset_ms")
             self.repo.add_event(
                 attempt_id=attempt_id, type=kind, now=now, client_seq=seq,
-                client_offset_ms=offset if isinstance(offset, int) else None, payload=payload,
+                client_offset_ms=offset if type(offset) is int else None, payload=payload,
             )
             written += 1
         self.db.commit()

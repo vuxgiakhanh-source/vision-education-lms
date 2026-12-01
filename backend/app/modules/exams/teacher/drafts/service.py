@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from pydantic import ValidationError
+
 from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
@@ -13,6 +15,7 @@ from .exceptions import (
     DraftSourceUnavailableError,
     ExamNotReadyError,
     InvalidDraftAudienceError,
+    InvalidDraftFieldsError,
     PaperUnavailableError,
 )
 
@@ -23,6 +26,7 @@ from .schemas import (
     ExamAudienceOptions,
     ExamAudienceStudent,
     ExamDraftAudience,
+    ExamDraftFields,
     ExamDraftResponse,
     PublishExamRequest,
     PublishExamResponse,
@@ -86,22 +90,24 @@ class ExamDraftService:
             exam = self._get_draft(teacher_id, exam_id, for_update=True)
             if exam.version != request.version:
                 raise DraftConflictError("Bản nháp đã được cập nhật ở nơi khác.")
-            changes = request.model_dump(exclude={"version"})
-            if "show_correct_answers" not in request.model_fields_set:
-                changes.pop("show_correct_answers")
-            if "source_file_id" not in request.model_fields_set:
-                changes.pop("source_file_id")
-            elif request.source_file_id != exam.source_file_id:
+            changes = request.model_dump(exclude={"version"}, exclude_unset=True)
+            selected_paper = changes.get("paper_id", exam.paper_id)
+            if "source_file_id" in changes and request.source_file_id != exam.source_file_id:
                 self._require_owned_source(teacher_id, request.source_file_id)
-                if exam.source_file_id is not None and exam.paper_id is not None and request.paper_id == exam.paper_id:
+                if exam.source_file_id is not None and exam.paper_id is not None and selected_paper == exam.paper_id:
                     attached_paper = self.papers.get_owned(exam.paper_id, teacher_id)
                     if attached_paper is not None and attached_paper.source_file_id == exam.source_file_id:
                         changes["paper_id"] = None
-            self._require_usable_paper(teacher_id, changes["paper_id"])
-            if "audience" not in request.model_fields_set:
-                changes.pop("audience")
-            elif changes["audience"] != exam.audience:
+            if "paper_id" in changes:
+                self._require_usable_paper(teacher_id, changes["paper_id"])
+            if "audience" in changes and changes["audience"] != exam.audience:
                 self._validate_audience(request.audience)
+            try:
+                ExamDraftFields.model_validate({
+                    name: changes.get(name, getattr(exam, name)) for name in ExamDraftFields.model_fields
+                })
+            except ValidationError as error:
+                raise InvalidDraftFieldsError(error.errors()[0]["msg"]) from error
             for field, value in changes.items():
                 setattr(exam, field, value)
             exam.version += 1

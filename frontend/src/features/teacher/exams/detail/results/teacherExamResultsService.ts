@@ -2,6 +2,7 @@ import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { ExamScore, StudentExamReviewData } from '../../../../student/exams/room/types/studentExamRoomTypes'
 
 export type TeacherExamResult = ExamScore & {
+    is_current: boolean
     attempt_id: number
     attempt_no: number
     student_id: number

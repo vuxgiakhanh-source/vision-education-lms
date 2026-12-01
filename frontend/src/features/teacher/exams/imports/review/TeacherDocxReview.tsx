@@ -4,13 +4,38 @@ import { MathFormula } from '../../../../../lib/math'
 import { questionKindLabel, ReviewPartOptions } from './reviewParts'
 import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
 import { buildDocxPaperQuestion, docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from './docxPaperService'
-import { reviewPaperError, saveReviewPaper, type AttachedExamPaper } from './reviewPaperService'
+import { getSavedReviewPaper, reviewPaperError, saveReviewPaper, type AttachedExamPaper, type SavedReviewPaper } from './reviewPaperService'
 import {
     loadDocxReview, loadDocxReviewImage,
     type DocxReviewBlock, type DocxReviewQuestion, type DocxReviewResult,
 } from '../sourceFileService'
 
 const emptyDraft: DocxDraft = { answers: {}, edits: {} }
+
+function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper) {
+    const parts = review.sections.filter(section => section.questions.length)
+    const exam = Number(paper.title.match(/ · Đề (\d+)$/)?.[1] ?? 1)
+    const matching = parts.flatMap((section, index) => (section.exam ?? 1) === exam ? [{ section, index }] : [])
+    if (!matching.length || matching.length !== paper.sections.length) return null
+
+    const drafts: Record<string, DocxDraft> = {}
+    for (const [sectionIndex, { section, index }] of matching.entries()) {
+        const saved = paper.sections[sectionIndex]
+        if (saved.title !== section.title || saved.questions.length !== section.questions.length) return null
+        for (const [questionIndex, question] of saved.questions.entries()) {
+            if (question.number !== section.questions[questionIndex].number) return null
+            const answer = paper.answers[question.id]
+            const answers: Record<string, string> = {}
+            if (typeof answer === 'string') answers[question.type === 'short_answer' ? 'short' : 'choice'] = answer
+            else if (Array.isArray(answer)) answers.short = answer[0] ?? ''
+            else if (answer) {
+                for (const [label, value] of Object.entries(answer)) answers[label] = value ? 'Đúng' : 'Sai'
+            }
+            drafts[index + ':' + questionIndex] = { answers, edits: question.content?.edits ?? {}, kind: question.type }
+        }
+    }
+    return { drafts, exam, partIndex: matching[0].index }
+}
 
 function hasCompleteDocxAnswer(question: DocxReviewQuestion, draft?: DocxDraft) {
     if (!draft) return false
@@ -24,11 +49,12 @@ function hasCompleteDocxAnswer(question: DocxReviewQuestion, draft?: DocxDraft) 
     return false
 }
 
-export function TeacherDocxReview({ url, file, filename, sourceFileId, open, onBack, onUsePaper }: {
+export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
     url: string
     file: File
     filename: string
     sourceFileId: number
+    savedPaperId: number | null
     open: boolean
     onBack: () => void
     onUsePaper: (paper: AttachedExamPaper, otherEdits: boolean) => void
@@ -36,6 +62,8 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, open, onB
     const backButton = useRef<HTMLButtonElement>(null)
     const saveRequests = useRef(new Map<number, { fingerprint: string; key: string }>())
     const savedDrafts = useRef<Record<string, DocxDraft>>({})
+    const initialPaperId = useRef(savedPaperId)
+    const savedPapers = useRef(new Map<number, AttachedExamPaper>())
     const saveInProgress = useRef(false)
     const errorMessage = useRef<HTMLParagraphElement>(null)
     const [result, setResult] = useState<DocxReviewResult | 'failed' | null>(null)
@@ -63,10 +91,26 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, open, onB
     useEffect(() => { if (open) backButton.current?.focus() }, [open])
     useEffect(() => {
         const controller = new AbortController()
-        void loadDocxReview(sourceFileId, controller.signal).then(
-            (value) => { if (!controller.signal.aborted) setResult(value) },
-            () => { if (!controller.signal.aborted) setResult('failed') },
-        )
+        void Promise.all([
+            loadDocxReview(sourceFileId, controller.signal),
+            getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal),
+        ]).then(([value, paper]) => {
+            if (controller.signal.aborted) return
+            if (paper) {
+                const saved = restoreDocxReview(value, paper)
+                if (saved) {
+                    savedDrafts.current = saved.drafts
+                    setDrafts(saved.drafts)
+                    setPartIndex(saved.partIndex)
+                    savedPapers.current.set(saved.exam, {
+                        id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length,
+                    })
+                } else {
+                    setSaveError('Không đối chiếu được đề đã lưu với tệp Word hiện tại. Hãy kiểm tra trước khi dùng đề mới.')
+                }
+            }
+            setResult(value)
+        }).catch(() => { if (!controller.signal.aborted) setResult('failed') })
         return () => controller.abort()
     }, [sourceFileId, attempt])
 
@@ -74,6 +118,14 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, open, onB
         event.preventDefault()
         if (!part || saveInProgress.current) return
 
+        const existing = savedPapers.current.get(currentExam)
+        if (existing && !parts.some((item, index) => (item.exam ?? 1) === currentExam
+            && item.questions.some((_, q) => drafts[`${index}:${q}`] !== savedDrafts.current[`${index}:${q}`]))) {
+            const otherEdits = parts.some((item, index) => item.questions.some((_, q) =>
+                drafts[`${index}:${q}`] !== savedDrafts.current[`${index}:${q}`]))
+            onUsePaper(existing, otherEdits)
+            return
+        }
         const sections = []
         for (const [index, section] of parts.entries()) {
             if ((section.exam ?? 1) !== currentExam) continue
@@ -114,7 +166,9 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, open, onB
             const otherEdits = parts.some((item, index) =>
                 item.questions.some((_, i) => drafts[`${index}:${i}`] !== savedDrafts.current[`${index}:${i}`]),
             )
-            onUsePaper({ id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }, otherEdits)
+            const attached = { id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }
+            savedPapers.current.set(currentExam, attached)
+            onUsePaper(attached, otherEdits)
         } catch (error) {
             setSaveError(reviewPaperError(error))
             requestAnimationFrame(() => errorMessage.current?.focus())
@@ -329,7 +383,14 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
     // Ô sửa: công thức giữ dạng $LaTeX$ để sửa chữ không làm mất công thức (trước đây chỉ ghép phần chữ, phương án
     // toàn công thức thành "A. .").
     const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? blocks.map(blockText).join('')
-    const contentFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? <DocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
+    const contentFor = (id: string, blocks: DocxReviewBlock[]) => {
+        const edit = draft.edits[id]
+        if (edit === undefined) return <DocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
+        return <>{edit.split(/(\$[^$]+\$)/).map((part, index) =>
+            part.startsWith('$') && part.endsWith('$')
+                ? <MathFormula key={index} latex={part.slice(1, -1)} className="exam-docx-math" /> : part,
+        )}<DocxBlocks blocks={blocks.filter(block => block.kind !== 'text' && !block.latex)} sourceFileId={sourceFileId} /></>
+    }
     const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
     const suggestion = question.answer.status === 'suggested' ? question.answer.value : null
 

@@ -15,7 +15,7 @@ from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFile
 from .readers.safety import MAX_FILE_BYTES, UnsafeFileError
 from .repository import ExamImportRepository
 from .schemas import ExamSourceInfo, ExamSourceKind
-from .storage import resolve_owned_file, save_source
+from .storage import StoredSource, resolve_owned_file, save_source
 
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[5]
@@ -33,7 +33,10 @@ class ExamImportService:
         if len(filename) > 255 or "\x00" in filename:
             raise UnsafeFileError("Tên tệp đề không hợp lệ.")
 
-        stored = save_source(file, self.storage_root, owner_id)
+        with save_source(file, self.storage_root, owner_id) as stored:
+            return self._store_source(owner_id, filename, stored)
+
+    def _store_source(self, owner_id: int, filename: str, stored: StoredSource) -> tuple[int, ExamSourceKind]:
         try:
             with self.repository.transaction():
                 existing_id = self.repository.get_source_file_id(owner_id, stored.sha256)

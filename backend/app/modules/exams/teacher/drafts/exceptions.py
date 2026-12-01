@@ -14,6 +14,10 @@ class InvalidDraftAudienceError(Exception):
     pass
 
 
+class InvalidDraftFieldsError(Exception):
+    pass
+
+
 class DraftSourceUnavailableError(Exception):
     pass
 

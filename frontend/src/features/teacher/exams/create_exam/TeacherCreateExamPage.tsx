@@ -126,11 +126,12 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
         return !reviewDirty || window.confirm(leaveReviewMessage)
     }
 
-    function changeSource(nextSourceFileId: number | null) {
+    function changeSource(nextSourceFileId: number | null, nextPaperId?: number | null) {
         setReview(null)
         setReviewOpen(false)
         setReviewDirty(false)
-        draft.edit('source_file_id', nextSourceFileId)
+        if (nextPaperId === undefined) draft.edit('source_file_id', nextSourceFileId)
+        else draft.editFields({ paper_id: nextPaperId, source_file_id: nextSourceFileId })
         void flush()
     }
 
@@ -217,10 +218,10 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                     <div hidden={!reviewingCurrentSource} onChange={() => setReviewDirty(true)}>
                         {review.source.kind === 'docx' ? (
                             <TeacherDocxReview key={review.url} url={review.url} file={review.file} filename={review.file.name}
-                                sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
+                                savedPaperId={paperId} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
                         ) : (
                             <TeacherPdfReview key={review.url} pdfUrl={review.url} filename={review.file.name}
-                                sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
+                                savedPaperId={paperId} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
                         )}
                     </div>
                 )}
@@ -243,7 +244,7 @@ function TeacherExamWizard({
     onDiscard: () => Promise<void>
     onReview: (file: File, source: UploadedExamSource) => void
     confirmDiscardReview: () => boolean
-    onSourceChange: (sourceFileId: number | null) => void
+    onSourceChange: (sourceFileId: number | null, paperId?: number | null) => void
     onPublished: (id: number) => void
 }) {
     const { fields, status, message, invalidField, hasDraft, edit, flush, retry, resolveConflict, publish } = draft
@@ -623,7 +624,8 @@ function TeacherExamWizard({
                         className="exam-button exam-primary"
                         disabled={!Array.isArray(papers)}
                         onClick={() => {
-                            edit('paper_id', paperToPick)
+                            if (!confirmDiscardReview()) return
+                            onSourceChange(null, paperToPick)
                             picker.current?.close()
                         }}
                     >

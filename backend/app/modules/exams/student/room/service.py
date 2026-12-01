@@ -57,7 +57,7 @@ class StudentRoomService:
                 state = "closed" if row.deadline_at is not None and now >= row.deadline_at else "in_progress"
             elif now < row.opens_at:
                 state = "upcoming"
-            elif now <= row.closes_at:
+            elif now < row.closes_at:
                 state = "open"
             else:
                 state = "closed"
@@ -177,7 +177,12 @@ class StudentRoomService:
 
     def _attempt_paper_and_source(self, claims: AttemptClaims):
         exam_id = self.repository.get_attempt_exam_id(claims.attempt_id, claims.student_id)
-        paper = self.repository.get_exam_paper(exam_id) if exam_id else None
+        allowed = (
+            exam_id is not None
+            and self.attempts.repo.is_student_active(claims.student_id)
+            and self.attempts.repo.get_exam_status(exam_id) == "published"
+        )
+        paper = self.repository.get_exam_paper(exam_id) if allowed else None
         source = self.repository.get_source_file(paper.source_file_id) if paper and paper.source_file_id else None
         self.repository.db.rollback()
         return paper, source

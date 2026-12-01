@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { MIN_NEW_PASSWORD_CHARACTERS, passwordFitsByteLimit, passwordTooLongMessage } from '../../passwordPolicy'
 
 export const changePasswordSchema = z.object({
-    newPassword: z.string().min(1, 'Mật khẩu mới không được để trống')
+    currentPassword: z.string().optional(),
+    newPassword: z.string().refine(password => Boolean(password.trim()), 'Mật khẩu mới không được để trống')
         .refine(password => Array.from(password).length >= MIN_NEW_PASSWORD_CHARACTERS,
             `Mật khẩu mới phải có ít nhất ${MIN_NEW_PASSWORD_CHARACTERS} ký tự.`)
         .refine(passwordFitsByteLimit, passwordTooLongMessage),

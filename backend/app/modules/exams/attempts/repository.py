@@ -55,15 +55,20 @@ class AttemptRepository:
         )
         self.db.execute(stmt.on_duplicate_key_update(id=ExamAttempt.id))
 
-    def get_current_attempt(self, exam_id: int, student_id: int) -> ExamAttempt | None:
+    def get_current_attempt(
+        self, exam_id: int, student_id: int, *, for_update: bool = False,
+    ) -> ExamAttempt | None:
         """Lượt tính điểm của em: attempt_no lớn nhất. Luôn đọc lại từ DB, không dùng bản trong phiên."""
-        return self.db.scalars(
+        statement = (
             select(ExamAttempt)
             .where(ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student_id)
             .order_by(ExamAttempt.attempt_no.desc())
             .limit(1)
             .execution_options(populate_existing=True)
-        ).first()
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return self.db.scalars(statement).first()
 
     def get_attempt(self, attempt_id: int) -> ExamAttempt | None:
         return self.db.scalars(
@@ -111,8 +116,8 @@ class AttemptRepository:
                 answers_version=ExamAttempt.answers_version + 1,
                 last_sync_at=now,
                 last_seen_at=now,
-                current_item=current_item,
-                item_ms=item_ms,
+                current_item=ExamAttempt.current_item if current_item is None else current_item,
+                item_ms=ExamAttempt.item_ms if item_ms is None else item_ms,
                 away_count=func.greatest(ExamAttempt.away_count, away_count),
                 away_ms=func.greatest(ExamAttempt.away_ms, away_ms),
                 fullscreen_exit_count=func.greatest(ExamAttempt.fullscreen_exit_count, fullscreen_exit_count),
@@ -122,9 +127,10 @@ class AttemptRepository:
         )
         return result.rowcount
 
-    def touch(self, attempt_id: int, now: datetime) -> None:
+    def touch(self, attempt_id: int, now: datetime, *, device_id: str | None = None) -> None:
         self.db.execute(
-            update(ExamAttempt).where(ExamAttempt.id == attempt_id).values(last_seen_at=now)
+            update(ExamAttempt).where(ExamAttempt.id == attempt_id)
+            .values(last_seen_at=now, device_id=func.coalesce(ExamAttempt.device_id, device_id))
             .execution_options(synchronize_session=False)
         )
 
@@ -135,6 +141,9 @@ class AttemptRepository:
             .where(
                 ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id,
                 ExamAttempt.status == "in_progress",
+                ExamAttempt.deadline_at > now,
+                exists().where(User.id == ExamAttempt.student_id, User.is_active.is_(True)),
+                exists().where(Exam.id == ExamAttempt.exam_id, Exam.status == "published"),
             )
             .values(write_epoch=ExamAttempt.write_epoch + 1, device_id=device_id, last_seen_at=now)
             .execution_options(synchronize_session=False)

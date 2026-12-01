@@ -102,7 +102,7 @@ class MonitorService:
         students: list[StudentStatus] = []
         for row in self.repo.list_participants_with_latest_attempt(exam_id):
             state = classify(status=row.status, last_seen_at=row.last_seen_at, now=now)
-            seen = int((now - row.last_seen_at).total_seconds()) if row.last_seen_at else None
+            seen = max(0, int((now - row.last_seen_at).total_seconds())) if row.last_seen_at else None
             counters = {
                 "away_count": row.away_count or 0, "away_ms": row.away_ms or 0,
                 "fullscreen_exit_count": row.fullscreen_exit_count or 0, "offline_count": row.offline_count or 0,
@@ -219,6 +219,11 @@ class TeacherControlService:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
 
+    def _require_published_exam(self, exam_id: int) -> None:
+        if self.attempts.repo.get_exam_status(exam_id) != "published":
+            self.db.rollback()
+            raise InvalidTeacherAction("Kỳ thi không còn mở.")
+
     def _log(self, attempt_id: int, kind: str, teacher_id: int, reason: str, **extra: Any) -> None:
         self.attempts.repo.add_event(
             attempt_id=attempt_id, type=kind, now=self.now_fn(),
@@ -236,6 +241,7 @@ class TeacherControlService:
         if attempt is None:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
+        self._require_published_exam(attempt.exam_id)
         if attempt.status != "in_progress":
             self.db.rollback()
             raise InvalidTeacherAction('Lượt thi đã nộp; dùng "mở lại" hoặc "mở lượt mới".')
@@ -260,6 +266,7 @@ class TeacherControlService:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy kỳ thi.")
         try:
+            self._require_published_exam(exam_id)
             ids = self.monitor.lock_in_progress_attempt_ids(exam_id)
             if self.monitor.extend_exam_close(exam_id, teacher_id, minutes) != 1:
                 raise ExamNotFound("Không tìm thấy kỳ thi.")
@@ -300,6 +307,7 @@ class TeacherControlService:
         if attempt is None:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
+        self._require_published_exam(attempt.exam_id)
         if attempt.status == "submitted":
             self.db.rollback()
             raise InvalidTeacherAction('Em đã tự nộp bài; dùng "mở lượt mới" nếu muốn cho làm lại.')
@@ -425,6 +433,8 @@ class TeacherControlService:
             raise InvalidTeacherAction("Học sinh không có tên trong kỳ thi.")
         try:
             attempts = self.monitor.lock_student_attempts(exam_id, student_id)
+            if not attempts and now >= exam.closes_at:
+                raise InvalidTeacherAction("Em chưa vào thi và phòng đã đóng.")
             if not attempts:
                 raise InvalidTeacherAction("Em chưa vào thi; em tự bắt đầu được, không cần mở lượt mới.")
             if attempts[-1].status == "in_progress":

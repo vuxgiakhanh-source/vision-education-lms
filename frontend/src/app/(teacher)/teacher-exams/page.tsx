@@ -9,7 +9,7 @@ export default async function TeacherExamsPage({
     const { preview, q, created } = await searchParams
     const createdId = Number(created)
     return <TeacherExamOverview
-        preview={preview === '1'}
+        preview={process.env.NODE_ENV === 'development' && preview === '1'}
         query={typeof q === 'string' ? q : ''}
         createdId={Number.isSafeInteger(createdId) && createdId > 0 ? createdId : null}
     />

@@ -23,7 +23,7 @@ RE_TF_VERDICT = re.compile(
     re.IGNORECASE,
 )
 # Bảng/dòng đáp án trắc nghiệm: "1.B 2.C 3.A", "1-B; 2-C", "1B 2C".
-RE_KEY_PAIR = re.compile(r"(?<![\d\w])(\d{1,2})\s*[.\-:)]?\s*([A-D])(?![\w])")
+RE_KEY_PAIR = re.compile(r"(?<![\d\w])(\d{1,2})\s*[.\-:)]?\s*([A-D])(?![\w])", re.IGNORECASE)
 
 
 def verdict_value(word: str) -> bool:
@@ -63,6 +63,8 @@ def short_answer_value(raw: str) -> tuple[str | None, str | None, str]:
     if match is None:
         return None, "answer_not_numeric", f"Đáp số \"{text[:40]}\" không phải một số; cô kiểm và nhập tay."
     number, unit = match.group(1), (match.group(2) or "").strip()
+    if unit and re.search(r"[+=−*]|(?<!\^)-\s*\d", unit):
+        return None, "answer_not_numeric", f"Đáp số \"{text[:40]}\" có biểu thức; cô kiểm và nhập tay."
     if unit:
         return number, "answer_unit_removed", f"Đã bỏ phần \"{unit[:20]}\" sau đáp số {number}; học sinh chỉ ghi số."
     return number, None, ""

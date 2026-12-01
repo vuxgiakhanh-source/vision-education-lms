@@ -60,9 +60,10 @@ export function TeacherExamSettingsDialog({ action, examId, exam, students, doin
     const requiresMinutes = action === 'room' || action === 'student'
     const requiresStudent = action === 'student' || action === 'force'
     const duration = Number(minutes)
+    const validMinutes = Number.isInteger(duration) && duration >= 1 && duration <= 240
     const deadline = action === 'room' ? roomDeadline : selected?.deadline_at
     const deadlineAt = Date.parse(deadline ?? '')
-    const newDeadline = Number.isFinite(deadlineAt) && Number.isInteger(duration) && duration >= 1 && duration <= 240
+    const newDeadline = Number.isFinite(deadlineAt) && validMinutes
         ? formatCenterDateTime(new Date(deadlineAt + duration * 60_000))
         : null
     const changed = exam.state === 'cancelled' || (action === 'room' && (exam.state !== 'open' || exam.closes_at !== roomDeadline))
@@ -102,7 +103,10 @@ export function TeacherExamSettingsDialog({ action, examId, exam, students, doin
                 </option>)}
             </select></label>}
             {requiresMinutes && <label>Số phút gia hạn<input type="number" min={1} max={240} step={1} required
-                value={minutes} onChange={event => setMinutes(event.target.value)} /></label>}
+                value={minutes} aria-invalid={!validMinutes} aria-describedby={!validMinutes ? 'teacher-exam-minutes-error' : undefined}
+                onChange={event => setMinutes(event.target.value)} />
+                {!validMinutes && <span id="teacher-exam-minutes-error">Nhập số nguyên từ 1 đến 240 phút.</span>}
+            </label>}
             {newDeadline && requiresMinutes && <p className={styles.preview}>
                 {action === 'room' ? 'Giờ đóng mới' : 'Hạn nộp mới'} <strong>{formatDayMonthYear(newDeadline.slice(0, 10))} · {newDeadline.slice(11, 16)}</strong>
                 {action === 'room' && ` · ${doing.length} lượt đang làm`}

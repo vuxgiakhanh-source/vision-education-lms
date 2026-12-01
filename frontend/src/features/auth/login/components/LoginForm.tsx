@@ -25,7 +25,7 @@ export function LoginForm() {
     async function onSubmit(data: LoginFormData) {
         try {
             const res = await authService.login(data)
-            setAccessToken(res.access_token)
+            setAccessToken(res.access_token, Boolean(data.remember))
             if (res.must_change_password) {
                 router.replace('/change-password')
             }

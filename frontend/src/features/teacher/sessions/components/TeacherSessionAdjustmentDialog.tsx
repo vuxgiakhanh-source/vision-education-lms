@@ -96,8 +96,8 @@ export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onS
                     setSaveError({ message: detail, reload: error.response?.status === 404 })
                     return
                 }
-                if (detail?.code === 'SESSION_TIME_CHANGED' && detail.message) {
-                    setSaveError({ message: detail.message, reload: true })
+                if (detail?.message) {
+                    setSaveError({ message: detail.message, reload: detail.code === 'SESSION_TIME_CHANGED' || error.response?.status === 404 })
                     return
                 }
             }

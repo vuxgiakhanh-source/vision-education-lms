@@ -26,12 +26,16 @@ from app.database.database import get_session_factory
 from app.models.exam import Exam
 from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamImportJob, ExamSourceFile
+from app.modules.exams.teacher.imports.storage import lock_source_storage, resolve_owned_file
 
 SOURCE_SUFFIXES = {".pdf", ".docx"}
 
 
 def _old(path: Path, grace_seconds: float) -> bool:
-    return time.time() - path.stat().st_mtime > grace_seconds
+    try:
+        return time.time() - path.stat().st_mtime > grace_seconds
+    except FileNotFoundError:
+        return False
 
 
 def orphan_files(root: Path, known: set[str], grace_seconds: float) -> list[Path]:
@@ -45,7 +49,7 @@ def orphan_files(root: Path, known: set[str], grace_seconds: float) -> list[Path
         for entry in owner_dir.iterdir():
             relative = entry.relative_to(root).as_posix()
             if entry.is_dir():
-                if entry.name.startswith("tmp") and _old(entry, grace_seconds):
+                if entry.name.startswith("tmp") and _old(entry, max(grace_seconds, 86_400)):
                     found.append(entry)
             elif entry.suffix in SOURCE_SUFFIXES and relative not in known and _old(entry, grace_seconds):
                 found.append(entry)
@@ -60,32 +64,51 @@ def main() -> int:
     args = parser.parse_args()
     root = Path(settings.exam_source_storage_root)
 
-    with get_session_factory()() as db:
-        unused: list[ExamSourceFile] = []
-        if args.unused_days > 0:
-            cutoff = center_local_now() - timedelta(days=args.unused_days)
-            used = select(ExamPaper.source_file_id).where(ExamPaper.source_file_id.is_not(None)).union(
-                select(Exam.source_file_id).where(Exam.source_file_id.is_not(None))
-            )
-            candidates = select(ExamSourceFile).where(ExamSourceFile.created_at < cutoff, ExamSourceFile.id.not_in(used))
-            if args.apply:
-                candidates = candidates.with_for_update(skip_locked=True)
-            unused = list(db.scalars(candidates))
-        for source in unused:
-            logger.info("Tệp đề chưa dùng sau {} ngày: #{} {}", args.unused_days, source.id, source.storage_path)
-        if args.apply and unused:
-            ids = [source.id for source in unused]
-            db.execute(delete(ExamImportJob).where(ExamImportJob.source_file_id.in_(ids)))
-            db.execute(delete(ExamSourceFile).where(ExamSourceFile.id.in_(ids)))
-            db.commit()  # xóa dòng trước, tệp sau: lỗi giữa chừng chỉ để lại tệp mồ côi, lần chạy sau dọn tiếp
-        known = set(db.scalars(select(ExamSourceFile.storage_path)))
-        db.rollback()
+    factory = get_session_factory()
+    used = select(ExamPaper.source_file_id).where(ExamPaper.source_file_id.is_not(None)).union(
+        select(Exam.source_file_id).where(Exam.source_file_id.is_not(None))
+    )
+    candidates = select(ExamSourceFile.id, ExamSourceFile.owner_id, ExamSourceFile.storage_path).where(
+        ExamSourceFile.created_at < center_local_now() - timedelta(days=args.unused_days),
+        ExamSourceFile.id.not_in(used),
+    )
+    with factory() as db:
+        unused = list(db.execute(candidates)) if args.unused_days > 0 else []
 
-    orphans = orphan_files(root, known, args.grace_hours * 3600)
+    for source in unused:
+        logger.info("Tệp đề chưa dùng sau {} ngày: #{} {}", args.unused_days, source.id, source.storage_path)
+        if not args.apply:
+            continue
+        with lock_source_storage(root, source.owner_id):
+            with factory.begin() as db:
+                current = db.execute(candidates.where(ExamSourceFile.id == source.id).with_for_update()).first()
+                if current is None:
+                    continue
+                db.execute(delete(ExamImportJob).where(ExamImportJob.source_file_id == source.id))
+                db.execute(delete(ExamSourceFile).where(ExamSourceFile.id == source.id))
+            path = resolve_owned_file(root, source.owner_id, current.storage_path)
+            if path is not None:
+                path.unlink(missing_ok=True)
+
+    with factory() as db:
+        known = set(db.scalars(select(ExamSourceFile.storage_path)))
+    grace_seconds = args.grace_hours * 3600
+    orphans = orphan_files(root, known, grace_seconds)
     for path in orphans:
         logger.info("Tệp không có trong DB: {}", path)
-        if args.apply:
-            shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+        if not args.apply:
+            continue
+        with lock_source_storage(root, int(path.parent.name)):
+            if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()) or not _old(path, grace_seconds):
+                continue
+            relative = path.relative_to(root).as_posix()
+            with factory() as db:
+                if db.scalar(select(ExamSourceFile.id).where(ExamSourceFile.storage_path == relative)) is not None:
+                    continue
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
     action = "Đã xóa" if args.apply else "Sẽ xóa (chạy lại với --apply)"
     logger.info("{} {} tệp đề chưa dùng và {} tệp mồ côi.", action, len(unused), len(orphans))
     return 0
