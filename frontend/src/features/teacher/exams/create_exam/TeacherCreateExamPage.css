@@ -613,6 +613,77 @@
         background: #fff;
         color: #122f56;
     }
+    .exam-review-scored-selectors {
+        grid-template-columns: minmax(0, 2fr) minmax(7.5rem, 1fr);
+    }
+    .exam-review-points-field {
+        display: flex;
+        align-items: center;
+        min-inline-size: 0;
+        padding-inline-end: 0.25rem;
+        border: 1px solid #aebfd7;
+        border-radius: 0.55rem;
+        background: #fff;
+        color: #536b8d;
+    }
+    .exam-review-points-field > span {
+        padding: 0.2rem 0.5rem;
+        border-radius: 0.35rem;
+        background: #eaf1fb;
+        font-size: 0.78rem;
+    }
+    .exam-review-points-field input,
+    .exam-review-score-ladder input {
+        inline-size: 100%;
+        min-inline-size: 0;
+        min-block-size: 2.4rem;
+        padding: 0.3rem 0.5rem;
+        border-radius: 0.5rem;
+        color: #122f56;
+        font-variant-numeric: tabular-nums;
+    }
+    .exam-review-points-field:has(input[aria-invalid='true']) {
+        border-color: #a72d42;
+    }
+    .exam-review-true-false-scoring {
+        display: grid;
+        gap: 0.55rem;
+    }
+    .exam-review-true-false-switch {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.65rem;
+        min-block-size: 2.75rem;
+        padding: 0.4rem 0.65rem;
+        border: 1px solid #d7e5f6;
+        border-radius: 0.55rem;
+        background: #edf3fc;
+        color: #273f61;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .exam-review-true-false-switch input:focus-visible {
+        outline: 2px solid #0856bd;
+        outline-offset: 3px;
+    }
+    .exam-review-score-ladder {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.1rem), 1fr));
+        gap: 0.3rem;
+        text-align: center;
+    }
+    .exam-review-score-ladder label,
+    .exam-review-score-ladder legend {
+        font-size: 0.75rem;
+        font-weight: 700;
+    }
+    .exam-review-score-ladder input {
+        text-align: center;
+        background: #fff;
+        border: 1px solid #aebfd7;
+    }
     .exam-review-question-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(min(100%, 2.75rem), 1fr));
@@ -867,11 +938,19 @@
     }
     .exam-review-pdf-fields {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(4rem, 6rem) auto;
+        grid-template-columns: minmax(0, 2fr) minmax(4rem, 0.6fr) minmax(6rem, 1fr) auto;
         gap: 0.55rem;
         align-items: end;
     }
-    .exam-review-pdf-part label {
+    @container exams (width < 30rem) {
+        .exam-review-pdf-fields {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        }
+        .exam-review-pdf-fields > label:first-child {
+            grid-column: 1 / -1;
+        }
+    }
+    .exam-review-pdf-part label:not(.exam-review-true-false-switch) {
         display: grid;
         gap: 0.2rem;
         min-inline-size: 0;
@@ -879,7 +958,7 @@
         font-size: 0.82rem;
         font-weight: 680;
     }
-    .exam-review-pdf-part :is(input, select) {
+    .exam-review-pdf-part :is(input:not(.exam-config-switch), select) {
         inline-size: 100%;
         min-inline-size: 0;
         min-block-size: 2.4rem;
@@ -889,6 +968,12 @@
         background: #fff;
         color: #122f56;
         font: inherit;
+    }
+    .exam-review-pdf-part .exam-review-points-field input {
+        border: 0;
+    }
+    .exam-review-pdf-part .exam-review-true-false-scoring {
+        margin-block-start: 0.55rem;
     }
     .exam-review-pdf-part :is(.exam-review-note, .exam-review-pdf-answers) {
         margin-block-start: 0.55rem;

@@ -1,3 +1,4 @@
+import { scoreFormat } from '../../../../lib/score'
 import type { ExamMonitorStudent } from '../overview/publishedExamService'
 
 export const examProgressGroups = [
@@ -19,4 +20,4 @@ export function parseExamStudentFilter(value: unknown): ExamStudentFilter {
     return examProgressGroups.find(group => group.value === value)?.value ?? 'all'
 }
 
-export const examScoreNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
+export const examScoreNumber = scoreFormat

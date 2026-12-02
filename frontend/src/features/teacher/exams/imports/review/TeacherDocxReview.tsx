@@ -1,9 +1,12 @@
 import { Check, ChevronLeft, Download, Pencil } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { MathFormula } from '../../../../../lib/math'
+import { getPaperScoring, type PaperScoring } from '../../scoring/paperScoringService'
 import { questionKindLabel, ReviewPartOptions } from './reviewParts'
 import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
+import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from './TeacherReviewSectionScoring'
 import { buildDocxPaperQuestion, docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from './docxPaperService'
+import { buildReviewScoring, reviewPartScore, restoreReviewPartScore, reviewTotalPoints, type ReviewPartScore } from './reviewScoring'
 import { getSavedReviewPaper, reviewPaperError, saveReviewPaper, type AttachedExamPaper, type SavedReviewPaper } from './reviewPaperService'
 import {
     loadDocxReview, loadDocxReviewImage,
@@ -11,6 +14,13 @@ import {
 } from '../sourceFileService'
 
 const emptyDraft: DocxDraft = { answers: {}, edits: {} }
+
+function docxPartScore(questions: DocxReviewQuestion[], index: number, drafts: Record<string, DocxDraft>, saved?: ReviewPartScore) {
+    return reviewPartScore(questions.map((question, questionIndex) => {
+        const type = drafts[`${index}:${questionIndex}`]?.kind ?? question.kind
+        return { type, statementCount: type === 'true_false' ? docxQuestionOptions(question, type).length : undefined }
+    }), saved)
+}
 
 function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper) {
     const parts = review.sections.filter(section => section.questions.length)
@@ -34,7 +44,7 @@ function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper) {
             drafts[index + ':' + questionIndex] = { answers, edits: question.content?.edits ?? {}, kind: question.type }
         }
     }
-    return { drafts, exam, partIndex: matching[0].index }
+    return { drafts, exam, partIndexes: matching.map(({ index }) => index) }
 }
 
 function hasCompleteDocxAnswer(question: DocxReviewQuestion, draft?: DocxDraft) {
@@ -62,6 +72,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const backButton = useRef<HTMLButtonElement>(null)
     const saveRequests = useRef(new Map<number, { fingerprint: string; key: string }>())
     const savedDrafts = useRef<Record<string, DocxDraft>>({})
+    const savedPartScores = useRef<Record<number, ReviewPartScore>>({})
     const initialPaperId = useRef(savedPaperId)
     const savedPapers = useRef(new Map<number, AttachedExamPaper>())
     const saveInProgress = useRef(false)
@@ -72,14 +83,34 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const [questionIndex, setQuestionIndex] = useState(0)
     const [visitedQuestions, setVisitedQuestions] = useState<Set<string>>(() => new Set())
     const [drafts, setDrafts] = useState<Record<string, DocxDraft>>({})
+    const [partScores, setPartScores] = useState<Record<number, ReviewPartScore>>({})
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
+    const [loadError, setLoadError] = useState('')
     const parts = result && result !== 'failed' ? result.sections.filter((part) => part.questions.length) : []
     const part = parts[partIndex]
     const question = part?.questions[questionIndex]
     const key = `${partIndex}:${questionIndex}`
     const currentExam = part?.exam ?? 1
     const hasMultipleExams = parts.some((item) => (item.exam ?? 1) !== currentExam)
+    const activeScore = part && docxPartScore(part.questions, partIndex, drafts, partScores[partIndex])
+    const examParts = parts.flatMap((item, index) => (item.exam ?? 1) === currentExam ? [{ item, index }] : [])
+    const totalPoints = reviewTotalPoints(examParts.map(({ item, index }) => docxPartScore(item.questions, index, drafts, partScores[index])))
+
+    function editPartScore(score: ReviewPartScore) {
+        setSaveError('')
+        setPartScores(previous => ({ ...previous, [partIndex]: score }))
+    }
+
+    function hasPartEdits(item: typeof parts[number], index: number) {
+        return JSON.stringify(partScores[index]) !== JSON.stringify(savedPartScores.current[index]) || item.questions.some((_, questionIndex) =>
+            drafts[`${index}:${questionIndex}`] !== savedDrafts.current[`${index}:${questionIndex}`])
+    }
+
+    function showSaveError(message: string) {
+        setSaveError(message)
+        requestAnimationFrame(() => errorMessage.current?.focus())
+    }
 
     function selectQuestion(nextPart: number, nextQuestion: number) {
         if (nextPart === partIndex && nextQuestion === questionIndex) return
@@ -91,17 +122,29 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     useEffect(() => { if (open) backButton.current?.focus() }, [open])
     useEffect(() => {
         const controller = new AbortController()
+        let scoringFailed = false
         void Promise.all([
             loadDocxReview(sourceFileId, controller.signal),
             getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal),
-        ]).then(([value, paper]) => {
+        ]).then(async ([value, paper]) => {
             if (controller.signal.aborted) return
             if (paper) {
                 const saved = restoreDocxReview(value, paper)
                 if (saved) {
+                    const response = await getPaperScoring(paper.paper_id, controller.signal).catch((error: unknown) => {
+                        scoringFailed = true
+                        throw error
+                    })
+                    if (controller.signal.aborted) return
+                    if (response.custom) {
+                        const restored = Object.fromEntries(saved.partIndexes.map((index, sectionIndex) =>
+                            [index, restoreReviewPartScore(response.scoring.sections[sectionIndex])]))
+                        savedPartScores.current = { ...restored }
+                        setPartScores(restored)
+                    }
                     savedDrafts.current = saved.drafts
                     setDrafts(saved.drafts)
-                    setPartIndex(saved.partIndex)
+                    setPartIndex(saved.partIndexes[0])
                     savedPapers.current.set(saved.exam, {
                         id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length,
                     })
@@ -110,7 +153,11 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                 }
             }
             setResult(value)
-        }).catch(() => { if (!controller.signal.aborted) setResult('failed') })
+        }).catch(() => {
+            if (controller.signal.aborted) return
+            setLoadError(scoringFailed ? 'Chưa tải được thang điểm của đề đã lưu.' : '')
+            setResult('failed')
+        })
         return () => controller.abort()
     }, [sourceFileId, attempt])
 
@@ -119,16 +166,12 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         if (!part || saveInProgress.current) return
 
         const existing = savedPapers.current.get(currentExam)
-        if (existing && !parts.some((item, index) => (item.exam ?? 1) === currentExam
-            && item.questions.some((_, q) => drafts[`${index}:${q}`] !== savedDrafts.current[`${index}:${q}`]))) {
-            const otherEdits = parts.some((item, index) => item.questions.some((_, q) =>
-                drafts[`${index}:${q}`] !== savedDrafts.current[`${index}:${q}`]))
-            onUsePaper(existing, otherEdits)
+        if (existing && !examParts.some(({ item, index }) => hasPartEdits(item, index))) {
+            onUsePaper(existing, parts.some(hasPartEdits))
             return
         }
         const sections = []
-        for (const [index, section] of parts.entries()) {
-            if ((section.exam ?? 1) !== currentExam) continue
+        for (const { item: section, index } of examParts) {
             const questions = []
             for (const [itemIndex, item] of section.questions.entries()) {
                 try {
@@ -136,8 +179,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                 } catch (error) {
                     if (!(error instanceof Error)) throw error
                     selectQuestion(index, itemIndex)
-                    setSaveError(`Câu ${item.number}: ${error.message}`)
-                    requestAnimationFrame(() => errorMessage.current?.focus())
+                    showSaveError(`Câu ${item.number}: ${error.message}`)
                     return
                 }
             }
@@ -147,7 +189,17 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         const suffix = hasMultipleExams ? ` · Đề ${currentExam}` : ''
         const title = filename.replace(/\.docx$/i, '').trim().slice(0, 240) + suffix || 'Đề Word'
         const paper = { title, source_file_id: sourceFileId, sections }
-        const fingerprint = JSON.stringify(paper)
+        let scoring: PaperScoring | undefined
+        if (examParts.some(({ index }) => partScores[index])) {
+            try {
+                scoring = buildReviewScoring(examParts.map(({ item, index }) => docxPartScore(item.questions, index, drafts, partScores[index])))
+            } catch (error) {
+                if (!(error instanceof Error)) throw error
+                showSaveError(error.message)
+                return
+            }
+        }
+        const fingerprint = JSON.stringify({ paper, scoring })
         const previousRequest = saveRequests.current.get(currentExam)
         const clientKey = previousRequest?.fingerprint === fingerprint ? previousRequest.key : crypto.randomUUID()
         saveRequests.current.set(currentExam, { fingerprint, key: clientKey })
@@ -155,23 +207,25 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         setSaving(true)
         setSaveError('')
         try {
-            const saved = await saveReviewPaper(paper, clientKey)
-            for (const [index, item] of parts.entries()) {
-                if ((item.exam ?? 1) !== currentExam) continue
+            const saved = await saveReviewPaper(paper, clientKey, scoring)
+            if (scoring) {
+                const storedScores = Object.fromEntries(scoring.sections.map((section, sectionIndex) =>
+                    [examParts[sectionIndex].index, restoreReviewPartScore(section)]))
+                Object.assign(savedPartScores.current, storedScores)
+                setPartScores(previous => ({ ...previous, ...storedScores }))
+            }
+            for (const { item, index } of examParts) {
                 item.questions.forEach((_, i) => {
                     const draftKey = `${index}:${i}`
                     if (drafts[draftKey]) savedDrafts.current[draftKey] = drafts[draftKey]
                 })
             }
-            const otherEdits = parts.some((item, index) =>
-                item.questions.some((_, i) => drafts[`${index}:${i}`] !== savedDrafts.current[`${index}:${i}`]),
-            )
+            const otherEdits = parts.some((item, index) => (item.exam ?? 1) !== currentExam && hasPartEdits(item, index))
             const attached = { id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }
             savedPapers.current.set(currentExam, attached)
             onUsePaper(attached, otherEdits)
         } catch (error) {
-            setSaveError(reviewPaperError(error))
-            requestAnimationFrame(() => errorMessage.current?.focus())
+            showSaveError(reviewPaperError(error))
         } finally {
             saveInProgress.current = false
             setSaving(false)
@@ -196,12 +250,15 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                 </section>
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-docx-questions-title">
                     <header className="exam-review-toolbar">
-                        <h2 id="exam-docx-questions-title">Đặt đáp án</h2>
+                        <div className="exam-review-pdf-heading">
+                            <h2 id="exam-docx-questions-title">Đặt đáp án</h2>
+                            {totalPoints && <span className="exam-review-pdf-overview">Tổng: {totalPoints} điểm</span>}
+                        </div>
                     </header>
                     <div className="exam-review-pdf-parts" inert={saving}>
                         {result === 'failed' && (
                             <>
-                                <p role="alert">Chưa đọc được câu hỏi từ tệp Word.</p>
+                                <p role="alert">{loadError || 'Chưa tải được nội dung duyệt đề Word.'}</p>
                                 <button className="exam-button" type="button" onClick={() => {
                                     setResult(null)
                                     setAttempt((previous) => previous + 1)
@@ -210,16 +267,20 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         )}
                         {result === null && <p role="status">Đang đọc câu hỏi trong Word…</p>}
                         {result && result !== 'failed' && !question && <p role="status">Chưa tìm được câu hỏi trong tệp Word.</p>}
-                        {question && (
+                        {question && activeScore && (
                             <>
-                                <div className="exam-review-pdf-selectors">
+                                <div className="exam-review-pdf-selectors exam-review-scored-selectors">
                                     <label>
                                         Phần
                                         <select value={partIndex} onChange={(event) => selectQuestion(Number(event.target.value), 0)}>
                                             <ReviewPartOptions parts={parts} />
                                         </select>
                                     </label>
+                                    <TeacherReviewSectionPoints points={activeScore.score.points}
+                                        onChange={points => editPartScore({ ...activeScore.score, points })} />
                                 </div>
+                                {activeScore.counts.length > 0 && <TeacherReviewTrueFalseScoring
+                                    score={activeScore.score} counts={activeScore.counts} onChange={editPartScore} />}
                                 <TeacherReviewQuestionStrip
                                     questions={part.questions.map((item, index) => ({
                                         number: item.number,

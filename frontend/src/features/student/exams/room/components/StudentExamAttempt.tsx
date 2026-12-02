@@ -16,6 +16,7 @@ import {
 } from '../services/studentExamRoomService'
 import { writeStudentAttemptDraft, type StudentAttemptDraft } from '../storage/studentAttemptDraft'
 import type { ExamScore, StartedExam, StudentAnswer, StudentAnswers, StudentQuestion, StudentQuestionBlock } from '../types/studentExamRoomTypes'
+import { studentExamQuestions } from '../utils/studentExamQuestions'
 import { formatExamScore } from '../utils/formatExamScore'
 import styles from './StudentExamAttempt.module.css'
 
@@ -257,7 +258,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
         loadStudentExamImage(attemptId, auth.current.token, reference, signal), [attemptId])
     const loadPdf = useCallback((signal: AbortSignal) =>
         loadStudentExamPdf(attemptId, auth.current.token, signal), [attemptId])
-    const questions = started.paper.sections.flatMap(section => section.questions)
+    const questionEntries = studentExamQuestions(started.paper)
+    const questions = questionEntries.map(item => item.question)
     const question = questions[questionIndex]
     const answered = questions.filter(item => complete(item, answers[item.id])).length
     const lockedInput = !canWrite || working || locked || retrySubmit || attemptEnded
@@ -521,7 +523,10 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                         <section className={styles.questionPanel} aria-labelledby="student-exam-question">
                             <header className={styles.questionHeader}>
                                 <h2 ref={questionHeading} id="student-exam-question" tabIndex={-1}>
-                                    {question ? <><strong>Câu {questionIndex + 1}</strong> / {questions.length}</> : 'Đề thi'}
+                                    {question ? <>
+                                        <strong>{questionEntries[questionIndex].label}</strong>
+                                        {questionEntries[questionIndex].usesPrintedNumbers ? ` · ${questions.length} câu` : ` / ${questions.length}`}
+                                    </> : 'Đề thi'}
                                 </h2>
                                 {question && <button type="button" className={styles.iconButton} aria-label="Đánh dấu câu này"
                                     aria-pressed={marked.has(question.id)} onClick={() => setMarked(previous => {
@@ -545,11 +550,11 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                             <div className={styles.legend}><span>Đã làm ({answered})</span><span>Chưa làm ({questions.length - answered})</span>
                                 <span><Bookmark aria-hidden="true" />Đã đánh dấu ({marked.size})</span></div>
                             <div className={styles.grid}>
-                                {questions.map((item, index) => (
+                                {questionEntries.map(({ question: item, label, shortLabel }, index) => (
                                     <button key={item.id} type="button" aria-current={index === questionIndex ? 'step' : undefined}
-                                        aria-label={`Câu ${index + 1}${complete(item, answers[item.id]) ? ', đã làm' : ''}${marked.has(item.id) ? ', đã đánh dấu' : ''}`}
+                                        aria-label={`${label}${complete(item, answers[item.id]) ? ', đã làm' : ''}${marked.has(item.id) ? ', đã đánh dấu' : ''}`}
                                         data-answered={complete(item, answers[item.id]) || undefined} onClick={() => goTo(index)}>
-                                        {index + 1}{marked.has(item.id) && <Bookmark aria-hidden="true" />}
+                                        {shortLabel}{marked.has(item.id) && <Bookmark aria-hidden="true" />}
                                     </button>
                                 ))}
                             </div>

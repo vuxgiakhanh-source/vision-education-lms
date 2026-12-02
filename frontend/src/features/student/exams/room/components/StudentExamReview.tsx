@@ -6,6 +6,7 @@ import { AnswerFields, QuestionText } from './StudentExamAttempt'
 import { StudentExamPdf } from './StudentExamPdf'
 import { loadStudentExamReview, loadStudentReviewImage, loadStudentReviewPdf } from '../services/studentExamRoomService'
 import type { StudentExamReviewData, StudentQuestion } from '../types/studentExamRoomTypes'
+import { studentExamQuestions } from '../utils/studentExamQuestions'
 import { formatExamScore } from '../utils/formatExamScore'
 import styles from './StudentExamAttempt.module.css'
 
@@ -75,7 +76,8 @@ function ReviewedPaper({ examId, result }: { examId: number; result: StudentExam
     const questionList = useRef<HTMLDivElement>(null)
     const questionNav = useRef<HTMLElement>(null)
     const jumpedTo = useRef<{ index: number; top: number } | null>(null)
-    const questions = result.paper.sections.flatMap((section) => section.questions)
+    const questionEntries = studentExamQuestions(result.paper)
+    const questions = questionEntries.map(item => item.question)
     const question = questions[index]
     const released = result.correct_answers !== undefined
     const loadPdf = useCallback((signal: AbortSignal) => loadStudentReviewPdf(examId, signal), [examId])
@@ -155,10 +157,10 @@ function ReviewedPaper({ examId, result }: { examId: number; result: StudentExam
         <nav ref={questionNav} aria-label="Xem câu trong bài đã nộp" className={released ? styles.releasedNav : 'self-start rounded-xl border border-blue-100 bg-white p-4'}>
             <h2 className={released ? styles.releasedNavHeading : 'mb-3 font-extrabold'}>Danh sách câu hỏi</h2>
             <div className={styles.grid}>
-                {questions.map((item, questionIndex) => (
-                    <button key={item.id} type="button" aria-label={`Câu ${questionIndex + 1}`}
+                {questionEntries.map(({ question: item, label, shortLabel }, questionIndex) => (
+                    <button key={item.id} type="button" aria-label={label}
                         aria-current={questionIndex === index ? 'step' : undefined}
-                        onClick={() => openQuestion(questionIndex)}>{questionIndex + 1}</button>
+                        onClick={() => openQuestion(questionIndex)}>{shortLabel}</button>
                 ))}
             </div>
         </nav>
@@ -171,19 +173,19 @@ function ReviewedPaper({ examId, result }: { examId: number; result: StudentExam
                 {result.paper.kind === 'pdf' && result.paper.has_file && (
                     <div className={`${styles.pdf}${released ? ' rounded-xl border border-blue-100 bg-white' : ''}`}><StudentExamPdf loadPdf={loadPdf} /></div>
                 )}
-                {released ? questions.map((item, questionIndex) => (
-                    <ReviewedQuestion key={item.id} id={`${id}-${questionIndex}`} question={item} number={questionIndex + 1} result={result} loadImage={loadImage} />
-                )) : question && <ReviewedQuestion question={question} number={index + 1} result={result} loadImage={loadImage} />}
+                {released ? questionEntries.map(({ question: item, label }, questionIndex) => (
+                    <ReviewedQuestion key={item.id} id={`${id}-${questionIndex}`} question={item} label={label} result={result} loadImage={loadImage} />
+                )) : question && <ReviewedQuestion question={question} label={questionEntries[index].label} result={result} loadImage={loadImage} />}
             </div>
             {!released && navigation}
         </div>
     )
 }
 
-function ReviewedQuestion({ id, question, number, result, loadImage }: {
+function ReviewedQuestion({ id, question, label, result, loadImage }: {
     id?: string
     question: StudentQuestion
-    number: number
+    label: string
     result: StudentExamReviewData
     loadImage: (reference: string, signal: AbortSignal) => Promise<Blob>
 }) {
@@ -192,7 +194,7 @@ function ReviewedQuestion({ id, question, number, result, loadImage }: {
     return (
         <article id={id} tabIndex={id ? -1 : undefined}
             className={`${styles.questionBody}${id ? ` ${styles.releasedQuestion} scroll-mt-24 focus-visible:outline-2 focus-visible:outline-blue-600` : ''}`}>
-            <h2 className={id ? styles.releasedQuestionNumber : 'mb-3 font-extrabold'}>Câu {number}</h2>
+            <h2 className={id ? styles.releasedQuestionNumber : 'mb-3 font-extrabold'}>{label}</h2>
             {result.paper.kind === 'structured' && <p className={styles.stem}>
                 <QuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} lazyImages={Boolean(id)} />
             </p>}
