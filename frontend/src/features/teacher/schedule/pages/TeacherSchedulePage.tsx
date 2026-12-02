@@ -24,14 +24,18 @@ type TeacherSchedulePreview = TeacherWeeklySchedule & {
     upcoming: TeacherSession | null
 }
 
-export function TeacherSchedulePage({ preview }: { preview?: TeacherSchedulePreview }) {
+export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: {
+    preview?: TeacherSchedulePreview
+    initialDate?: string
+    initialSessionId?: number
+}) {
     const today = preview?.today ?? formatCenterDate(new Date())
-    const [weekStart, setWeekStart] = useState(() => preview?.weekStart ?? mondayOf(today))
+    const [weekStart, setWeekStart] = useState(() => initialDate ? mondayOf(initialDate) : preview?.weekStart ?? mondayOf(today))
     const [week, setWeek] = useState<TeacherWeeklySchedule>()
     const [weekError, setWeekError] = useState(false)
     const [nextSession, setNextSession] = useState<TeacherSession | null>()
     const [upcomingError, setUpcomingError] = useState(false)
-    const [selectedId, setSelectedId] = useState<number | null>(null)
+    const [selectedId, setSelectedId] = useState<number | null>(initialSessionId ?? null)
     const [detail, setDetail] = useState<TeacherSession>()
     const [detailError, setDetailError] = useState(false)
     const [scheduleRevision, setScheduleRevision] = useState(0)
@@ -69,7 +73,9 @@ export function TeacherSchedulePage({ preview }: { preview?: TeacherSchedulePrev
         const controller = new AbortController()
         getTeacherSession(selectedId, controller.signal)
             .then(data => {
-                if (!controller.signal.aborted) setDetail(toScheduledTeacherSession(data))
+                if (controller.signal.aborted) return
+                if (selectedId === initialSessionId) setWeekStart(mondayOf(data.date))
+                setDetail(toScheduledTeacherSession(data))
             })
             .catch(() => {
                 if (!controller.signal.aborted) {
@@ -78,13 +84,20 @@ export function TeacherSchedulePage({ preview }: { preview?: TeacherSchedulePrev
                 }
             })
         return () => controller.abort()
-    }, [preview, selectedId])
+    }, [initialSessionId, preview, selectedId])
 
     useEffect(() => {
         if (scheduleRevision > 0) scheduleMain.current?.focus()
     }, [scheduleRevision])
 
     function selectSession(id: number | null) {
+        if (initialSessionId !== undefined && id !== initialSessionId) {
+            const url = new URL(window.location.href)
+            if (url.searchParams.has('session')) {
+                url.searchParams.delete('session')
+                window.history.replaceState(null, '', url)
+            }
+        }
         setDetail(undefined)
         setDetailError(false)
         setSelectedId(id)
@@ -114,7 +127,7 @@ export function TeacherSchedulePage({ preview }: { preview?: TeacherSchedulePrev
     const selected = preview ? sessions.find(session => session.id === selectedId) : detail?.id === selectedId ? detail : undefined
     const notice = preview ? (
         <>
-            {displayedWeek ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'}{' '}
+            {selectedId !== null && !selected ? 'Không tìm thấy buổi dạy trong tuần mẫu.' : displayedWeek ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'}{' '}
             <Link href="/teacher-schedule?live=1" className="font-semibold underline underline-offset-2">Xem lịch thật</Link>
         </>
     )

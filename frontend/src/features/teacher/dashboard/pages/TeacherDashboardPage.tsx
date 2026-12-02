@@ -1,28 +1,33 @@
 'use client'
 
 import Image from 'next/image'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import Link from 'next/link'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
     ArrowRight, Bell, CalendarDays, ChartNoAxesColumnIncreasing, ChartPie, ChevronDown,
-    ChevronLeft, ChevronRight, GraduationCap, SquareCheck, TriangleAlert, Users,
+    ChevronRight, GraduationCap, SquareCheck, TriangleAlert, Users,
     type LucideIcon,
 } from 'lucide-react'
-import { addCalendarDays } from '../../../../lib/date'
 import dashboardBanner from '../assets/dashboard-banner.webp'
+import { formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
+import type { TeacherSession } from '../../schedule/types/teacherScheduleTypes'
+import { dashboardPreviewSessions } from '../../schedule/weekly/mock/teacherWeeklyPreview'
+import { getTeacherWeeklySchedule } from '../../schedule/weekly/services/teacherWeeklyScheduleService'
 import {
-    attendanceByClass, studentsToWatch, teacherMetrics, teacherTasks, teachingDate, teachingSessions,
+    attendanceByClass, studentsToWatch, teacherMetrics, teacherTasks,
 } from '../mock/teacherDashboardMock'
 import styles from './TeacherDashboardPage.module.css'
 
 const metricIcons = { violet: Users, sky: CalendarDays, amber: TriangleAlert, green: ChartPie }
-const weekdays = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
+const sessionStatusLabels = { ended: 'Đã kết thúc', ongoing: 'Đang diễn ra', upcoming: 'Sắp tới' }
+const sessionTones = { morning: 'sky', afternoon: 'amber', evening: 'violet' }
 type AttendanceClass = keyof typeof attendanceByClass
 
 function DashboardPanel({ id, title, icon: Icon, action, children }: {
     id: string
     title: string
     icon: LucideIcon
-    action: ReactNode
+    action?: ReactNode
     children: ReactNode
 }) {
     return (
@@ -39,11 +44,42 @@ function DashboardPanel({ id, title, icon: Icon, action, children }: {
     )
 }
 
-export function TeacherDashboardPage() {
-    const [date, setDate] = useState(teachingDate)
+export function TeacherDashboardPage({ preview }: { preview: boolean }) {
     const [attendanceClass, setAttendanceClass] = useState<AttendanceClass>('all')
-    const visibleSessions = date === teachingDate ? teachingSessions : []
-    const weekday = weekdays[new Date(`${date}T00:00:00`).getDay()]
+    const [now, setNow] = useState(Date.now)
+    const today = formatCenterDate(new Date(now))
+    const [todaySessions, setTodaySessions] = useState<TeacherSession[] | 'failed'>()
+
+    useEffect(() => {
+        if (preview) return
+        const refreshClock = () => setNow(Date.now())
+        const timer = window.setInterval(refreshClock, 1_000)
+        window.addEventListener('focus', refreshClock)
+        return () => {
+            window.clearInterval(timer)
+            window.removeEventListener('focus', refreshClock)
+        }
+    }, [preview])
+
+    useEffect(() => {
+        if (preview) return
+        const controller = new AbortController()
+        getTeacherWeeklySchedule(today, controller.signal)
+            .then(week => {
+                if (!controller.signal.aborted) setTodaySessions(week.sessions.filter(session => session.date === today))
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setTodaySessions('failed')
+            })
+        return () => controller.abort()
+    }, [preview, today])
+
+    const sessions = preview ? dashboardPreviewSessions : Array.isArray(todaySessions) ? todaySessions.map(session => ({
+        ...session,
+        status: now < parseCenterDateTime(session.startsAt) ? 'upcoming' as const
+            : now < parseCenterDateTime(session.endsAt) ? 'ongoing' as const : 'ended' as const,
+    })) : undefined
+    const scheduleHref = preview ? '/teacher-schedule' : '/teacher-schedule?live=1'
     const attendance = attendanceByClass[attendanceClass]
     const total = attendance.present + attendance.excused + attendance.absent
     const rate = Math.round(100 * attendance.present / total)
@@ -71,14 +107,15 @@ export function TeacherDashboardPage() {
                 <section aria-label="Tổng quan" className={styles.metrics}>
                     {teacherMetrics.map(metric => {
                         const Icon = metricIcons[metric.tone]
+                        const value = metric.key === 'sessions' ? sessions?.length ?? '—' : metric.value
                         return (
-                            <div key={metric.label} className={`${styles.panel} ${styles.metric}`} data-tone={metric.tone}>
+                            <div key={metric.key} className={`${styles.panel} ${styles.metric}`} data-tone={metric.tone}>
                                 <span className={styles.metricIcon}>
                                     <Icon aria-hidden="true" className="size-[55%]" strokeWidth={1.8} />
                                 </span>
                                 <div className="min-w-0">
                                     <p>{metric.label}</p>
-                                    <strong>{metric.value}</strong>
+                                    <strong>{value}</strong>
                                 </div>
                                 <ChevronRight size={13} aria-hidden="true" className="ml-auto shrink-0 text-[#263e65] max-[570px]:hidden" />
                             </div>
@@ -87,27 +124,30 @@ export function TeacherDashboardPage() {
                 </section>
 
                 <div className={styles.column}>
-                    <DashboardPanel id="lich-day-hom-nay" title={date === teachingDate ? 'Lịch dạy hôm nay' : 'Lịch dạy'} icon={CalendarDays} action={
-                        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[.82rem] font-semibold tracking-[-.035em] text-[#143253]">
-                            <button type="button" aria-label="Ngày trước" onClick={() => setDate(value => addCalendarDays(value, -1))} className={styles.dateButton}><ChevronLeft size={14} aria-hidden="true" /></button>
-                            <time dateTime={date}>{weekday}, {date.split('-').reverse().join('/')}</time>
-                            <button type="button" aria-label="Ngày sau" onClick={() => setDate(value => addCalendarDays(value, 1))} className={styles.dateButton}><ChevronRight size={14} aria-hidden="true" /></button>
-                        </div>
+                    <DashboardPanel id="lich-day-hom-nay" title="Lịch dạy hôm nay" icon={CalendarDays} action={
+                        <Link href={scheduleHref} className={`${linkStyle} rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4`}>
+                            Xem lịch học <ChevronRight size={13} aria-hidden="true" />
+                        </Link>
                     }>
-                        <ul className="border-t border-[#e2eaf7]">
-                            {visibleSessions.map(session => (
-                                <li key={session.name} data-tone={session.tone} className={styles.session}>
-                                    <span className={styles.sessionTime}>{session.time}</span>
-                                    <div className="min-w-0">
-                                        <strong className="block text-[.89rem] leading-tight font-extrabold tracking-[-.065em]">{session.name}</strong>
-                                        {session.upcoming ? (
-                                            <span className="mt-0.5 inline-block rounded-full bg-[#e9f4ff] px-2 py-0.5 text-[.76rem] font-semibold tracking-[-.025em] text-[#185ba2]">Sắp tới</span>
-                                        ) : null}
-                                    </div>
+                        {sessions?.length ? <ul className="border-t border-[#e2eaf7]">
+                            {sessions.map(session => (
+                                <li key={session.id} className={styles.sessionRow}>
+                                    <Link
+                                        href={{ pathname: '/teacher-schedule', query: { session: session.id, date: session.date, ...(preview ? {} : { live: '1' }) } }}
+                                        data-tone={sessionTones[session.shift]}
+                                        className={styles.session}
+                                    >
+                                        <span className={styles.sessionTime}>{session.timeRange}</span>
+                                        <strong className="min-w-0 text-[.89rem] leading-tight font-extrabold tracking-[-.065em]">{session.className}</strong>
+                                        <span className={styles.sessionStatus} data-status={session.status}>
+                                            {sessionStatusLabels[session.status]}
+                                        </span>
+                                    </Link>
                                 </li>
                             ))}
-                        </ul>
-                        {!visibleSessions.length && <p className="py-8 text-center text-sm text-[#536b8d]">Chưa có lịch dạy ngày này.</p>}
+                        </ul> : <p role="status" className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">
+                            {todaySessions === 'failed' ? 'Không tải được lịch dạy hôm nay.' : sessions ? 'Hôm nay chưa có lịch dạy.' : 'Đang tải lịch dạy…'}
+                        </p>}
                     </DashboardPanel>
 
                     <DashboardPanel id="viec-can-lam" title="Việc cần làm" icon={SquareCheck} action={

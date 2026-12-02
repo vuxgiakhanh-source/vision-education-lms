@@ -1,16 +1,8 @@
 export const teacherMetrics = [
-    { label: 'Lớp đang quản lý', value: '8', tone: 'violet' },
-    { label: 'Buổi dạy hôm nay', value: '3', tone: 'sky' },
-    { label: 'Học sinh cần chú ý', value: '5', tone: 'amber' },
-    { label: 'Tỷ lệ chuyên cần', value: '95%', tone: 'green' },
-] as const
-
-export const teachingDate = '2026-11-21'
-
-export const teachingSessions = [
-    { name: 'Toán 12A', time: '07:30 – 09:00', tone: 'sky', upcoming: true },
-    { name: 'Luyện đề 12', time: '14:00 – 15:30', tone: 'amber', upcoming: false },
-    { name: 'Ôn tập Toán 12', time: '18:00 – 20:00', tone: 'violet', upcoming: false },
+    { key: 'classes', label: 'Lớp đang quản lý', value: '8', tone: 'violet' },
+    { key: 'sessions', label: 'Buổi dạy hôm nay', tone: 'sky' },
+    { key: 'students', label: 'Học sinh cần chú ý', value: '5', tone: 'amber' },
+    { key: 'attendance', label: 'Tỷ lệ chuyên cần', value: '95%', tone: 'green' },
 ] as const
 
 export const studentsToWatch = [

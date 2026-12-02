@@ -169,28 +169,19 @@
     letter-spacing: -.053em;
 }
 
-.dateButton {
-    display: grid;
-    width: calc(26 * var(--unit));
-    aspect-ratio: 1;
-    place-items: center;
-    border-radius: 50%;
-    cursor: pointer;
-}
-
-.dateButton:hover { background-color: #e5efff; }
-
 .session {
     position: relative;
     display: grid;
-    grid-template-columns: calc(150 * var(--unit)) minmax(0, 1fr);
+    grid-template-columns: calc(150 * var(--unit)) minmax(0, 1fr) max-content;
     align-items: center;
     gap: calc(24 * var(--unit));
     min-height: calc(61 * var(--unit));
     padding: calc(3 * var(--unit)) 0 calc(3 * var(--unit)) calc(21 * var(--unit));
 }
 
-.session + .session, .student + .student { border-top: 1px solid #e2eaf7; }
+.sessionRow + .sessionRow, .student + .student { border-top: 1px solid #e2eaf7; }
+.session:hover { background-color: #edf4fc; }
+.session:focus-visible { outline: 2px solid #1665ad; outline-offset: -2px; }
 
 .session::before {
     content: '';
@@ -212,6 +203,27 @@
     font-weight: 600;
     letter-spacing: -.035em;
     white-space: nowrap;
+}
+
+.sessionStatus {
+    justify-self: end;
+    border-radius: 99px;
+    padding: .2rem .5rem;
+    background: #e9f4ff;
+    color: #185ba2;
+    font-size: .76rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.sessionStatus[data-status='ongoing'] {
+    background: #dcf5e8;
+    color: #146342;
+}
+
+.sessionStatus[data-status='ended'] {
+    background: #e9edf2;
+    color: #475569;
 }
 
 .student {
@@ -351,7 +363,7 @@
     .metric { gap: calc(8 * var(--unit)); }
     .metricIcon { width: calc(38 * var(--unit)); }
     .metric p { font-size: .8rem; }
-    .session { grid-template-columns: calc(108 * var(--unit)) minmax(0, 1fr); gap: calc(10 * var(--unit)); padding-inline-start: calc(12 * var(--unit)); }
+    .session { grid-template-columns: calc(108 * var(--unit)) minmax(0, 1fr) max-content; gap: calc(10 * var(--unit)); padding-inline-start: calc(12 * var(--unit)); }
     .attendance { grid-template-columns: calc(115 * var(--unit)) minmax(0, calc(170 * var(--unit))); gap: calc(13 * var(--unit)); }
 }
 
