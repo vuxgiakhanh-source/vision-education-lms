@@ -97,7 +97,7 @@ class MonitorService:
                 title=exam.title, state=_exam_state(exam.status, exam.opens_at, exam.closes_at, now),
                 opens_at=exam.opens_at, closes_at=exam.closes_at, duration_minutes=exam.duration_minutes,
                 class_names=[names.get(key, f"Lớp #{key}") for key in class_ids],
-                description=exam.description, show_correct_answers=exam.show_correct_answers,
+                description=exam.description, show_correct_answers=exam.show_correct_answers, paper_id=exam.paper_id,
             )
         students: list[StudentStatus] = []
         for row in self.repo.list_participants_with_latest_attempt(exam_id):

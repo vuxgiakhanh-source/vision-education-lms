@@ -1,8 +1,11 @@
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
+from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, SessionTransaction
 
+from app.models.exam import Exam
+from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 
@@ -45,6 +48,16 @@ class PaperRepository:
         if for_update:
             statement = statement.with_for_update()
         return self.db.scalar(statement.execution_options(populate_existing=True))
+
+    def exams_using(self, paper_id: int) -> list[Row]:
+        """Kỳ thi đã phát hành hoặc đã hủy dùng đề: trạng thái, giờ mở phòng, đã có lượt làm bài chưa. Kỳ đã hủy vẫn
+        tính vì bài làm của nó còn được chấm (quét chốt, nhận bài nộp muộn). Không khóa dòng kỳ thi
+        (phát hành khóa kỳ thi rồi mới khóa đề; luồng gọi đã khóa đề trước nên khóa thêm kỳ thi dễ gây deadlock)."""
+        has_attempt = exists().where(ExamAttempt.exam_id == Exam.id)
+        return list(self.db.execute(
+            select(Exam.status, Exam.opens_at, has_attempt.label("has_attempt"))
+            .where(Exam.paper_id == paper_id, Exam.status.in_(("published", "cancelled")))
+        ).all())
 
     def add(self, paper: ExamPaper, key: ExamAnswerKey) -> int:
         self.db.add(paper)

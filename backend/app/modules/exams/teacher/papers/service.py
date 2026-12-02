@@ -6,10 +6,13 @@
 - Gửi lại cùng client_key trả lại đúng đề đã tạo, không tạo đề thứ hai.
 - Đề đã khóa (đã gắn với kỳ thi phát hành) không sửa đáp án được: bảo vệ đề đang được dùng để chấm.
 - Tạo đề không tự đưa đề vào Kho: visibility mặc định 'private'.
+- Thang điểm chỉ đổi được khi chưa kỳ thi nào dùng đề mở phòng hay có bài làm: mọi bài của một đề chấm cùng một thang.
 """
 
 import hashlib
 import json
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -18,15 +21,26 @@ from app.core import clock
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.modules.exams.domain.answer_key import missing_questions
 from app.modules.exams.domain.grading import DEFAULT_SCORING
+from app.modules.exams.domain.scoring import clean_scale, scale_problems, suggest_scale
 
-from .exceptions import InvalidPaperError, PaperConflictError, PaperLockedError, PaperNotFoundError
+from .exceptions import (
+    InvalidPaperError,
+    InvalidScoringError,
+    PaperConflictError,
+    PaperLockedError,
+    PaperNotFoundError,
+    ScoringLockedError,
+)
 from .repository import PaperRepository
 from .schemas import (
     DEFAULT_OPTIONS,
     DEFAULT_STATEMENTS,
     CreatePaperRequest,
     PaperResponse,
+    PaperScoring,
+    PaperScoringResponse,
     UpdatePaperAnswersRequest,
+    UpdatePaperScoringRequest,
 )
 
 _SOURCE_KIND_TO_PAPER_KIND = {"pdf": "pdf", "docx": "structured"}
@@ -41,6 +55,7 @@ class PaperService:
         client_key = str(request.client_key)
         structure = _build_structure(request)
         key = _build_key(structure, dict(_answers_by_id(request)))
+        scoring = _build_scoring(structure, request.scoring) if request.scoring else dict(DEFAULT_SCORING)
         try:
             with self.repository.transaction():
                 existing = self.repository.get_by_client_key(teacher_id, client_key)
@@ -61,7 +76,7 @@ class PaperService:
                         visibility=request.visibility,
                         client_key=client_key,
                     ),
-                    ExamAnswerKey(key=key, scoring=dict(DEFAULT_SCORING), version=1),
+                    ExamAnswerKey(key=key, scoring=scoring, version=1),
                 )
                 return paper_id, missing_questions(_questions(structure), key)
         except IntegrityError:
@@ -103,16 +118,49 @@ class PaperService:
                 raise PaperLockedError("Đề đã gắn với kỳ thi đã phát hành, không sửa đáp án được nữa.")
             if paper.version != request.version:
                 raise PaperConflictError("Đề đã được sửa ở nơi khác. Hãy tải lại.")
-            key_row = self.repository.get_answer_key(paper.id, for_update=True)
-            if key_row is None:  # đề tạo trước khi có module này: tạo dòng khóa mới
-                key_row = ExamAnswerKey(paper_id=paper.id, key={}, scoring=dict(DEFAULT_SCORING), version=0)
-                self.repository.db.add(key_row)
+            key_row = self._lock_answer_key(paper)
             merged = {q_id: entry for q_id, entry in (key_row.key or {}).items() if q_id not in request.answers}
             merged.update(_build_key(paper.structure, {k: v for k, v in request.answers.items() if v is not None}))
             key_row.key = merged
             key_row.version = (key_row.version or 0) + 1
             paper.version += 1
             return _response(paper, merged)
+
+    # ----- thang điểm -----
+    def get_scoring(self, teacher_id: int, paper_id: int) -> PaperScoringResponse:
+        paper = self.repository.get_owned(paper_id, teacher_id)
+        if paper is None:
+            raise PaperNotFoundError("Không tìm thấy đề.")
+        key = self.repository.get_answer_key(paper.id)
+        exams = self.repository.exams_using(paper.id)
+        reason = _scoring_block_reason(exams, clock.center_local_now())
+        return _scoring_response(paper, key.scoring if key else {}, exams, reason)
+
+    def update_scoring(self, teacher_id: int, paper_id: int, request: UpdatePaperScoringRequest) -> PaperScoringResponse:
+        with self.repository.transaction():
+            # Khóa đề trước: phát hành cũng khóa đề nên không kỳ thi nào phát hành xen giữa lúc kiểm và lúc ghi.
+            paper = self.repository.get_owned(paper_id, teacher_id, for_update=True)
+            if paper is None:
+                raise PaperNotFoundError("Không tìm thấy đề.")
+            if paper.version != request.version:
+                raise PaperConflictError("Đề đã được sửa ở nơi khác. Hãy tải lại.")
+            key_row = self._lock_answer_key(paper)
+            exams = self.repository.exams_using(paper.id)
+            reason = _scoring_block_reason(exams, clock.center_local_now())
+            if reason is not None:
+                raise ScoringLockedError(reason)
+            scoring = _build_scoring(paper.structure, request.scoring)
+            key_row.scoring = scoring
+            key_row.version = (key_row.version or 0) + 1
+            paper.version += 1
+            return _scoring_response(paper, scoring, exams, None)
+
+    def _lock_answer_key(self, paper: ExamPaper) -> ExamAnswerKey:
+        key_row = self.repository.get_answer_key(paper.id, for_update=True)
+        if key_row is None:  # đề tạo trước khi có module này: tạo dòng khóa mới
+            key_row = ExamAnswerKey(paper_id=paper.id, key={}, scoring=dict(DEFAULT_SCORING), version=0)
+            self.repository.db.add(key_row)
+        return key_row
 
 
 # ----- hàm thuần -----
@@ -173,6 +221,15 @@ def _build_key(structure: dict[str, Any], answers: dict[str, Any]) -> dict[str, 
     return key
 
 
+def _build_scoring(structure: dict[str, Any], scoring: PaperScoring) -> dict[str, Any]:
+    """Thang ở dạng lưu. Thang sai thì báo đủ lỗi một lượt, không ghi gì."""
+    data = scoring.model_dump(mode="json", exclude_none=True)
+    problems = scale_problems(structure, data)
+    if problems:
+        raise InvalidScoringError(problems)
+    return clean_scale(structure, data)
+
+
 def _hash(structure: dict[str, Any]) -> str:
     canonical = json.dumps(structure, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -191,4 +248,28 @@ def _response(paper: ExamPaper, key: dict[str, Any]) -> PaperResponse:
         sections=structure.get("sections", []),
         answers={q_id: entry["correct"] for q_id, entry in key.items()},
         missing=missing_questions(_questions(structure), key),
+    )
+
+
+def _scoring_block_reason(exams: Sequence[Any], now: datetime) -> str | None:
+    # Kỳ đã hủy vẫn chặn khi có bài làm: bài của nó còn được chấm lại (quét chốt, nhận bài nộp muộn).
+    if any(exam.has_attempt for exam in exams):
+        return "Đã có học sinh làm bài với đề này, không đổi thang điểm được nữa."
+    if any(exam.status == "published" and exam.opens_at <= now for exam in exams):
+        return "Đã có kỳ thi dùng đề này mở phòng, không đổi thang điểm được nữa."
+    return None
+
+
+def _scoring_response(
+    paper: ExamPaper, scoring: dict[str, Any], exams: Sequence[Any], blocked_reason: str | None
+) -> PaperScoringResponse:
+    custom = "total" in scoring
+    return PaperScoringResponse(
+        paper_id=paper.id,
+        version=paper.version,
+        custom=custom,
+        scoring=scoring if custom else suggest_scale(paper.structure),
+        editable=blocked_reason is None,
+        blocked_reason=blocked_reason,
+        exam_count=sum(exam.status == "published" for exam in exams),
     )

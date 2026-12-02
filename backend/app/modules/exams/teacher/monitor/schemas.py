@@ -70,6 +70,7 @@ class ExamMonitorInfo(_CenterTime):
     class_names: list[str]
     description: str | None
     show_correct_answers: bool
+    paper_id: int
 
 
 class MonitorResponse(_CenterTime):

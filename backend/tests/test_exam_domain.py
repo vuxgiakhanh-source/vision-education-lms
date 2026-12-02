@@ -21,6 +21,7 @@ from app.modules.exams.domain.receipt import (
     content_digest,
     new_receipt_code,
 )
+from app.modules.exams.domain.scoring import clean_scale, scale_problems, suggest_scale
 from app.modules.exams.domain.shuffle import (
     ShuffleItem,
     display_labels,
@@ -197,6 +198,170 @@ def test_normalize_short_examples():
 def test_unsupported_question_type_raises():
     with pytest.raises(ValueError):
         grade({"q": {"type": "essay", "correct": "x"}}, DEFAULT_SCORING, {})
+
+
+# ----- thang điểm cô tự đặt -----
+SCALED_STRUCTURE = {"sections": [
+    {"questions": [{"id": "1.1", "type": "multiple_choice"}, {"id": "1.2", "type": "multiple_choice"}]},
+    {"questions": [{"id": "2.1", "type": "true_false", "statements": ["a", "b", "c", "d"]}]},
+    {"questions": [{"id": "3.1", "type": "short_answer"}]},
+]}
+SCALED_KEY = {
+    "1.1": {"type": "multiple_choice", "correct": "B"},
+    "1.2": {"type": "multiple_choice", "correct": "C"},
+    "2.1": {"type": "true_false", "correct": {"a": True, "b": False, "c": True, "d": False}},
+    "3.1": {"type": "short_answer", "correct": "3,5"},
+}
+SCALE = {"total": "10", "sections": [
+    {"points": "3", "weights": {"1.1": "1", "1.2": "2"}},
+    {"points": "4", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt"}},
+    {"points": "3", "weights": {"3.1": "1"}},
+]}
+ALL_RIGHT = {"1.1": "B", "1.2": "C", "2.1": {"a": True, "b": False, "c": True, "d": False}, "3.1": "3.5"}
+
+
+def scale_with(section: int, **changes) -> dict:
+    sections = [dict(s) for s in SCALE["sections"]]
+    sections[section] = {**sections[section], **changes}
+    return {**SCALE, "sections": sections}
+
+
+def test_custom_scale_all_correct_gets_total():
+    result = grade(SCALED_KEY, SCALE, ALL_RIGHT)
+    assert result.score == result.max_score == Decimal("10")
+    assert result.per_question == {"1.1": Decimal(1), "1.2": Decimal(2), "2.1": Decimal(4), "3.1": Decimal(3)}
+
+
+def test_question_points_follow_weight_within_section():
+    weights = {"1.1": "2", **{f"1.{i}": "1" for i in range(2, 15)}}  # tổng trọng số 15
+    scale = {"total": "3", "sections": [{"points": "3", "weights": weights}]}
+    result = grade({"1.1": SCALED_KEY["1.1"]}, scale, {"1.1": "B"})
+    assert result.per_question["1.1"] == Decimal("0.4")
+
+
+@pytest.mark.parametrize("mode, points", [("thpt", Decimal("2")), ("equal", Decimal("3"))])
+def test_four_statement_question_three_right_by_mode(mode, points):
+    scale = scale_with(1, true_false={"mode": mode})
+    answers = {"2.1": {"a": True, "b": False, "c": True, "d": True}}
+    assert grade(SCALED_KEY, scale, answers).per_question["2.1"] == points
+
+
+@pytest.mark.parametrize("mode", ["thpt", "equal"])
+def test_true_false_with_fewer_statements_is_split_equally_in_both_modes(mode):
+    key = {"2.1": {"type": "true_false", "correct": {"a": True, "b": True, "c": False}}}
+    scale = {"total": "3", "sections": [{"points": "3", "weights": {"2.1": "1"}, "true_false": {"mode": mode}}]}
+    assert grade(key, scale, {"2.1": {"a": True, "b": True, "c": True}}).score == Decimal("2")
+
+
+def test_questions_in_a_section_share_its_points_equally():
+    """Phần 4 điểm gồm câu 4 ý và câu 3 ý: mỗi câu 2 điểm dù số ý khác nhau."""
+    key = {
+        "2.1": {"type": "true_false", "correct": {"a": True, "b": False, "c": True, "d": False}},
+        "2.2": {"type": "true_false", "correct": {"a": True, "b": True, "c": False}},
+    }
+    scale = {"total": "4", "sections": [
+        {"points": "4", "weights": {"2.1": "1", "2.2": "1"}, "true_false": {"mode": "thpt"}},
+    ]}
+    answers = {"2.1": {"a": True, "b": False, "c": True, "d": True}, "2.2": {"a": True, "b": True, "c": False}}
+    result = grade(key, scale, answers)
+    assert result.per_question == {"2.1": Decimal("1"), "2.2": Decimal("2")}  # 3/4 ý: 0,5 × 2; đủ 3 ý: trọn 2
+
+
+def test_custom_ladder_applies_to_partial_answers_and_blank_answers_get_zero():
+    key = {"2.1": {"type": "true_false", "correct": {"a": True, "b": True, "c": False}}}
+    scale = {"total": "4", "sections": [{"points": "4", "weights": {"2.1": "1"},
+                                         "true_false": {"mode": "thpt", "ladders": {"3": ["0", "0.2", "0.5", "1"]}}}]}
+    assert grade(key, scale, {}).score == 0
+    assert grade(key, scale, {"2.1": {"a": True, "b": False, "c": True}}).score == Decimal("0.8")
+
+
+def test_only_final_score_is_rounded_half_up():
+    key = {f"1.{i}": {"type": "multiple_choice", "correct": "A"} for i in range(1, 9)}
+    key["2.1"] = {"type": "multiple_choice", "correct": "A"}
+    scale = {"total": "10", "sections": [
+        {"points": "1", "weights": {f"1.{i}": "1" for i in range(1, 9)}},
+        {"points": "9", "weights": {"2.1": "1"}},
+    ]}
+    result = grade(key, scale, {"1.1": "A", "2.1": "A"})
+    assert result.per_question["1.1"] == Decimal("0.125")
+    assert result.score == Decimal("9.13") and result.max_score == Decimal("10")
+
+
+def test_half_up_is_exact_when_individual_question_points_repeat():
+    key = {f"1.{index}": {"type": "multiple_choice", "correct": "A"} for index in range(1, 7)}
+    scale = {"total": "0.11", "sections": [{"points": "0.11", "weights": dict.fromkeys(key, "1")}]}
+    result = grade(key, scale, {f"1.{index}": "A" for index in range(1, 4)})
+    assert result.score == Decimal("0.06") and result.max_score == Decimal("0.11")
+
+
+def test_key_question_outside_every_section_raises():
+    with pytest.raises(ValueError):
+        grade({**SCALED_KEY, "4.1": SCALED_KEY["1.1"]}, SCALE, ALL_RIGHT)
+
+
+def test_valid_scales_have_no_problems():
+    assert scale_problems(SCALED_STRUCTURE, SCALE) == []
+    assert scale_problems(SCALED_STRUCTURE, scale_with(1, true_false={"mode": "equal"})) == []
+
+
+def with_points(total: str, *points: str) -> dict:
+    """Đổi tổng và điểm từng phần cùng lúc để tổng các phần vẫn khớp, chỉ thử đúng một điều kiện."""
+    return {"total": total, "sections": [{**s, "points": p} for s, p in zip(SCALE["sections"], points)]}
+
+
+TOTAL_PROBLEM = "Tổng điểm phải lớn hơn 0, tối đa 1000 và có tối đa 2 chữ số thập phân."
+WEIGHT_PROBLEM = "Phần 1: trọng số mỗi câu phải lớn hơn 0, tối đa 100, tối đa 2 chữ số thập phân."
+
+
+@pytest.mark.parametrize(
+    "scale, problem",
+    [
+        (with_points("0", "0", "0", "0"), TOTAL_PROBLEM),
+        (with_points("1001", "994", "4", "3"), TOTAL_PROBLEM),
+        ({**SCALE, "total": "10.005"}, TOTAL_PROBLEM),
+        ({**SCALE, "sections": SCALE["sections"][:2]}, "Thang điểm có 2 phần nhưng đề có 3 phần."),
+        (scale_with(0, weights={"1.1": "1"}), "Phần 1: trọng số phải có đủ và chỉ gồm các câu của phần."),
+        (scale_with(0, weights={"1.1": "1", "1.2": "2", "9.9": "1"}),
+         "Phần 1: trọng số phải có đủ và chỉ gồm các câu của phần."),
+        (scale_with(0, weights={"1.1": "0", "1.2": "2"}), WEIGHT_PROBLEM),
+        (scale_with(0, weights={"1.1": "101", "1.2": "2"}), WEIGHT_PROBLEM),
+        (scale_with(0, weights={"1.1": "1.005", "1.2": "2"}), WEIGHT_PROBLEM),
+        (with_points("10", "-1", "4", "7"), "Phần 1: điểm phần phải từ 0 trở lên và có tối đa 2 chữ số thập phân."),
+        (scale_with(0, points="2"), "Tổng điểm các phần là 9, phải bằng tổng điểm 10."),
+        (scale_with(1, true_false=None), "Phần 2: chưa chọn cách chấm câu đúng/sai."),
+        (scale_with(1, true_false={"mode": "thpt", "ladders": {"4": ["0", "0.25", "0.5", "0.75", "1"]}}),
+         "Phần 2: câu đúng/sai 4 ý dùng bậc THPT 0 / 0,1 / 0,25 / 0,5 / 1."),
+    ],
+)
+def test_invalid_scales_report_exactly_the_broken_rule(scale, problem):
+    assert scale_problems(SCALED_STRUCTURE, scale) == [problem]
+
+
+def test_clean_scale_writes_plain_numbers_and_drops_unused_true_false_settings():
+    scale = {"total": "1E+1", "sections": [
+        {"points": "3.00", "weights": {"1.1": "1.50", "1.2": "2"}, "true_false": {"mode": "equal"}},
+        {"points": "4", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt", "ladders": {"3": ["0", "0.5", "1"]}}},
+        {"points": "3", "weights": {"3.1": "1"}},
+    ]}
+    assert scale_problems(SCALED_STRUCTURE, scale) == []
+    assert clean_scale(SCALED_STRUCTURE, scale) == {"total": "10", "sections": [
+        {"points": "3", "weights": {"1.1": "1.5", "1.2": "2"}},
+        {"points": "4", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt"}},
+        {"points": "3", "weights": {"3.1": "1"}},
+    ]}
+
+
+def test_suggested_scale_gives_equal_weights_and_matches_legacy_for_single_type_sections():
+    suggested = suggest_scale(SCALED_STRUCTURE)
+    assert suggested == {"total": "2", "sections": [
+        {"points": "0.5", "weights": {"1.1": "1", "1.2": "1"}},
+        {"points": "1", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt"}},
+        {"points": "0.5", "weights": {"3.1": "1"}},
+    ]}
+    assert scale_problems(SCALED_STRUCTURE, suggested) == []
+    for answers in (ALL_RIGHT, {"1.1": "B", "2.1": {"a": True, "b": True}}, {}):
+        legacy, scaled = grade(SCALED_KEY, DEFAULT_SCORING, answers), grade(SCALED_KEY, suggested, answers)
+        assert (scaled.score, scaled.max_score) == (legacy.score, legacy.max_score)
 
 
 # ----- tráo đề -----

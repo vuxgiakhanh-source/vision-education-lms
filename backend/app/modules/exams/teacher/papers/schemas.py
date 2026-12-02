@@ -4,6 +4,7 @@
 theo vị trí: "<phần>.<câu>" (ví dụ "2.3" là câu thứ ba của phần thứ hai), cố định suốt đời đề.
 """
 
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -63,12 +64,34 @@ class PaperSectionIn(BaseModel):
     questions: list[PaperQuestionIn] = Field(min_length=1, max_length=200)
 
 
+class TrueFalseScoring(BaseModel):
+    # Khi có bậc riêng, khóa là số ý và mỗi giá trị là tỷ lệ điểm theo số ý đúng.
+    mode: Literal["thpt", "equal"]
+    ladders: dict[Literal["1", "2", "3", "4"], list[Decimal]] = Field(default_factory=dict)
+
+
+class ScoringSection(BaseModel):
+    points: Decimal
+    # {mã câu: trọng số}, có đủ mọi câu của phần.
+    weights: dict[str, Decimal] = Field(max_length=200)
+    true_false: TrueFalseScoring | None = None
+
+
+class PaperScoring(BaseModel):
+    """Thang điểm cô tự đặt, phần theo thứ tự trong đề. Điều kiện hợp lệ ở domain/scoring.py."""
+
+    total: Decimal
+    sections: list[ScoringSection] = Field(min_length=1, max_length=20)
+
+
 class CreatePaperRequest(BaseModel):
     client_key: UUID
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     source_file_id: int | None = Field(default=None, gt=0)
     visibility: Visibility = "private"
     sections: list[PaperSectionIn] = Field(min_length=1, max_length=20)
+    # Bỏ trống thì chấm theo thang mặc định (DEFAULT_SCORING), cô đổi sau được.
+    scoring: PaperScoring | None = None
 
     @model_validator(mode="after")
     def check_size(self):
@@ -81,6 +104,11 @@ class UpdatePaperAnswersRequest(BaseModel):
     version: int = Field(gt=0)
     # {mã câu: đáp án}. Câu không có trong bảng giữ nguyên đáp án cũ; null là xóa đáp án câu đó.
     answers: dict[str, OptionLabel | dict[StatementLabel, bool] | ShortText | list[ShortText] | None]
+
+
+class UpdatePaperScoringRequest(BaseModel):
+    version: int = Field(gt=0)
+    scoring: PaperScoring
 
 
 class PaperQuestionOut(BaseModel):
@@ -115,3 +143,15 @@ class PaperResponse(BaseModel):
 class CreatePaperResponse(BaseModel):
     paper_id: int
     missing: list[str]
+
+
+class PaperScoringResponse(BaseModel):
+    paper_id: int
+    version: int
+    # False: đề đang chấm theo thang cũ, `scoring` là thang gợi ý cho ra cùng điểm để cô sửa tiếp.
+    custom: bool
+    scoring: PaperScoring
+    editable: bool
+    blocked_reason: str | None
+    # Số kỳ thi đã phát hành đang dùng đề: đổi thang áp dụng cho tất cả.
+    exam_count: int

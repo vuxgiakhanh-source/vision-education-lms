@@ -1,7 +1,10 @@
 """Chấm bài. Hàm thuần, dùng Decimal để điểm không lệch do số thực.
 
 Thang mặc định theo đề THPT: trắc nghiệm 0,25 điểm/câu; đúng/sai chấm theo số ý đúng
-(1 ý 0,1; 2 ý 0,25; 3 ý 0,5; 4 ý 1,0); trả lời ngắn 0,5 điểm/câu. Cô có thể thay thang trong `scoring`.
+(1 ý 0,1; 2 ý 0,25; 3 ý 0,5; 4 ý 1,0); trả lời ngắn 0,5 điểm/câu.
+Thang cô tự đặt có khóa "total" (định dạng và điều kiện hợp lệ ở domain/scoring.py): điểm câu = điểm phần × trọng số
+/ tổng trọng số của phần, cộng chính xác trước khi làm tròn tổng đến 0,01 (9,125 thành 9,13).
+Câu đúng/sai: chế độ "thpt" dùng bậc đã lưu hoặc mẫu THPT cho câu 4 ý; "equal" luôn chia đều.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from typing import Any
 
 DEFAULT_SCORING: dict[str, Any] = {
@@ -54,15 +58,35 @@ def short_matches(given: Any, correct: Any) -> bool:
     return normalize_short(given) in {normalize_short(str(c)) for c in accepted}
 
 
-def _true_false_points(given: Any, correct: Mapping[str, bool], table: list[Any]) -> Decimal:
+def _right_statements(given: Any, correct: Mapping[str, bool]) -> int:
     if not isinstance(given, dict):
-        return Decimal(0)
-    right = sum(1 for k, v in correct.items() if k in given and given[k] is v)
-    return _dec(table[right])
+        return 0
+    return sum(1 for k, v in correct.items() if k in given and given[k] is v)
+
+
+def _true_false_points(given: Any, correct: Mapping[str, bool], table: list[Any]) -> Decimal:
+    return _dec(table[_right_statements(given, correct)]) if isinstance(given, dict) else Decimal(0)
+
+
+def _true_false_share(given: Any, correct: Mapping[str, bool], rule: Mapping[str, Any] | None) -> Fraction:
+    if not rule:
+        raise ValueError("Phần có câu đúng/sai chưa chọn cách chấm.")
+    right = _right_statements(given, correct)
+    if right == 0:
+        return Fraction(0)
+    if rule["mode"] == "thpt":
+        if len(correct) == 4:
+            return Fraction(_dec(DEFAULT_SCORING["true_false"][right]))
+        ladder = (rule.get("ladders") or {}).get(str(len(correct)))
+        if ladder is not None:
+            return Fraction(_dec(ladder[right]))
+    return Fraction(right, len(correct))
 
 
 def grade(key: Mapping[str, Any], scoring: Mapping[str, Any], answers: Mapping[str, Any]) -> GradeResult:
     """Chấm `answers` theo `key`. Câu không trả lời được 0 điểm; mã câu lạ trong `answers` bị bỏ qua."""
+    if "total" in scoring:
+        return _grade_scaled(key, scoring, answers)
     mc_points = _dec(scoring["multiple_choice"])
     tf_table = list(scoring["true_false"])
     short_points = _dec(scoring["short_answer"])
@@ -89,3 +113,37 @@ def grade(key: Mapping[str, Any], scoring: Mapping[str, Any], answers: Mapping[s
         per_question[qid] = earned
         total += earned
     return GradeResult(score=total, max_score=maximum, per_question=per_question)
+
+
+def _grade_scaled(key: Mapping[str, Any], scoring: Mapping[str, Any], answers: Mapping[str, Any]) -> GradeResult:
+    points: dict[str, tuple[Fraction, Mapping[str, Any]]] = {}  # mã câu -> (điểm câu, phần chứa câu)
+    for section in scoring["sections"]:
+        weights = {qid: Fraction(_dec(w)) for qid, w in section["weights"].items()}
+        weight_sum = sum(weights.values(), Fraction(0))
+        section_points = Fraction(_dec(section["points"]))
+        for qid, weight in weights.items():
+            points[qid] = (section_points * weight / weight_sum, section)
+
+    total = Fraction(0)
+    per_question: dict[str, Decimal] = {}
+    for qid, entry in key.items():
+        if qid not in points:
+            raise ValueError(f"Câu {qid} không thuộc phần nào của thang điểm.")
+        question_points, section = points[qid]
+        kind, correct = entry["type"], entry["correct"]
+        given = answers.get(qid)
+        if kind == "multiple_choice":
+            earned = question_points if isinstance(given, str) and given == correct else Fraction(0)
+        elif kind == "true_false":
+            earned = question_points * _true_false_share(given, correct, section.get("true_false"))
+        elif kind == "short_answer":
+            earned = question_points if short_matches(given, correct) else Fraction(0)
+        else:
+            raise ValueError(f"Loại câu không hỗ trợ: {kind!r}")
+        per_question[qid] = Decimal(earned.numerator) / earned.denominator
+        total += earned
+    # Chỉ làm tròn sau khi cộng hết điểm, kể cả phần chia lẻ vô hạn như 0,11 / 6.
+    cents = total * 100
+    units, remainder = divmod(cents.numerator, cents.denominator)
+    score = Decimal(units + (2 * remainder >= cents.denominator)).scaleb(-2)
+    return GradeResult(score=score, max_score=_dec(scoring["total"]), per_question=per_question)

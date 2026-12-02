@@ -92,6 +92,7 @@ def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_
     assert monitor.status_code == 200
     details = monitor.json()
     assert details["exam"]["class_names"] == ["12A"]
+    assert details["exam"]["paper_id"] == 50
     assert details["exam"]["state"] == "upcoming"
     assert [(row["student_id"], row["class_name"]) for row in details["students"]] == [(10, "12A"), (13, None)]
     assert client.get("/teacher/exams/drafts", headers=authorization()).json() == []  # không còn là nháp
