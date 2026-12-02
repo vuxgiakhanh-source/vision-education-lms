@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, CalendarDays, FileText, Search } from 'lucide-react'
+import { ArrowRight, CalendarDays, Search } from 'lucide-react'
 import { formatDayMonthYear, formatLocalTimeRange } from '../../../../lib/date'
 import { searchText } from '../../../../lib/text'
 import { listPublishedExams, type PublishedExam } from './publishedExamService'
@@ -21,6 +21,7 @@ type ExamRow = {
     groups: string[]
     date: string
     time: string
+    durationMinutes: number
     state: PublishedExam['state']
     submitted: number
     total: number
@@ -34,6 +35,7 @@ const previewExams: ExamRow[] = [
         groups: ['12A', '12B', '12C'],
         date: '25/11/2026',
         time: '08:00 – 10:00',
+        durationMinutes: 120,
         state: 'open',
         submitted: 18,
         total: 80,
@@ -45,6 +47,7 @@ const previewExams: ExamRow[] = [
         groups: ['12A', '12B'],
         date: '25/11/2026',
         time: '14:00 – 15:00',
+        durationMinutes: 60,
         state: 'open',
         submitted: 11,
         total: 60,
@@ -56,6 +59,7 @@ const previewExams: ExamRow[] = [
         groups: ['11A'],
         date: '23/11/2026',
         time: '09:30 – 10:15',
+        durationMinutes: 45,
         state: 'upcoming',
         submitted: 0,
         total: 40,
@@ -67,6 +71,7 @@ const previewExams: ExamRow[] = [
         groups: ['10A', '10B'],
         date: '20/11/2026',
         time: '07:30 – 08:30',
+        durationMinutes: 60,
         state: 'ended',
         submitted: 40,
         total: 40,
@@ -122,6 +127,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
         groups: exam.class_names,
         date: formatDayMonthYear(exam.opens_at.slice(0, 10)),
         time: formatLocalTimeRange(exam.opens_at, exam.closes_at),
+        durationMinutes: exam.duration_minutes,
         state: exam.state,
         submitted: exam.submitted_students,
         total: exam.participants,
@@ -205,7 +211,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                             {[
                                 'Tên kỳ thi',
                                 'Lớp/Khối',
-                                'Thời gian thi',
+                                'Thời lượng thi',
                                 'Đã nộp bài',
                                 'Trạng thái',
                             ].map((label) => (
@@ -224,26 +230,16 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                                     <th scope="row">
                                         {preview ? (
                                             <button type="button" className="room-row-title" aria-haspopup="dialog" onClick={() => openDetails(row.id)}>
-                                                <FileText size={23} aria-hidden="true" />
                                                 {row.title}
                                             </button>
                                         ) : (
                                             <Link className="room-row-title" href={`/teacher-exams/${row.id}`}>
-                                                <FileText size={23} aria-hidden="true" />
                                                 {row.title}
                                             </Link>
                                         )}
                                     </th>
                                     <td>{row.audience}</td>
-                                    <td>
-                                        <span className="room-time">
-                                            <CalendarDays size={20} aria-hidden="true" />
-                                            <span>
-                                                <span className="room-time-date">{row.date}</span>
-                                                <span className="room-time-range">{row.time}</span>
-                                            </span>
-                                        </span>
-                                    </td>
+                                    <td>{row.durationMinutes} phút</td>
                                     <td>
                                         <div className="room-progress">
                                             <span>

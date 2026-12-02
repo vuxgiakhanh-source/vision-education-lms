@@ -454,14 +454,8 @@
 #exam-overview .room-table td {
     color: #334d72;
 }
-#exam-overview .room-row-title,
-#exam-overview .room-time {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
 #exam-overview .room-row-title {
-    gap: 0.65rem;
+    display: block;
     border: 0;
     background: transparent;
     padding: 0;
@@ -472,18 +466,8 @@
     text-align: start;
     overflow-wrap: anywhere;
 }
-#exam-overview :is(.room-row-title, .room-time) svg {
-    color: #0065d8;
-    flex: none;
-    width: 1.15rem;
-    height: 1.15rem;
-}
-#exam-overview .room-time {
-    font-variant-numeric: tabular-nums;
-    gap: 0.55rem;
-}
-#exam-overview .room-time-date::after {
-    content: ', ';
+#exam-overview .room-row-title:hover {
+    text-decoration: underline;
 }
 #exam-overview .room-progress {
     display: grid;
@@ -504,12 +488,6 @@
     border-radius: 99px;
     overflow: hidden;
     background: #dfe8f6;
-}
-
-@container exam-table (max-width: 63rem) {
-    #exam-overview .room-time-date, #exam-overview .room-time-range { display: block; }
-    #exam-overview .room-time-date::after { content: none; }
-    #exam-overview .room-time-range { color: #536b8d; font-size: 0.9em; }
 }
 
 @media (min-width: 1024px) and (max-height: 850px) {
@@ -557,9 +535,9 @@
     color: #0958c0;
     background: #dceaff;
 }
-#exam-overview .room-table thead th:nth-child(1) { width: 27%; }
-#exam-overview .room-table thead th:nth-child(2) { width: 11%; }
-#exam-overview .room-table thead th:nth-child(3) { width: 25%; }
+#exam-overview .room-table thead th:nth-child(1) { width: 32%; }
+#exam-overview .room-table thead th:nth-child(2) { width: 14%; }
+#exam-overview .room-table thead th:nth-child(3) { width: 17%; }
 #exam-overview .room-table thead th:nth-child(4) { width: 22%; }
 #exam-overview .room-table thead th:nth-child(5) { width: 15%; }
 #exam-overview .room-empty {

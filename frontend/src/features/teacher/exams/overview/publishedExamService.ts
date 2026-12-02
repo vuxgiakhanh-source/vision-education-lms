@@ -6,6 +6,7 @@ export type PublishedExam = {
     state: 'upcoming' | 'open' | 'ended' | 'cancelled'
     opens_at: string
     closes_at: string
+    duration_minutes: number
     participants: number
     submitted_students: number
     class_names: string[]
