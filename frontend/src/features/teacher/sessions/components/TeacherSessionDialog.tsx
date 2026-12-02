@@ -87,7 +87,10 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                         </section>
                         {actions}
                     </div>
-                    <footer className={footerClass}><form method="dialog"><button className={buttonClass} type="submit">Đóng</button></form></footer>
+                    <footer className={footerClass}>
+                        <form method="dialog"><button className={buttonClass} type="submit">Đóng</button></form>
+                        <button className={`${buttonClass} ${styles['dialog-class-details']}`} type="button" disabled>Chi tiết lớp</button>
+                    </footer>
                 </>
             )}
 

@@ -22,6 +22,7 @@
   border:0; border-radius:.7rem; background:#e5edff; color:#104d9f; font-size:.85rem; font-weight:700;
 }
 .dialog .dialog-primary { background:#0751ab; color:#fff; }
+.dialog .dialog-class-details { background:#1b3e6d; color:#fff; }
 .dialog button:disabled { cursor:default; opacity:.77; }
 .dialog-section { padding:.75rem; border:1px solid #eef2fa; border-radius:1rem; background:#fbfcfe; box-shadow:0 3px 8px #244c8010; }
 .dialog-section-head { display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; margin-bottom:.55rem; }
