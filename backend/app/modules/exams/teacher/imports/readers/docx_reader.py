@@ -25,12 +25,23 @@ from .model import (
 from .answer_text import (
     RE_CHOSEN,
     RE_SHORT_ANSWER,
+    RE_SOLUTION_SHORT_ANSWER,
     answer_key_pairs,
     short_answer_value,
+    statement_label,
+    tf_conclusion,
     tf_verdict,
+    tf_verdicts,
     verdict_value,
 )
-from .headings import RE_FIRST_PART, UNTITLED_SECTION, exam_heading_number, infer_untitled_first_part, section_kind
+from .headings import (
+    RE_FIRST_PART,
+    UNTITLED_SECTION,
+    exam_code,
+    exam_heading_number,
+    infer_untitled_first_part,
+    section_kind,
+)
 from .mathtype import MAX_OBJECT_BYTES, Formula, formula_from_ole
 from .safety import open_docx_parts, read_docx_part
 from .validators import validate
@@ -42,6 +53,7 @@ O = "{urn:schemas-microsoft-com:office:office}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 
 FORMULA_CH = ""
 IMAGE_CH = ""
@@ -50,9 +62,17 @@ BROWSER_IMAGE_EXT = {"png", "jpg", "jpeg", "gif", "bmp", "webp"}
 
 RE_SECTION = re.compile(r"^\s*PH[ẦA]N\s+([IVX]+|\d+)\b", re.IGNORECASE)
 RE_DECLARED = re.compile(r"từ\s+câu\s*(\d+)\s*(?:đến|tới|-)\s*(?:câu\s*)?(\d+)", re.IGNORECASE)
+RE_SECTION_INSTRUCTION = re.compile(r"^\s*(?:(?:học sinh|thí sinh|học viên)\s+)?trả lời\s+từ\s+câu\b", re.IGNORECASE)
+RE_COVER_TABLE = re.compile(r"\b(?:họ\s+và\s+tên|số\s+báo\s+danh|năm\s+học|thời\s+gian\s+làm\s+bài)\b", re.IGNORECASE)
 # "Câu 6Một ..." hoặc "Câu 6<tab>Một ..." (thiếu dấu sau số) vẫn là câu mới nếu chữ hoặc tab đứng ngay sau số; "Câu 6 bạn nào..." thì không.
 RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)(?:\s*[.:)]|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
-RE_SOLUTION = re.compile(r"^\s*L[ờo]i\s*gi[ảa]i\b[\s:.\-]*", re.IGNORECASE)
+# "Lời giải", "Lời giải chi tiết", "Hướng dẫn giải", "Giải chi tiết"; chữ "Giải" chỉ nhận khi đứng riêng một dòng
+# (đề thật 6802 câu 4 phần III), để câu "Giải phương trình ..." không bị coi là lời giải.
+RE_SOLUTION = re.compile(
+    r"^\s*(?:(?:L[ờo]i|H(?:ướ|uo)ng\s*d[ẫa]n)\s*gi[ảa]i(?:\s*chi\s*ti[ếe]t)?|Gi[ảa]i\s*chi\s*ti[ếe]t|Gi[ảa]i(?=\s*[:.]?\s*$))"
+    r"\b[\s:.\-]*",
+    re.IGNORECASE,
+)
 
 
 OPTION_LABELS = "ABCD"
@@ -75,6 +95,7 @@ class _Context:
         self.zf = zf
         self.assets: list[str] = []
         self._latex_cache: dict[str, Formula | None] = {}
+        self.unknown_symbols = 0  # ký hiệu w:sym không dịch được, đã thay bằng □
 
     def formula_for(self, rid: str | None) -> Formula | None:
         """Công thức từ đối tượng nhúng (r:id của o:OLEObject): LaTeX MathType ghi sẵn, nếu không thì giải mã MTEF."""
@@ -243,34 +264,113 @@ def _object_block(obj: ET.Element, ctx: _Context) -> Block:
     return block
 
 
+# Phông Symbol (w:sym, Insert > Symbol) đặt ký tự ở mã riêng của phông, không phải Unicode. Bảng theo bảng mã Adobe
+# Symbol cho các ký hiệu toán hay gặp; mã lạ thì thay bằng □ và báo cô (không đoán).
+_SYMBOL_FONT = {
+    0x22: "∀", 0x24: "∃", 0x27: "∋", 0x2A: "∗", 0x2D: "−", 0x40: "≅", 0x5C: "∴", 0x5E: "⊥", 0x7E: "∼",
+    0xA2: "′", 0xA3: "≤", 0xA5: "∞", 0xAB: "↔", 0xAC: "←", 0xAD: "↑", 0xAE: "→", 0xAF: "↓", 0xB0: "°", 0xB1: "±",
+    0xB2: "″", 0xB3: "≥", 0xB4: "×", 0xB5: "∝", 0xB6: "∂", 0xB7: "•", 0xB8: "÷", 0xB9: "≠", 0xBA: "≡", 0xBB: "≈",
+    0xBC: "…", 0xC6: "∅", 0xC7: "∩", 0xC8: "∪", 0xC9: "⊃", 0xCA: "⊇", 0xCB: "⊄", 0xCC: "⊂", 0xCD: "⊆", 0xCE: "∈",
+    0xCF: "∉", 0xD0: "∠", 0xD1: "∇", 0xD5: "∏", 0xD6: "√", 0xD7: "⋅", 0xD8: "¬", 0xD9: "∧", 0xDA: "∨", 0xDB: "⇔",
+    0xDC: "⇐", 0xDD: "⇑", 0xDE: "⇒", 0xDF: "⇓", 0xE5: "∑", 0xF2: "∫",
+}
+_SYMBOL_UPPER = "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ"  # mã 0x41-0x5A của phông Symbol
+_SYMBOL_LOWER = "αβχδεφγηιϕκλμνοπθρστυϖωξψζ"  # mã 0x61-0x7A
+UNKNOWN_SYMBOL = "□"
+
+
+def _sym_char(sym: ET.Element) -> str:
+    font = sym.get(W + "font", "").lower()
+    try:
+        code = int(sym.get(W + "char", ""), 16)
+    except ValueError:
+        return UNKNOWN_SYMBOL
+    if code >= 0xF000:  # Word lưu mã phông ký hiệu cộng 0xF000
+        code -= 0xF000
+    if "symbol" not in font:
+        return chr(code) if 0x20 <= code < 0xE000 and font in ("", "times new roman", "arial", "cambria math") else UNKNOWN_SYMBOL
+    if 0x41 <= code <= 0x5A:
+        return _SYMBOL_UPPER[code - 0x41]
+    if 0x61 <= code <= 0x7A:
+        return _SYMBOL_LOWER[code - 0x61]
+    if code in _SYMBOL_FONT:
+        return _SYMBOL_FONT[code]
+    return chr(code) if 0x20 <= code < 0x7F else UNKNOWN_SYMBOL
+
+
+def _alternate_branch(el: ET.Element) -> ET.Element | None:
+    """Nhánh đọc của mc:AlternateContent: Fallback (VML, bộ đọc đã hiểu), không có thì Choice đầu tiên."""
+    fallback = el.find(MC + "Fallback")
+    return fallback if fallback is not None else el.find(MC + "Choice")
+
+
+def _walk_run(run: ET.Element, cells: list[_Cell], ctx: _Context, marked: bool, color: str) -> None:
+    for child in run:
+        ctag = child.tag
+        if ctag == W + "t":
+            for ch in child.text or "":
+                cells.append(_Cell(ch, marked, color=color))
+        elif ctag == W + "tab":
+            cells.append(_Cell("\t", False))
+        elif ctag in (W + "br", W + "cr"):
+            cells.append(_Cell("\n", False))
+        elif ctag == W + "noBreakHyphen":
+            cells.append(_Cell("-", marked, color=color))
+        elif ctag == W + "sym":
+            ch = _sym_char(child)
+            if ch == UNKNOWN_SYMBOL:
+                ctx.unknown_symbols += 1
+            cells.append(_Cell(ch, marked, color=color))
+        elif ctag == W + "object":
+            cells.append(_Cell(FORMULA_CH, marked, _object_block(child, ctx)))
+        elif ctag == W + "pict":
+            rid = next((i.get(R + "id") for i in child.iter(V + "imagedata")), None)
+            cells.append(_Cell(IMAGE_CH, marked, ctx.image_block("image", rid)))
+        elif ctag == W + "drawing":
+            rid = next((b.get(R + "embed") for b in child.iter(A + "blip")), None)
+            cells.append(_Cell(IMAGE_CH, marked, ctx.image_block("image", rid)))
+        elif ctag == MC + "AlternateContent" and (branch := _alternate_branch(child)) is not None:
+            _walk_run(branch, cells, ctx, marked, color)
+
+
 def _walk(parent: ET.Element, cells: list[_Cell], ctx: _Context) -> None:
     for el in parent:
         tag = el.tag
         if tag == W + "r":
-            marked = _run_marked(el)
-            color = _run_color(el)
-            for child in el:
-                ctag = child.tag
-                if ctag == W + "t":
-                    for ch in child.text or "":
-                        cells.append(_Cell(ch, marked, color=color))
-                elif ctag == W + "tab":
-                    cells.append(_Cell("\t", False))
-                elif ctag in (W + "br", W + "cr"):
-                    cells.append(_Cell("\n", False))
-                elif ctag == W + "object":
-                    cells.append(_Cell(FORMULA_CH, marked, _object_block(child, ctx)))
-                elif ctag == W + "pict":
-                    rid = next((i.get(R + "id") for i in child.iter(V + "imagedata")), None)
-                    cells.append(_Cell(IMAGE_CH, marked, ctx.image_block("image", rid)))
-                elif ctag == W + "drawing":
-                    rid = next((b.get(R + "embed") for b in child.iter(A + "blip")), None)
-                    cells.append(_Cell(IMAGE_CH, marked, ctx.image_block("image", rid)))
+            _walk_run(el, cells, ctx, _run_marked(el), _run_color(el))
         elif tag in (M + "oMath", M + "oMathPara"):
-            cells.append(_Cell(FORMULA_CH, False, Block(kind="formula")))
-        elif tag in (W + "hyperlink", W + "ins", W + "smartTag", W + "sdt", W + "sdtContent", W + "fldSimple"):
+            latex = _simple_omml(el)
+            cells.append(_Cell(FORMULA_CH, False, Block(kind="formula", latex=latex or "", latex_source="omml")))
+        elif tag in (
+            W + "hyperlink", W + "ins", W + "moveTo", W + "smartTag", W + "sdt", W + "sdtContent", W + "fldSimple",
+            W + "customXml", W + "dir", W + "bdo",
+        ):
             _walk(el, cells, ctx)
-        # w:del (chữ đã bị xóa khi theo dõi thay đổi) và các thẻ còn lại được bỏ qua
+        elif tag == MC + "AlternateContent" and (branch := _alternate_branch(el)) is not None:
+            _walk(branch, cells, ctx)
+        # w:del, w:moveFrom (chữ đã bị xóa/chuyển đi khi theo dõi thay đổi) và các thẻ còn lại được bỏ qua
+
+
+def _simple_omml(element: ET.Element) -> str | None:
+    """Đọc chuỗi toán và ngoặc OMML có cấu trúc đã biết, ví dụ y=f(x)."""
+    if element.tag == M + "r":
+        if any(child.tag not in (M + "t", M + "rPr", W + "rPr") for child in element):
+            return None
+        text = "".join(child.text or "" for child in element.findall(M + "t"))
+        return text if re.fullmatch(r"[a-zA-Z0-9 +.,=<>/()|\-:]*", text) else None
+    if element.tag == M + "d":
+        properties = element.find(M + "dPr")
+        if properties is not None and any(child.tag != M + "ctrlPr" for child in properties):
+            return None  # ngoặc tùy chỉnh cần được đọc đúng ký hiệu trước khi hiển thị
+        expressions = element.findall(M + "e")
+        if len(expressions) == 1:
+            expression = _simple_omml(expressions[0])
+            return f"({expression})" if expression is not None else None
+    if element.tag in (M + "oMath", M + "oMathPara", M + "e"):
+        parts = [_simple_omml(child) for child in element if child.tag != M + "oMathParaPr"]
+        if all(part is not None for part in parts):
+            return "".join(part for part in parts if part is not None)
+    return None
 
 
 def _text(cells: list[_Cell]) -> str:
@@ -365,6 +465,9 @@ class _Builder:
         self.section: Section | None = None
         self.q: Question | None = None
         self.mode = "stem"
+        self.solution_statement: str | None = None
+        self.conflicting_statements: set[str] = set()
+        self.pending_last_statement: tuple[list[_Cell], int] | None = None
         self.tables_skipped = 0
         # Màu chữ của nhãn từng phương án theo câu (id câu -> {nhãn: màu}), để nhận "một phương án khác màu".
         self.option_colors: dict[int, dict[str, str]] = {}
@@ -430,6 +533,9 @@ class _Builder:
         self.q = Question(number=number, kind=section.kind, stem=stem)
         section.questions.append(self.q)
         self.mode = "stem"
+        self.solution_statement = None
+        self.conflicting_statements.clear()
+        self.pending_last_statement = None
 
     # ----- nội dung -----
     def add_options(self, segments, cells: list[_Cell], kind: QuestionKind) -> None:
@@ -477,7 +583,14 @@ class _Builder:
                 if segments:
                     self.add_options(segments, cells, kind)  # type: ignore[arg-type]
                     return True
-            if have and _labelled_segments(text, labels[0], labels, closer):
+            repeated = _labelled_segments(text, labels[0], labels, closer) if have else None
+            if repeated:
+                if (
+                    self.mode == "stem" and kind == "true_false" and have == list(STATEMENT_LABELS[:3])
+                    and len(repeated) == 1 and not any(f.code == "options_restart" for f in q.flags)
+                ):
+                    self.pending_last_statement = (cells, repeated[0][2])
+                    return True
                 q.add_flag("options_restart", "Có nhóm phương án thứ hai trong cùng câu; có thể lẫn với lời giải.")
                 return True
         return False
@@ -507,19 +620,46 @@ class _Builder:
 
         q = self.q
         if q is None:
-            return  # phần đầu đề (tên trường, mã đề, dặn dò)
+            if not self.doc.sections and self.doc.exam_code is None:
+                self.doc.exam_code = exam_code(heading)
+            section = self.section
+            if section is not None and section.declared_first is None and RE_SECTION_INSTRUCTION.match(heading):
+                declared = RE_DECLARED.search(heading)
+                if declared:
+                    section.declared_first, section.declared_last = map(int, declared.groups())
+            return
 
         sol = RE_SOLUTION.match(text)
         if sol:
             self.mode = "solution"
-            rest = text[sol.end() :]
-            self._add_solution(rest)
+            self.solution_statement = None
+            if q.kind == "multiple_choice":
+                self._add_solution(text[sol.end() :])
+            elif sol.end() < len(cells):
+                self._handle_question_line(q, cells[sol.end() :])
             return
 
+        if self.mode == "stem" and self.pending_last_statement is not None:
+            self._keep_duplicate_statement(q)
+        self._handle_question_line(q, cells)
+
+    def _handle_question_line(self, q: Question, cells: list[_Cell]) -> None:
+        text = _text(cells)
         if self.mode == "solution" and q.kind in ("true_false", "unknown"):
-            verdict = tf_verdict(text)
-            if verdict:
-                q.solution_statements[verdict[0]] = verdict[1]
+            verdicts = tf_verdicts(text)
+            if verdicts:
+                for label, verdict in verdicts:
+                    self._record_verdict(q, label, verdict)
+                self.solution_statement = verdicts[-1][0]
+                self._add_solution(text)
+                return
+            # Sau khi đã có ý trong đề, nhãn lặp lại mở lời giải và có thể kéo qua nhiều đoạn.
+            label = statement_label(text)
+            if self.solution_statement is not None or label in q.options or len(q.options) == len(STATEMENT_LABELS):
+                self.solution_statement = label or self.solution_statement
+                verdict = tf_conclusion(text)
+                if self.solution_statement is not None and verdict is not None:
+                    self._record_verdict(q, self.solution_statement, verdict)
                 self._add_solution(text)
                 return
 
@@ -531,7 +671,8 @@ class _Builder:
         if self._try_labelled(q, text, cells):
             return
 
-        short = RE_SHORT_ANSWER.match(text)
+        short_pattern = RE_SOLUTION_SHORT_ANSWER if self.mode == "solution" else RE_SHORT_ANSWER
+        short = short_pattern.match(text)
         if short and q.kind in ("short_answer", "unknown"):
             if q.kind == "unknown":
                 q.kind = "short_answer"
@@ -550,6 +691,24 @@ class _Builder:
             q.add_flag("text_after_options", "Có nội dung nằm sau các phương án; đã gộp vào phần đề.", "info")
         q.stem.extend(_blocks(cells, 0))
 
+    def _record_verdict(self, q: Question, label: str, verdict: bool) -> None:
+        if label in self.conflicting_statements:
+            return
+        previous = q.solution_statements.get(label)
+        if previous is not None and previous != verdict:
+            self.conflicting_statements.add(label)
+            q.solution_statements.pop(label)
+            q.add_flag("solution_statements_disagree", "Các kết luận đúng/sai trong lời giải mâu thuẫn; cô đối chiếu với đề gốc.")
+        else:
+            q.solution_statements[label] = verdict
+
+    def _keep_duplicate_statement(self, q: Question) -> None:
+        assert self.pending_last_statement is not None
+        cells, _ = self.pending_last_statement
+        q.stem.extend(_blocks(cells, 0))
+        q.add_flag("options_restart", "Nhãn ý bị lặp; đã giữ nội dung trong đề để cô đối chiếu.")
+        self.pending_last_statement = None
+
     def _add_solution(self, text: str) -> None:
         q = self.q
         assert q is not None
@@ -563,13 +722,46 @@ class _Builder:
             q.solution_choice = chosen.group(1)
 
     def handle_table(self, table: ET.Element) -> None:
-        """Bảng trong đề: thường là đáp án (đúng/sai từng ý, hoặc bảng đáp án trắc nghiệm). Không phải thì báo cờ."""
+        """Nhận bảng bìa, phương án và đáp án trước khi thử lấy nội dung bảng trong câu."""
         rows = [
             [" ".join("".join(t.text or "" for t in tc.iter(W + "t")).split()) for tc in tr.iter(W + "tc")]
             for tr in table.iter(W + "tr")
         ]
+        if self.q is None and not self.doc.sections:
+            cover = unicodedata.normalize("NFC", " ".join(cell for row in rows for cell in row))
+            code = exam_code(cover)
+            if code is not None or RE_COVER_TABLE.search(cover):
+                if self.doc.exam_code is None:
+                    self.doc.exam_code = code
+                return
         if self._table_options(table) or self._table_true_false(rows) or self._table_answer_key(rows):
             return
+        if self.q is not None and self.mode != "solution" and self.ctx is not None:
+            content_rows = []
+            for row in table.findall(W + "tr"):
+                content_row = []
+                for cell in row.findall(W + "tc"):
+                    paragraphs = cell.findall(W + "p")
+                    if (
+                        cell.find(W + "tbl") is not None
+                        or cell.find(f"{W}tcPr/{W}vMerge") is not None
+                        or cell.find(f"{W}tcPr/{W}gridSpan") is not None
+                        or any(child.tag not in (W + "tcPr", W + "p") for child in cell)
+                    ):
+                        self.note_table()
+                        return
+                    blocks = []
+                    for paragraph in paragraphs:
+                        cells: list[_Cell] = []
+                        _walk(paragraph, cells, self.ctx)
+                        if cells and blocks:
+                            blocks.append(Block("text", " "))
+                        blocks.extend(_blocks(cells, 0))
+                    content_row.append(blocks)
+                content_rows.append(content_row)
+            if content_rows and content_rows[0] and all(len(row) == len(content_rows[0]) for row in content_rows):
+                self.q.stem.append(Block("table", rows=content_rows))
+                return
         self.note_table()
 
     def _table_options(self, table: ET.Element) -> bool:
@@ -605,7 +797,10 @@ class _Builder:
                     found.update({l: verdict_value(v) for l, v in zip(labels, values, strict=True)})
         if not found:
             return False
-        q.solution_statements.update(found)
+        for label, verdict in found.items():
+            self._record_verdict(q, label, verdict)
+        self.mode = "solution"
+        self.solution_statement = None
         return True
 
     def _table_answer_key(self, rows: list[list[str]]) -> bool:
@@ -634,16 +829,29 @@ class _Builder:
         q = self.q
         if q is None:
             return
+        if self.pending_last_statement is not None:
+            if set(q.solution_statements) == set(STATEMENT_LABELS):
+                cells, start = self.pending_last_statement
+                q.options["d"] = _blocks(cells, start)
+                if _is_marked(cells, 0, len(cells)):
+                    q.marked.append("d")
+                q.add_flag("statement_label_inferred", "Ý thứ tư in nhãn a) nhưng lời giải có đủ a)–d). Đã đọc ý thứ tư là d), cô kiểm lại.")
+            else:
+                self._keep_duplicate_statement(q)
         self._finish_kind(q)
         self._decide_answer(q)
-        for block in q.stem + [b for blocks in q.options.values() for b in blocks]:
+        content = (q.stem, *q.options.values())
+        blocks = [block for group in content for root in group for block in root.walk()]
+        for block in blocks:
             if block.ref and block.ref not in self.doc.assets:
                 self.doc.assets.append(block.ref)
-        if any(b.latex_unverified for b in q.stem + [b for blocks in q.options.values() for b in blocks]):
+        if any(b.latex_unverified for b in blocks):
             q.add_flag(
                 "formula_unverified",
                 "Có công thức giải mã từ dữ liệu nhị phân, chứa cấu trúc chưa được đối chiếu với công thức thật; so với ảnh trước khi phát đề.",
             )
+        if any(b.latex_source == "omml" and not b.latex for b in blocks):
+            q.add_flag("omml_partial", "Có công thức Word chưa dựng được; cô đối chiếu với đề gốc.")
         self.q = None
 
     def _finish_kind(self, q: Question) -> None:
@@ -706,6 +914,9 @@ class _Builder:
         elif q.kind == "true_false":
             from_solution = q.solution_statements
             solution_complete = bool(q.options) and set(from_solution) == set(q.options)
+            if self.conflicting_statements:
+                q.answer = Answer("conflict", None, ["solution"], "Các kết luận trong lời giải không khớp nhau.")
+                return
             if q.marked:
                 values = {label: label in q.marked for label in q.options}
                 if solution_complete and values != from_solution:
@@ -787,11 +998,12 @@ def read_docx(data: bytes, source_name: str = "") -> ParsedDocument:
         )
     if builder.tables_skipped:
         doc.add_flag("tables_skipped", f"Có {builder.tables_skipped} bảng chưa được đọc (thường là tiêu đề hoặc bảng đáp án).", "info")
-    if any(b.needs_conversion for q in doc.questions for blocks in [q.stem, *q.options.values()] for b in blocks):
+    if ctx.unknown_symbols:
+        doc.add_flag("unknown_symbols", f"Có {ctx.unknown_symbols} ký hiệu Word chưa đọc được, hiển thị bằng ô vuông.")
+    blocks = [b for q in doc.questions for group in (q.stem, *q.options.values()) for root in group for b in root.walk()]
+    if any(b.needs_conversion for b in blocks):
         doc.add_flag("formula_needs_conversion", "Công thức/hình dạng WMF hoặc EMF cần đổi sang PNG trước khi hiển thị cho học sinh.", "info")
-    formulas = [
-        b for q in doc.questions for blocks in [q.stem, *q.options.values()] for b in blocks if b.kind == "formula"
-    ]
+    formulas = [b for b in blocks if b.kind == "formula"]
     if formulas:
         with_latex = sum(1 for b in formulas if b.latex)
         if with_latex < len(formulas):
@@ -801,4 +1013,6 @@ def read_docx(data: bytes, source_name: str = "") -> ParsedDocument:
                 "info",
             )
     validate(doc)
+    if doc.questions and all(q.answer.status == "missing" for q in doc.questions):
+        doc.add_flag("no_answer_marks", "Chưa tìm thấy đáp án gợi ý trong tệp. Cô có thể nhập đáp án khi duyệt đề.", "info")
     return doc

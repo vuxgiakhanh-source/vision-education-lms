@@ -1,4 +1,7 @@
-"""Lỗi nghiệp vụ của phòng thi. Mỗi lỗi có `code` ổn định để router đổi thành mã HTTP."""
+"""Lỗi nghiệp vụ của phòng thi. Mỗi lỗi có `code` ổn định để router đổi thành mã HTTP.
+
+`detail` là nội dung phản hồi ({"code", "message", ...}); lỗi nào cần trả thêm dữ liệu thì bổ sung vào đó.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,10 @@ class ExamDomainError(Exception):
 
     def __init__(self, message: str = "") -> None:
         super().__init__(message or self.code)
+
+    @property
+    def detail(self) -> dict:
+        return {"code": self.code, "message": str(self)}
 
 
 class NotAllowedToEnter(ExamDomainError):
@@ -25,6 +32,10 @@ class AttemptClosed(ExamDomainError):
         super().__init__(message)
         self.receipt_code = receipt_code  # có khi lượt đã nộp: trả lại để em thấy bài mình đã được ghi
 
+    @property
+    def detail(self) -> dict:
+        return {**super().detail, "receipt_code": self.receipt_code}
+
 
 class EpochMismatch(ExamDomainError):
     code = "epoch_mismatch"  # 409: thiết bị khác đang giữ quyền ghi
@@ -37,6 +48,10 @@ class VersionConflict(ExamDomainError):
         super().__init__("Bản lưu trên máy chủ đã khác.")
         self.server_answers = server_answers
         self.server_version = server_version
+
+    @property
+    def detail(self) -> dict:
+        return {**super().detail, "server_answers": self.server_answers, "server_version": self.server_version}
 
 
 class RequestIdReused(ExamDomainError):
@@ -57,3 +72,7 @@ class AnswerKeyIncomplete(ExamDomainError):
     def __init__(self, missing: list[str]) -> None:
         super().__init__("Thiếu đáp án: " + ", ".join(missing))
         self.missing = missing
+
+    @property
+    def detail(self) -> dict:
+        return {**super().detail, "missing": self.missing}

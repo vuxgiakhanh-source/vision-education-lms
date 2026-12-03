@@ -39,7 +39,7 @@ export async function loadStudentReviewPdf(examId: number, signal: AbortSignal):
 
 export async function loadStudentReviewImage(examId: number, reference: string, signal: AbortSignal): Promise<Blob> {
     return (await authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-image`, {
-        params: { reference }, responseType: 'blob', signal,
+        params: { reference }, responseType: 'blob', signal, timeout: 180_000,
     })).data
 }
 
@@ -71,6 +71,7 @@ export async function loadStudentExamImage(attemptId: number, attemptToken: stri
     const { data } = await api.get<Blob>(`${studentExams}/attempts/${attemptId}/paper-image`, {
         headers: { Authorization: `Bearer ${attemptToken}` },
         params: { reference },
+        timeout: 180_000,
         responseType: 'blob',
         signal,
     })

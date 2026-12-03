@@ -31,6 +31,7 @@ export type ExamMonitorStudent = {
 }
 
 export type ExamMonitorInfo = Pick<PublishedExam, 'title' | 'state' | 'opens_at' | 'closes_at' | 'class_names'> & {
+    paper_id: number
     duration_minutes: number
     description: string | null
     show_correct_answers: boolean

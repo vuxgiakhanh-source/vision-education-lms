@@ -15,6 +15,7 @@ from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.docx_images import docx_image_type, read_docx_image
+from app.modules.exams.libreoffice import OfficeConversionFailed, OfficeConverterUnavailable, derived_root
 from app.modules.exams.teacher.imports.exceptions import SourceFileNotFoundError, SourceFileReadError
 from app.modules.exams.teacher.imports.storage import resolve_owned_file
 
@@ -156,16 +157,25 @@ class StudentRoomService:
         for section in (paper.structure or {}).get("sections", []):
             for question in section.get("questions", []):
                 content = question.get("content") or {}
-                for blocks in (content.get("stem", []), *content.get("options", {}).values()):
-                    references.update(block.get("ref") for block in blocks if block.get("kind") in ("image", "formula"))
+                blocks = [*content.get("stem", [])]
+                for option in content.get("options", {}).values():
+                    blocks.extend(option)
+                while blocks:
+                    block = blocks.pop()
+                    if block.get("kind") in ("image", "formula"):
+                        references.add(block.get("ref"))
+                    elif block.get("kind") == "table":
+                        for row in block.get("rows") or []:
+                            for cell in row:
+                                blocks.extend(cell)
         if reference not in references:
             raise ExamNotFound("Không tìm thấy ảnh trong đề thi.")
         path = resolve_owned_file(self.storage_root, source.owner_id, source.storage_path)
         if path is None:
             raise ExamNotFound("Không tìm thấy tệp đề.")
         try:
-            return read_docx_image(path, reference)
-        except (SourceFileNotFoundError, SourceFileReadError) as error:
+            return read_docx_image(path, reference, derived_root(self.storage_root))
+        except (SourceFileNotFoundError, SourceFileReadError, OfficeConversionFailed, OfficeConverterUnavailable) as error:
             raise ExamNotFound("Không đọc được ảnh trong đề thi.") from error
 
     # ----- trợ giúp -----

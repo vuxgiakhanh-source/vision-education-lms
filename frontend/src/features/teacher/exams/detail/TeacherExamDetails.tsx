@@ -10,6 +10,7 @@ import { TeacherExamProgress } from './TeacherExamProgress'
 import { TeacherExamParticipants } from './TeacherExamParticipants'
 import { TeacherExamResults } from './results/TeacherExamResults'
 import { TeacherExamSettings } from './settings/TeacherExamSettings'
+import { TeacherPublishedExamReview } from './settings/TeacherPublishedExamReview'
 import type { ExamStudentFilter } from './teacherExamStatus'
 import styles from './TeacherExamDetails.module.css'
 
@@ -50,8 +51,8 @@ function RoomCountdown({ endsAt }: { endsAt: number }) {
     )
 }
 
-export function TeacherExamDetails({ examId, view, studentFilter, settingsStudent }: {
-    examId: number; view: (typeof views)[number]['id']; studentFilter: ExamStudentFilter; settingsStudent?: number
+export function TeacherExamDetails({ examId, view, studentFilter, settingsStudent, editAnswers }: {
+    examId: number; view: (typeof views)[number]['id']; studentFilter: ExamStudentFilter; settingsStudent?: number; editAnswers?: boolean
 }) {
     const [data, setData] = useState<(ExamMonitor & { roomEndsAt: number | null }) | null>(null)
     const [error, setError] = useState<'missing' | 'network' | null>(null)
@@ -100,6 +101,10 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
     const exam = data?.exam
     const students = data?.students ?? []
     const schedule = exam && formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
+
+    if (editAnswers && exam) {
+        return <TeacherPublishedExamReview key={exam.paper_id} examId={examId} paperId={exam.paper_id} />
+    }
 
     return (
         <main className={`teacher-reference-main ${styles.page}`}>

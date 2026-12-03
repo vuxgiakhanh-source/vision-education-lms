@@ -9,6 +9,9 @@ def _check_declared_count(section: Section) -> None:
     if section.declared_first is None or section.declared_last is None:
         return
     first, last = section.declared_first, section.declared_last
+    if not 1 <= first <= last <= 500:
+        section.add_flag("invalid_declared_range", f"Khoảng câu {first}–{last} không hợp lệ; cô kiểm lại tiêu đề phần.")
+        return
     declared = list(range(first, last + 1))
     found = [q.number for q in section.questions]
     missing = sorted(set(declared) - set(found))
@@ -19,7 +22,7 @@ def _check_declared_count(section: Section) -> None:
             parts.append("Thiếu: " + ", ".join(str(n) for n in missing) + ".")
         if extra:
             parts.append("Ngoài khoảng đề ghi: " + ", ".join(str(n) for n in extra) + ".")
-        parts.append("Kiểm tra xem tệp có bị rút gọn hay bộ đọc bỏ sót.")
+        parts.append("Đối chiếu số câu trong tệp gốc. Tiêu đề phần có thể chưa được cập nhật.")
         section.add_flag("count_mismatch", " ".join(parts))
 
 

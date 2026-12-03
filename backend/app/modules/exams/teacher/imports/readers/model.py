@@ -10,6 +10,7 @@ có giới hạn tài nguyên và test không cần MySQL.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from collections.abc import Iterator
 from typing import Literal
 
 QuestionKind = Literal["multiple_choice", "true_false", "short_answer", "unknown"]
@@ -28,7 +29,7 @@ class Block:
     định dạng trình duyệt không hiển thị được (WMF, EMF) và phải đổi sang PNG trước khi phát cho học sinh.
     """
 
-    kind: Literal["text", "formula", "image"]
+    kind: Literal["text", "formula", "image", "table"]
     text: str = ""
     ref: str = ""
     needs_conversion: bool = False
@@ -36,6 +37,14 @@ class Block:
     latex: str = ""
     latex_source: str = ""  # "mathtype_tex" (chính xác) hoặc "mtef_decoded" (giải mã nhị phân)
     latex_unverified: list[str] = field(default_factory=list)  # cấu trúc chưa có công thức thật để đối chiếu
+    rows: list[list[list[Block]]] | None = None  # hàng -> ô -> nội dung
+
+    def walk(self) -> Iterator[Block]:
+        yield self
+        for row in self.rows or []:
+            for cell in row:
+                for block in cell:
+                    yield from block.walk()
 
 
 @dataclass
@@ -107,6 +116,8 @@ class ParsedDocument:
     page_count: int | None = None
     # tên phần ảnh/công thức đã dùng trong tệp (docx) để worker đổi sang PNG
     assets: list[str] = field(default_factory=list)
+    # mã đề in ở đầu đề ("Mã đề 102"), để cô phân biệt các mã đề trộn của cùng một bài; không thấy thì None
+    exam_code: str | None = None
 
     def add_flag(self, code: str, message: str, severity: Severity = "error") -> None:
         if not any(f.code == code for f in self.flags):
@@ -140,6 +151,8 @@ def plain(blocks: list[Block]) -> str:
             parts.append(b.text)
         elif b.kind == "formula":
             parts.append(FORMULA_PLACEHOLDER)
+        elif b.kind == "table":
+            parts.append(" ".join(plain(cell) for row in b.rows or [] for cell in row))
         else:
             parts.append(IMAGE_PLACEHOLDER)
     return " ".join("".join(parts).split())

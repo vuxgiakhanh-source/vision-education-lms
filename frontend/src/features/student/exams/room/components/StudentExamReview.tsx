@@ -195,9 +195,9 @@ function ReviewedQuestion({ id, question, label, result, loadImage }: {
         <article id={id} tabIndex={id ? -1 : undefined}
             className={`${styles.questionBody}${id ? ` ${styles.releasedQuestion} scroll-mt-24 focus-visible:outline-2 focus-visible:outline-blue-600` : ''}`}>
             <h2 className={id ? styles.releasedQuestionNumber : 'mb-3 font-extrabold'}>{label}</h2>
-            {result.paper.kind === 'structured' && <p className={styles.stem}>
+            {result.paper.kind === 'structured' && <div className={styles.stem}>
                 <QuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} lazyImages={Boolean(id)} />
-            </p>}
+            </div>}
             <AnswerFields key={question.id} question={question} answer={answer} correct={correct}
                 shortAnswerMatches={result.short_answer_matches?.[question.id]} disabled onAnswer={() => {}} loadImage={loadImage} lazyImages={Boolean(id)} />
             {question.type === 'short_answer' && correct !== undefined && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800">

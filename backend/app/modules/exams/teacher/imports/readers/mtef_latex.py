@@ -38,10 +38,13 @@ TM_INTERVAL, TM_ROOT, TM_FRACT, TM_UBAR, TM_OBAR = 9, 10, 11, 12, 13
 TM_LIM, TM_SUB, TM_SUP, TM_VEC, TM_HAT = 23, 27, 28, 31, 33
 
 # Chỉ những cấu trúc đã có công thức thật khớp với LaTeX do MathType ghi sẵn (98/98 công thức có đáp án,
-# đề thật ngày 24/11/2026). Chữ Hy Lạp, hàm (sin, cos), chỉ số dưới, ngoặc, mũ chưa có công thức thật để đối
-# chiếu nên KHÔNG nằm ở đây: công thức dùng chúng bị gắn cờ cần cô xem.
+# đề thật ngày 24/11/2026). Ngày 03/12/2026 đối chiếu lại trên 10 tệp thật: 177/177 công thức có đáp án khớp,
+# thêm ngoặc tròn hai bên, mũ trên nhiều ký tự, chỉ số dưới, ℝ, \backslash và { } (mỗi loại có công thức thật
+# khớp, không công thức nào lệch). Chữ Hy Lạp, hàm (sin, cos), dấu phẩy trên, ngoặc vuông, trị tuyệt đối, khối
+# nhiều dòng, dấu độ... chưa có công thức thật để đối chiếu nên KHÔNG nằm ở đây: công thức dùng chúng bị gắn cờ.
 VERIFIED_FEATURES = frozenset(
-    {"char", "text", "symbol", "space", "vec", "frac", "sqrt", "sup", "lim", "embell:rarrow", "embell:bar"}
+    {"char", "text", "symbol", "space", "vec", "frac", "sqrt", "sup", "lim", "embell:rarrow", "embell:bar",
+     "fence:paren", "hat", "sub", "mathbb:R", "backslash", "brace-char"}
 )
 
 GREEK = {
@@ -72,6 +75,19 @@ FUNCTIONS = {
 # Dấu cách thường và các dấu cách riêng của MathType (vùng U+EF00).
 SPACES = {0x20: r"\ ", 0xA0: r"\ ", 0x2009: r"\,", 0x200A: r"\,", 0x2002: r"\ ", 0x2003: r"\quad "}
 SPACES.update(dict.fromkeys(range(61184, 61193), r"\,"))
+# Ký tự chỉ nhận ở đúng kiểu chữ đã gặp trong đề thật. Mỗi ký tự là một tính năng riêng: chỉ ký tự nào có công
+# thức thật khớp LaTeX của MathType mới được tin cậy (ℝ, \, { } khớp "\mathbb{R} \backslash\{-2\}").
+TYPEFACE_CHARS = {
+    (FN_MTEXTRA, 0x211D): (r"\mathbb{R}", "mathbb:R"),
+    (FN_MTEXTRA, 0x2115): (r"\mathbb{N}", "mathbb:N"),
+    (FN_MTEXTRA, 0x2124): (r"\mathbb{Z}", "mathbb:Z"),
+    (FN_MTEXTRA, 0x2218): (r"\circ", "circ"),  # đề thật: luôn nằm một mình trong chỉ số trên (60^∘)
+    (FN_SYMBOL, 0xB0): (r"^{\circ}", "degree"),  # dấu độ viết liền sau số (30°)
+    (FN_FUNCTION, 0x5C): (r"\backslash", "backslash"),
+    (FN_FUNCTION, 0x7B): (r"\{", "brace-char"),
+    (FN_FUNCTION, 0x7D): (r"\}", "brace-char"),
+}
+DEGREE = (FN_SYMBOL, 0xB0)
 VEC_BY_VARIATION = {1: r"\overleftarrow", 2: r"\overrightarrow", 3: r"\overleftrightarrow"}
 # Viền chữ (embellishment) trên MỘT ký tự: mã -> (lệnh, tên tính năng)
 EMBELLS = {
@@ -115,6 +131,10 @@ class _Translator:
         if code in SPACES and tf in (FN_SPACE, FN_TEXT, FN_MTEXTRA, FN_VARIABLE, FN_FUNCTION, FN_SYMBOL, FN_NUMBER):
             self.features.add("space")
             return SPACES[code]
+        if (tf, code) in TYPEFACE_CHARS:
+            latex, feature = TYPEFACE_CHARS[(tf, code)]
+            self.features.add(feature)
+            return latex
         if tf in (FN_LCGREEK, FN_UCGREEK) and code in SYMBOLS:
             self.features.add("symbol")  # MathType đôi khi đặt ∞ trong kiểu chữ Hy Lạp
             return SYMBOLS[code]
@@ -132,6 +152,8 @@ class _Translator:
         raise UnsupportedFormula(f"Ký tự chưa hỗ trợ: kiểu {tf}, mã U+{code:04X}.")
 
     def embellished(self, node: Node) -> str:
+        if node.embells and (node.typeface, node.code) == DEGREE:
+            raise UnsupportedFormula("Dấu độ có viền chữ.")
         base = self.char(node)
         for embell in node.embells:
             if embell in EMBELLS:
@@ -169,9 +191,20 @@ class _Translator:
                 parts.append("\\" + word if word in FUNCTIONS else r"\mathrm{" + word + "}")
                 i = j
                 continue
+            if (node.kind, node.typeface, node.code) == ("CHAR", *DEGREE) and i > 0:
+                prev = children[i - 1]
+                if prev.kind == "TMPL" and prev.selector in (TM_SUB, TM_SUP):
+                    raise UnsupportedFormula("Dấu độ ngay sau chỉ số.")
             parts.append(self.node(node))
             i += 1
         return _join(parts)
+
+    @staticmethod
+    def _is_lone_degree(line: Node) -> bool:
+        return (
+            len(line.children) == 1 and line.children[0].kind == "CHAR" and not line.children[0].embells
+            and (line.children[0].typeface, line.children[0].code) == DEGREE
+        )
 
     @staticmethod
     def _is_text(node: Node) -> bool:
@@ -185,8 +218,12 @@ class _Translator:
         return node.kind == "CHAR" and node.typeface == FN_FUNCTION and node.code < 128 and chr(node.code).isalpha() and not node.embells
 
     def line(self, node: Node) -> str:
+        if node.kind == "PILE":
+            raise UnsupportedFormula("Khối nhiều dòng ở vị trí chưa hỗ trợ.")
         if node.kind != "LINE":
             raise MtefError("Ngăn của mẫu không phải một dòng.")
+        if node.ruler:
+            self.features.add("ruler")
         return self.items(node.children)
 
     def node(self, node: Node) -> str:
@@ -196,7 +233,23 @@ class _Translator:
             return self.line(node)
         if node.kind == "TMPL":
             return self.template(node)
+        if node.kind == "PILE":
+            return r"\begin{array}{l} " + self.pile_rows(node) + r" \end{array}"
         raise UnsupportedFormula(f"Nút {node.kind} chưa hỗ trợ.")
+
+    def pile_rows(self, node: Node) -> str:
+        """Các dòng của khối nhiều dòng (PILE). Đề thật chỉ có khối căn trái, mọi dòng đều có nội dung."""
+        if node.halign != 1 or not node.children:
+            raise UnsupportedFormula(f"Khối nhiều dòng chưa hỗ trợ (căn {node.halign}).")
+        rows = []
+        for k in node.children:
+            if k.kind != "LINE" or k.null:
+                raise UnsupportedFormula("Khối nhiều dòng có dòng lạ.")
+            rows.append(self.line(k))
+        self.features.add("pile")
+        if node.ruler:
+            self.features.add("ruler")
+        return r" \\ ".join(rows)
 
     # ----- mẫu -----
     def template(self, node: Node) -> str:
@@ -208,12 +261,19 @@ class _Translator:
             self.features.add("vec")
             return f"{macro}{{{self.line(kids[0])}}}"
         if sel == TM_HAT:
-            if var != 0 or not kids or kids[0].kind != "LINE":
+            hat = kids[1] if len(kids) == 2 else None
+            if (
+                var != 0 or hat is None or kids[0].kind != "LINE" or kids[0].null
+                or hat.kind != "CHAR" or hat.typeface != FN_EXPAND or hat.code != 0x302 or hat.embells
+            ):
                 raise UnsupportedFormula(f"Mũ chưa hỗ trợ (biến thể {var}).")
             inner = kids[0]
+            # Đã đối chiếu: mũ trên nhiều ký tự (\widehat{BAC}). Mũ trên một ký tự chưa có công thức thật.
+            if len(inner.children) == 1:
+                self.features.add("hat:single")
+                return rf"\hat{{{self.line(inner)}}}"
             self.features.add("hat")
-            macro = r"\hat" if len(inner.children) == 1 else r"\widehat"
-            return f"{macro}{{{self.line(inner)}}}"
+            return rf"\widehat{{{self.line(inner)}}}"
         if sel == TM_FRACT:
             if var != 0 or len(kids) != 2 or any(k.kind != "LINE" for k in kids):
                 raise UnsupportedFormula(f"Phân số chưa hỗ trợ (biến thể {var}).")
@@ -228,13 +288,17 @@ class _Translator:
                 return rf"\sqrt[{self.line(kids[1])}]{{{self.line(kids[0])}}}"
             raise UnsupportedFormula(f"Căn chưa hỗ trợ (biến thể {var}).")
         if sel in (TM_SUB, TM_SUP):
-            if any(k.kind != "LINE" for k in kids):
+            if len(kids) != 2 or any(k.kind != "LINE" for k in kids):
                 raise UnsupportedFormula("Chỉ số có thành phần lạ.")
-            live = [k for k in kids if not k.null]
-            if len(live) != 1:
-                raise UnsupportedFormula("Chỉ số không đúng một ngăn.")
+            # Mẫu có hai ngăn: chỉ số dưới rồi chỉ số trên; ngăn không dùng là dòng rỗng.
+            live, empty = (kids[0], kids[1]) if sel == TM_SUB else (kids[1], kids[0])
+            if live.null or not empty.null:
+                raise UnsupportedFormula("Chỉ số không đúng ngăn.")
             self.features.add("sub" if sel == TM_SUB else "sup")
-            return ("_" if sel == TM_SUB else "^") + "{" + self.line(live[0]) + "}"
+            if sel == TM_SUP and self._is_lone_degree(live):
+                self.features.add("degree")
+                return r"^{\circ}"  # 30^{°}: không viết thành chỉ số kép ^{^{\circ}}
+            return ("_" if sel == TM_SUB else "^") + "{" + self.line(live) + "}"
         if sel == TM_LIM:
             # đã kiểm chứng: biến thể 16 = "lim" có cận dưới, không có cận trên
             if var != 16 or len(kids) != 3 or any(k.kind != "LINE" for k in kids) or not kids[2].null:
@@ -254,7 +318,7 @@ class _Translator:
     def fence(self, node: Node) -> str:
         """Ngoặc lấy từ chính ký tự ngoặc trong mẫu, không suy từ loại mẫu."""
         kids = node.children
-        if not kids or kids[0].kind != "LINE" or kids[0].null:
+        if not kids or kids[0].kind not in ("LINE", "PILE") or kids[0].null:
             raise UnsupportedFormula("Ngoặc không có nội dung.")
         glyphs = []
         for k in kids[1:]:
@@ -270,8 +334,14 @@ class _Translator:
             left, right = ".", glyphs[0]
         else:
             raise UnsupportedFormula(f"Ngoặc chưa hỗ trợ (biến thể {node.variation}).")
+        content = kids[0]
+        if content.kind == "PILE" and node.selector == TM_BRACE and (left, right) == (r"\{", "."):
+            self.features.add("cases")  # hệ phương trình: ngoặc nhọn trái bọc khối nhiều dòng
+            return r"\begin{cases} " + self.pile_rows(content) + r" \end{cases}"
         self.features.add(FENCE_FEATURE[node.selector])
-        return rf"\left{left} {self.line(kids[0])} \right{right}"
+        if "." in (left, right):
+            self.features.add("fence:onesided")  # đã đối chiếu chỉ có ngoặc hai bên
+        return rf"\left{left} {self.node(content)} \right{right}"
 
 
 def _join(parts: list[str]) -> str:
@@ -291,10 +361,11 @@ def decode(stream: bytes) -> Decoded:
     header, root = parse(stream)
     if header.colored:
         raise UnsupportedFormula("Công thức có màu; màu sẽ mất nếu đổi sang LaTeX.")
-    if len(root.children) != 1 or root.children[0].kind != "LINE":
-        raise UnsupportedFormula("Thân công thức không phải một dòng duy nhất.")
+    if len(root.children) != 1 or root.children[0].kind not in ("LINE", "PILE"):
+        raise UnsupportedFormula("Thân công thức không phải một dòng hay một khối nhiều dòng.")
     t = _Translator()
-    latex = t.line(root.children[0]).strip()
+    # Bỏ dấu cách ở cuối. strip() thường cắt "\ " còn "\" lẻ, KaTeX báo lỗi (đề thật: "=\overrightarrow{0}\ ").
+    latex = re.sub(r"(?:\\ |\s)+$", "", t.node(root.children[0])).lstrip()
     if not latex or latex.count("{") - latex.count(r"\{") != latex.count("}") - latex.count(r"\}"):
         raise MtefError("LaTeX sinh ra không cân bằng.")
     return Decoded(latex=latex, features=t.features)

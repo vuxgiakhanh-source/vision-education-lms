@@ -19,6 +19,8 @@ RE_EXAM_HEADING = re.compile(r"^\s*(?:ĐỀ|Đề)\s*(?:SỐ|số)?\s*(\d+)\b")
 # Chỉ nhận chữ hoa "ĐỀ" đứng sau đầu dòng hoặc dấu ngăn cách, để câu có chữ "đề" thường không bị nhầm.
 RE_EXAM_TITLE = re.compile(r"(?:^|[\s\-–—_:.,])ĐỀ\s*(?:SỐ\s*)?(\d+)\b")
 RE_EXAM_CODE = re.compile(r"MÃ\s*ĐỀ", re.IGNORECASE)
+# "Mã đề 102", "MÃ ĐỀ THI: 0101": các mã đề trộn của cùng một bài chỉ khác nhau ở số này (tệp Mã đề 101/102/104).
+RE_EXAM_CODE_VALUE = re.compile(r"M[ÃA]\s*ĐỀ(?:\s*THI)?(?:\s*SỐ)?\s*[:.]?\s*(\d{2,6})\b", re.IGNORECASE)
 MAX_HEADING_CHARS = 120
 
 
@@ -33,6 +35,12 @@ def exam_heading_number(line: str) -> int | None:
         return None
     match = RE_EXAM_HEADING.match(text) or RE_EXAM_TITLE.search(text)
     return int(match.group(1)) if match else None
+
+
+def exam_code(line: str) -> str | None:
+    """Mã đề ghi ở đầu đề ("Mã đề 102" -> "102"); không có thì None."""
+    match = RE_EXAM_CODE_VALUE.search(unicodedata.normalize("NFC", line))
+    return match.group(1) if match else None
 
 _TRUE_FALSE = (
     "đúng sai", "đúng/sai", "đúng - sai", "đúng – sai", "đúng hoặc sai", "chọn đúng hoặc sai",
@@ -86,6 +94,11 @@ def infer_untitled_first_part(sections: list, exam: int, next_title: str) -> Non
         "Đề không ghi tiêu đề Phần I; đã coi các câu trước \"PHẦN II\" là Phần I. Cô kiểm lại số câu của phần.",
         "info",
     )
+
+
+def is_essay_section(title: str) -> bool:
+    """Phần tự luận ("PHẦN II-TỰ LUẬN"): LMS không có dạng câu tự luận (người dùng chốt 03/12/2026)."""
+    return "tự luận" in " ".join(unicodedata.normalize("NFC", title).lower().split())
 
 
 def section_kind(title: str) -> str:

@@ -33,10 +33,11 @@ class StartRequest(BaseModel):
 
 
 class StudentQuestionBlock(BaseModel):
-    kind: Literal["text", "formula", "image"]
+    kind: Literal["text", "formula", "image", "table"]
     text: str = ""
     latex: str = ""
     ref: str = ""
+    rows: list[list[list["StudentQuestionBlock"]]] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("ref")
     @classmethod

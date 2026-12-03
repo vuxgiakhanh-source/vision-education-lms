@@ -27,6 +27,8 @@ def main() -> int:
         return 0
 
     print(f"{doc.source_name}  [{doc.format}]  {doc.summary()}")
+    if doc.exam_code:
+        print(f"  mã đề: {doc.exam_code}")
     for flag in doc.flags:
         print(f"  ! tài liệu [{flag.severity}] {flag.code}: {flag.message}")
     for section in doc.sections:

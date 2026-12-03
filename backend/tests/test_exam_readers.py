@@ -19,6 +19,9 @@ from app.modules.exams.teacher.imports.readers import (
 )
 from app.modules.exams.teacher.imports.readers.docx_reader import read_docx
 from app.modules.exams.teacher.imports.readers.model import plain
+from app.modules.exams.teacher.imports.schemas import DocxReviewResponse
+from app.modules.exams.teacher.papers.schemas import PaperQuestionContent
+from app.modules.exams.student.room.schemas import StudentQuestionContent
 
 NS = (
     'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
@@ -353,10 +356,107 @@ def test_document_without_questions_is_flagged():
 
 
 # ----- nội dung đặc biệt -----
-def test_table_inside_question_is_flagged_not_ignored_silently():
-    doc = read(p(run("Câu 1. Cho bảng sau.")), table(), opts(a="H"))
+def test_table_inside_question_preserves_rows_and_images_through_review_and_room():
+    figures = (
+        '<w:tbl><w:tr><w:tc>' + p('<w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r>')
+        + '</w:tc></w:tr><w:tr><w:tc>' + p(run("Hình 1")) + '</w:tc></w:tr></w:tbl>'
+    )
+    doc = read(p(run("Câu 1. Cho bảng sau.")), figures, opts(a="H"))
     q = only_question(doc)
+    assert q.stem[-1].kind == "table"
+    assert doc.assets == ["word/media/image2.png"]
+    review_question = DocxReviewResponse.model_validate(doc.to_dict()).sections[0].questions[0]
+    persisted = PaperQuestionContent.model_validate(review_question.model_dump()).model_dump()
+    rows = StudentQuestionContent.model_validate(persisted).stem[-1].rows
+    assert rows[0][0][0].ref == "word/media/image2.png"
+    assert rows[1][0][0].text == "Hình 1"
+
+
+def test_merged_table_inside_question_is_flagged():
+    merged = table().replace("<w:tc>", '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>')
+    q = only_question(read(p(run("Câu 1. Cho bảng sau.")), merged, opts(a="H")))
     assert any(f.code == "table_skipped" and f.severity == "error" for f in q.flags)
+
+
+def test_cover_code_and_range_in_paragraph_after_heading():
+    cover = table().replace(">x<", ">Mã đề 0102<")
+    doc = read(cover, p(run("PHẦN I. Trắc nghiệm")), p(run("Học sinh trả lời từ câu 1 đến câu 3.")),
+               p(run("Câu 1. Tính.")), opts(a="H"), p(run("Câu 3. Tính tiếp.")), opts(b="H"))
+    section = doc.sections[0]
+    assert doc.exam_code == "0102"
+    assert not any(f.code == "tables_skipped" for f in doc.flags)
+    assert [q.number for q in section.questions] == [1, 3]
+    assert (section.declared_first, section.declared_last) == (1, 3)
+    assert any(f.code == "count_mismatch" and "Thiếu: 2." in f.message for f in section.flags)
+
+
+def test_true_false_solution_conclusions_can_span_paragraphs_without_replacing_options():
+    doc = read(
+        p(run("PHẦN II. Trắc nghiệm đúng sai")), p(run("Câu 1. Xét các mệnh đề.")),
+        p(run("a) Mệnh đề thứ nhất.")), p(run("b) Mệnh đề thứ hai.")),
+        p(run("c) Mệnh đề thứ ba.")), p(run("d) Mệnh đề thứ tư.")),
+        p(run("Hướng dẫn giải")), p(run("a) Sai số của phép đo là 2.")), p(run("Suy ra mệnh đề Đúng.")),
+        p(run("b) S = 5.")), p(run("Suy ra mệnh đề Sai.")),
+        p(run("Đáp án: c) Đúng, d) Sai.")),
+    )
+    q = only_question(doc)
+    assert list(q.options) == ["a", "b", "c", "d"]
+    assert q.answer.value == {"a": True, "b": False, "c": True, "d": False}
+    assert not any(f.code == "options_restart" for f in q.flags)
+
+
+def test_conflicting_verdicts_in_solution_are_not_suggested():
+    q = only_question(read(
+        p(run("PHẦN II. Trắc nghiệm đúng sai")), p(run("Câu 1. Xét các mệnh đề.")),
+        p(run("a) Thứ nhất. b) Thứ hai. c) Thứ ba. d) Thứ tư.")),
+        p(run("Lời giải: a) Đúng, b) Sai, c) Đúng, d) Sai.")),
+        p(run("a) Xét giá trị trên. Suy ra mệnh đề Sai.")),
+    ))
+    assert q.answer.status == "conflict" and q.answer.value is None
+    assert any(f.code == "solution_statements_disagree" for f in q.flags)
+
+
+@pytest.mark.parametrize("has_key", [True, False])
+def test_repeat_of_first_statement_at_fourth_position_is_recovered_only_with_key(has_key):
+    solution = [p(run("Lời giải: a) Sai, b) Sai, c) Đúng, d) Đúng."))] if has_key else []
+    q = only_question(read(
+        p(run("PHẦN II. Trắc nghiệm đúng sai")), p(run("Câu 1. Xét các mệnh đề.")),
+        p(run("a) Thứ nhất. b) Thứ hai. c) Thứ ba.")), p(run("a) Thứ tư.")), *solution,
+    ))
+    if has_key:
+        assert plain(q.options["d"]) == "Thứ tư."
+        assert q.answer.value == {"a": False, "b": False, "c": True, "d": True}
+        assert any(f.code == "statement_label_inferred" for f in q.flags)
+    else:
+        assert list(q.options) == ["a", "b", "c"]
+        assert "a) Thứ tư." in plain(q.stem)
+        assert q.answer.status == "missing"
+
+
+def test_short_answer_solution_accepts_explicit_value_without_colon():
+    q = only_question(read(
+        p(run("PHẦN III. Trả lời ngắn")), p(run("Câu 1. Tính.")),
+        p(run("Trả lời: ....")), p(run("Giải")), p(run("Đáp số 4")),
+    ))
+    assert q.answer.value == "4"
+
+
+@pytest.mark.parametrize("answer", ["4 hoặc 7", "5 x 2", "4 cm hoặc 7 cm", "3 nhân 2"])
+def test_short_answer_solution_leaves_alternatives_and_expressions_for_teacher(answer):
+    q = only_question(read(
+        p(run("PHẦN III. Trả lời ngắn")), p(run("Câu 1. Tính.")),
+        p(run("Lời giải")), p(run(f"Đáp số {answer}")),
+    ))
+    assert q.answer.status == "missing" and q.answer.value is None
+    assert any(f.code == "answer_not_numeric" and f.severity == "error" for f in q.flags)
+
+
+def test_simple_native_word_formula_preserves_delimiters_and_flags_unreadable_math():
+    supported = '<m:oMath><m:r><m:t>y=f</m:t></m:r><m:d><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d></m:oMath>'
+    unsupported = '<m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num></m:f></m:oMath>'
+    q = only_question(read(p(run("Câu 1. Cho "), supported, run(" và "), unsupported), opts(a="H")))
+    assert [b.latex for b in q.stem if b.kind == "formula"] == ["y=f(x)", ""]
+    assert any(f.code == "omml_partial" for f in q.flags)
 
 
 def test_wmf_formula_needs_conversion_and_png_does_not():
@@ -658,7 +758,10 @@ def test_true_false_highlight_that_contradicts_the_solution_is_a_conflict():
         ("0, 6 .", "0,6", None),
         ("3 ,5", "3,5", None),
         ("12 cm", "12", "answer_unit_removed"),
+        ("12 cm²", "12", "answer_unit_removed"),
+        ("42,5 tấn", "42,5", "answer_unit_removed"),
         ("50%", "50", "answer_unit_removed"),
+        ("4 hoặc 7", None, "answer_not_numeric"),
         ("25000000 .", "25000000", None),
         ("abc", None, "answer_not_numeric"),
     ],

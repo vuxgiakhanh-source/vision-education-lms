@@ -58,11 +58,12 @@ export async function loadPdfReview(sourceFileId: number, signal: AbortSignal): 
 }
 
 export type DocxReviewBlock = {
-    kind: 'text' | 'formula' | 'image'
+    kind: 'text' | 'formula' | 'image' | 'table'
     text: string
     ref: string
     latex: string
     needs_conversion: boolean
+    rows?: DocxReviewBlock[][][]
 }
 
 export type DocxReviewQuestion = {
@@ -76,8 +77,9 @@ export type DocxReviewQuestion = {
 
 export type DocxReviewResult = {
     // exam: tệp gộp nhiều đề ("ĐỀ 1", "ĐỀ 2"...), phần thuộc đề thứ mấy. Thiếu thì coi là đề 1.
-    sections: { title: string; exam?: number; questions: DocxReviewQuestion[] }[]
+    sections: { title: string; exam?: number; questions: DocxReviewQuestion[]; flags?: PdfReviewFlag[] }[]
     flags: PdfReviewFlag[]
+    exam_code?: string | null
 }
 
 export async function loadDocxReview(sourceFileId: number, signal: AbortSignal): Promise<DocxReviewResult> {
@@ -91,7 +93,32 @@ export async function loadDocxReview(sourceFileId: number, signal: AbortSignal):
 export async function loadDocxReviewImage(sourceFileId: number, reference: string, signal: AbortSignal) {
     const { data } = await authenticatedApi.get<Blob>(
         `${SOURCE_FILES_URL}/${sourceFileId}/docx-image`,
-        { signal, params: { reference }, responseType: 'blob' },
+        { signal, params: { reference }, responseType: 'blob', timeout: 160_000 },
     )
     return data
+}
+
+// Máy chủ trả 503 kèm mã khi chưa tạo được bản PDF xem trước của tệp Word.
+export type DocxPreviewProblem = 'preview_unavailable' | 'preview_busy' | 'preview_timeout'
+
+const docxPreviewProblems: readonly unknown[] = ['preview_unavailable', 'preview_busy', 'preview_timeout']
+
+// Nhận 503 như một kết quả để bỏ qua vòng gửi lại chung cho 503 (tới 90 giây): máy chủ thiếu LibreOffice là
+// tình trạng lâu dài, giao diện phải chuyển ngay sang bản xem nhanh. Request đọc blob nên phần detail cũng là blob.
+export async function loadDocxPreviewPdf(sourceFileId: number, signal: AbortSignal): Promise<Blob | DocxPreviewProblem> {
+    const { status, data } = await authenticatedApi.get<Blob>(`${SOURCE_FILES_URL}/${sourceFileId}/preview.pdf`, {
+        signal,
+        responseType: 'blob',
+        timeout: 120_000,
+        validateStatus: (httpStatus) => (httpStatus >= 200 && httpStatus < 300) || httpStatus === 503,
+    })
+    if (status !== 503) return data
+    let code: unknown
+    try {
+        code = (JSON.parse(await data.text()) as { detail?: { code?: unknown } }).detail?.code
+    } catch {
+        code = undefined
+    }
+    if (docxPreviewProblems.includes(code)) return code as DocxPreviewProblem
+    throw new Error('Máy chủ chưa tạo được bản xem tệp Word.')
 }

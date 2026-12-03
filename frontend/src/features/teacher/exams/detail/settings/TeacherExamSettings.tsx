@@ -1,5 +1,6 @@
+import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
-import { BarChart3, CalendarDays, Clock, Eye, FileText, Lock, Pencil, Users, Zap } from 'lucide-react'
+import { BarChart3, CalendarDays, Clock, Eye, FileText, Pencil, Users, Zap } from 'lucide-react'
 import { formatDayMonthYear, formatLocalDateTimeRange } from '../../../../../lib/date'
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../overview/publishedExamService'
 import { TeacherExamSettingsDialog } from './TeacherExamSettingsDialog'
@@ -76,10 +77,10 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                             title="Quyền xem đáp án được đặt khi tạo kỳ thi" />
                     </div>
                 </section>
-                <section className={`${detailStyles.panel} ${styles.operation}`} aria-labelledby="exam-settings-regrade">
-                    <SettingsIcon><Lock /></SettingsIcon>
-                    <div><h2 id="exam-settings-regrade">Sửa đáp án và chấm lại</h2><p>Chưa hỗ trợ chấm lại sau khi phát hành.</p></div>
-                    <button type="button" className={styles.action} disabled>Chấm lại</button>
+                <section className={`${detailStyles.panel} ${styles.operation}`} aria-labelledby="exam-settings-edit-answers">
+                    <SettingsIcon><Pencil /></SettingsIcon>
+                    <div><h2 id="exam-settings-edit-answers">Sửa đáp án</h2><p>Mở lại đề đã chốt cho kỳ thi này.</p></div>
+                    <Link className={styles.action} href={`/teacher-exams/${examId}?tab=settings&edit=answers`}>Sửa</Link>
                 </section>
             </div>
             <section className={`${detailStyles.panel} ${styles.incidents}`} aria-labelledby="exam-settings-incidents">

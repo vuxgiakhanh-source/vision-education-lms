@@ -13,7 +13,8 @@ export type StudentExam = {
 export type StudentAnswer = string | Record<string, boolean>
 export type StudentAnswers = Record<string, StudentAnswer>
 
-export type StudentQuestionBlock = { kind: 'text' | 'formula' | 'image'; text: string; latex: string; ref?: string }
+export type { ExamQuestionBlock as StudentQuestionBlock } from '../../../../../components/exams/examPaperTypes'
+import type { ExamQuestionBlock as StudentQuestionBlock } from '../../../../../components/exams/examPaperTypes'
 export type StudentQuestion = {
     id: string
     number: number

@@ -23,7 +23,7 @@ export type SavedReviewPaper = {
         title: string
         questions: (Omit<ReviewPaperQuestion, 'answer'> & {
             id: string
-            content?: { stem: DocxReviewBlock[]; edits: Record<string, string> } | null
+            content?: { stem: DocxReviewBlock[]; options: Record<string, DocxReviewBlock[]>; edits: Record<string, string> } | null
         })[]
     }[]
     answers: Record<string, string | string[] | Record<string, boolean>>

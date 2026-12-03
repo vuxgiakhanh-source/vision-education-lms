@@ -1,0 +1,606 @@
+[data-teacher-shell]:has(> [data-teacher-content] > main[data-exam-review]) {
+    grid-template-columns: minmax(0, 1fr);
+}
+[data-teacher-shell]:has(> [data-teacher-content] > main[data-exam-review]) > [data-teacher-sidebar],
+[data-teacher-content]:has(> main[data-exam-review]) > header {
+    display: none;
+}
+.teacher-reference-main[data-exam-review] {
+    --exam-review-padding: clamp(0.5rem, 1.1vw, 1.1rem);
+    max-inline-size: none;
+    padding: var(--exam-review-padding);
+}
+
+#teacher-exams-view {
+    :is(.exam-review-toolbar, .exam-review-footer, .exam-review-source-heading, .exam-docx-preview-retry) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.45rem;
+    }
+    #exam-review {
+        display: grid;
+        gap: 0.5rem;
+        color: #132647;
+    }
+    .exam-review-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+        min-block-size: 0;
+    }
+    .exam-review-pane {
+        display: grid;
+        align-content: start;
+        gap: 0.5rem;
+        min-inline-size: 0;
+        padding: 0.65rem;
+    }
+    .exam-review-toolbar {
+        justify-content: space-between;
+    }
+    .exam-review-toolbar h2 {
+        font-size: 1rem;
+        font-weight: 800;
+    }
+    .exam-docx-review [aria-labelledby="exam-docx-source-title"] > .exam-review-toolbar {
+        padding: 0.45rem 0.55rem;
+        border-radius: 0.7rem;
+        background: var(--page-banner-fill);
+
+        h2 {
+            color: #fff;
+        }
+
+        .exam-button:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px;
+        }
+    }
+    .exam-review-viewport {
+        min-block-size: 14rem;
+        max-block-size: 48dvh;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        background: #edf1f6;
+        border: 1px solid #d5e2f3;
+        border-radius: 0.7rem;
+    }
+    .exam-review-source {
+        display: grid;
+        gap: 0.5rem;
+    }
+    .exam-review-pdf-page {
+        min-inline-size: 0;
+        background: #fff;
+    }
+    .exam-review-pdf-page canvas {
+        display: block;
+        inline-size: 100%;
+        block-size: auto;
+    }
+    .exam-review-source-message {
+        padding: 0.65rem;
+    }
+    .exam-docx-file-preview {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        overflow: hidden;
+        scrollbar-gutter: auto;
+    }
+    .exam-docx-file-preview iframe {
+        inline-size: 100%;
+        block-size: 100%;
+    }
+    .exam-docx-inline-image {
+        display: inline-block;
+        max-inline-size: 100%;
+        max-block-size: 22rem;
+        vertical-align: middle;
+        object-fit: contain;
+    }
+    .exam-docx-asset {
+        color: #4b6384;
+        font-size: 0.875rem;
+    }
+    .exam-review-pane:last-child {
+        background: #f3f7fd;
+    }
+    .exam-review-pdf-views {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        padding: 0.24rem;
+        border: 1px solid #d7e5f6;
+        border-radius: 0.75rem;
+        background: #eaf1fb;
+    }
+    #exam-review button:is([aria-pressed='true'], [aria-current='true']) {
+        background: #0756d6;
+        border-color: #0756d6;
+        color: #fff;
+    }
+    .exam-review-pdf-views button[aria-pressed='true'] {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+    }
+    .exam-review-pdf-parts {
+        display: grid;
+        align-content: start;
+        gap: 0.7rem;
+        min-block-size: 0;
+        padding: 0.18rem 0.2rem 0.45rem;
+        overflow: auto;
+        overscroll-behavior: contain;
+    }
+    .exam-review-pdf-suggestions {
+        display: grid;
+        gap: 0.75rem;
+        min-inline-size: 0;
+        padding: 0.2rem;
+    }
+    .exam-review-pdf-suggestions > .exam-button {
+        justify-self: start;
+    }
+    .exam-review-pdf-selectors {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.65rem;
+    }
+    .exam-review-pdf-selectors label {
+        display: grid;
+        gap: 0.25rem;
+        min-inline-size: 0;
+        color: #273f61;
+        font-weight: 700;
+    }
+    .exam-review-pdf-selectors select {
+        inline-size: 100%;
+        min-inline-size: 0;
+        min-block-size: 2.5rem;
+        padding: 0.3rem 0.5rem;
+        border: 1px solid #aebfd7;
+        border-radius: 0.55rem;
+        background: #fff;
+        color: #122f56;
+    }
+    .exam-review-scored-selectors {
+        grid-template-columns: minmax(0, 2fr) minmax(7.5rem, 1fr);
+    }
+    .exam-review-points-field {
+        display: flex;
+        align-items: center;
+        min-inline-size: 0;
+        padding-inline-end: 0.25rem;
+        border: 1px solid #aebfd7;
+        border-radius: 0.55rem;
+        background: #fff;
+        color: #536b8d;
+    }
+    .exam-review-points-field > span {
+        padding: 0.2rem 0.5rem;
+        border-radius: 0.35rem;
+        background: #eaf1fb;
+        font-size: 0.78rem;
+    }
+    .exam-review-points-field input {
+        inline-size: 100%;
+        min-inline-size: 0;
+        min-block-size: 2.4rem;
+        padding: 0.3rem 0.5rem;
+        border-radius: 0.5rem;
+        color: #122f56;
+        font-variant-numeric: tabular-nums;
+    }
+    .exam-review-points-field:has(input[aria-invalid='true']) {
+        border-color: #a72d42;
+    }
+    .exam-review-true-false-scoring {
+        display: grid;
+        gap: 0.55rem;
+    }
+    .exam-review-true-false-switch {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.65rem;
+        min-block-size: 2.75rem;
+        padding: 0.4rem 0.65rem;
+        border: 1px solid #d7e5f6;
+        border-radius: 0.55rem;
+        background: #edf3fc;
+        color: #273f61;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .exam-review-true-false-switch input:focus-visible {
+        outline: 2px solid #0856bd;
+        outline-offset: 3px;
+    }
+    .exam-review-question-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 2.75rem), 1fr));
+        gap: 0.5rem;
+        padding: 0.25rem;
+    }
+    .exam-review-question-grid > .exam-button {
+        position: relative;
+        min-block-size: 2.75rem;
+        padding: 0.25rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .exam-review-question-controls {
+        display: grid;
+        gap: 0.25rem;
+        min-inline-size: 0;
+    }
+    .exam-review-question-progress {
+        justify-self: end;
+        padding-inline: 0.25rem;
+        font-size: 0.875rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .exam-review-question-progress strong {
+        color: #174b2a;
+    }
+    #exam-review .exam-review-question-grid button[data-reviewed]:not([aria-current='true']) {
+        border-color: #9cd6ab;
+        background: #dcf6e2;
+        color: #174b2a;
+    }
+    #exam-review .exam-review-question-grid button[data-unanswered] {
+        border-color: #edb0ba;
+        background: #fce7eb;
+        color: #98283a;
+    }
+    #exam-review .exam-review-question-grid button[data-unanswered][aria-current='true'] {
+        border-color: #0756d6;
+    }
+    .exam-review-question-check {
+        position: absolute;
+        inset-block-start: 0.18rem;
+        inset-inline-end: 0.18rem;
+        display: inline-grid;
+        place-items: center;
+        inline-size: 0.85rem;
+        block-size: 0.85rem;
+        border: 1px solid #fff;
+        border-radius: 50%;
+        background: #258744;
+        color: #fff;
+    }
+    #exam-review .exam-review-question-check svg {
+        inline-size: 0.6rem;
+        block-size: 0.6rem;
+        stroke-width: 2.75;
+    }
+    .exam-review-question-check.exam-review-question-unanswered {
+        background: #b62a40;
+        font-size: 0.65rem;
+        line-height: 1;
+    }
+    .exam-review-pdf-card {
+        display: grid;
+        gap: 1rem;
+        min-inline-size: 0;
+        padding: clamp(0.85rem, 1.3vw, 1.35rem);
+        border: 1px solid #ccdff5;
+        border-radius: 1rem;
+        background: #fff;
+        box-shadow: 0 3px 12px #1837550d;
+    }
+    :is(.exam-review-pdf-card-head, .exam-review-pdf-card-title, .exam-review-pdf-card-actions) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .exam-review-pdf-card-head {
+        justify-content: space-between;
+    }
+    .exam-review-pdf-card-title h3 {
+        color: #112b50;
+        font-size: 1.25rem;
+        font-weight: 800;
+    }
+    .exam-review-badge {
+        padding: 0.2rem 0.5rem;
+        border-radius: 99px;
+        background: #e5eefc;
+        color: #174782;
+        font-size: 0.77rem;
+        font-weight: 700;
+    }
+    .exam-review-pdf-card-state {
+        padding: 0.2rem 0.5rem;
+        border-radius: 99px;
+        background: #fff1d8;
+        color: #825110;
+        font-size: 0.8rem;
+        font-weight: 750;
+    }
+    .exam-review-pdf-card-state[data-confirmed] {
+        background: #e2f6eb;
+        color: #146346;
+    }
+    label.exam-review-pdf-card-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        cursor: pointer;
+    }
+    label.exam-review-pdf-card-state input {
+        accent-color: #258744;
+    }
+    .exam-review-pdf-card-copy {
+        color: #18324f;
+        font-size: 1rem;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .exam-review-pdf-question-image {
+        grid-column: 1 / -1;
+        display: grid;
+        gap: 0.35rem;
+        min-inline-size: 0;
+    }
+    .exam-review-pdf-question-image canvas {
+        display: block;
+        inline-size: 100%;
+        block-size: auto;
+        border: 1px solid #e7eef8;
+        border-radius: 0.35rem;
+        background: white;
+    }
+    .exam-review-pdf-card-options {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.6rem;
+        min-inline-size: 0;
+    }
+    .exam-review-pdf-card-choice {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-inline-size: 0;
+        min-block-size: 3rem;
+        padding: 0.55rem 0.7rem;
+        border: 1px solid #d4e2f6;
+        border-radius: 0.7rem;
+        background: #f9fbff;
+        color: #182f52;
+    }
+    .exam-review-pdf-card-choice:has(input:checked) {
+        border-color: #4379d9;
+        background: #eaf2ff;
+    }
+    .exam-review-pdf-card-answer {
+        padding: 0.55rem 0.7rem;
+        border-radius: 0.55rem;
+        background: #e4f6ea;
+        font-weight: 750;
+    }
+    .exam-review-pdf-card-choice input {
+        accent-color: #0756d6;
+    }
+    .exam-review-pdf-card-statements {
+        display: grid;
+        gap: 0.45rem;
+    }
+    .exam-review-pdf-card-statements label {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.6rem;
+        border-radius: 0.55rem;
+        background: #f3f7fd;
+    }
+    .exam-review-pdf-card-statements :is(input, select) {
+        min-block-size: 2.3rem;
+        min-inline-size: 0;
+        padding: 0.3rem 0.45rem;
+        border: 1px solid #aebfd7;
+        border-radius: 0.45rem;
+        background: #fff;
+    }
+    .exam-review-pdf-question-edit {
+        display: grid;
+        gap: 0.4rem;
+    }
+    .exam-review-pdf-extracted-label {
+        display: grid;
+        gap: 0.2rem;
+        color: #263f61;
+        font-size: 0.82rem;
+        font-weight: 700;
+    }
+    .exam-review-pdf-question-edit textarea {
+        inline-size: 100%;
+        min-block-size: 2.55rem;
+        resize: vertical;
+        padding: 0.45rem 0.55rem;
+        border: 1px solid #adbed6;
+        border-radius: 0.45rem;
+    }
+    .exam-review-pdf-question-checked {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+    }
+    .exam-review-pdf-heading {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.65rem;
+    }
+    .exam-review-pdf-overview {
+        color: #425d81;
+        font-size: 0.81rem;
+        font-weight: 600;
+    }
+    #exam-review-add-part {
+        background: #e5efff;
+        border-color: #bcd3f6;
+        color: #184c90;
+    }
+    .exam-review-pdf-worksheet {
+        display: grid;
+        gap: 0.7rem;
+    }
+    .exam-review-pdf-worksheet[hidden] {
+        display: none;
+    }
+    .exam-review-pdf-part {
+        min-inline-size: 0;
+        margin: 0;
+        padding: 0.65rem 0.75rem 0.75rem;
+        border: 1px solid #d2e1f4;
+        border-radius: 0.8rem;
+        background: #fff;
+        box-shadow: 0 2px 6px #163a6b08;
+    }
+    .exam-review-pdf-part > legend {
+        border: 1px solid #d0e1f9;
+        border-radius: 0.45rem;
+        padding: 0.17rem 0.55rem;
+        background: #eaf2ff;
+        color: #194b86;
+        font-size: 0.84rem;
+        font-weight: 800;
+    }
+    .exam-review-pdf-fields {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(4rem, 0.6fr) minmax(6rem, 1fr) auto;
+        gap: 0.55rem;
+        align-items: end;
+    }
+    @container exams (width < 30rem) {
+        .exam-review-pdf-fields {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        }
+        .exam-review-pdf-fields > label:first-child {
+            grid-column: 1 / -1;
+        }
+    }
+    .exam-review-pdf-part label:not(.exam-review-true-false-switch) {
+        display: grid;
+        gap: 0.2rem;
+        min-inline-size: 0;
+        color: #263f61;
+        font-size: 0.82rem;
+        font-weight: 680;
+    }
+    .exam-review-pdf-part :is(input:not(.exam-config-switch), select) {
+        inline-size: 100%;
+        min-inline-size: 0;
+        min-block-size: 2.4rem;
+        padding: 0.32rem 0.5rem;
+        border: 1px solid #aebfd7;
+        border-radius: 0.5rem;
+        background: #fff;
+        color: #122f56;
+        font: inherit;
+    }
+    .exam-review-pdf-part .exam-review-points-field input {
+        border: 0;
+    }
+    .exam-review-pdf-part .exam-review-true-false-scoring {
+        margin-block-start: 0.55rem;
+    }
+    .exam-review-pdf-part :is(.exam-review-note, .exam-review-pdf-answers) {
+        margin-block-start: 0.55rem;
+    }
+    .exam-review-pdf-answers > summary {
+        cursor: pointer;
+        font-weight: 700;
+        padding-block: 0.35rem;
+    }
+    .exam-review-pdf-answer-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+        gap: 0.5rem;
+    }
+    .exam-review-pdf-true-false {
+        grid-column: 1 / -1;
+        min-inline-size: 0;
+        padding: 0.55rem;
+        border-radius: 0.6rem;
+        background: #f1f6fc;
+    }
+    .exam-review-pdf-true-false > label {
+        max-inline-size: 6rem;
+        margin-block-end: 0.45rem;
+    }
+    .exam-review-pdf-fields .exam-review-danger {
+        color: #a82336;
+    }
+    .exam-review-note {
+        color: #4b6384;
+        font-size: 0.875rem;
+    }
+    .exam-review-footer {
+        justify-content: flex-end;
+        padding-block-start: 0.45rem;
+        border-block-start: 1px solid #e3ebf7;
+    }
+    .exam-review-next > span {
+        line-height: 1.25;
+        transform: translateY(-1px);
+    }
+    @media (min-width: 880px) and (pointer: fine) {
+        #exam-review .exam-review-toolbar .exam-button,
+        .exam-docx-review .exam-review-pdf-card-head .exam-button {
+            min-block-size: 2.125rem;
+            padding: 0.27rem 0.55rem;
+            font-size: 0.82rem;
+        }
+    }
+    @container exams (min-width: 54rem) {
+        .exam-review-grid {
+            grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        }
+        .exam-docx-review .exam-review-grid {
+            grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        }
+        #exam-review[data-pdf] .exam-review-pane {
+            padding: 1rem 1.1rem;
+        }
+        #exam-review[data-pdf] .exam-review-toolbar h2 {
+            font-size: 1.25rem;
+            letter-spacing: -0.035em;
+        }
+        #exam-review[data-pdf] .exam-review-viewport {
+            padding: 2px 0 0 3px;
+            background: #252525;
+            scrollbar-color: #9ca4ad #252525;
+        }
+        #exam-review[data-pdf] .exam-review-viewport > .exam-review-source-message {
+            background: #fff;
+        }
+        #exam-review[data-pdf] .exam-review-pdf-parts {
+            scrollbar-color: #8e9196 #f5f8fc;
+            scrollbar-gutter: stable;
+        }
+        @media (min-height: 570px) {
+            #exam-review {
+                block-size: calc(100dvh - 2 * var(--exam-review-padding));
+                grid-template-rows: minmax(0, 1fr);
+            }
+            .exam-review-pane {
+                min-block-size: 0;
+                align-content: stretch;
+                grid-template-rows: auto minmax(0, 1fr);
+            }
+            .exam-review-pane:last-child {
+                grid-template-rows: auto minmax(0, 1fr) auto;
+            }
+            .exam-review-viewport {
+                min-block-size: 0;
+                max-block-size: none;
+            }
+        }
+    }
+}

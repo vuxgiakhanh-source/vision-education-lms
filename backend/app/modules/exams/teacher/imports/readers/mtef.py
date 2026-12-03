@@ -60,6 +60,8 @@ class Node:
     selector: int = 0
     variation: int = 0
     null: bool = False
+    halign: int = 0  # PILE: 1 trái, 2 giữa, 3 phải, 4 theo dấu quan hệ, 5 theo dấu thập phân
+    ruler: bool = False  # LINE/PILE có thước tab (đã bỏ qua khi đọc)
     embells: list[int] = field(default_factory=list)
     children: list[Node] = field(default_factory=list)
 
@@ -112,6 +114,17 @@ def _read_dimensions(r: _Reader, count: int) -> None:
                 finished += 1
                 if finished >= count:
                     break
+
+
+def _skip_ruler(r: _Reader) -> None:
+    """Thước tab đi kèm LINE/PILE: [số điểm dừng] rồi mỗi điểm [kiểu 1 byte][vị trí 2 byte], không có mã bản ghi.
+
+    Kiểm trên đề thật: mọi công thức có thước đều đọc trọn, không thừa byte. Thước chỉ đặt vị trí cho ký tự tab;
+    ký tự tab không nằm trong bảng ký tự nào nên công thức có tab vẫn bị từ chối ở bước dịch.
+    """
+    for _ in range(r.u8()):
+        r.u8()
+        r.u16()
 
 
 def _read_prefs(r: _Reader) -> None:
@@ -204,8 +217,8 @@ def parse(stream: bytes) -> tuple[Header, Node]:
             if options & OPT_LINE_LSPACE:
                 r.u8()
             if options & OPT_RULER:
-                raise UnsupportedFormula("Có thước tab.")
-            node = Node("LINE", null=bool(options & OPT_LINE_NULL))
+                _skip_ruler(r)
+            node = Node("LINE", null=bool(options & OPT_LINE_NULL), ruler=bool(options & OPT_RULER))
             parent.children.append(node)
             if not node.null:
                 stack.append(node)
@@ -229,6 +242,9 @@ def parse(stream: bytes) -> tuple[Header, Node]:
                     t = r.u8()
                     if t == END:
                         break
+                    if t == COLOR:  # MathType ghi đổi màu ngay trong danh sách viền chữ (đề thật: f')
+                        r.u8()
+                        continue
                     if t != EMBELL:
                         raise MtefError("Danh sách viền chữ không đúng.")
                     eopt = r.u8()
@@ -249,7 +265,19 @@ def parse(stream: bytes) -> tuple[Header, Node]:
             node = Node("TMPL", selector=selector, variation=variation)
             parent.children.append(node)
             stack.append(node)
-        elif tag in (PILE, MATRIX, EMBELL, RULER, FONT_STYLE_DEF):
+        elif tag == PILE:
+            # [tùy chọn][căn ngang][căn dọc][[thước]] rồi các dòng, kết thúc bằng END
+            options = r.u8()
+            if options & OPT_NUDGE:
+                raise UnsupportedFormula("Có chỉnh vị trí tay (nudge).")
+            halign = r.u8()
+            r.u8()  # căn dọc: không ảnh hưởng nội dung
+            if options & OPT_RULER:
+                _skip_ruler(r)
+            node = Node("PILE", halign=halign, ruler=bool(options & OPT_RULER))
+            parent.children.append(node)
+            stack.append(node)
+        elif tag in (MATRIX, EMBELL, RULER, FONT_STYLE_DEF):
             raise UnsupportedFormula(f"Bản ghi {tag} chưa được hỗ trợ.")
         else:
             raise MtefError(f"Mã bản ghi lạ: {tag}.")

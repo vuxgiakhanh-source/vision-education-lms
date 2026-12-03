@@ -123,11 +123,17 @@ def test_invalid_papers_are_rejected_without_writing(paper_api, overrides, expec
         assert db.scalar(select(func.count()).select_from(ExamPaper)) == 0
 
 
-def test_reviewed_docx_content_and_answers_can_be_attached_to_a_draft(paper_api):
+@pytest.mark.parametrize("inside_table", [False, True])
+def test_reviewed_docx_content_and_answers_can_be_attached_to_a_draft(paper_api, inside_table):
     client, _ = paper_api
     headers = authorization()
+    formula = {"kind": "formula", "text": "", "ref": "word/media/a.png", "latex": "x^2", "needs_conversion": False}
+    block = (
+        {"kind": "table", "text": "", "ref": "", "latex": "", "needs_conversion": False, "rows": [[[formula]]]}
+        if inside_table else formula
+    )
     content = {
-        "stem": [{"kind": "formula", "text": "", "ref": "word/media/a.png", "latex": "x^2", "needs_conversion": False}],
+        "stem": [block],
         "options": {},
         "edits": {"stem": "Tính $x^2$ khi x = 2."},
     }

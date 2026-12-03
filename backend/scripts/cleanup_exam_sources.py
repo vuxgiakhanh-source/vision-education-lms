@@ -6,6 +6,9 @@ chừng. Giáo viên bấm "Bỏ tệp" cũng không xóa gì trên máy chủ. 
      tải đang chạy), cùng thư mục tạm còn sót của lượt tải dở.
   2. Nếu đặt --unused-days N: xóa tệp đề đã tải hơn N ngày mà chưa có đề hoặc kỳ thi nháp nào dùng,
      gồm dòng exam_source_files, các exam_import_jobs của nó và tệp trên đĩa.
+  3. Xóa bản dựng từ tệp đề (<root>/_derived/<sha256>/: PDF xem trước, ảnh WMF/EMF đã đổi) khi không còn tệp đề
+     nào có sha256 đó, cũ hơn --grace-hours; cùng thư mục tạm còn sót của lượt chuyển bị ngắt.
+     Bước 1 chỉ duyệt thư mục <owner_id> (tên là số) nên không đụng vào _derived.
 
 Mặc định chỉ in việc sẽ làm. Thêm --apply để xóa thật:
     cd backend && python -m scripts.cleanup_exam_sources --unused-days 30 --apply
@@ -26,6 +29,7 @@ from app.database.database import get_session_factory
 from app.models.exam import Exam
 from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamImportJob, ExamSourceFile
+from app.modules.exams.libreoffice import derived_root, is_sha256
 from app.modules.exams.teacher.imports.storage import lock_source_storage, resolve_owned_file
 
 SOURCE_SUFFIXES = {".pdf", ".docx"}
@@ -53,6 +57,25 @@ def orphan_files(root: Path, known: set[str], grace_seconds: float) -> list[Path
                     found.append(entry)
             elif entry.suffix in SOURCE_SUFFIXES and relative not in known and _old(entry, grace_seconds):
                 found.append(entry)
+    return found
+
+
+def derived_orphans(root: Path, known_sha256: set[str], grace_seconds: float) -> list[Path]:
+    """Thư mục _derived/<sha256> không còn tệp đề cùng sha và đã cũ, cùng thư mục tạm cũ hơn một ngày bên trong."""
+    found: list[Path] = []
+    derived = derived_root(root)
+    if not derived.is_dir():
+        return found
+    for entry in derived.iterdir():
+        if entry.is_symlink() or not entry.is_dir() or not is_sha256(entry.name):
+            continue
+        if entry.name not in known_sha256:
+            if _old(entry, grace_seconds):
+                found.append(entry)
+            continue
+        for child in entry.iterdir():
+            if child.is_dir() and child.name.startswith("tmp") and _old(child, max(grace_seconds, 86_400)):
+                found.append(child)
     return found
 
 
@@ -109,8 +132,28 @@ def main() -> int:
                 shutil.rmtree(path)
             else:
                 path.unlink(missing_ok=True)
+
+    with factory() as db:
+        known_sha256 = set(db.scalars(select(ExamSourceFile.sha256)))
+    derived = derived_orphans(root, known_sha256, grace_seconds)
+    for path in derived:
+        logger.info("Bản dựng không còn tệp đề: {}", path)
+        if not args.apply:
+            continue
+        sha = path.name if path.parent == derived_root(root) else path.parent.name
+        with factory() as db:
+            if path.parent == derived_root(root) and db.scalar(
+                select(ExamSourceFile.id).where(ExamSourceFile.sha256 == sha).limit(1)
+            ) is not None:
+                continue
+        try:
+            shutil.rmtree(path)
+        except OSError as error:  # Windows: tệp đang mở bởi một request; lần dọn sau xóa tiếp
+            logger.warning("Chưa xóa được {}: {}", path, error)
     action = "Đã xóa" if args.apply else "Sẽ xóa (chạy lại với --apply)"
-    logger.info("{} {} tệp đề chưa dùng và {} tệp mồ côi.", action, len(unused), len(orphans))
+    logger.info(
+        "{} {} tệp đề chưa dùng, {} tệp mồ côi và {} bản dựng.", action, len(unused), len(orphans), len(derived),
+    )
     return 0
 
 

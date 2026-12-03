@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 from .readers.model import QuestionKind
 
@@ -59,11 +59,19 @@ class PdfReviewResponse(BaseModel):
 
 
 class DocxReviewBlock(BaseModel):
-    kind: Literal["text", "formula", "image"]
+    kind: Literal["text", "formula", "image", "table"]
     text: str
     ref: str
     latex: str
     needs_conversion: bool
+    rows: list[list[list["DocxReviewBlock"]]] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def prefer_original_for_unverified_formula(cls, value):
+        if isinstance(value, dict) and value.get("latex_unverified"):
+            return {**value, "latex": ""}
+        return value
 
 
 class DocxReviewAnswer(BaseModel):
@@ -84,8 +92,10 @@ class DocxReviewSection(BaseModel):
     title: str
     exam: int = 1
     questions: list[DocxReviewQuestion]
+    flags: list[PdfReviewFlag] = Field(default_factory=list)
 
 
 class DocxReviewResponse(BaseModel):
     sections: list[DocxReviewSection]
     flags: list[PdfReviewFlag]
+    exam_code: str | None = None

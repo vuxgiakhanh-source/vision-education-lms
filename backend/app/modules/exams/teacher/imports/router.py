@@ -8,6 +8,13 @@ from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
+from app.modules.exams.libreoffice import (
+    OfficeConversionFailed,
+    OfficeConverterBusy,
+    OfficeConverterTimeout,
+    OfficeConverterUnavailable,
+)
+
 from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
 from .readers.safety import UnsafeFileError, UnsupportedFormatError
 from .repository import ExamImportRepository
@@ -21,6 +28,11 @@ ImportRoute = mapped_error_route({
     UnsafeFileError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     SourceFileReadError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     SourceFileUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    # Bộ chuyển đổi Word/ảnh WMF (LibreOffice): detail {"code", "message"} để giao diện chọn cách xử lý.
+    OfficeConverterUnavailable: status.HTTP_503_SERVICE_UNAVAILABLE,
+    OfficeConverterBusy: status.HTTP_503_SERVICE_UNAVAILABLE,
+    OfficeConverterTimeout: status.HTTP_503_SERVICE_UNAVAILABLE,
+    OfficeConversionFailed: status.HTTP_422_UNPROCESSABLE_CONTENT,
 })
 
 exam_import_router = APIRouter(prefix="/teacher/exams/imports", route_class=ImportRoute)
@@ -74,6 +86,24 @@ def get_exam_source_content(source_file_id: SourceFileId, teacher_id: TeacherId,
     )
     return FileResponse(
         path, media_type=media_type, filename=source.original_name,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@exam_import_router.get(
+    "/source-files/{source_file_id}/preview.pdf",
+    responses={
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "LibreOffice không chuyển được tệp Word này."},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Máy chủ chưa cài LibreOffice (preview_unavailable), đang bận (preview_busy) "
+                           "hoặc chuyển quá lâu (preview_timeout).",
+        },
+    },
+)
+def get_docx_preview_pdf(source_file_id: SourceFileId, teacher_id: TeacherId, service: ImportService) -> FileResponse:
+    path = service.read_docx_preview(teacher_id, source_file_id)
+    return FileResponse(
+        path, media_type="application/pdf",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
 

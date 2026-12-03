@@ -10,6 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from app.core.clock import center_local_now
 from app.models.exam_source import ExamSourceFile
 from app.modules.exams.docx_images import docx_image_type, read_docx_image
+from app.modules.exams.docx_preview import docx_preview_pdf
+from app.modules.exams.libreoffice import derived_root, source_digest
 
 from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
 from .readers.safety import MAX_FILE_BYTES, UnsafeFileError
@@ -112,4 +114,9 @@ class ExamImportService:
         if docx_image_type(reference) is None:
             raise SourceFileNotFoundError("Không tìm thấy ảnh Word.")
         file_path = self._get_source_path(owner_id, source_file_id, "docx")
-        return read_docx_image(file_path, reference)
+        return read_docx_image(file_path, reference, derived_root(self.storage_root))
+
+    def read_docx_preview(self, owner_id: int, source_file_id: int) -> Path:
+        """PDF xem trước của tệp Word (LibreOffice dựng, lưu đệm theo sha256 của tệp)."""
+        file_path = self._get_source_path(owner_id, source_file_id, "docx")
+        return docx_preview_pdf(file_path, source_digest(file_path), derived_root(self.storage_root))

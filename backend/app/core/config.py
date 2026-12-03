@@ -82,6 +82,9 @@ class Settings:
         # Để trống khi phát triển: FastAPI tự gửi tệp.
         accel = os.getenv("EXAM_FILE_ACCEL_PREFIX", "").strip()
         self.exam_file_accel_prefix = accel.rstrip("/") + "/" if accel else ""
+        # Đường dẫn soffice của LibreOffice (xem trước Word, đổi ảnh WMF/EMF). Để trống: tìm trong PATH rồi chỗ cài
+        # mặc định. Đặt mà sai đường dẫn thì coi như máy chưa cài.
+        self.libreoffice_path = os.getenv("LIBREOFFICE_PATH", "").strip()
 
     @property
     def is_production(self) -> bool:

@@ -1,0 +1,171 @@
+#teacher-exams-view {
+    --teacher-card-border: var(--dashboard-card-line);
+    --teacher-card-fill: var(--dashboard-card-fill);
+    --teacher-card-shadow: var(--dashboard-card-shadow);
+    --exam-ink: #091a38;
+    --exam-muted: #536b8d;
+    min-inline-size: 0;
+    container: exams / inline-size;
+    color: var(--exam-ink);
+    font: 400 0.875rem/1.5 var(--teacher-reference-font);
+    font-synthesis: none;
+    color-scheme: light;
+    svg.lucide {
+        --icon-size: 1.25em;
+        width: var(--icon-size);
+        height: var(--icon-size);
+        display: block;
+        flex: none;
+        stroke-width: 1.8;
+    }
+    :is(.exam-button, .exam-link) svg.lucide {
+        width: 1rem;
+        height: 1rem;
+    }
+    .exam-card-head {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+    }
+    :is(button, select, input, textarea):focus-visible {
+        outline: 2px solid #2566ae;
+        outline-offset: 2px;
+    }
+    :is(h1, h2, h3, p) {
+        margin: 0;
+    }
+    p {
+        color: var(--exam-muted);
+        line-height: 1.5;
+    }
+    .exam-card-head h2 svg.lucide {
+        --icon-size: 1.5rem;
+        color: #0954b5;
+    }
+    .exam-card {
+        min-inline-size: 0;
+        padding: 1rem 1.1rem;
+        border: 1px solid var(--teacher-card-border);
+        border-radius: 1.35rem;
+        background: var(--teacher-card-fill);
+        box-shadow: var(--teacher-card-shadow);
+    }
+    .exam-card-head {
+        justify-content: space-between;
+        flex-wrap: wrap;
+        margin-block-end: 0.75rem;
+    }
+    .exam-card-head h2 {
+        display: flex;
+        gap: 0.55rem;
+        align-items: center;
+        color: #091831;
+        font-size: clamp(1rem, 0.785rem + 0.48vw, 1.34rem);
+        font-weight: 800;
+        line-height: 1.25;
+        letter-spacing: -0.053em;
+        white-space: normal;
+    }
+    :is(.exam-button, .exam-link) {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 0.4rem;
+        font: inherit;
+        font-weight: 750;
+        cursor: pointer;
+    }
+    .exam-button {
+        min-block-size: 2.55rem;
+        padding: 0.45rem 0.72rem;
+        border: 1px solid #ccdaef;
+        border-radius: 0.6rem;
+        background: #fbfdff;
+        color: #123e79;
+    }
+    .exam-button:hover {
+        background: #eaf3ff;
+    }
+    .exam-primary {
+        background: var(--dashboard-action-fill);
+        border-color: #234e89;
+        color: #fff;
+        font-size: 0.9rem;
+        font-weight: 690;
+        letter-spacing: -0.025em;
+    }
+    .exam-primary:hover {
+        background: #174f91;
+    }
+    .exam-button:disabled {
+        background: #dceafb;
+        border-color: #bed4ee;
+        color: #385a86;
+        cursor: default;
+    }
+    .exam-link {
+        min-block-size: 1.7rem;
+        padding: 0.24rem;
+        border: 0;
+        background: none;
+        color: #075dc6;
+        font-size: 0.91rem;
+        font-weight: 670;
+        letter-spacing: -0.035em;
+    }
+    .exam-link:hover {
+        text-decoration: underline;
+    }
+    :is(.exam-button, .exam-link) svg {
+        flex: none;
+        inline-size: 1rem;
+        block-size: 1rem;
+    }
+    .exam-config-switch {
+        appearance: none;
+        position: relative;
+        flex: none;
+        inline-size: 2.55rem;
+        block-size: 1.45rem;
+        margin: 0;
+        border: 1px solid #8298b8;
+        border-radius: 2rem;
+        background: #e9eef7;
+        cursor: pointer;
+    }
+    .exam-config-switch::after {
+        content: '';
+        position: absolute;
+        inset-block-start: 0.15rem;
+        inset-inline-start: 0.15rem;
+        inline-size: 1.05rem;
+        block-size: 1.05rem;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 3px #12294b44;
+    }
+    .exam-config-switch:checked {
+        border-color: #0856bd;
+        background: #0856bd;
+    }
+    .exam-config-switch:checked::after {
+        inset-inline-start: 1.2rem;
+    }
+    .exam-config-switch:disabled {
+        opacity: 0.65;
+        cursor: default;
+    }
+    @media (forced-colors: active) {
+        .exam-config-switch {
+            appearance: auto;
+            accent-color: #0856bd;
+        }
+        .exam-config-switch::after {
+            content: none;
+        }
+    }
+    .exam-wizard-error {
+        color: #a42334;
+        font-size: 0.83rem;
+    }
+}

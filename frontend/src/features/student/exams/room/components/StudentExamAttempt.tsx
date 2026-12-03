@@ -5,7 +5,8 @@ import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap,
 import Image from 'next/image'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import logo from '../../../../../assets/images/logo.webp'
-import { MathFormula } from '../../../../../lib/math'
+import { ExamQuestionText as QuestionText } from '../../../../../components/exams/ExamQuestionText'
+export { QuestionText }
 import { StudentExamPdf } from './StudentExamPdf'
 import { isFullscreen, subscribeFullscreen } from '../integrity/fullscreen'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
@@ -15,7 +16,7 @@ import {
     loadStudentExamImage, loadStudentExamPdf, loadStudentExamReview, saveStudentAnswers, submitStudentAnswers, takeOverStudentAttempt,
 } from '../services/studentExamRoomService'
 import { writeStudentAttemptDraft, type StudentAttemptDraft } from '../storage/studentAttemptDraft'
-import type { ExamScore, StartedExam, StudentAnswer, StudentAnswers, StudentQuestion, StudentQuestionBlock } from '../types/studentExamRoomTypes'
+import type { ExamScore, StartedExam, StudentAnswer, StudentAnswers, StudentQuestion } from '../types/studentExamRoomTypes'
 import { studentExamQuestions } from '../utils/studentExamQuestions'
 import { formatExamScore } from '../utils/formatExamScore'
 import styles from './StudentExamAttempt.module.css'
@@ -67,64 +68,6 @@ function requestError(error: unknown, fallback: string) {
 }
 
 type LoadQuestionImage = (reference: string, signal: AbortSignal) => Promise<Blob>
-
-function QuestionImage({ reference, loadImage, alt, lazy }: {
-    reference: string
-    loadImage: LoadQuestionImage
-    alt: string
-    lazy: boolean
-}) {
-    const [url, setUrl] = useState<string | 'failed' | null>(null)
-    const [nearViewport, setNearViewport] = useState(!lazy)
-    const placeholder = useRef<HTMLSpanElement>(null)
-    useEffect(() => {
-        if (nearViewport || !placeholder.current) return
-        const observer = new IntersectionObserver(([entry]) => {
-            if (entry.isIntersecting) setNearViewport(true)
-        }, { rootMargin: '200px' })
-        observer.observe(placeholder.current)
-        return () => observer.disconnect()
-    }, [nearViewport])
-    useEffect(() => {
-        if (!nearViewport) return
-        const controller = new AbortController()
-        let objectUrl: string | undefined
-        void loadImage(reference, controller.signal).then(blob => {
-            if (controller.signal.aborted) return
-            objectUrl = URL.createObjectURL(blob)
-            setUrl(objectUrl)
-        }).catch(() => {
-            if (!controller.signal.aborted) setUrl('failed')
-        })
-        return () => {
-            controller.abort()
-            if (objectUrl) URL.revokeObjectURL(objectUrl)
-        }
-    }, [reference, loadImage, nearViewport])
-
-    if (url === 'failed') return <span>[Không tải được hình]</span>
-    if (!url) return <span ref={placeholder}>{nearViewport ? 'Đang tải hình…' : '[Hình minh họa]'}</span>
-
-    return <img className={styles.questionImage} src={url} alt={alt} onError={() => setUrl('failed')} />
-}
-
-export function QuestionText({ blocks, edit, loadImage, lazyImages = false }: {
-    blocks?: StudentQuestionBlock[]
-    edit?: string
-    loadImage: LoadQuestionImage
-    lazyImages?: boolean
-}) {
-    const editedText = edit?.split(/(\$[^$]+\$)/).map((part, index) =>
-        part.startsWith('$') && part.endsWith('$') ? <MathFormula key={index} latex={part.slice(1, -1)} /> : part,
-    )
-    const originalBlocks = edit === undefined ? blocks : blocks?.filter(block => block.kind !== 'text' && !block.latex)
-    return <>{editedText}{originalBlocks?.map((block, index) => {
-        if (block.latex && block.kind === 'formula') return <MathFormula key={index} latex={block.latex} />
-        if (block.kind !== 'text' && block.ref) return <QuestionImage key={`${index}:${block.ref}`} reference={block.ref}
-            loadImage={loadImage} lazy={lazyImages} alt={block.text || (block.kind === 'formula' ? 'Công thức trong đề' : 'Hình minh họa trong đề')} />
-        return <span key={index}>{block.kind === 'text' ? block.text : '[Hình hoặc công thức chưa hiển thị]'}</span>
-    })}</>
-}
 
 type AnswerResult = 'correct' | 'incorrect'
 
@@ -541,7 +484,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                             {!question && <p className={styles.questionBody}>Kỳ thi chưa có phiếu trả lời.</p>}
                             {question && <div className={styles.questionBody}>
                                 {started.paper.kind === 'structured' &&
-                                    <p className={styles.stem}><QuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} /></p>}
+                                    <div className={styles.stem}><QuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} /></div>}
                                 <AnswerFields key={question.id} question={question} answer={answers[question.id]} disabled={lockedInput} onAnswer={edit} loadImage={loadImage} />
                             </div>}
                         </section>

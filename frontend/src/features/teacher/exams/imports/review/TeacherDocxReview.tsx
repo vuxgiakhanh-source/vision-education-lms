@@ -8,8 +8,10 @@ import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from './Tea
 import { buildDocxPaperQuestion, docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from './docxPaperService'
 import { buildReviewScoring, reviewPartScore, restoreReviewPartScore, reviewTotalPoints, type ReviewPartScore } from './reviewScoring'
 import { getSavedReviewPaper, reviewPaperError, saveReviewPaper, type AttachedExamPaper, type SavedReviewPaper } from './reviewPaperService'
+import { TeacherDocxBlocks } from './TeacherDocxBlocks'
+import { TeacherDocxSourcePreview } from './TeacherDocxSourcePreview'
 import {
-    loadDocxReview, loadDocxReviewImage,
+    loadDocxReview,
     type DocxReviewBlock, type DocxReviewQuestion, type DocxReviewResult,
 } from '../sourceFileService'
 
@@ -22,7 +24,30 @@ function docxPartScore(questions: DocxReviewQuestion[], index: number, drafts: R
     }), saved)
 }
 
-function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper) {
+function publishedDocxReview(paper: SavedReviewPaper): DocxReviewResult {
+    const exam = Number(paper.title.match(/ · Đề (\d+)$/)?.[1] ?? 1)
+    return {
+        flags: [],
+        sections: paper.sections.map(section => ({
+            title: section.title,
+            exam,
+            questions: section.questions.map(question => {
+                const labels = question.type === 'multiple_choice' ? question.options ?? ['A', 'B', 'C', 'D']
+                    : question.type === 'true_false' ? question.statements ?? ['a', 'b', 'c', 'd'] : []
+                return {
+                    number: question.number,
+                    kind: question.type,
+                    stem: question.content?.stem ?? [],
+                    options: Object.fromEntries(labels.map(label => [label, question.content?.options?.[label] ?? []])),
+                    answer: { status: 'missing', value: null },
+                    flags: [],
+                }
+            }),
+        })),
+    }
+}
+
+function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper, published: boolean) {
     const parts = review.sections.filter(section => section.questions.length)
     const exam = Number(paper.title.match(/ · Đề (\d+)$/)?.[1] ?? 1)
     const matching = parts.flatMap((section, index) => (section.exam ?? 1) === exam ? [{ section, index }] : [])
@@ -37,7 +62,7 @@ function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper) {
             const answer = paper.answers[question.id]
             const answers: Record<string, string> = {}
             if (typeof answer === 'string') answers[question.type === 'short_answer' ? 'short' : 'choice'] = answer
-            else if (Array.isArray(answer)) answers.short = answer[0] ?? ''
+            else if (Array.isArray(answer)) answers.short = published ? answer.join(' / ') : answer[0] ?? ''
             else if (answer) {
                 for (const [label, value] of Object.entries(answer)) answers[label] = value ? 'Đúng' : 'Sai'
             }
@@ -67,8 +92,9 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     savedPaperId: number | null
     open: boolean
     onBack: () => void
-    onUsePaper: (paper: AttachedExamPaper, otherEdits: boolean) => void
+    onUsePaper?: (paper: AttachedExamPaper, otherEdits: boolean) => void
 }) {
+    const published = !onUsePaper
     const backButton = useRef<HTMLButtonElement>(null)
     const saveRequests = useRef(new Map<number, { fingerprint: string; key: string }>())
     const savedDrafts = useRef<Record<string, DocxDraft>>({})
@@ -124,12 +150,18 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         const controller = new AbortController()
         let scoringFailed = false
         void Promise.all([
-            loadDocxReview(sourceFileId, controller.signal),
+            published ? null : loadDocxReview(sourceFileId, controller.signal),
             getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal),
-        ]).then(async ([value, paper]) => {
+        ]).then(async ([sourceReview, paper]) => {
             if (controller.signal.aborted) return
+            const value = published && paper ? publishedDocxReview(paper) : sourceReview
+            if (!value) {
+                setLoadError('Không tìm thấy đề Word đã chốt.')
+                setResult('failed')
+                return
+            }
             if (paper) {
-                const saved = restoreDocxReview(value, paper)
+                const saved = restoreDocxReview(value, paper, published)
                 if (saved) {
                     const response = await getPaperScoring(paper.paper_id, controller.signal).catch((error: unknown) => {
                         scoringFailed = true
@@ -149,6 +181,11 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length,
                     })
                 } else {
+                    if (published) {
+                        setLoadError('Không mở được nội dung đề Word đã chốt.')
+                        setResult('failed')
+                        return
+                    }
                     setSaveError('Không đối chiếu được đề đã lưu với tệp Word hiện tại. Hãy kiểm tra trước khi dùng đề mới.')
                 }
             }
@@ -159,10 +196,11 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
             setResult('failed')
         })
         return () => controller.abort()
-    }, [sourceFileId, attempt])
+    }, [sourceFileId, attempt, published])
 
     async function usePaper(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (!onUsePaper) return
         if (!part || saveInProgress.current) return
 
         const existing = savedPapers.current.get(currentExam)
@@ -239,14 +277,14 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-docx-source-title">
                     <header className="exam-review-toolbar">
                         <div className="exam-review-source-heading">
-                            <button ref={backButton} className="exam-button" type="button" aria-label="Quay lại Tạo kỳ thi" onClick={onBack} disabled={saving}>
+                            <button ref={backButton} className="exam-button" type="button" aria-label={published ? 'Quay lại Cài đặt kỳ thi' : 'Quay lại Tạo kỳ thi'} onClick={onBack} disabled={saving}>
                                 <ChevronLeft aria-hidden="true" />
                             </button>
                             <h2 id="exam-docx-source-title">Đề gốc</h2>
                         </div>
                         <a className="exam-button" href={url} download={filename} aria-label="Tải tệp Word gốc"><Download aria-hidden="true" /></a>
                     </header>
-                    {open && <DocxFilePreview file={file} url={url} />}
+                    {open && <TeacherDocxSourcePreview file={file} url={url} sourceFileId={sourceFileId} />}
                 </section>
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-docx-questions-title">
                     <header className="exam-review-toolbar">
@@ -267,6 +305,10 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         )}
                         {result === null && <p role="status">Đang đọc câu hỏi trong Word…</p>}
                         {result && result !== 'failed' && !question && <p role="status">Chưa tìm được câu hỏi trong tệp Word.</p>}
+                        {result && result !== 'failed' && result.exam_code && <p className="exam-review-note">Mã đề {result.exam_code}</p>}
+                        {result && result !== 'failed' && result.flags.filter(flag => flag.code === 'no_answer_marks').map(flag => (
+                            <p key={flag.code} className="exam-review-note">{flag.message}</p>
+                        ))}
                         {question && activeScore && (
                             <>
                                 <div className="exam-review-pdf-selectors exam-review-scored-selectors">
@@ -279,6 +321,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                                     <TeacherReviewSectionPoints points={activeScore.score.points}
                                         onChange={points => editPartScore({ ...activeScore.score, points })} />
                                 </div>
+                                {part.flags?.map(flag => <p key={flag.code} className="exam-review-note">{flag.message}</p>)}
                                 {activeScore.counts.length > 0 && <TeacherReviewTrueFalseScoring
                                     score={activeScore.score} counts={activeScore.counts} onChange={editPartScore} />}
                                 <TeacherReviewQuestionStrip
@@ -305,10 +348,11 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                             {question && (
                                 <>
                                     <p className="exam-review-note">
-                                        {hasMultipleExams ? `Lưu và gắn Đề ${currentExam} vào kỳ thi nháp.` : 'Lưu và gắn đề vào kỳ thi nháp.'}
+                                        {published ? 'Chưa hỗ trợ lưu thay đổi.'
+                                            : hasMultipleExams ? `Lưu và gắn Đề ${currentExam} vào kỳ thi nháp.` : 'Lưu và gắn đề vào kỳ thi nháp.'}
                                     </p>
-                                    <button className="exam-button exam-primary" type="submit" disabled={saving}>
-                                        <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : 'Dùng đề này'}
+                                    <button className="exam-button exam-primary" type="submit" disabled={published || saving}>
+                                        <Check aria-hidden="true" /> {published ? 'Lưu thay đổi' : saving ? 'Đang lưu đề…' : 'Dùng đề này'}
                                     </button>
                                 </>
                             )}
@@ -318,111 +362,6 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
             </div>
         </section>
     )
-}
-
-function DocxFilePreview({ file, url }: { file: File; url: string }) {
-    const [preview, setPreview] = useState<{ html: string } | 'failed' | null>(null)
-    useEffect(() => {
-        let cancelled = false
-        async function render() {
-            try {
-                const { renderAsync } = await import('docx-preview')
-                if (cancelled) return
-                const container = document.implementation.createHTMLDocument().body
-                await renderAsync(file, container, undefined, { useBase64URL: true, renderAltChunks: false })
-                container.querySelectorAll('a[href]').forEach((link) => link.removeAttribute('href'))
-                if (!cancelled) {
-                    setPreview({ html: `<!doctype html><html lang="vi"><head><meta charset="utf-8">
-                        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
-                        <style>body { margin: 0; }</style></head><body>${container.innerHTML}</body></html>` })
-                }
-            } catch {
-                if (!cancelled) setPreview('failed')
-            }
-        }
-        void render()
-        return () => { cancelled = true }
-    }, [file])
-
-    return (
-        <div className="exam-review-viewport exam-docx-file-preview">
-            {preview === null ? <p className="exam-review-source-message" role="status">Đang mở tệp Word…</p>
-                : preview === 'failed' ? <p className="exam-review-source-message" role="status">
-                    Chưa hiển thị được tệp Word. <a href={url} download>Tải tệp gốc</a> để mở bằng Word.
-                </p>
-                    : <iframe title="Toàn bộ đề Word" sandbox="allow-same-origin" srcDoc={preview.html}
-                        onLoad={(event) => enableDocxZoom(event.currentTarget)} />}
-        </div>
-    )
-}
-
-function enableDocxZoom(frame: HTMLIFrameElement) {
-    const doc = frame.contentDocument
-    const surface = doc?.scrollingElement
-    if (!doc || !surface) return
-    // Cho trang cha bắt cử chỉ trong khung. Sandbox vẫn chặn script của tài liệu.
-    let scale = 1
-    doc.addEventListener('wheel', (event) => {
-        if (!event.ctrlKey || !event.cancelable) return
-        event.preventDefault()
-        const mode = event.deltaMode
-        const delta = event.deltaY * (mode === WheelEvent.DOM_DELTA_LINE ? 16 : mode === WheelEvent.DOM_DELTA_PAGE ? frame.clientHeight : 1)
-        const nextScale = Math.min(2.5, Math.max(0.65, scale * Math.exp(-delta * 0.003)))
-        if (nextScale === scale) return
-        const ratio = nextScale / scale
-        const left = (surface.scrollLeft + event.clientX) * ratio - event.clientX
-        const top = (surface.scrollTop + event.clientY) * ratio - event.clientY
-        doc.body.style.zoom = String(nextScale)
-        surface.scrollTo(left, top)
-        scale = nextScale
-    }, { passive: false })
-}
-
-function DocxBlocks({ blocks, sourceFileId }: { blocks: DocxReviewBlock[]; sourceFileId: number }) {
-    return blocks.map((block, index) => {
-        // NFC lần nữa ở trình duyệt: đề gõ bằng "Unicode tổ hợp" mà dữ liệu đến chưa chuẩn hóa thì font serif vẽ
-        // dấu rời ("đồ` thị"). Backend đã chuẩn hóa; đây là lớp an toàn cho kết quả cũ hoặc nguồn khác.
-        if (block.kind === 'text') return <span key={index}>{block.text.normalize('NFC')}</span>
-        // Công thức đã đổi được sang LaTeX thì vẽ bằng KaTeX: rõ hơn ảnh xem trước của MathType và không cần tải ảnh.
-        if (block.kind === 'formula' && block.latex) return <MathFormula key={index} latex={block.latex} className="exam-docx-math" />
-        if (block.ref && !block.needs_conversion) {
-            return <DocxImage key={index} sourceFileId={sourceFileId} reference={block.ref} formula={block.kind === 'formula'} latex={block.latex} />
-        }
-        return <DocxAssetFallback key={index} latex={block.latex} />
-    })
-}
-
-function DocxAssetFallback({ latex }: { latex: string }) {
-    return latex ? <MathFormula latex={latex} className="exam-docx-math" /> : <span className="exam-docx-asset">[Đối chiếu ảnh hoặc công thức trong Word]</span>
-}
-
-function DocxImage({ sourceFileId, reference, formula, latex }: {
-    sourceFileId: number
-    reference: string
-    formula: boolean
-    latex: string
-}) {
-    const [url, setUrl] = useState<string | 'failed' | null>(null)
-    useEffect(() => {
-        const controller = new AbortController()
-        let imageUrl: string | undefined
-        void loadDocxReviewImage(sourceFileId, reference, controller.signal).then(
-            (image) => {
-                if (controller.signal.aborted) return
-                imageUrl = URL.createObjectURL(image)
-                setUrl(imageUrl)
-            },
-            () => { if (!controller.signal.aborted) setUrl('failed') },
-        )
-        return () => {
-            controller.abort()
-            if (imageUrl) URL.revokeObjectURL(imageUrl)
-        }
-    }, [sourceFileId, reference])
-    if (url === null) return <span className="exam-docx-asset">Đang mở ảnh…</span>
-    if (url === 'failed') return <DocxAssetFallback latex={latex} />
-    return <img className="exam-docx-inline-image" src={url} alt={formula ? latex || 'Công thức trong tệp Word' : 'Hình trong tệp Word'}
-        onError={() => setUrl('failed')} />
 }
 
 function blockText(block: DocxReviewBlock): string {
@@ -446,11 +385,11 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
     const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? blocks.map(blockText).join('')
     const contentFor = (id: string, blocks: DocxReviewBlock[]) => {
         const edit = draft.edits[id]
-        if (edit === undefined) return <DocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
+        if (edit === undefined) return <TeacherDocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
         return <>{edit.split(/(\$[^$]+\$)/).map((part, index) =>
             part.startsWith('$') && part.endsWith('$')
                 ? <MathFormula key={index} latex={part.slice(1, -1)} className="exam-docx-math" /> : part,
-        )}<DocxBlocks blocks={blocks.filter(block => block.kind !== 'text' && !block.latex)} sourceFileId={sourceFileId} /></>
+        )}<TeacherDocxBlocks blocks={blocks.filter(block => block.kind !== 'text' && !block.latex)} sourceFileId={sourceFileId} /></>
     }
     const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
     const suggestion = question.answer.status === 'suggested' ? question.answer.value : null
@@ -492,7 +431,7 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
                         </label>
                     ))}
                 </div>
-            ) : <p className="exam-review-pdf-card-copy">{question.stem.length || draft.edits.stem ? contentFor('stem', question.stem) : 'Xem nội dung trích từ Word.'}</p>}
+            ) : <div className="exam-review-pdf-card-copy">{question.stem.length || draft.edits.stem ? contentFor('stem', question.stem) : 'Xem nội dung trích từ Word.'}</div>}
             {question.flags.map((flag) => <p className="exam-review-note" key={flag.code}>{flag.message}</p>)}
             {suggestion !== null && (
                 <p className="exam-review-note">Gợi ý từ tệp: {typeof suggestion === 'string' ? suggestion

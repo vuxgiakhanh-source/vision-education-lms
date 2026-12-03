@@ -21,11 +21,12 @@ DEFAULT_STATEMENTS: list[str] = ["a", "b", "c", "d"]
 
 
 class PaperContentBlock(BaseModel):
-    kind: Literal["text", "formula", "image"]
+    kind: Literal["text", "formula", "image", "table"]
     text: str
     ref: str
     latex: str
     needs_conversion: bool
+    rows: list[list[list["PaperContentBlock"]]] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PaperQuestionContent(BaseModel):
