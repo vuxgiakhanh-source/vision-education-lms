@@ -80,7 +80,7 @@ function choiceResult(choice: string | boolean, answer: unknown, correct: unknow
 function AnswerResultIcon({ result, compact = false }: { result: AnswerResult; compact?: boolean }) {
     return <span className={styles.answerResultIcon}>
         {result === 'correct' ? <CheckCircle2 aria-hidden="true" /> : <X aria-hidden="true" />}
-        <span className={compact ? 'sr-only' : styles.answerResultLabel}>{result === 'correct' ? 'Đáp án đúng' : 'Bạn chọn sai'}</span>
+        <span className={compact ? 'sr-only' : styles.answerResultLabel}>{result === 'correct' ? 'Đáp án đúng' : 'Đã chọn · Sai'}</span>
     </span>
 }
 
@@ -139,7 +139,7 @@ export function AnswerFields({ question, answer, correct, shortAnswerMatches, di
                 <label className={styles.shortAnswer} data-result={shortResult}>Câu trả lời
                     <input type="text" maxLength={200} value={typeof answer === 'string' ? answer : ''}
                         onChange={event => onAnswer(event.target.value)} />
-                    {shortResult && <span>{shortResult === 'correct' ? 'Bạn trả lời đúng' : 'Bạn trả lời sai'}</span>}
+                    {shortResult && <span>{shortResult === 'correct' ? 'Trả lời đúng' : 'Trả lời sai'}</span>}
                 </label>
             )}
         </fieldset>

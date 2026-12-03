@@ -13,6 +13,8 @@ const metrics = [
     { label: 'Điểm trung bình', tone: 'average', icon: BarChart3 },
 ] as const
 
+const missingClassLabel = 'Chưa xác định lớp'
+
 export function TeacherExamResults({ examId }: { examId: number }) {
     const [results, setResults] = useState<TeacherExamResult[] | null>(null)
     const [failed, setFailed] = useState(false)
@@ -71,10 +73,10 @@ export function TeacherExamResults({ examId }: { examId: number }) {
     const highest = Math.max(...scores)
     const lowest = Math.min(...scores)
     const statistics = [highest, lowest, scores.reduce((total, value) => total + value, 0) / scores.length]
-    const classes = [...new Set(rows.map(row => row.class_name ?? 'Giao riêng'))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
+    const classes = [...new Set(rows.map(row => row.class_name ?? missingClassLabel))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
     const term = searchText(query.trim())
     const visible = rows.filter(row =>
-        (!selectedClass || (row.class_name ?? 'Giao riêng') === selectedClass) && searchText(row.full_name).includes(term),
+        (!selectedClass || (row.class_name ?? missingClassLabel) === selectedClass) && searchText(row.full_name).includes(term),
     )
 
     async function exportWorkbook() {
@@ -134,6 +136,10 @@ export function TeacherExamResults({ examId }: { examId: number }) {
                 {!results && !failed && <p className={detailStyles.notice} role="status">Đang tải bảng điểm…</p>}
                 {results && !visible.length && <p className={detailStyles.notice} role="status">
                     {rows.length ? 'Không tìm thấy học sinh phù hợp.' : 'Chưa có bài đã nộp.'}
+                    {rows.length > 0 && (term || selectedClass) && <> <button type="button" onClick={() => {
+                        setQuery('')
+                        setSelectedClass('')
+                    }}>Xóa bộ lọc</button></>}
                 </p>}
                 {visible.length > 0 && <div className={detailStyles.tableScroll} tabIndex={0} role="region" aria-label="Bảng kết quả thi">
                     <table className={detailStyles.table}>
@@ -150,7 +156,7 @@ export function TeacherExamResults({ examId }: { examId: number }) {
                                             <span className={detailStyles.avatar} aria-hidden="true">{row.full_name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi')}</span>
                                             {row.full_name}
                                         </span></th>
-                                        <td>{row.class_name ?? 'Giao riêng'}</td>
+                                        <td>{row.class_name ?? missingClassLabel}</td>
                                         <td>Lượt {row.attempt_no}{row.is_current === false ? ' · Lượt cũ' : ''}</td>
                                         <td>{row.submitted_at?.slice(11, 16) || '—'}</td>
                                         <td>{row.score == null ? 'Chờ chấm' : (
