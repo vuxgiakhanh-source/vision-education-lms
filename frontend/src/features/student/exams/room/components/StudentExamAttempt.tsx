@@ -161,6 +161,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const [questionIndex, setQuestionIndex] = useState(0)
     const [marked, setMarked] = useState<Set<string>>(() => new Set())
     const [receipt, setReceipt] = useState(started.receipt_code)
+    const [receivedLate, setReceivedLate] = useState(false)
     const [score, setScore] = useState<ExamScore | null>(null)
     const [status, setStatus] = useState(restoredDraft
         ? 'Khôi phục từ bản lưu tạm, chờ đồng bộ.'
@@ -389,7 +390,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             saved.current = request.answers
             setReceipt(result.receipt_code)
             setScore(result)
-            if (result.late) setStatus('Hệ thống đã nhận bản đến sau hạn.')
+            setReceivedLate(result.late)
         } catch (reason) {
             setError(requestError(reason, 'Chưa xác nhận được bài đã nộp. Bấm Nộp lại để gửi lại bài.'))
             const code = isAxiosError(reason) ? reason.response?.status : undefined
@@ -452,7 +453,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                     {receipt && <CheckCircle2 aria-hidden="true" />}
                     <h2>{receipt ? 'Đã nhận bài thi' : deadlineReached ? 'Đã hết giờ làm bài' : 'Lượt thi đã kết thúc'}</h2>
                     {deadlineReached && !receipt && <p>Hệ thống sẽ chốt theo đáp án đã lưu.</p>}
-                    {status && <p>{status}</p>}
+                    {receipt && receivedLate && <p>Hệ thống đã nhận bản đến sau hạn.</p>}
+                    {!receipt && status && <p>{status}</p>}
                     {formattedScore && <p role="status">Điểm <strong>{formattedScore}</strong></p>}
                     <div className="flex flex-wrap justify-center gap-2">
                         {retrySubmit && !receipt && <button type="button" className={styles.primary} disabled={working || locked} onClick={() => void submit()}>Nộp lại</button>}
