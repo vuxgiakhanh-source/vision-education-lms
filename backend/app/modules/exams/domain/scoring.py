@@ -2,13 +2,16 @@
 
 Định dạng (JSON, số ghi dạng chuỗi):
 {"total": "10", "sections": [
-    {"points": "3", "weights": {"1.1": "1", "1.2": "2"}},
+    {"points": "3", "weights": {"1.1": "1", "1.2": "1"}},
     {"points": "7", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt"}},
 ]}
-- Phần theo thứ tự trong đề; `weights` có ĐỦ mã câu của phần. Điểm câu = điểm phần × trọng số / tổng trọng số của phần.
-- Phần có câu đúng/sai phải chọn cách chấm. "thpt" dùng bậc riêng theo số ý nếu có, mặc định dùng mẫu THPT cho câu 4 ý.
-  "equal" chia đều cho mọi câu. Cách tính ở domain/grading.py.
+- Phần theo thứ tự trong đề; `weights` có ĐỦ mã câu của phần. Mọi câu trong một phần có trọng số bằng nhau:
+  giá trị trọng số gửi lên bị bỏ qua và lưu "1" cho mọi câu. Điểm câu = điểm phần / số câu của phần.
+- Phần có câu đúng/sai phải chọn cách chấm. "thpt": câu 4 ý theo bậc thang THPT cố định (DEFAULT_SCORING),
+  câu khác 4 ý chia đều theo ý. "equal": mọi câu chia đều theo ý. Cô không tự đặt bậc thang; `ladders` gửi lên
+  bị bỏ qua. Cách tính ở domain/grading.py.
 - Tổng điểm các phần bằng `total`. Thang cũ (không có "total") vẫn chấm như trước, xem domain/grading.py.
+- Thang đã lưu trước quy tắc này (trọng số khác nhau, `ladders` cho câu khác 4 ý) vẫn được chấm đúng như đã lưu.
 """
 
 from __future__ import annotations
@@ -20,12 +23,10 @@ from typing import Any
 from app.modules.exams.domain.grading import DEFAULT_SCORING
 
 MAX_TOTAL = Decimal(1000)
-MAX_WEIGHT = Decimal(100)
-MAX_LADDER_DECIMAL_PLACES = 12
 
 
-def _decimal(value: Any, *, places: int = 2) -> Decimal | None:
-    """Số hữu hạn, với số chữ số thập phân trong giới hạn."""
+def _decimal(value: Any) -> Decimal | None:
+    """Số hữu hạn, tối đa 2 chữ số thập phân."""
     try:
         number = Decimal(str(value))
     except InvalidOperation:
@@ -38,7 +39,7 @@ def _decimal(value: Any, *, places: int = 2) -> Decimal | None:
             if digit:
                 break
             exponent += 1
-        if exponent < -places:
+        if exponent < -2:
             return None
     return number
 
@@ -51,17 +52,8 @@ def _plain(value: Any) -> str:
     return _text(Decimal(str(value)))
 
 
-def _statement_counts(questions: list[dict[str, Any]]) -> set[int]:
-    return {len(q["statements"]) for q in questions if q["type"] == "true_false"}
-
-
-def _valid_ladder(ladder: Any, count: int) -> bool:
-    if not isinstance(ladder, list) or len(ladder) != count + 1:
-        return False
-    values = [_decimal(value, places=MAX_LADDER_DECIMAL_PLACES) for value in ladder]
-    if any(value is None or not 0 <= value <= 1 for value in values):
-        return False
-    return values[0] == 0 and values[-1] == 1 and all(a <= b for a, b in zip(values, values[1:]))
+def _has_true_false(questions: list[dict[str, Any]]) -> bool:
+    return any(q["type"] == "true_false" for q in questions)
 
 
 def scale_problems(structure: Mapping[str, Any], scoring: Mapping[str, Any]) -> list[str]:
@@ -87,27 +79,10 @@ def scale_problems(structure: Mapping[str, Any], scoring: Mapping[str, Any]) -> 
             points_sum = None
         elif points_sum is not None:
             points_sum += points
-        weights = rule.get("weights") or {}
-        if set(weights) != {q["id"] for q in questions}:
+        if set(rule.get("weights") or {}) != {q["id"] for q in questions}:
             problems.append(f"{label}: trọng số phải có đủ và chỉ gồm các câu của phần.")
-        for weight in map(_decimal, weights.values()):
-            if weight is None or not 0 < weight <= MAX_WEIGHT:
-                problems.append(f"{label}: trọng số mỗi câu phải lớn hơn 0, tối đa 100, tối đa 2 chữ số thập phân.")
-                break
-        counts = _statement_counts(questions)
-        true_false = rule.get("true_false")
-        if counts and not true_false:
+        if _has_true_false(questions) and not rule.get("true_false"):
             problems.append(f"{label}: chưa chọn cách chấm câu đúng/sai.")
-        elif counts and true_false["mode"] == "thpt":
-            ladders = true_false.get("ladders") or {}
-            for count in sorted(counts):
-                ladder = ladders.get(str(count))
-                if ladder is None:
-                    continue
-                if not _valid_ladder(ladder, count):
-                    problems.append(f"{label}: bậc câu đúng/sai {count} ý phải có {count + 1} mức không giảm, từ 0 đến 1, tối đa 12 chữ số thập phân.")
-                elif count == 4 and [_plain(value) for value in ladder] != DEFAULT_SCORING["true_false"]:
-                    problems.append(f"{label}: câu đúng/sai 4 ý dùng bậc THPT 0 / 0,1 / 0,25 / 0,5 / 1.")
 
     if total is not None and points_sum is not None and points_sum != total:
         problems.append(f"Tổng điểm các phần là {_text(points_sum)}, phải bằng tổng điểm {_text(total)}.")
@@ -115,50 +90,34 @@ def scale_problems(structure: Mapping[str, Any], scoring: Mapping[str, Any]) -> 
 
 
 def clean_scale(structure: Mapping[str, Any], scoring: Mapping[str, Any]) -> dict[str, Any]:
-    """Dạng lưu của thang đã hợp lệ: số viết gọn ("1E+1" thành "10", "1.50" thành "1.5"), bỏ cách chấm đúng/sai
-    ở phần không có câu đúng/sai."""
+    """Dạng lưu của thang đã hợp lệ: số viết gọn ("1E+1" thành "10", "1.50" thành "1.5"), trọng số "1" cho mọi câu,
+    chỉ giữ cách chấm đúng/sai (không giữ bậc thang) ở phần có câu đúng/sai."""
     sections: list[dict[str, Any]] = []
     for section, rule in zip(structure.get("sections", []), scoring["sections"]):
-        cleaned: dict[str, Any] = {
-            "points": _plain(rule["points"]),
-            "weights": {qid: _plain(weight) for qid, weight in rule["weights"].items()},
-        }
-        true_false = rule.get("true_false")
-        counts = _statement_counts(section.get("questions", []))
-        if true_false and counts:
-            mode = true_false["mode"]
-            cleaned["true_false"] = {"mode": mode}
-            if mode == "thpt":
-                ladders = true_false.get("ladders") or {}
-                retained = {str(count): [_plain(value) for value in ladders[str(count)]]
-                            for count in sorted(counts) if str(count) in ladders}
-                if retained:
-                    cleaned["true_false"]["ladders"] = retained
+        questions = section.get("questions", [])
+        cleaned: dict[str, Any] = {"points": _plain(rule["points"]), "weights": {q["id"]: "1" for q in questions}}
+        if _has_true_false(questions):
+            cleaned["true_false"] = {"mode": rule["true_false"]["mode"]}
         sections.append(cleaned)
     return {"total": _plain(scoring["total"]), "sections": sections}
 
 
 def suggest_scale(structure: Mapping[str, Any]) -> dict[str, Any]:
-    """Đổi thang cũ thành hình thức chỉnh được với cùng điểm tối đa và điểm từng câu."""
+    """Thang khởi điểm theo quy tắc mới cho đề đang chấm theo thang cũ: điểm mỗi phần bằng điểm tối đa của phần
+    theo thang cũ, trọng số bằng nhau, câu đúng/sai chế độ "thpt". Cùng điểm tối đa với thang cũ, nhưng điểm từng câu
+    chỉ giữ nguyên khi các câu trong phần cùng điểm tối đa; câu đúng/sai khác 4 ý làm đúng một phần được chia đều
+    theo ý thay vì bậc thang cũ (câu 3 ý đúng 2 ý: 2/3 điểm câu, tức 0,333 của 0,5, thay vì 0,25)."""
     table = [Decimal(v) for v in DEFAULT_SCORING["true_false"]]
     fixed = {kind: Decimal(DEFAULT_SCORING[kind]) for kind in ("multiple_choice", "short_answer")}
     sections: list[dict[str, Any]] = []
     total = Decimal(0)
     for section in structure.get("sections", []):
         questions = section.get("questions", [])
-        weights = {q["id"]: table[len(q["statements"])] if q["type"] == "true_false" else fixed[q["type"]]
-                   for q in questions}
-        points = sum(weights.values(), Decimal(0))
+        points = sum((table[len(q["statements"])] if q["type"] == "true_false" else fixed[q["type"]]
+                      for q in questions), Decimal(0))
         total += points
-        uniform = len(set(weights.values())) <= 1
-        rule: dict[str, Any] = {"points": _text(points), "weights": {qid: "1" if uniform else _text(weight)
-                                                                    for qid, weight in weights.items()}}
-        counts = _statement_counts(questions)
-        if counts:
+        rule: dict[str, Any] = {"points": _text(points), "weights": {q["id"]: "1" for q in questions}}
+        if _has_true_false(questions):
             rule["true_false"] = {"mode": "thpt"}
-            ladders = {str(count): [_text(value / table[count]) for value in table[:count + 1]]
-                       for count in sorted(counts) if count != 4}
-            if ladders:
-                rule["true_false"]["ladders"] = ladders
         sections.append(rule)
     return {"total": _text(total), "sections": sections}

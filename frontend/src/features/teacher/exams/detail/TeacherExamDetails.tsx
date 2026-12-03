@@ -127,7 +127,10 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                 {data?.roomEndsAt != null && <RoomCountdown endsAt={data.roomEndsAt} />}
             </header>
             {exam && <div className={styles.examMeta}>
-                <p>{exam.class_names.join(', ') || 'Giao riêng'} <span aria-hidden="true">·</span> {schedule}</p>
+                <p>
+                    {exam.class_names.length > 0 && <>{exam.class_names.join(', ')} <span aria-hidden="true">·</span> </>}
+                    {schedule}
+                </p>
             </div>}
             {error === 'missing' && <p className={styles.notice} role="alert">Không tìm thấy kỳ thi.</p>}
             {error === 'network' && <div className={styles.notice} role="status">
@@ -148,7 +151,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                     <TeacherExamParticipants key={studentFilter} examId={examId} students={students} initialFilter={studentFilter}
                         serverNow={data?.server_now ?? ''} canExtend={exam.state !== 'cancelled'} />
                 ) : view === 'results' ? (
-                    <TeacherExamResults examId={examId} />
+                    <TeacherExamResults examId={examId} exam={exam} />
                 ) : view === 'overview' ? (
                     <TeacherExamProgress examId={examId} students={students} description={exam.description} />
                 ) : (

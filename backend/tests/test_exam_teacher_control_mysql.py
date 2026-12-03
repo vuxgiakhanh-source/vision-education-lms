@@ -278,6 +278,30 @@ def test_extra_attempt_requires_the_current_one_to_be_finished(engine, world):
     assert any(e.type == "teacher_grant" and e.payload["previous_attempt_id"] == view.id for e in events_of(engine, new_id))
 
 
+def test_open_extra_attempt_rechecks_exam_after_cancellation_commits(engine, world):
+    clock = Clock(OPENS + timedelta(minutes=5))
+    student_id = world["students"][0]
+    first = start_attempt(engine, world, clock)
+    with Session(engine) as db:
+        service_for(db, clock).submit(first.id, student_id, epoch=1, answers=FULL_MARKS, request_id="before-cancel")
+
+    class CancelBeforeAttemptLock(MonitorRepository):
+        def lock_student_attempts(self, exam_id, student_id):
+            with Session(engine) as cancel_db:
+                teacher_service(cancel_db, clock).cancel_exam(exam_id, teacher_id=world["teacher"], reason="Hủy")
+            return super().lock_student_attempts(exam_id, student_id)
+
+    with Session(engine) as db:
+        control = TeacherControlService(service_for(db, clock), CancelBeforeAttemptLock(db))
+        with pytest.raises(InvalidTeacherAction, match="không còn mở"):
+            control.open_extra_attempt(world["exam"], student_id, teacher_id=world["teacher"])
+    with Session(engine) as db:
+        assert db.get(Exam, world["exam"]).status == "cancelled"
+        assert list(db.scalars(select(ExamAttempt.id).where(
+            ExamAttempt.exam_id == world["exam"], ExamAttempt.student_id == student_id,
+        ))) == [first.id]
+
+
 def test_double_clicking_open_extra_attempt_creates_exactly_one(engine, world):
     clock = Clock(OPENS + timedelta(minutes=5))
     sid = world["students"][22]

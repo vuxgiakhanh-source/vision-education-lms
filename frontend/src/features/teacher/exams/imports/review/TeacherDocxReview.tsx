@@ -177,9 +177,12 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                     savedDrafts.current = saved.drafts
                     setDrafts(saved.drafts)
                     setPartIndex(saved.partIndexes[0])
-                    savedPapers.current.set(saved.exam, {
-                        id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length,
-                    })
+                    // Đề lưu theo thang cũ không dùng lại được: bấm "Dùng đề này" sẽ tạo đề mới với thang theo quy tắc hiện tại.
+                    if (response.custom) {
+                        savedPapers.current.set(saved.exam, {
+                            id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length,
+                        })
+                    }
                 } else {
                     if (published) {
                         setLoadError('Không mở được nội dung đề Word đã chốt.')
@@ -227,15 +230,14 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         const suffix = hasMultipleExams ? ` · Đề ${currentExam}` : ''
         const title = filename.replace(/\.docx$/i, '').trim().slice(0, 240) + suffix || 'Đề Word'
         const paper = { title, source_file_id: sourceFileId, sections }
-        let scoring: PaperScoring | undefined
-        if (examParts.some(({ index }) => partScores[index])) {
-            try {
-                scoring = buildReviewScoring(examParts.map(({ item, index }) => docxPartScore(item.questions, index, drafts, partScores[index])))
-            } catch (error) {
-                if (!(error instanceof Error)) throw error
-                showSaveError(error.message)
-                return
-            }
+        // Luôn gửi thang theo quy tắc mới, kể cả khi cô chưa sửa điểm hay công tắc (dùng điểm phần gợi ý).
+        let scoring: PaperScoring
+        try {
+            scoring = buildReviewScoring(examParts.map(({ item, index }) => docxPartScore(item.questions, index, drafts, partScores[index])))
+        } catch (error) {
+            if (!(error instanceof Error)) throw error
+            showSaveError(error.message)
+            return
         }
         const fingerprint = JSON.stringify({ paper, scoring })
         const previousRequest = saveRequests.current.get(currentExam)
@@ -246,12 +248,10 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         setSaveError('')
         try {
             const saved = await saveReviewPaper(paper, clientKey, scoring)
-            if (scoring) {
-                const storedScores = Object.fromEntries(scoring.sections.map((section, sectionIndex) =>
-                    [examParts[sectionIndex].index, restoreReviewPartScore(section)]))
-                Object.assign(savedPartScores.current, storedScores)
-                setPartScores(previous => ({ ...previous, ...storedScores }))
-            }
+            const storedScores = Object.fromEntries(scoring.sections.map((section, sectionIndex) =>
+                [examParts[sectionIndex].index, restoreReviewPartScore(section)]))
+            Object.assign(savedPartScores.current, storedScores)
+            setPartScores(previous => ({ ...previous, ...storedScores }))
             for (const { item, index } of examParts) {
                 item.questions.forEach((_, i) => {
                     const draftKey = `${index}:${i}`
@@ -322,8 +322,8 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                                         onChange={points => editPartScore({ ...activeScore.score, points })} />
                                 </div>
                                 {part.flags?.map(flag => <p key={flag.code} className="exam-review-note">{flag.message}</p>)}
-                                {activeScore.counts.length > 0 && <TeacherReviewTrueFalseScoring
-                                    score={activeScore.score} counts={activeScore.counts} onChange={editPartScore} />}
+                                {activeScore.trueFalse && <TeacherReviewTrueFalseScoring
+                                    score={activeScore.score} onChange={editPartScore} />}
                                 <TeacherReviewQuestionStrip
                                     questions={part.questions.map((item, index) => ({
                                         number: item.number,

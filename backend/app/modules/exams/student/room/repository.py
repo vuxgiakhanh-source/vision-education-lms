@@ -3,18 +3,26 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Row, and_, exists, func, select
+from sqlalchemy import Row, and_, func, select
 from sqlalchemy.orm import Session
 
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
+from app.models.user import User
 
 
 class StudentRoomRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
+
+    def lock_exam_for_answer_review(self, exam_id: int) -> None:
+        # Chia sẻ khóa kỳ thi với luồng bổ sung học sinh, trước khi đọc danh sách dự thi.
+        self.db.scalar(
+            select(Exam.id).where(Exam.id == exam_id, Exam.status == "published", Exam.show_correct_answers.is_(True))
+            .with_for_update(read=True)
+        )
 
     def list_exams(self, student_id: int) -> Sequence[Row]:
         """Kỳ thi đã phát hành mà em có tên, kèm lượt hiện hành (attempt_no lớn nhất) nếu đã vào."""
@@ -59,32 +67,33 @@ class StudentRoomRepository:
             select(ExamAttempt.exam_id).where(ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id)
         )
 
+    def get_active_attempt_deadline(self, attempt_id: int, student_id: int) -> datetime | None:
+        return self.db.scalar(
+            select(ExamAttempt.deadline_at)
+            .join(Exam, Exam.id == ExamAttempt.exam_id)
+            .join(User, User.id == ExamAttempt.student_id)
+            .where(
+                ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id,
+                ExamAttempt.status == "in_progress", Exam.status == "published", User.is_active.is_(True),
+            )
+        )
+
     def get_source_file(self, source_file_id: int) -> Row | None:
         return self.db.execute(
             select(ExamSourceFile.owner_id, ExamSourceFile.storage_path, ExamSourceFile.kind)
             .where(ExamSourceFile.id == source_file_id)
         ).first()
 
-    def get_review_attempt(self, exam_id: int, student_id: int) -> ExamAttempt | None:
-        return self.db.scalar(
+    def get_review_attempt(self, exam_id: int, student_id: int, attempt_id: int | None) -> ExamAttempt | None:
+        query = (
             select(ExamAttempt)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
             .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id, ExamParticipant.student_id == student_id))
             .where(Exam.id == exam_id, Exam.status == "published", ExamAttempt.student_id == student_id)
-            .order_by(ExamAttempt.attempt_no.desc()).limit(1)
         )
-
-    def answers_can_be_released(self, exam_id: int, *, room_closed: bool) -> bool:
-        unfinished = exists().where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress")
-        if room_closed:
-            return bool(self.db.scalar(select(~unfinished)))
-
-        submitted = exists().where(
-            ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == ExamParticipant.student_id,
-            ExamAttempt.status.in_(("submitted", "auto_submitted")),
-        ).correlate(ExamParticipant)
-        absent = exists().where(ExamParticipant.exam_id == exam_id, ~submitted)
-        return bool(self.db.scalar(select(~unfinished & ~absent)))
+        if attempt_id is not None:
+            return self.db.scalar(query.where(ExamAttempt.id == attempt_id))
+        return self.db.scalar(query.order_by(ExamAttempt.attempt_no.desc()).limit(1))
 
     def get_correct_answers(self, paper_id: int) -> dict:
         key = self.db.scalar(select(ExamAnswerKey.key).where(ExamAnswerKey.paper_id == paper_id)) or {}

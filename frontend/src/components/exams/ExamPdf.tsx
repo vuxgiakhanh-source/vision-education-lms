@@ -8,7 +8,7 @@ const pageButton = 'grid size-10 cursor-pointer place-items-center rounded-lg bo
 
 type PdfState = { url: string; document: PDFDocumentProxy | null } | 'loading' | 'failed'
 
-export function StudentExamPdf({ loadPdf, allowExternal = true }: { loadPdf: (signal: AbortSignal) => Promise<Blob>; allowExternal?: boolean }) {
+export function ExamPdf({ loadPdf, allowExternal = true }: { loadPdf: (signal: AbortSignal) => Promise<Blob>; allowExternal?: boolean }) {
     const [pdf, setPdf] = useState<PdfState>('loading')
     const [revision, setRevision] = useState(0)
     const [pageNumber, setPageNumber] = useState(1)
@@ -78,13 +78,13 @@ export function StudentExamPdf({ loadPdf, allowExternal = true }: { loadPdf: (si
                 </a>}
             </div>
             {pdf.document
-                ? <StudentExamPdfPage key={pageNumber} document={pdf.document} number={pageNumber} allowExternal={allowExternal} />
+                ? <ExamPdfPage key={pageNumber} document={pdf.document} number={pageNumber} allowExternal={allowExternal} />
                 : <p role="status" className="p-5 text-sm text-slate-600">PDF đã tải. Dùng nút mở trong tab mới để xem đề.</p>}
         </>
     )
 }
 
-function StudentExamPdfPage({ document, number, allowExternal }: { document: PDFDocumentProxy; number: number; allowExternal: boolean }) {
+function ExamPdfPage({ document, number, allowExternal }: { document: PDFDocumentProxy; number: number; allowExternal: boolean }) {
     const canvas = useRef<HTMLCanvasElement>(null)
     const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
 

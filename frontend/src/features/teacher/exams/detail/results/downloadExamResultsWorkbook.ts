@@ -1,22 +1,33 @@
 import writeExcelFile from 'write-excel-file/browser'
-import { formatDayMonthYear } from '../../../../../lib/date'
 import type { TeacherExamResult } from './teacherExamResultsService'
 
-export async function downloadExamResultsWorkbook(examId: number, rows: TeacherExamResult[]) {
-    const headers = ['Mã học sinh', 'Họ và tên', 'Lớp', 'Lượt làm', 'Giờ nộp', 'Điểm thi', 'Điểm tối đa']
+function fileNamePart(value: string, maxLength: number) {
+    const cleaned = Array.from(value.replace(/[<>:"/\\|?*]/g, ' '))
+        .filter(char => char.charCodeAt(0) >= 32)
+        .join('').replace(/\s+/g, ' ').trim()
+    return cleaned.slice(0, maxLength).replace(/[.\s]+$/, '')
+}
+
+export async function downloadExamResultsWorkbook(rows: TeacherExamResult[], { title, opensAt, selectedClass, filteredByName }: {
+    title: string
+    opensAt: string
+    selectedClass: string
+    filteredByName: boolean
+}) {
+    const headers = ['Họ và tên', 'Lớp', 'Ngày sinh', 'Điểm']
     const header = headers.map(value => ({ value, fontWeight: 'bold' as const, backgroundColor: '#EAF1FB' as const }))
     const data = rows.map(row => [
-        row.student_id,
         row.full_name,
-        row.class_name ?? 'Giao riêng',
-        row.attempt_no,
-        row.submitted_at ? `${formatDayMonthYear(row.submitted_at.slice(0, 10))} ${row.submitted_at.slice(11, 16)}` : null,
+        row.class_name,
+        row.date_of_birth ? { value: new Date(`${row.date_of_birth}T00:00:00Z`), format: 'dd/mm/yyyy' } : null,
         row.score == null ? null : Number(row.score),
-        row.max_score == null ? null : Number(row.max_score),
     ])
+    const date = opensAt.slice(0, 10).split('-').reverse().join('-')
+    const parts = ['Bảng điểm', fileNamePart(title, 100) || 'Kỳ thi', fileNamePart(selectedClass, 50), date,
+        filteredByName ? 'Đã lọc' : '']
     await writeExcelFile([header, ...data], {
         sheet: 'Bảng điểm',
         stickyRowsCount: 1,
-        columns: [13, 28, 15, 11, 20, 12, 14].map(width => ({ width })),
-    }).toFile(`ket-qua-ky-thi-${examId}.xlsx`)
+        columns: [30, 20, 16, 12].map(width => ({ width })),
+    }).toFile(`${parts.filter(Boolean).join(' - ')}.xlsx`)
 }

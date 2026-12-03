@@ -3,14 +3,26 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, status
 
 from app.core.dependencies import require_teacher_access
+from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
+from ..exceptions import (
+    ScheduleChangeConflictError,
+    SessionNotFoundError,
+    SessionTimeChangedError,
+)
 from ..repository import ScheduleAdjustmentRepository
 from .schemas import MoveSessionRequest
 from .service import MoveSessionService
 
 
-move_session_router = APIRouter()
+MoveSessionRoute = mapped_error_route({
+    ScheduleChangeConflictError: status.HTTP_409_CONFLICT,
+    SessionNotFoundError: status.HTTP_404_NOT_FOUND,
+    SessionTimeChangedError: status.HTTP_409_CONFLICT,
+})
+
+move_session_router = APIRouter(route_class=MoveSessionRoute)
 
 
 def get_move_session_service(db: DbSession) -> MoveSessionService:

@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { MonitorCheck } from 'lucide-react'
-import { AnswerFields, QuestionText } from './StudentExamAttempt'
-import { StudentExamPdf } from './StudentExamPdf'
+import { ExamAnswerFields } from '../../../../../components/exams/ExamAnswerFields'
+import { ExamPdf } from '../../../../../components/exams/ExamPdf'
+import { ExamQuestionText } from '../../../../../components/exams/ExamQuestionText'
 import { loadStudentExamReview, loadStudentReviewImage, loadStudentReviewPdf } from '../services/studentExamRoomService'
 import type { StudentExamReviewData, StudentQuestion } from '../types/studentExamRoomTypes'
-import { studentExamQuestions } from '../utils/studentExamQuestions'
-import { formatExamScore } from '../utils/formatExamScore'
+import { studentExamQuestions } from './studentExamQuestions'
+import { formatExamScore } from '../../../../../lib/score'
+import paperStyles from '../../../../../components/exams/ExamPaper.module.css'
 import styles from './StudentExamAttempt.module.css'
 
-export function StudentExamReview({ examId, includeAnswers, onBack }: {
+export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }: {
     examId: number
+    attemptId: number
     includeAnswers: boolean
     onBack: () => void
 }) {
@@ -23,13 +26,13 @@ export function StudentExamReview({ examId, includeAnswers, onBack }: {
 
     useEffect(() => {
         const controller = new AbortController()
-        void loadStudentExamReview(examId, includeAnswers, controller.signal).then((data) => {
+        void loadStudentExamReview(examId, attemptId, includeAnswers, controller.signal).then((data) => {
             if (!controller.signal.aborted) setResult(data)
         }).catch(() => {
             if (!controller.signal.aborted) setResult('failed')
         })
         return () => controller.abort()
-    }, [examId, includeAnswers, revision])
+    }, [attemptId, examId, includeAnswers, revision])
 
     const released = typeof result !== 'string' && result.correct_answers !== undefined
     const score = typeof result !== 'string' ? formatExamScore(result) : null
@@ -65,12 +68,12 @@ export function StudentExamReview({ examId, includeAnswers, onBack }: {
                         setRevision((value) => value + 1)
                     }}>Thử lại</button>
                 </div>
-            ) : <ReviewedPaper examId={examId} result={result} />}
+            ) : <ReviewedPaper examId={examId} attemptId={attemptId} result={result} />}
         </section>
     )
 }
 
-function ReviewedPaper({ examId, result }: { examId: number; result: StudentExamReviewData }) {
+function ReviewedPaper({ examId, attemptId, result }: { examId: number; attemptId: number; result: StudentExamReviewData }) {
     const [index, setIndex] = useState(0)
     const id = useId()
     const questionList = useRef<HTMLDivElement>(null)
@@ -80,8 +83,9 @@ function ReviewedPaper({ examId, result }: { examId: number; result: StudentExam
     const questions = questionEntries.map(item => item.question)
     const question = questions[index]
     const released = result.correct_answers !== undefined
-    const loadPdf = useCallback((signal: AbortSignal) => loadStudentReviewPdf(examId, signal), [examId])
-    const loadImage = useCallback((reference: string, signal: AbortSignal) => loadStudentReviewImage(examId, reference, signal), [examId])
+    const loadPdf = useCallback((signal: AbortSignal) => loadStudentReviewPdf(examId, attemptId, signal), [attemptId, examId])
+    const loadImage = useCallback((reference: string, signal: AbortSignal) =>
+        loadStudentReviewImage(examId, attemptId, reference, signal), [attemptId, examId])
 
     useEffect(() => {
         const list = questionList.current
@@ -171,7 +175,7 @@ function ReviewedPaper({ examId, result }: { examId: number; result: StudentExam
             {released && navigation}
             <div ref={questionList} className={released ? 'grid min-w-0 gap-3' : 'min-w-0 overflow-hidden rounded-xl border border-blue-100 bg-white'}>
                 {result.paper.kind === 'pdf' && result.paper.has_file && (
-                    <div className={`${styles.pdf}${released ? ' rounded-xl border border-blue-100 bg-white' : ''}`}><StudentExamPdf loadPdf={loadPdf} /></div>
+                    <div className={`${styles.pdf}${released ? ' rounded-xl border border-blue-100 bg-white' : ''}`}><ExamPdf loadPdf={loadPdf} /></div>
                 )}
                 {released ? questionEntries.map(({ question: item, label }, questionIndex) => (
                     <ReviewedQuestion key={item.id} id={`${id}-${questionIndex}`} question={item} label={label} result={result} loadImage={loadImage} />
@@ -193,12 +197,12 @@ function ReviewedQuestion({ id, question, label, result, loadImage }: {
     const correct = result.correct_answers?.[question.id]
     return (
         <article id={id} tabIndex={id ? -1 : undefined}
-            className={`${styles.questionBody}${id ? ` ${styles.releasedQuestion} scroll-mt-24 focus-visible:outline-2 focus-visible:outline-blue-600` : ''}`}>
+            className={`${styles.questionBody}${id ? ` ${styles.releasedQuestion} ${paperStyles.compactPaper} scroll-mt-24 focus-visible:outline-2 focus-visible:outline-blue-600` : ''}`}>
             <h2 className={id ? styles.releasedQuestionNumber : 'mb-3 font-extrabold'}>{label}</h2>
             {result.paper.kind === 'structured' && <div className={styles.stem}>
-                <QuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} lazyImages={Boolean(id)} />
+                <ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} lazyImages={Boolean(id)} />
             </div>}
-            <AnswerFields key={question.id} question={question} answer={answer} correct={correct}
+            <ExamAnswerFields key={question.id} question={question} answer={answer} correct={correct}
                 shortAnswerMatches={result.short_answer_matches?.[question.id]} disabled onAnswer={() => {}} loadImage={loadImage} lazyImages={Boolean(id)} />
             {question.type === 'short_answer' && correct !== undefined && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800">
                 Đáp án đúng <strong>{Array.isArray(correct) ? correct.join(' / ') : String(correct)}</strong>

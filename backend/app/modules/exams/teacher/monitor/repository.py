@@ -13,15 +13,17 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import and_, case, exists, func, select, text, update
+from sqlalchemy import and_, case, exists, func, or_, select, text, update
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, aliased
 
-from app.models.classroom import Class
+from app.core.enums.user_role import UserRole
+from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamLateSubmission
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
+from app.models.student import Student
 from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
 from app.models.user import User
 
@@ -31,12 +33,13 @@ class MonitorRepository:
         self.db = db
 
     # ----- quyền sở hữu -----
-    def get_owned_exam(self, exam_id: int, teacher_id: int) -> Exam | None:
-        return self.db.scalars(
+    def get_owned_exam(self, exam_id: int, teacher_id: int, *, for_update: bool = False) -> Exam | None:
+        statement = (
             select(Exam)
             .where(Exam.id == exam_id, Exam.created_by == teacher_id)
             .execution_options(populate_existing=True)
-        ).first()
+        )
+        return self.db.scalar(statement.with_for_update() if for_update else statement)
 
     def owns_attempt(self, attempt_id: int, teacher_id: int, exam_id: int | None = None) -> bool:
         """Lượt thi thuộc một kỳ thi do giáo viên này tạo (và đúng kỳ thi trên đường dẫn, nếu có)."""
@@ -100,14 +103,33 @@ class MonitorRepository:
             newer.student_id == ExamAttempt.student_id,
             newer.attempt_no > ExamAttempt.attempt_no,
         )
+        enrolled_class = aliased(Class)
+        # Đề giao theo tài khoản có thể thiếu lớp đã chốt. Chỉ suy ra từ ghi danh nếu có đúng một lớp.
+        single_class_at_open = (
+            select(func.min(enrolled_class.name))
+            .select_from(ClassEnrollment)
+            .join(enrolled_class, enrolled_class.id == ClassEnrollment.class_id)
+            .where(
+                ClassEnrollment.student_id == ExamAttempt.student_id, ClassEnrollment.starts_at <= Exam.opens_at,
+                or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > Exam.opens_at),
+                enrolled_class.starts_at <= Exam.opens_at,
+                or_(enrolled_class.ends_at.is_(None), enrolled_class.ends_at > Exam.opens_at),
+            )
+            .having(func.count(func.distinct(enrolled_class.id)) == 1)
+            .correlate(ExamAttempt, Exam)
+            .scalar_subquery()
+        )
         return list(self.db.execute(
             select(
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.attempt_no, ExamAttempt.student_id, User.full_name,
-                Class.name.label("class_name"), ExamAttempt.submitted_at, ExamAttempt.score, ExamAttempt.max_score,
+                func.coalesce(Class.name, single_class_at_open).label("class_name"), Student.date_of_birth,
+                ExamAttempt.submitted_at, ExamAttempt.score, ExamAttempt.max_score,
                 (~has_newer).label("is_current"),
             )
             .select_from(ExamAttempt)
+            .join(Exam, Exam.id == ExamAttempt.exam_id)
             .join(User, User.id == ExamAttempt.student_id)
+            .outerjoin(Student, Student.user_id == ExamAttempt.student_id)
             .outerjoin(ExamParticipant, and_(
                 ExamParticipant.exam_id == ExamAttempt.exam_id, ExamParticipant.student_id == ExamAttempt.student_id,
             ))
@@ -251,6 +273,30 @@ class MonitorRepository:
             )
         ) is not None
 
+    @staticmethod
+    def _active_student_accounts():
+        return (
+            select(User.id.label("student_id"), User.full_name, User.phone_number, Student.grade)
+            .join(Student, Student.user_id == User.id)
+            .where(User.role == UserRole.STUDENT, User.is_active.is_(True))
+        )
+
+    def find_addable_students(self, exam_id: int, query: str) -> list[Row]:
+        already_in_exam = exists().where(ExamParticipant.exam_id == exam_id, ExamParticipant.student_id == User.id)
+        statement = self._active_student_accounts().where(
+            ~already_in_exam,
+            or_(User.full_name.icontains(query, autoescape=True), User.phone_number.contains(query, autoescape=True)),
+        )
+        return list(self.db.execute(statement.order_by(User.full_name, User.id).limit(20)))
+
+    def lock_active_student(self, student_id: int) -> Row | None:
+        return self.db.execute(
+            self._active_student_accounts().where(User.id == student_id).with_for_update(read=True)
+        ).first()
+
+    def add_student(self, exam_id: int, student_id: int) -> None:
+        self.db.add(ExamParticipant(exam_id=exam_id, student_id=student_id, added_via="student"))
+
     # ----- gia hạn -----
     def extend_attempt_deadline(self, attempt_id: int, new_deadline: datetime) -> int:
         """Chỉ gia hạn lượt đang làm và chỉ kéo dài ra (không rút ngắn)."""
@@ -327,13 +373,13 @@ class MonitorRepository:
 
     def insert_extra_attempt(
         self, *, exam_id: int, student_id: int, attempt_no: int, now: datetime, deadline_at: datetime,
-        granted_by: int, reason: str, shuffle_seed: int,
+        granted_by: int, reason: str | None, shuffle_seed: int,
     ) -> int:
         attempt = ExamAttempt(
             exam_id=exam_id, student_id=student_id, attempt_no=attempt_no, started_at=now, deadline_at=deadline_at,
             status="in_progress", answers={}, answers_version=0, write_epoch=1, shuffle_seed=shuffle_seed,
             shuffle_version=DOCX_SHUFFLE_VERSION,
-            granted_by=granted_by, grant_reason=reason[:200], last_seen_at=None,
+            granted_by=granted_by, grant_reason=reason[:200] if reason is not None else None, last_seen_at=None,
         )
         self.db.add(attempt)
         self.db.flush()

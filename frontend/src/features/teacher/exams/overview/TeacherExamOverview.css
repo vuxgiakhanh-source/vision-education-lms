@@ -109,18 +109,39 @@
     align-content: start;
 }
 
+#exam-overview .room-draft-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-inline-end: 0.3rem;
+    border: 1px solid #e3ebf8;
+    border-radius: 0.7rem;
+    background: #fbfdff;
+}
+
 #exam-overview .room-draft-link {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: 0.55rem;
     min-height: 3.9rem;
     padding: 0.45rem 0.55rem;
-    border: 1px solid #e3ebf8;
     border-radius: 0.7rem;
-    background: #fbfdff;
     color: #185da7;
 }
+
+#exam-overview .room-draft-trash {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 0.6rem;
+    color: #bb263f;
+    cursor: pointer;
+}
+
+#exam-overview .room-draft-trash:hover { background: #ffe9ed; }
+#exam-overview .room-draft-trash:focus-visible { outline: 2px solid #bb263f; outline-offset: -2px; }
 
 #exam-overview .room-draft-file {
     display: grid;
@@ -132,14 +153,14 @@
     color: #0561ca;
 }
 
-#exam-overview .room-draft-link:hover {
+#exam-overview .room-draft-row:has(.room-draft-link:hover) {
     border-color: #b9d2f3;
     background: #edf5ff;
 }
 
 #exam-overview .room-draft-link:focus-visible {
     outline: 2px solid #2874d6;
-    outline-offset: 2px;
+    outline-offset: -2px;
 }
 
 #exam-overview .room-draft-copy {
@@ -565,6 +586,22 @@
 #exam-overview .room-dialog::backdrop {
     background: #10234a60;
 }
+#exam-overview .room-draft-delete { width: min(30rem, calc(100vw - 28px)); }
+#exam-overview .room-draft-delete:modal { overscroll-behavior: contain; }
+#exam-overview .room-draft-delete::backdrop { overflow: hidden; overscroll-behavior: contain; }
+#exam-overview .room-draft-delete h2 { margin: 0; font-size: 1.25rem; font-weight: 800; }
+#exam-overview .room-draft-delete p { margin-top: 0.5rem; overflow-wrap: anywhere; }
+#exam-overview .room-draft-delete-error { color: #a92438; }
+#exam-overview .room-draft-delete-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+#exam-overview .room-draft-delete-confirm { background: #b4233b; color: #fff; border-color: #b4233b; }
+#exam-overview .room-draft-delete-confirm:hover { background: #971a30; }
+#exam-overview .room-draft-delete-actions button:disabled { opacity: 0.6; cursor: default; }
 #exam-overview .room-exam-details {
     width: min(680px, calc(100vw - 28px));
 }

@@ -27,6 +27,22 @@ class AttemptRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
 
+    @staticmethod
+    def _all_participants_submitted(exam_id: int):
+        submitted = exists().where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == ExamParticipant.student_id,
+            ExamAttempt.status.in_(("submitted", "auto_submitted")),
+        ).correlate(ExamParticipant)
+        return ~exists().where(ExamParticipant.exam_id == exam_id, ~submitted)
+
+    def all_participants_submitted(self, exam_id: int) -> bool:
+        return bool(self.db.scalar(select(self._all_participants_submitted(exam_id))))
+
+    def answers_can_be_released(self, exam_id: int, *, room_closed: bool) -> bool:
+        all_attempts_finished = ~exists().where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress")
+        allowed = all_attempts_finished if room_closed else all_attempts_finished & self._all_participants_submitted(exam_id)
+        return bool(self.db.scalar(select(allowed)))
+
     # ----- bắt đầu hoặc tiếp tục -----
     def get_exam_for_participant(self, exam_id: int, student_id: int) -> Row | None:
         """Quyền và cửa sổ thi trong một câu: kỳ thi tồn tại VÀ em có tên trong danh sách."""

@@ -4,7 +4,9 @@ Thang mặc định theo đề THPT: trắc nghiệm 0,25 điểm/câu; đúng/s
 (1 ý 0,1; 2 ý 0,25; 3 ý 0,5; 4 ý 1,0); trả lời ngắn 0,5 điểm/câu.
 Thang cô tự đặt có khóa "total" (định dạng và điều kiện hợp lệ ở domain/scoring.py): điểm câu = điểm phần × trọng số
 / tổng trọng số của phần, cộng chính xác trước khi làm tròn tổng đến 0,01 (9,125 thành 9,13).
-Câu đúng/sai: chế độ "thpt" dùng bậc đã lưu hoặc mẫu THPT cho câu 4 ý; "equal" luôn chia đều.
+Câu đúng/sai: chế độ "thpt" chấm câu 4 ý theo mẫu THPT, câu khác 4 ý chia đều theo ý; "equal" luôn chia đều.
+Thang lưu trước khi bỏ bậc tự đặt có thể còn `ladders` cho câu khác 4 ý và trọng số khác nhau: vẫn chấm đúng như đã
+lưu để chấm lại không làm đổi điểm bài cũ.
 """
 
 from __future__ import annotations

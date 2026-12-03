@@ -64,6 +64,27 @@ def docx_image_type(reference: str) -> str | None:
     return _IMAGE_TYPES.get(suffix)
 
 
+def paper_image_references(structure: dict) -> set[str]:
+    references = set()
+    for section in (structure or {}).get("sections", []):
+        for question in section.get("questions", []):
+            content = question.get("content") or {}
+            blocks = [*content.get("stem", [])]
+            for option in content.get("options", {}).values():
+                blocks.extend(option)
+            while blocks:
+                block = blocks.pop()
+                if block.get("kind") in ("image", "formula"):
+                    ref = block.get("ref")
+                    if isinstance(ref, str) and docx_image_type(ref):
+                        references.add(ref)
+                elif block.get("kind") == "table":
+                    for row in block.get("rows") or []:
+                        for cell in row:
+                            blocks.extend(cell)
+    return references
+
+
 def read_docx_image(file_path: Path, reference: str, derived_root: Path) -> tuple[bytes, str]:
     media_type = docx_image_type(reference)
     if media_type is None:

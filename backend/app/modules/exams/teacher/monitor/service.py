@@ -1,7 +1,7 @@
 """Theo dõi và điều khiển phòng thi của giáo viên.
 
 Nguyên tắc:
-- Mọi thao tác lên bài của em đều bắt buộc có lý do và được ghi nhật ký (ai, lúc nào, làm gì) trong bảng sự kiện.
+- Thao tác lên bài được ghi nhật ký (ai, lúc nào, làm gì) trong bảng sự kiện. Cấp lượt mới có thể không ghi lý do.
 - Giáo viên không sửa được đáp án của em, cũng không sửa đề trong giờ thi: chỉ gia hạn, buộc nộp, mở lại, mở lượt mới.
 - Buộc nộp dùng CÙNG hàm chốt với nộp tay và quét tự động.
 - Số liệu rời màn hình, thoát toàn màn hình, offline do trình duyệt báo: chỉ để cân nhắc, không tự trừ điểm.
@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
+from app.models.exam import Exam
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
 from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
 from app.modules.exams.domain.grading import DEFAULT_SCORING, grade, short_matches
@@ -30,7 +31,15 @@ from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.domain.receipt import content_digest
 
 from .repository import MonitorRepository
-from .schemas import ExamMonitorInfo, ExamResultReview, ExamResultRow, ExamState, TeacherExamItem
+from .schemas import (
+    AddableStudent,
+    AddExamStudentResult,
+    ExamMonitorInfo,
+    ExamResultReview,
+    ExamResultRow,
+    ExamState,
+    TeacherExamItem,
+)
 
 MAX_EXTENSION_MINUTES = 240
 
@@ -40,7 +49,15 @@ def _exam_state(status: str, opens_at: datetime, closes_at: datetime, now: datet
         return "cancelled"
     if now < opens_at:
         return "upcoming"
-    return "open" if now <= closes_at else "ended"
+    return "open" if now < closes_at else "ended"
+
+
+def _require_started_room(exam: Exam, now: datetime) -> None:
+    if (
+        exam.status != "published" or exam.opens_at is None or exam.closes_at is None
+        or now < exam.opens_at
+    ):
+        raise InvalidTeacherAction("Chỉ bổ sung học sinh cho kỳ thi đã mở và chưa bị hủy.")
 
 
 @dataclass
@@ -83,6 +100,21 @@ class MonitorService:
     def __init__(self, repo: MonitorRepository, now_fn: Callable[[], datetime] = center_local_now) -> None:
         self.repo = repo
         self.now_fn = now_fn
+
+    def find_addable_students(self, exam_id: int, teacher_id: int, query: str) -> list[AddableStudent]:
+        with self.repo.db.begin():
+            exam = self.repo.get_owned_exam(exam_id, teacher_id)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            _require_started_room(exam, self.now_fn())
+            query = query.strip()
+            if len(query) < 2:
+                return []
+            return [
+                AddableStudent(student_id=row.student_id, full_name=row.full_name, grade=row.grade,
+                               phone_last_four=row.phone_number[-4:])
+                for row in self.repo.find_addable_students(exam_id, query)
+            ]
 
     def overview(self, exam_id: int, teacher_id: int) -> ExamOverview:
         exam = self.repo.get_owned_exam(exam_id, teacher_id)
@@ -199,6 +231,40 @@ class TeacherControlService:
         self.monitor = monitor or MonitorRepository(attempts.db)
         self.now_fn = now_fn or attempts.now_fn
 
+    def add_student(
+        self, exam_id: int, teacher_id: int, student_id: int, minutes_after_close: int | None = None,
+    ) -> AddExamStudentResult:
+        with self.db.begin():
+            # Khóa kỳ thi trước khi đọc danh sách để tuần tự hóa với hủy, gia hạn và thêm lại.
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            student = self.monitor.lock_active_student(student_id)
+            if student is None:
+                raise InvalidTeacherAction("Tài khoản học sinh không còn khả dụng.")
+            added = not self.monitor.is_participant(exam_id, student_id)
+            if added:
+                now = self.now_fn()
+                _require_started_room(exam, now)
+                closed = now >= exam.closes_at
+                if closed and minutes_after_close is None:
+                    raise InvalidTeacherAction("Phòng đã đóng. Chọn số phút làm bài riêng cho học sinh.")
+                if not closed and minutes_after_close is not None:
+                    raise InvalidTeacherAction("Phòng đang mở. Kiểm tra lại hạn nộp trước khi bổ sung.")
+                # Mở lượt làm lại không xóa khả năng học sinh đã xem đáp án từ lượt cũ.
+                if not closed and exam.show_correct_answers and self.attempts.repo.all_participants_submitted(exam_id):
+                    raise InvalidTeacherAction("Toàn bộ học sinh đã nộp và có thể đã xem đáp án. Không thể bổ sung học sinh.")
+                self.monitor.add_student(exam_id, student_id)
+                if closed:
+                    minutes = self._need_minutes(minutes_after_close)
+                    attempt_id = self.monitor.insert_extra_attempt(
+                        exam_id=exam_id, student_id=student_id, attempt_no=1, now=now,
+                        deadline_at=now + timedelta(minutes=minutes), granted_by=teacher_id,
+                        reason=None, shuffle_seed=secrets.randbits(62),
+                    )
+                    self._log(attempt_id, "teacher_grant", teacher_id, None, minutes=minutes)
+            return AddExamStudentResult(student_id=student_id, full_name=student.full_name, added=added)
+
     # ----- quy tắc chung -----
     @staticmethod
     def _need_reason(reason: str) -> str:
@@ -224,10 +290,13 @@ class TeacherControlService:
             self.db.rollback()
             raise InvalidTeacherAction("Kỳ thi không còn mở.")
 
-    def _log(self, attempt_id: int, kind: str, teacher_id: int, reason: str, **extra: Any) -> None:
+    def _log(self, attempt_id: int, kind: str, teacher_id: int, reason: str | None, **extra: Any) -> None:
+        payload = {"teacher_id": teacher_id, **extra}
+        if reason is not None:
+            payload["reason"] = reason
         self.attempts.repo.add_event(
             attempt_id=attempt_id, type=kind, now=self.now_fn(),
-            payload={"teacher_id": teacher_id, "reason": reason, **extra},
+            payload=payload,
         )
 
     # ----- gia hạn -----
@@ -411,32 +480,38 @@ class TeacherControlService:
             raise
 
     def open_extra_attempt(
-        self, exam_id: int, student_id: int, *, teacher_id: int, reason: str, minutes: int | None = None
+        self, exam_id: int, student_id: int, *, teacher_id: int, reason: str | None = None, minutes: int | None = None,
+        previous_attempt_id: int | None = None,
     ) -> int:
         """Mở lượt mới (làm lại từ đầu) cho một em. Lượt có attempt_no lớn nhất là lượt tính điểm.
 
         Chỉ khi lượt hiện hành đã kết thúc. Hai lần bấm cùng lúc chỉ ra một lượt nhờ UNIQUE(exam, student, attempt_no).
         """
-        reason = self._need_reason(reason)
+        if reason is not None:
+            reason = self._need_reason(reason)
         if minutes is not None:
             minutes = self._need_minutes(minutes)
-        now = self.now_fn()
-        exam = self.monitor.get_owned_exam(exam_id, teacher_id)
-        if exam is None:
-            self.db.rollback()
-            raise ExamNotFound("Không tìm thấy kỳ thi.")
-        if exam.status != "published":
-            self.db.rollback()
-            raise InvalidTeacherAction("Kỳ thi chưa phát hành.")
-        if not self.monitor.is_participant(exam_id, student_id):
-            self.db.rollback()
-            raise InvalidTeacherAction("Học sinh không có tên trong kỳ thi.")
         try:
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            if exam.status != "published":
+                raise InvalidTeacherAction("Kỳ thi chưa phát hành.")
+            if not self.monitor.is_participant(exam_id, student_id):
+                raise InvalidTeacherAction("Học sinh không có tên trong kỳ thi.")
             attempts = self.monitor.lock_student_attempts(exam_id, student_id)
+            # Cùng thứ tự khóa lượt → kỳ thi với gia hạn cả phòng.
+            # Đọc có khóa để thấy trạng thái mới nhất, kể cả khi lượt bị giữ trong lúc cô hủy.
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None or exam.status != "published":
+                raise InvalidTeacherAction("Kỳ thi không còn mở để cấp lượt mới.")
+            now = self.now_fn()
             if not attempts and now >= exam.closes_at:
                 raise InvalidTeacherAction("Em chưa vào thi và phòng đã đóng.")
             if not attempts:
                 raise InvalidTeacherAction("Em chưa vào thi; em tự bắt đầu được, không cần mở lượt mới.")
+            if previous_attempt_id is not None and attempts[-1].id != previous_attempt_id:
+                raise InvalidTeacherAction("Lượt hiện tại đã thay đổi. Tải lại danh sách trước khi cấp lượt mới.")
             if attempts[-1].status == "in_progress":
                 raise InvalidTeacherAction("Lượt hiện tại còn đang làm; dùng gia hạn hoặc buộc nộp.")
             new_id = self.monitor.insert_extra_attempt(

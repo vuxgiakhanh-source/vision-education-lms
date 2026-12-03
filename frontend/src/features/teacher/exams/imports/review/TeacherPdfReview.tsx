@@ -184,7 +184,10 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
             }
             setWorksheetParts(restored)
             nextPartId.current = paper.sections.length + 1
-            savedWorksheet.current = { id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length }
+            // Đề lưu theo thang cũ không dùng lại được: bấm "Dùng đề này" sẽ tạo đề mới với thang theo quy tắc hiện tại.
+            if (response.custom) {
+                savedWorksheet.current = { id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length }
+            }
             setMode('worksheet')
         }).catch(() => {
             if (!controller.signal.aborted) setSaveError('Chưa tải được phiếu đã lưu. Hãy làm mới trang rồi thử lại.')
@@ -299,18 +302,17 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
 
         const title = filename.replace(/\.pdf$/i, '').trim().slice(0, 255) || 'Đề PDF'
         const paper = { title, source_file_id: sourceFileId, sections }
-        let scoring: PaperScoring | undefined
-        if (parts.some(part => partScores[pdfPartScoreKey(part)])) {
-            try {
-                scoring = buildReviewScoring(sections.map(({ questions }, index) => reviewPartScore(
-                    questions.map(question => ({ type: question.type, statementCount: question.statements?.length })),
-                    partScores[pdfPartScoreKey(parts[index])],
-                )))
-            } catch (error) {
-                if (!(error instanceof Error)) throw error
-                showSaveError(error.message)
-                return
-            }
+        // Luôn gửi thang theo quy tắc mới, kể cả khi cô chưa sửa điểm hay công tắc (dùng điểm phần gợi ý).
+        let scoring: PaperScoring
+        try {
+            scoring = buildReviewScoring(sections.map(({ questions }, index) => reviewPartScore(
+                questions.map(question => ({ type: question.type, statementCount: question.statements?.length })),
+                partScores[pdfPartScoreKey(parts[index])],
+            )))
+        } catch (error) {
+            if (!(error instanceof Error)) throw error
+            showSaveError(error.message)
+            return
         }
         const fingerprint = JSON.stringify({ paper, scoring })
         const previous = saveRequest.current
@@ -321,11 +323,9 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
         setSaveError('')
         try {
             const saved = await saveReviewPaper(paper, key, scoring)
-            if (scoring) {
-                const stored = Object.fromEntries(scoring.sections.map((item, index) =>
-                    [pdfPartScoreKey(parts[index]), restoreReviewPartScore(item)]))
-                setPartScores(previous => ({ ...previous, ...stored }))
-            }
+            const stored = Object.fromEntries(scoring.sections.map((item, index) =>
+                [pdfPartScoreKey(parts[index]), restoreReviewPartScore(item)]))
+            setPartScores(previous => ({ ...previous, ...stored }))
             const attached = { id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }
             savedWorksheet.current = attached
             worksheetChanged.current = false
@@ -464,8 +464,8 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                                                 </label>
                                             </div>
                                         )}
-                                        {activePart && activeScore && activeScore.counts.length > 0 && <TeacherReviewTrueFalseScoring
-                                            score={activeScore.score} counts={activeScore.counts} onChange={score => editPartScore(activePart, score)} />}
+                                        {activePart && activeScore && activeScore.trueFalse && <TeacherReviewTrueFalseScoring
+                                            score={activeScore.score} onChange={score => editPartScore(activePart, score)} />}
                                         <TeacherReviewQuestionStrip
                                             questions={section.questions.map((item, index) => {
                                                 const draft = drafts[`${sectionIndex}:${index}`]

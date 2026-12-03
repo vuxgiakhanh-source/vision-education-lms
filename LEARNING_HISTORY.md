@@ -9,6 +9,20 @@
 
 ## Ý chờ ghi vào sổ tay
 
+- **Phản biện ngày 03/12/2026 · 8/10.** Người dùng bỏ mã học sinh khỏi bảng điểm dành cho giáo viên, chọn họ tên, lớp, ngày sinh và điểm, rồi bổ sung xuất theo bộ lọc. Các cột bám mục đích đọc bảng. Ca cần kiểm là hai em trùng họ tên trong cùng lớp và bảng sau khi vừa đổi lớp lọc hoặc từ khóa.
+
+- **Phản biện ngày 03/12/2026 · 8/10.** Người dùng yêu cầu bỏ lý do khi cấp lượt mới và bỏ chốt/duyệt thủ công ở Cài đặt vì phòng thi có hạn nộp. Nhận ra thao tác thừa trong luồng cô dùng. Ca cần kiểm là sau hạn, bài được chấm theo đáp án đã đồng bộ với máy chủ, còn phần gửi vượt khoảng đệm không đổi điểm chính thức.
+- **Phản biện ngày 03/12/2026 · 8/10.** Người dùng chỉ ra học sinh phải thuộc một lớp dù kỳ thi chọn theo tài khoản. Phân biệt lớp học của em với cách em được đưa vào kỳ thi. Ca cần kiểm là em đã ghi danh một lớp nhưng được cô thêm theo tài khoản, và trường hợp đồng thời học nhiều lớp.
+
+- [ ] **03/12/2026 · Phản biện về sửa đáp án và nộp bài đồng thời · 8/10.** Người dùng đề xuất cho sửa đáp án khi phòng còn mở và chủ động nêu ca đã nộp hoặc đang nộp phải được cập nhật điểm. **Cần luyện** cách xác định phiên bản đáp án mà một giao dịch nộp được chấm. Tự kiểm bằng cách cho một lượt nộp ngay trước, một lượt nộp đồng thời và một lượt nộp sau khi cô áp dụng đáp án mới rồi đối chiếu cả ba điểm cuối.
+
+- **Phản biện ngày 02/12/2026 · 8/10.** Người dùng đề xuất nhập điểm ngay khu vực chọn Phần trên màn duyệt Word. Vị trí bám sát phần cô đang đặt đáp án. Còn thiếu cách theo dõi tổng điểm toàn đề và lưu giá trị khi chuyển phần. Tự kiểm bằng cách chia điểm cho hai phần rồi chuyển qua lại và kiểm tổng.
+
+- [ ] **02/12/2026 · Git worktree và GitHub.** Worktree là thư mục làm việc bổ sung do Git quản lý trên máy local. Các worktree dùng chung lịch sử Git và có bộ file đang mở riêng, nên có thể làm hai nhánh song song. GitHub là dịch vụ lưu repo từ xa. Tự kiểm bằng `git worktree list`, rồi đọc đường dẫn và nhánh trên từng dòng.
+
+- [ ] **30/11/2026 · Tách PDF gốc khỏi cấu trúc phiếu trả lời.** Khi học sinh đọc PDF nguyên trang, hệ thống có thể phân tích phần, số câu và loại câu để gợi ý phiếu. Giáo viên đối chiếu và nhập đáp án theo số in trên đề. Ảnh cắt từng câu chỉ hỗ trợ duyệt.
+  - **Phản biện ngày 30/11/2026 · 9/10.** Người dùng dựa trên lỗi cắt ảnh và đặt lại đúng câu hỏi về dữ liệu cần để lập phiếu. Ca cần kiểm thêm là bộ đọc bỏ sót một câu ở giữa. Tự kiểm bằng cách đối chiếu số in trên đề với từng ô của phiếu trước khi lưu.
+
 - [ ] **30/11/2026 · Phân biệt Mb, MB và MiB.** `b` là bit, `B` là byte, 1 B = 8 b. `1 MB` là 1.000.000 byte, còn `1 MiB` là 1.048.576 byte. Giới hạn tải đề của LMS dùng `50 * 1024 * 1024` byte, tức 50 MiB hay khoảng 52,43 MB. Tự kiểm bằng cách đọc biểu thức giới hạn trong `TeacherExamSourceUpload.tsx` và đổi từ byte sang MB.
   - **Phản biện ngày 30/11/2026 · 8/10.** Người dùng thấy MiB không quen thuộc trên màn tải đề. Đúng về cách viết cho người dùng. Đổi sang MB cần quy đổi số để nhãn vẫn khớp giới hạn tính bằng byte.
 

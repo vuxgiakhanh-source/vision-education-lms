@@ -127,6 +127,39 @@ export function markLocalDraftDeleted(
     }
 }
 
+export async function discardStoredExamDraft(
+    teacherId: number, identity: { examId: number | null; key: string | null },
+    { mayBeRemote = false, inFlight = null }: { mayBeRemote?: boolean; inFlight?: Promise<void> | null } = {},
+) {
+    const { key } = identity
+    if (identity.examId === null && !key) return
+    if (identity.examId === null && key) {
+        const needsCleanup = mayBeRemote || wasDraftCreationRequested(teacherId, key)
+        if (markLocalDraftDeleted(teacherId, key, needsCleanup)) {
+            clearDraftEdits(teacherId, key)
+            if (needsCleanup) void syncDraftDeletions(teacherId)
+            return
+        }
+    }
+    await inFlight
+    const requireSameTeacher = () => {
+        if (tokenUserId(getAccessToken()) !== teacherId) throw new Error('Phiên đăng nhập đã thay đổi.')
+    }
+    try {
+        requireSameTeacher()
+        const id = identity.examId ?? (key ? await createExamDraft(emptyExamDraft, key) : null)
+        requireSameTeacher()
+        if (id !== null) await deleteExamDraft(id)
+    } catch (error) {
+        const status = draftErrorStatus(error)
+        if (status !== 404 && status !== 410) throw error
+    }
+    if (key) {
+        markLocalDraftDeleted(teacherId, key, false)
+        clearDraftEdits(teacherId, key)
+    }
+}
+
 export async function syncDraftDeletions(teacherId: number): Promise<void> {
     if (!navigator.onLine || syncingDeletions.has(teacherId)) return
     syncingDeletions.add(teacherId)

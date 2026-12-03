@@ -96,30 +96,34 @@ def put_scale(client, paper_id: int, version: int, scoring=SCALE, user_id: int =
                       json={"version": version, "scoring": scoring})
 
 
-def test_custom_ladder_survives_create_get_and_update(scoring_api):
+def test_old_client_weights_and_ladders_are_dropped_on_create_and_update(scoring_api):
+    """Giao diện cũ còn gửi trọng số khác nhau và bậc thang câu 3 ý: vẫn lưu được, nhưng lưu trọng số "1" và chỉ
+    giữ cách chấm, để mọi câu trong phần bằng nhau và câu khác 4 ý chia đều theo ý."""
     client, session_factory, _ = scoring_api
     body = paper_body()
     body["sections"][1]["questions"] = [{"number": 1, "type": "true_false", "statements": ["a", "b", "c"],
                                          "answer": {"a": True, "b": True, "c": False}}]
-    ladder = {"mode": "thpt", "ladders": {"3": ["0", "0.2", "0.5", "1"]}}
     sections = [*SCALE["sections"]]
-    sections[1] = {**sections[1], "true_false": ladder}
+    sections[0] = {**sections[0], "weights": {"1.1": "1", "1.2": "3"}}
+    sections[1] = {**sections[1], "true_false": {"mode": "thpt", "ladders": {"3": ["0", "0.2", "0.5", "1"]}}}
     body["scoring"] = {**SCALE, "sections": sections}
     created = client.post("/teacher/exams/papers", headers=authorization(), json=body)
     assert created.status_code == 201, created.text
     paper_id = created.json()["paper_id"]
+    expected = [
+        {"points": "0.25", "weights": {"1.1": "1", "1.2": "1"}},
+        {"points": "4.75", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt"}},
+        {"points": "5", "weights": {"3.1": "1"}},
+    ]
     current = client.get(f"/teacher/exams/papers/{paper_id}/scoring", headers=authorization()).json()
-    assert current["scoring"]["sections"][1]["true_false"] == ladder
+    assert [{k: v for k, v in item.items() if v is not None} for item in current["scoring"]["sections"]] == expected
 
+    # Bậc thang giảm dần trước đây bị từ chối 422; nay bị bỏ qua như mọi bậc thang gửi lên.
     sections[1] = {**sections[1], "true_false": {"mode": "thpt", "ladders": {"3": ["0", "0.2", "0.1", "1"]}}}
-    invalid = put_scale(client, paper_id, current["version"], body["scoring"])
-    assert invalid.status_code == 422
-
-    sections[1] = {**sections[1], "true_false": {"mode": "thpt", "ladders": {"3": ["0", "0.25", "0.6", "1"]}}}
     updated = put_scale(client, paper_id, current["version"], body["scoring"])
-    assert updated.status_code == 200
+    assert updated.status_code == 200, updated.text
     with session_factory() as db:
-        assert db.get(ExamAnswerKey, paper_id).scoring["sections"][1]["true_false"] == sections[1]["true_false"]
+        assert db.get(ExamAnswerKey, paper_id).scoring["sections"] == expected
 
 
 def test_legacy_paper_gets_a_suggested_scale_then_saves_a_custom_one(scoring_api):

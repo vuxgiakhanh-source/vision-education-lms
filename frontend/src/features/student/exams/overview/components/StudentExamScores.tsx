@@ -1,6 +1,6 @@
 import { BarChart3, ChevronDown, Target, Trophy } from 'lucide-react'
 import { useId, useState, type CSSProperties } from 'react'
-import styles from '../StudentExamOverview.module.css'
+import styles from './StudentExamOverview.module.css'
 
 export type StudentScoreSummary = {
     average: number

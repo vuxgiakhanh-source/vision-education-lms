@@ -9,7 +9,7 @@ import csv
 import io
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import Response
 
 from app.core.clock import center_local_now, to_center_iso
@@ -22,6 +22,9 @@ from app.modules.exams.http_errors import ExamDomainRoute
 from .repository import MonitorRepository
 from .schemas import (
     ActionResult,
+    AddableStudent,
+    AddExamStudentRequest,
+    AddExamStudentResult,
     ExamResultReview,
     ExamResultRow,
     ExtraAttemptRequest,
@@ -66,6 +69,22 @@ def monitor_exam(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> Mo
         server_now=center_local_now(), totals=overview.totals, exam=overview.exam,
         students=[StudentRow(**vars(s)) for s in overview.students],
     )
+
+
+@exam_monitor_router.get("/{exam_id}/addable-students")
+def find_addable_students(
+    exam_id: ExamId, teacher_id: TeacherId, service: Monitor, response: Response,
+    q: Annotated[str, Query(min_length=2, max_length=100)],
+) -> list[AddableStudent]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.find_addable_students(exam_id, teacher_id, q)
+
+
+@exam_monitor_router.post("/{exam_id}/students")
+def add_exam_student(
+    exam_id: ExamId, teacher_id: TeacherId, service: Control, request: AddExamStudentRequest,
+) -> AddExamStudentResult:
+    return service.add_student(exam_id, teacher_id, request.student_id, request.minutes_after_close)
 
 
 @exam_monitor_router.get("/{exam_id}/results.csv")
@@ -160,7 +179,8 @@ def open_extra_attempt(
     service: Control,
 ) -> ActionResult:
     attempt_id = service.open_extra_attempt(
-        exam_id, student_id, teacher_id=teacher_id, reason=request.reason, minutes=request.minutes
+        exam_id, student_id, teacher_id=teacher_id, reason=request.reason, minutes=request.minutes,
+        previous_attempt_id=request.previous_attempt_id,
     )
     return ActionResult(attempt_id=attempt_id)
 

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -88,6 +88,7 @@ class ExamResultRow(_CenterTime):
     student_id: int
     full_name: str
     class_name: str | None
+    date_of_birth: date | None
     submitted_at: datetime | None
     score: Decimal | None
     max_score: Decimal | None
@@ -115,9 +116,28 @@ class ReasonOnly(BaseModel):
     reason: Reason
 
 
+class AddableStudent(BaseModel):
+    student_id: int
+    full_name: str
+    grade: int
+    phone_last_four: str
+
+
+class AddExamStudentRequest(BaseModel):
+    minutes_after_close: int | None = Field(default=None, ge=1, le=240, strict=True)
+    student_id: int = Field(gt=0, strict=True)
+
+
+class AddExamStudentResult(BaseModel):
+    student_id: int
+    full_name: str
+    added: bool
+
+
 class ExtraAttemptRequest(BaseModel):
-    reason: Reason
+    reason: Reason | None = None
     minutes: int | None = Field(default=None, ge=1, le=240)
+    previous_attempt_id: int | None = Field(default=None, gt=0, strict=True)
 
 
 class LateSubmissionItem(_CenterTime):

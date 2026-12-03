@@ -24,6 +24,7 @@ from app.modules.exams.http_errors import ExamDomainRoute
 from .repository import StudentRoomRepository
 from .schemas import (
     AttemptState,
+    AttemptTiming,
     EventsRequest,
     EventsResponse,
     Receipt,
@@ -70,17 +71,19 @@ def review_exam(
     student_id: Annotated[int, Depends(require_student_access)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
     include_answers: bool = True,
+    attempt_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> StudentExamReview:
     response.headers["Cache-Control"] = "private, no-store"
-    return service.review(exam_id, student_id, include_answers=include_answers)
+    return service.review(exam_id, student_id, attempt_id=attempt_id, include_answers=include_answers)
 
 
 @student_room_router.get("/{exam_id}/review/paper-file")
 def get_review_paper_file(
     exam_id: Annotated[int, Path(gt=0)], student_id: Annotated[int, Depends(require_student_access)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
+    attempt_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> Response:
-    return _pdf_response(service.paper_file(service.review_source_claims(exam_id, student_id)))
+    return _pdf_response(service.paper_file(service.review_source_claims(exam_id, student_id, attempt_id)))
 
 
 @student_room_router.get("/{exam_id}/review/paper-image")
@@ -88,8 +91,9 @@ def get_review_paper_image(
     exam_id: Annotated[int, Path(gt=0)], reference: Annotated[str, Query(min_length=1, max_length=255)],
     student_id: Annotated[int, Depends(require_student_access)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
+    attempt_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> Response:
-    return _image_response(*service.paper_image(service.review_source_claims(exam_id, student_id), reference))
+    return _image_response(*service.paper_image(service.review_source_claims(exam_id, student_id, attempt_id), reference))
 
 
 @student_room_router.post("/{exam_id}/start")
@@ -109,6 +113,16 @@ def take_over(
     service: Annotated[StudentRoomService, Depends(get_room_service)],
 ) -> AttemptState:
     return service.take_over(claims, request.device_id)
+
+
+@student_room_router.get("/attempts/{attempt_id}/timing")
+def get_attempt_timing(
+    response: Response,
+    claims: Annotated[AttemptClaims, Depends(attempt_claims)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+) -> AttemptTiming:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.timing(claims)
 
 
 @student_room_router.put("/attempts/{attempt_id}/answers")

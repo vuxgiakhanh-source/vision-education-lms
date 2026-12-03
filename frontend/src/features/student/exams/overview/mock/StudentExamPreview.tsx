@@ -29,6 +29,7 @@ export function StudentExamPreview() {
                 question_count: item.count,
                 state: item.state,
                 receipt_code: null,
+                attempt_id: null,
             }
         })
     })

@@ -48,6 +48,7 @@
     text-align: center;
 }
 .action:not(:disabled):hover { background: #e6efff; }
+a.action { text-decoration: none; }
 .primary { border-color: #234e89; background: var(--dashboard-action-fill); color: #fff; }
 .primary:not(:disabled):hover { background: #174f91; }
 .danger { border-color: #e28690; background: #fff2f4; color: #a92438; }
@@ -79,14 +80,16 @@
 .switch[aria-checked="true"] { background: #1768d9; }
 .switch[aria-checked="true"]::after { inset-inline-start: 1.36rem; }
 .switch:disabled { cursor: default; opacity: .58; }
-.operation, .incidents {
+.operation {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: .45rem .75rem;
 }
-.operation h2, .incidents h2 { margin: 0; }
-.incidents, .feedback { grid-column: 1 / -1; }
+.operation h2 { margin: 0; }
+.feedback { grid-column: 1 / -1; }
+.cancelPanel { align-self: start; }
+.cancelPanel .icon { background: #fff2f4; color: #a92438; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
 .layout .feedback {
     margin: 0;
@@ -122,12 +125,37 @@
 .dialog :is(p, legend) { color: #425a7c; font-size: .9rem; }
 .dialog .error { color: #a92438; }
 .preview { padding: .55rem .7rem; border-radius: .55rem; background: #e8f1ff; overflow-wrap: anywhere; }
+.dialog:modal { overscroll-behavior: contain; }
+.dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+.studentChoices {
+    display: grid;
+    max-block-size: min(18rem, 45dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 0 .2rem;
+    border: 0;
+}
+.studentChoices label {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    min-block-size: 2.75rem;
+    padding: .4rem .2rem;
+    border-block-end: 1px solid #dce7f8;
+    overflow-wrap: anywhere;
+}
+.studentChoices input[type='radio'] {
+    inline-size: 1rem;
+    min-block-size: 1rem;
+    flex: none;
+    accent-color: #0757cf;
+}
 
 @media (width < 64rem) {
     .layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (width < 42rem) {
-    .row, .operation, .incidents { grid-template-columns: auto minmax(0, 1fr); }
-    .row > :is(button, .value), .operation > button, .incidents > .actions { grid-column: 2; justify-self: start; }
-    .incidents > .actions { justify-content: flex-start; }
+    .row, .operation { grid-template-columns: auto minmax(0, 1fr); }
+    .row > :is(button, .value), .operation > :is(a, button) { grid-column: 2; justify-self: start; }
 }

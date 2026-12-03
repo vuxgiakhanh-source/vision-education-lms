@@ -24,6 +24,8 @@ import { TeacherPdfReview } from '../imports/review/TeacherPdfReview'
 import { getAttachedExamPaper, type AttachedExamPaper } from '../imports/review/reviewPaperService'
 import { examPublishProblems } from '../drafts/draftService'
 import { useExamDraft } from '../drafts/useExamDraft'
+import '../TeacherExamForm.css'
+import '../imports/review/TeacherExamReview.css'
 import './TeacherCreateExamPage.css'
 
 type Props = { examId: number | null; draftKey: string | null; start: boolean }

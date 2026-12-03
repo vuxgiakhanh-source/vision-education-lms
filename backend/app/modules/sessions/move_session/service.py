@@ -1,9 +1,8 @@
 from datetime import datetime, time
 
-from fastapi import HTTPException, status
-
 from app.core import clock
 
+from ..exceptions import ScheduleChangeConflictError
 from ..repository import ScheduleAdjustmentRepository
 from ..schemas import SessionTime
 from ..service import apply_schedule_change, matches_time, require_adjustable, scheduled_session
@@ -37,8 +36,8 @@ class MoveSessionService:
             now = clock.center_local_now()
             require_adjustable(self.repository, session, request.expected_time, now)
             if target.starts_at <= now:
-                raise HTTPException(status.HTTP_409_CONFLICT, "Chọn một ca dạy chưa bắt đầu.")
+                raise ScheduleChangeConflictError("Chọn một ca dạy chưa bắt đầu.")
             if self.repository.has_overlap(target.starts_at, target.ends_at, [session.id]):
-                raise HTTPException(status.HTTP_409_CONFLICT, "Ca mới trùng giờ với một buổi dạy khác.")
+                raise ScheduleChangeConflictError("Ca mới trùng giờ với một buổi dạy khác.")
 
             apply_schedule_change(self.repository, sessions, {session.id: target}, now)

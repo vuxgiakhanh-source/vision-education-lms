@@ -2,7 +2,6 @@ import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
 export type TrueFalseRule = {
     mode: 'thpt' | 'equal'
-    ladders?: Record<string, string[]>
 }
 
 export type PaperScoringSection = {

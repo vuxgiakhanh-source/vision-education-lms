@@ -6,8 +6,9 @@ import { ArrowRight, CalendarPlus, Layers, MonitorCheck } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { listExamBankChoices, type ExamBankChoice } from '../exam_bank/examBankService'
 import { emptyExamDraft, listExamDrafts, type ExamDraft } from '../drafts/draftService'
-import { TeacherExamDraftPanel } from '../drafts/TeacherExamDraftPanel'
+import { TeacherExamDraftPanel, type DraftCard } from '../drafts/TeacherExamDraftPanel'
 import {
+    discardStoredExamDraft,
     isLocalDraftDeleted,
     readPendingDrafts,
     syncDraftDeletions,
@@ -77,6 +78,9 @@ export function TeacherExamOverview({ preview, query, createdId }: {
             href: `/teacher-exams/new?${item.examId !== null ? `id=${item.examId}` : `draft=${encodeURIComponent(item.key)}`}`,
             title: item.fields.title,
             pending: true,
+            key: item.key,
+            examId: item.examId,
+            mayBeRemote: item.base === undefined,
         })),
         ...saved.map((exam) => {
             const local = pending.find((item) => linked(item, exam))
@@ -86,9 +90,22 @@ export function TeacherExamOverview({ preview, query, createdId }: {
                 href: `/teacher-exams/new?${param}`,
                 title: (local?.fields ?? exam).title,
                 pending: Boolean(local),
+                key: local?.key ?? exam.autosave_key,
+                examId: exam.exam_id,
+                mayBeRemote: false,
             }
         }),
     ]
+
+    async function discardDraft(card: DraftCard) {
+        if (teacherId === undefined) throw new Error('Chưa đăng nhập.')
+        await discardStoredExamDraft(teacherId, card, { mayBeRemote: card.mayBeRemote })
+        setExams(current => Array.isArray(current)
+            ? current.filter(exam => exam.exam_id !== card.examId && (!card.key || exam.autosave_key !== card.key))
+            : current)
+        setPending(current => current.filter(draft => draft.key !== card.key
+            && (card.examId === null || draft.examId !== card.examId)))
+    }
 
     function startDraft() {
         if (teacherId === undefined) return
@@ -162,7 +179,7 @@ export function TeacherExamOverview({ preview, query, createdId }: {
             </div>
             <div className="room-overview-body">
                 <TeacherExamTable key={query} preview={preview} initialQuery={query} createdId={createdId} />
-                <TeacherExamDraftPanel cards={cards} status={Array.isArray(exams) ? 'ready' : exams} />
+                <TeacherExamDraftPanel cards={cards} status={Array.isArray(exams) ? 'ready' : exams} onDiscard={discardDraft} />
             </div>
             <dialog ref={bankDialog} className="room-dialog" aria-labelledby="room-bank-title">
                 <h2 id="room-bank-title">Kho đề &amp; câu hỏi</h2>

@@ -4,7 +4,7 @@ import { StudentPageBanner } from '../../../../../components/layout/student/Stud
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import { StudentExamScores, type StudentScoreSummary } from '../components/StudentExamScores'
 import type { StudentExam } from '../../room/types/studentExamRoomTypes'
-import styles from '../StudentExamOverview.module.css'
+import styles from '../components/StudentExamOverview.module.css'
 
 const views = [
     { id: 'exams', label: 'Kỳ thi', icon: CalendarDays },
@@ -28,7 +28,7 @@ type ExamOverviewProps = {
     starting: number | null
     startError: string
     onEnter: (examId: number) => void
-    onReview?: (examId: number) => void
+    onReview?: (examId: number, attemptId: number) => void
     onReload: () => void
     previewScores?: StudentScoreSummary
 }
@@ -137,10 +137,11 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
 
 function ExamRow({ exam, starting, onEnter, onReview }: {
     exam: StudentExamListItem; starting: number | null
-    onEnter: (examId: number) => void; onReview?: (examId: number) => void
+    onEnter: (examId: number) => void; onReview?: ExamOverviewProps['onReview']
 }) {
     const [expanded, setExpanded] = useState(false)
     const canEnter = exam.state === 'open' || exam.state === 'in_progress'
+    const { attempt_id: attemptId } = exam
     const state = states[exam.state]
     const opensOn = exam.opens_at.slice(0, 10)
     const openDay = opensOn === formatCenterDate(new Date()) ? 'Hôm nay' : formatDayMonth(opensOn)
@@ -161,8 +162,8 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
                 <span className={styles.badge}>{state.label}</span>
                 {canEnter ? <button type="button" disabled={starting !== null} onClick={() => onEnter(exam.exam_id)} className={styles.enter} aria-describedby={detailId}>
                     <Play size={15} aria-hidden="true" />{starting === exam.exam_id ? 'Đang vào…' : exam.state === 'open' ? 'Vào thi' : 'Tiếp tục'}
-                </button> : exam.state === 'submitted' && onReview ? (
-                    <button type="button" className={styles.enter} onClick={() => onReview(exam.exam_id)}>Xem bài làm</button>
+                </button> : exam.state === 'submitted' && attemptId !== null && onReview ? (
+                    <button type="button" className={styles.enter} onClick={() => onReview(exam.exam_id, attemptId)}>Xem bài làm</button>
                 ) : <button type="button" className={styles.detailsButton} aria-label={`Giờ mở và đóng của ${exam.title}`} aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>
                     <ChevronRight size={20} aria-hidden="true" />
                 </button>}

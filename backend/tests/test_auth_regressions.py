@@ -22,8 +22,7 @@ from app.main import app
 from app.models.student import Student
 from app.models.user import User
 from app.modules.auth.login import service as login_service
-from app.modules.auth.login.router import MAX_CONCURRENT_LOGINS, get_login_limiter, login_router
-from app.modules.auth.login.service import get_auth_service
+from app.modules.auth.login.router import MAX_CONCURRENT_LOGINS, get_auth_service, get_login_limiter, login_router
 
 
 PHONE = "0900000000"

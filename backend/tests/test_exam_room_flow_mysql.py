@@ -7,7 +7,8 @@ không lộ ra phía học sinh, tự chốt khi hết giờ.
 
 import os
 import uuid
-from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from io import BytesIO
 
 import pytest
@@ -21,6 +22,7 @@ from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
 from app.database.database import SessionLocal, engine
 from app.main import app
+from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
@@ -108,6 +110,205 @@ def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5,
 FULL = {"1.1": "B", "2.1": {"a": True, "b": False, "c": True, "d": False}, "3.1": "3.5"}
 
 
+def test_results_return_birth_date_and_use_only_unambiguous_class(room):
+    client, ids = room
+    teacher = login(ids["teacher"])
+    exam_id = publish_exam(client, ids)
+    class_ids = []
+    try:
+        with SessionLocal.begin() as db:
+            before_exam = db.get(Exam, exam_id).opens_at - timedelta(days=1)
+            db.get(Student, ids["student"]).date_of_birth = date(2009, 3, 14)
+            for name in ("Toán 12A", "Toán 12B"):
+                classroom = Class(name=name, grade=12, starts_at=before_exam)
+                db.add(classroom)
+                db.flush()
+                class_ids.append(classroom.id)
+            for role, class_id in (("student", class_ids[0]), ("classmate", class_ids[0]), ("classmate", class_ids[1])):
+                db.add(ClassEnrollment(student_id=ids[role], class_id=class_id, starts_at=before_exam))
+
+        for role in ("student", "classmate"):
+            start = client.post(f"/student/exams/{exam_id}/start", headers=login(ids[role]),
+                                json={"device_id": f"results-{role}"})
+            assert start.status_code == 200, start.text
+            attempt = start.json()
+            submitted = client.post(
+                f"/student/exams/attempts/{attempt['attempt_id']}/submit", headers=bearer(attempt["attempt_token"]),
+                json={"epoch": attempt["write_epoch"], "request_id": f"results-{role}", "answers": FULL},
+            )
+            assert submitted.status_code == 200, submitted.text
+        result = client.get(f"/teacher/exams/{exam_id}/results", headers=teacher)
+        assert result.status_code == 200, result.text
+        rows = {row["student_id"]: row for row in result.json()}
+        assert (rows[ids["student"]]["class_name"], rows[ids["student"]]["date_of_birth"]) == ("Toán 12A", "2009-03-14")
+        assert (rows[ids["classmate"]]["class_name"], rows[ids["classmate"]]["date_of_birth"]) == (None, None)
+    finally:
+        if class_ids:
+            with SessionLocal.begin() as db:
+                db.execute(delete(ClassEnrollment).where(ClassEnrollment.class_id.in_(class_ids)))
+                db.execute(delete(Class).where(Class.id.in_(class_ids)))
+
+
+def test_teacher_adds_existing_student_to_open_exam_without_creating_an_attempt(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids, minutes_open=25, duration=20)
+    teacher = login(ids["teacher"])
+    outsider = login(ids["outsider"])
+    base = f"/teacher/exams/{exam_id}"
+    students_url = base + "/students"
+    search = base + "/addable-students"
+    body = {"student_id": ids["outsider"]}
+    with SessionLocal.begin() as db:
+        exam = db.get(Exam, exam_id)
+        exam.closes_at = center_local_now() + timedelta(minutes=4)
+
+    assert client.get("/student/exams", headers=outsider).json() == []
+    assert client.get(search, headers=login(ids["other_teacher"]), params={"q": "outsider"}).status_code == 404
+    assert client.post(students_url, headers=login(ids["other_teacher"]), json=body).status_code == 404
+    assert client.post(students_url, headers=outsider, json=body).status_code == 403
+    options = client.get(search, headers=teacher, params={"q": "outside"}).json()
+    assert any(row["student_id"] == ids["outsider"] for row in options)
+    assert all(set(row) == {"student_id", "full_name", "grade", "phone_last_four"} for row in options)
+    assert client.post(students_url, headers=teacher, json={"student_id": ids["teacher"]}).status_code == 409
+
+    def add_student():
+        response = client.post(students_url, headers=teacher, json=body)
+        assert response.status_code == 200, response.text
+        return response.json()["added"]
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        requests = [executor.submit(add_student) for _ in range(2)]
+        assert sorted(request.result() for request in requests) == [False, True]
+
+    monitor = client.get(base + "/monitor", headers=teacher).json()
+    added = [row for row in monitor["students"] if row["student_id"] == ids["outsider"]]
+    assert len(added) == 1 and added[0]["attempt_id"] is None and added[0]["state"] == "not_started"
+    assert all(row["student_id"] != ids["outsider"] for row in client.get(search, headers=teacher, params={"q": "outsider"}).json())
+
+    listed = client.get("/student/exams", headers=outsider).json()
+    assert len(listed) == 1 and listed[0]["exam_id"] == exam_id and listed[0]["attempt_id"] is None
+    start = client.post(f"/student/exams/{exam_id}/start", headers=outsider, json={"device_id": "added-device"})
+    assert start.status_code == 200, start.text
+    assert start.json()["deadline_at"] == monitor["exam"]["closes_at"]
+
+
+def test_teacher_cannot_add_student_to_closed_exam_or_locked_account(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    teacher = login(ids["teacher"])
+    url = f"/teacher/exams/{exam_id}/students"
+    body = {"student_id": ids["outsider"]}
+    with SessionLocal.begin() as db:
+        db.get(User, ids["outsider"]).is_active = False
+    assert client.post(url, headers=teacher, json=body).status_code == 409
+    with SessionLocal.begin() as db:
+        db.get(User, ids["outsider"]).is_active = True
+        db.get(Exam, exam_id).closes_at = center_local_now() - timedelta(seconds=1)
+    assert client.post(url, headers=teacher, json=body).status_code == 409
+    with SessionLocal() as db:
+        assert db.get(ExamParticipant, (exam_id, ids["outsider"])) is None
+
+
+def test_teacher_can_grant_first_attempt_after_close_without_reopening_room(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids, show_correct_answers=True)
+    with SessionLocal.begin() as db:
+        db.get(Exam, exam_id).closes_at = center_local_now() - timedelta(seconds=1)
+    teacher = login(ids["teacher"])
+    url = f"/teacher/exams/{exam_id}/students"
+    body = {"student_id": ids["outsider"], "minutes_after_close": 12}
+    assert client.post(url, headers=teacher, json=body).json()["added"]
+    assert not client.post(url, headers=teacher, json=body).json()["added"]
+    start = f"/student/exams/{exam_id}/start"
+    assert client.post(start, headers=login(ids["classmate"]), json={"device_id": "other-device"}).status_code == 403
+    listed = client.get("/student/exams", headers=login(ids["outsider"])).json()
+    assert listed[0]["state"] == "in_progress"
+    response = client.post(start, headers=login(ids["outsider"]), json={"device_id": "late-device"})
+    assert response.status_code == 200, response.text
+    with SessionLocal() as db:
+        attempt = db.get(ExamAttempt, response.json()["attempt_id"])
+        assert attempt.attempt_no == 1 and attempt.granted_by == ids["teacher"]
+        assert attempt.deadline_at - attempt.started_at == timedelta(minutes=12)
+
+
+def test_teacher_cannot_add_student_after_answers_can_be_seen(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids, show_correct_answers=True)
+    for role in ("student", "classmate"):
+        state = client.post(f"/student/exams/{exam_id}/start", headers=login(ids[role]),
+                            json={"device_id": f"device-{role}"}).json()
+        response = client.post(
+            f"/student/exams/attempts/{state['attempt_id']}/submit", headers=bearer(state["attempt_token"]),
+            json={"epoch": state["write_epoch"], "request_id": f"submit-{role}", "answers": FULL},
+        )
+        assert response.status_code == 200, response.text
+    review = client.get(f"/student/exams/{exam_id}/review", headers=login(ids["student"]))
+    assert review.json()["correct_answers"]["1.1"] == "B"
+    response = client.post(f"/teacher/exams/{exam_id}/students", headers=login(ids["teacher"]),
+                           json={"student_id": ids["outsider"]})
+    assert response.status_code == 409
+
+
+def test_extra_attempt_checks_previous_attempt_even_after_replacement_has_finished(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    student = login(ids["student"])
+    teacher = login(ids["teacher"])
+    start_url = f"/student/exams/{exam_id}/start"
+    grant_url = f"/teacher/exams/{exam_id}/students/{ids['student']}/extra-attempt"
+    review_url = f"/student/exams/{exam_id}/review"
+
+    def start_and_submit(device, request_id, answers):
+        start = client.post(start_url, headers=student, json={"device_id": device})
+        assert start.status_code == 200, start.text
+        state = start.json()
+        attempt_id = state["attempt_id"]
+        response = client.post(
+            f"/student/exams/attempts/{attempt_id}/submit", headers=bearer(state["attempt_token"]),
+            json={"epoch": state["write_epoch"], "request_id": request_id, "answers": answers},
+        )
+        assert response.status_code == 200, response.text
+        return attempt_id
+
+    first = start_and_submit("extra-device-1", "submit-before-extra", FULL)
+    before_grant = client.get(review_url, headers=student).json()
+    payload = {"previous_attempt_id": first, "minutes": 25}
+    granted = client.post(grant_url, headers=teacher, json=payload)
+    assert granted.status_code == 200, granted.text
+    second = granted.json()["attempt_id"]
+    assert second != first
+    listed = client.get("/student/exams", headers=student).json()[0]
+    assert listed["attempt_id"] == second and listed["state"] == "in_progress"
+    original = client.get(review_url, headers=student, params={"attempt_id": first})
+    assert original.status_code == 200 and original.json() == before_grant
+    assert client.get(review_url, headers=student, params={"attempt_id": second}).status_code == 404
+    assert client.get(review_url, headers=login(ids["classmate"]), params={"attempt_id": first}).status_code == 404
+    assert client.get(f"/student/exams/{exam_id + 100000}/review", headers=student,
+                      params={"attempt_id": first}).status_code == 404
+    file_url = f"{review_url}/paper-file"
+    assert client.get(file_url, headers=student, params={"attempt_id": first}).content == PDF
+    assert client.get(file_url, headers=student, params={"attempt_id": second}).status_code == 404
+    assert client.get(file_url, headers=login(ids["classmate"]), params={"attempt_id": first}).status_code == 404
+
+    assert start_and_submit("extra-device-2", "submit-after-extra", {}) == second
+    replacement = client.get(review_url, headers=student).json()
+    assert replacement["receipt_code"] != before_grant["receipt_code"] and replacement["answers"] == {}
+    assert client.get(review_url, headers=student, params={"attempt_id": first}).json() == before_grant
+    stale = client.post(grant_url, headers=teacher, json=payload)
+    assert stale.status_code == 409 and "đã thay đổi" in stale.json()["detail"]["message"]
+    with SessionLocal() as db:
+        attempts = list(db.scalars(select(ExamAttempt).where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == ids["student"],
+        ).order_by(ExamAttempt.attempt_no)))
+        assert [attempt.id for attempt in attempts] == [first, second]
+        assert attempts[1].deadline_at - attempts[1].started_at == timedelta(minutes=25)
+        assert attempts[1].grant_reason is None
+        audit = db.scalar(select(ExamAttemptEvent).where(
+            ExamAttemptEvent.attempt_id == second, ExamAttemptEvent.type == "teacher_grant",
+        ))
+        assert audit.payload == {"teacher_id": ids["teacher"], "previous_attempt_id": first}
+
+
 def test_student_can_load_only_images_used_in_their_paper(room):
     client, ids = room
     teacher, student = login(ids["teacher"]), login(ids["student"])
@@ -148,6 +349,14 @@ def test_student_can_load_only_images_used_in_their_paper(room):
     assert client.get(url, headers=student, params={"reference": diagram}).status_code == 403
     for reference in ("word/media/solution.png", "word/media/../document.xml"):
         assert client.get(url, headers=token, params={"reference": reference}).status_code == 404
+
+    review_url = f"/student/exams/{exam_id}/review/paper-image"
+    params = {"attempt_id": started["attempt_id"], "reference": diagram}
+    assert client.get(review_url, headers=student, params=params).status_code == 404
+    submitted = client.post(f"/student/exams/attempts/{started['attempt_id']}/submit", headers=token,
+                            json={"epoch": started["write_epoch"], "request_id": "submit-diagram", "answers": {}})
+    assert submitted.status_code == 200, submitted.text
+    assert client.get(review_url, headers=student, params=params).content == png
 
 
 def test_trial_exam_end_to_end(room):
@@ -370,6 +579,45 @@ def test_second_device_and_teacher_extension_renew_the_token(room):
     saved = client.put(f"/student/exams/attempts/{first['attempt_id']}/answers", headers=bearer(taken["attempt_token"]),
                        json={"epoch": 2, "base_version": 0, "answers": {"1.1": "B"}})
     assert saved.status_code == 200 and saved.json()["attempt_token"] is not None
+
+
+def test_idle_attempt_can_read_individual_and_room_extensions_without_writing_answers(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    teacher = login(ids["teacher"])
+    state = client.post(f"/student/exams/{exam_id}/start", headers=login(ids["student"]),
+                        json={"device_id": "device-idle"}).json()
+    attempt_id = state["attempt_id"]
+    timing_url = f"/student/exams/attempts/{attempt_id}/timing"
+    token = bearer(state["attempt_token"])
+    initial = client.get(timing_url, headers=token)
+    assert initial.status_code == 200
+    assert initial.headers["Cache-Control"] == "private, no-store"
+    assert initial.json()["deadline_at"] == state["deadline_at"]
+    assert initial.json()["attempt_token"] is None
+    assert client.get(f"/student/exams/attempts/{attempt_id + 1}/timing", headers=token).status_code == 403
+    assert client.get(timing_url, headers=login(ids["classmate"])).status_code == 403
+
+    body = {"minutes": 10, "reason": "Kiểm tra gia hạn"}
+    individual = client.post(f"/teacher/exams/{exam_id}/attempts/{attempt_id}/extend", headers=teacher, json=body)
+    assert individual.status_code == 200, individual.text
+    refreshed = client.get(timing_url, headers=token)
+    assert refreshed.status_code == 200
+    assert refreshed.json()["deadline_at"] == individual.json()["deadline_at"]
+    renewed = bearer(refreshed.json()["attempt_token"])
+    assert client.get(timing_url, headers=renewed).json()["attempt_token"] is None
+
+    extended = client.post(f"/teacher/exams/{exam_id}/extend", headers=teacher, json=body)
+    assert extended.status_code == 200, extended.text
+    room_timing = client.get(timing_url, headers=renewed).json()
+    assert room_timing["deadline_at"] > refreshed.json()["deadline_at"]
+    assert room_timing["attempt_token"]
+    with SessionLocal() as db:
+        attempt = db.get(ExamAttempt, attempt_id)
+        assert attempt.answers == {} and attempt.answers_version == 0
+
+    assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=teacher, json={"reason": "Kiểm tra hủy"}).status_code == 200
+    assert client.get(timing_url, headers=renewed).status_code == 403
 
 
 def test_sweeper_closes_abandoned_attempts_and_a_late_submit_is_kept_aside(room):

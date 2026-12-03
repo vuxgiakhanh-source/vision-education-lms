@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { meService } from '../../../auth/me/services/meService'
 import {
     createExamDraft,
-    deleteExamDraft,
     draftErrorStatus,
     draftValidationMessage,
     emptyExamDraft,
@@ -22,12 +21,10 @@ import { mergeDraftEdits, sameDraftFields } from './mergeDraftEdits'
 import {
     clearDraftEdits,
     clearPendingDraft,
+    discardStoredExamDraft,
     isLocalDraftDeleted,
     markDraftCreationRequested,
-    markLocalDraftDeleted,
     readPendingDrafts,
-    syncDraftDeletions,
-    wasDraftCreationRequested,
     writePendingDraft,
     type PendingExamDraft,
 } from './pendingDrafts'
@@ -506,38 +503,19 @@ export function useExamDraft(
         deleting.current = true
         cancelTimer()
         setStatus('deleting')
-        const current = identity.current
-        if (current.key && current.examId === null) {
-            const mayBeRemote =
-                creationRequested.current ||
-                wasDraftCreationRequested(teacherId, current.key) ||
-                recovered.current.some((entry) => entry.base === undefined)
-            if (markLocalDraftDeleted(teacherId, current.key, mayBeRemote)) {
-                clearDraftEdits(teacherId, current.key)
-                own.current = null
-                recovered.current = []
-                if (mayBeRemote) void syncDraftDeletions(teacherId)
-                setStatus('gone')
-                return true
-            }
-        }
-        await inFlight.current
         try {
-            if (current.key) {
-                const id = current.examId ?? (await createExamDraft(emptyExamDraft, current.key))
-                await deleteExamDraft(id)
-            }
-        } catch (error) {
-            const code = draftErrorStatus(error)
-            if (code !== 404 && code !== 410) {
-                deleting.current = false
-                setStatus('deleteFailed')
-                return false
-            }
+            await discardStoredExamDraft(teacherId, identity.current, {
+                mayBeRemote: creationRequested.current || recovered.current.some(entry => entry.base === undefined),
+                inFlight: inFlight.current,
+            })
+        } catch {
+            deleting.current = false
+            setStatus('deleteFailed')
+            return false
         }
-        if (current.key) clearDraftEdits(teacherId, current.key)
         own.current = null
         recovered.current = []
+        setStatus('gone')
         return true
     }
 

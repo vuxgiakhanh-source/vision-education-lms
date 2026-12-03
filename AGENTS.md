@@ -24,12 +24,17 @@
 ## Tổ chức code frontend và backend
 
 - Chia FE và BE theo nghiệp vụ, rồi chia trách nhiệm bên trong từng nghiệp vụ. Tên tầng giống nhau có thể mang trách nhiệm khác nhau. Ví dụ service Weekly ở FE gửi request HTTP, còn service Weekly ở BE áp dụng quy tắc lịch học và gọi repository để lấy dữ liệu.
-- Chọn vị trí code theo nghiệp vụ sở hữu nó và phạm vi sử dụng. Code riêng cho một màn hình hoặc luồng thì để gần chỗ dùng. Code nhiều luồng cùng nghiệp vụ cần thì để ở module cha. Ví dụ Weekly dùng `ScheduleRepository` trong `modules/schedule/student` vì repository này chứa truy vấn về đăng ký lớp và đổi ca.
-- Code dùng được qua nhiều nghiệp vụ thì đặt ở khu vực chung phù hợp với trách nhiệm. Ví dụ `frontend/src/lib/axios.ts` lo HTTP, `frontend/src/lib/date.ts` chứa hàm định dạng ngày dùng chung, `backend/app/core` chứa phần xác thực dùng chung và `backend/app/database` quản lý phiên làm việc với cơ sở dữ liệu.
+- Chọn vị trí code theo **3 cấp phạm vi sử dụng** (cần tới đâu đặt cao tới đó, không đẩy code riêng của một nghiệp vụ ra khu vực chung toàn dự án):
+  1. **Chỉ 1 màn hình/luồng dùng:** Đặt ngay trong thư mục của màn hình/luồng đó.
+  2. **Nhiều luồng trong cùng 1 nghiệp vụ dùng:** Đặt ở module cha hoặc phần dùng chung của nghiệp vụ đó (ví dụ `ScheduleRepository` trong `modules/schedule/student`, `modules/exams/domain/`).
+  3. **Dùng xuyên suốt nhiều nghiệp vụ khác nhau:** Đặt ở khu vực chung toàn dự án đúng trách nhiệm — FE đặt hàm tiện ích thuần ở `frontend/src/lib/` (như `axios.ts`, `date.ts`, `score.ts`), UI dùng chung ở `frontend/src/components/`; BE đặt hạ tầng/xác thực chung ở `backend/app/core/` và DB ở `backend/app/database/`.
 - Khi chọn vị trí, xét cả những luồng sắp tới đã biết của LMS. Có thể tách dùng chung ngay từ lần dùng đầu nếu đã thấy các luồng khác cần cùng hành vi và giao diện của hàm đủ rõ. Số nơi gọi chỉ là một dấu hiệu. Kiểm tra các giả định có ảnh hưởng đến kết quả, như định dạng và múi giờ khi dùng chung hàm ngày.
 - Dùng cùng tên luồng xuyên suốt FE và BE khi hai bên nói về cùng một chức năng, ví dụ `upcoming`. Component chỉ dùng cho một vai trò dùng tiền tố `Student` hoặc `Teacher`. Service nghiệp vụ backend theo mẫu class nhận repository qua constructor. Đặt service HTTP frontend trong thư mục chức năng của nó.
 - Tách rạch ròi tầng HTTP khỏi nghiệp vụ ở backend: `service.py` chỉ ném lỗi nghiệp vụ thuần Python (khai báo ở `exceptions.py` hoặc lỗi miền dùng chung), không import `fastapi` hay ném `HTTPException`; `router.py` chịu trách nhiệm bắt lỗi đó và chuyển sang mã HTTP tương ứng.
 - Giữ file model trong `backend/app/models/` gọn theo cụm nghiệp vụ (thường 1–4 bảng liên quan chặt chẽ mỗi file, như `classroom.py`, `schedule.py`) và đăng ký đủ trong `backend/app/models/__init__.py`; không dồn quá nhiều bảng thuộc nhiều luồng khác nhau vào một file.
+- Giữ chuẩn cấu trúc thư mục cố định khi thêm tính năng mới:
+  - **Frontend (`frontend/src/features/`):** Chia theo vai trò (`auth/`, `student/`, `teacher/`) rồi theo trang/chức năng. Bên trong mỗi chức năng khi tách lớp chỉ dùng bộ thư mục chuẩn `pages/`, `components/`, `services/`, `types/` (thêm `schemas/` hoặc `mock/` khi thực sự cần); chức năng nhỏ (1–4 file) đặt phẳng cạnh nhau. Không tự ý đẻ thêm thư mục lạ (như `storage/`, `utils/`, `helpers/`) hoặc chia vụn thành quá nhiều file nhỏ lẻ.
+  - **Backend (`backend/app/modules/`):** Chia theo nghiệp vụ và vai trò (`teacher/`, `student/`, phần quy tắc thuần dùng chung đặt ở `domain/`). Bên trong mỗi chức năng dùng bộ file chuẩn `router.py`, `schemas.py`, `service.py`, `repository.py`, `exceptions.py`; không tự ý thêm tầng/thư mục trung gian khi chưa cần.
 
 ## Theo dõi tiến bộ
 

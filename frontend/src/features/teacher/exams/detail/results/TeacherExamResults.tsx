@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BarChart3, Download, ExternalLink, List, Search, TrendingDown, TrendingUp } from 'lucide-react'
 import { searchText } from '../../../../../lib/text'
+import type { ExamMonitorInfo } from '../../overview/publishedExamService'
 import { getTeacherExamResults, type TeacherExamResult } from './teacherExamResultsService'
 import { TeacherExamResultReview } from './TeacherExamResultReview'
 import { examScoreNumber } from '../teacherExamStatus'
@@ -15,7 +16,7 @@ const metrics = [
 
 const missingClassLabel = 'Chưa xác định lớp'
 
-export function TeacherExamResults({ examId }: { examId: number }) {
+export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pick<ExamMonitorInfo, 'title' | 'opens_at'> }) {
     const [results, setResults] = useState<TeacherExamResult[] | null>(null)
     const [failed, setFailed] = useState(false)
     const [revision, setRevision] = useState(0)
@@ -80,12 +81,17 @@ export function TeacherExamResults({ examId }: { examId: number }) {
     )
 
     async function exportWorkbook() {
-        if (exporting) return
+        if (exporting || !visible.length) return
         setExporting(true)
         setExportError(false)
         try {
             const { downloadExamResultsWorkbook } = await import('./downloadExamResultsWorkbook')
-            await downloadExamResultsWorkbook(examId, currentRows)
+            await downloadExamResultsWorkbook(visible, {
+                title: exam.title,
+                opensAt: exam.opens_at,
+                selectedClass,
+                filteredByName: Boolean(term),
+            })
         } catch {
             setExportError(true)
         } finally {
@@ -115,7 +121,7 @@ export function TeacherExamResults({ examId }: { examId: number }) {
                                 Lịch sử lượt thi
                             </button>
                         )}
-                        <button className={styles.exportButton} type="button" onClick={() => void exportWorkbook()} disabled={exporting || !currentRows.length}>
+                        <button className={styles.exportButton} type="button" onClick={() => void exportWorkbook()} disabled={exporting || !visible.length}>
                             <Download size={17} aria-hidden="true" />{exporting ? 'Đang xuất…' : 'Xuất bảng điểm'}
                         </button>
                         <select aria-label="Lọc học sinh theo lớp" value={selectedClass} onChange={event => setSelectedClass(event.target.value)}>

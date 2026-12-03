@@ -1,10 +1,9 @@
 from collections import defaultdict
 from datetime import datetime
 
-from fastapi import HTTPException, status
-
 from app.models.schedule import ClassSession
 
+from .exceptions import ScheduleChangeConflictError, SessionNotFoundError, SessionTimeChangedError
 from .repository import ScheduleAdjustmentRepository, TeachingSessionRepository
 from .schemas import SessionTime, TeachingSessionResponse
 
@@ -13,15 +12,17 @@ class TeachingSessionService:
     def __init__(self, repository: TeachingSessionRepository):
         self.repository = repository
 
-    def get_session_detail(self, session_id: int) -> TeachingSessionResponse | None:
+    def get_session_detail(self, session_id: int) -> TeachingSessionResponse:
         session = self.repository.get_session(session_id)
-        return TeachingSessionResponse.model_validate(session) if session is not None else None
+        if session is None:
+            raise SessionNotFoundError("Không tìm thấy buổi dạy")
+        return TeachingSessionResponse.model_validate(session)
 
 
 def scheduled_session(sessions: dict[int, ClassSession], session_id: int) -> ClassSession:
     session = sessions.get(session_id)
     if session is None or session.status != "scheduled":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Buổi dạy không còn trong lịch.")
+        raise SessionNotFoundError("Buổi dạy không còn trong lịch.")
     return session
 
 
@@ -33,18 +34,13 @@ def require_adjustable(
     repository: ScheduleAdjustmentRepository, session: ClassSession, expected: SessionTime, now: datetime
 ) -> None:
     if not matches_time(session, expected):
-        raise HTTPException(status.HTTP_409_CONFLICT, {
-            "code": "SESSION_TIME_CHANGED",
-            "message": "Giờ buổi dạy đã thay đổi. Tải lại lịch trước khi xác nhận.",
-        })
+        raise SessionTimeChangedError()
     require_upcoming(repository, session, now)
 
 
 def require_upcoming(repository: ScheduleAdjustmentRepository, session: ClassSession, now: datetime) -> None:
     if session.starts_at <= now or repository.has_attendance(session.id):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Buổi dạy đã bắt đầu hoặc đã có điểm danh."
-        )
+        raise ScheduleChangeConflictError("Buổi dạy đã bắt đầu hoặc đã có điểm danh.")
 
 
 def apply_schedule_change(
@@ -74,7 +70,7 @@ def apply_schedule_change(
     for session_id in changed:
         require_upcoming(repository, sessions[session_id], now)
         if slots[session_id].starts_at <= now:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Lịch mới ảnh hưởng đến buổi dạy đã bắt đầu.")
+            raise ScheduleChangeConflictError("Lịch mới ảnh hưởng đến buổi dạy đã bắt đầu.")
 
     for session_id in changed:
         sessions[session_id].starts_at = slots[session_id].starts_at

@@ -1,5 +1,5 @@
 from app.core.base import Base
-from sqlalchemy import Integer, Column, ForeignKey, CheckConstraint
+from sqlalchemy import Integer, Column, ForeignKey, CheckConstraint, Date
 
 
 class Student(Base):
@@ -12,3 +12,4 @@ class Student(Base):
     )
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
     grade = Column(Integer, nullable=False)
+    date_of_birth = Column(Date, nullable=True)

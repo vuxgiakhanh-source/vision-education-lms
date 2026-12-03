@@ -1,7 +1,8 @@
 import { api } from '../../../../../lib/axios'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
-import type { AttemptState, ExamScore, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
+import type { ExamScore } from '../../../../../components/exams/examPaperTypes'
+import type { AttemptState, AttemptTiming, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
 
 const studentExams = '/student/exams'
 const deviceStorageKey = 'lms-exam-device-id'
@@ -26,20 +27,22 @@ export async function listStudentExams(signal: AbortSignal): Promise<StudentExam
     return data
 }
 
-export async function loadStudentExamReview(examId: number, includeAnswers: boolean, signal: AbortSignal) {
+export async function loadStudentExamReview(examId: number, attemptId: number, includeAnswers: boolean, signal: AbortSignal) {
     return (await authenticatedApi.get<StudentExamReviewData>(`${studentExams}/${examId}/review`, {
-        params: { include_answers: includeAnswers }, signal,
+        params: { attempt_id: attemptId, include_answers: includeAnswers }, signal,
     })).data
 }
 
-export async function loadStudentReviewPdf(examId: number, signal: AbortSignal): Promise<Blob> {
-    const { data } = await authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-file`, { responseType: 'blob', signal })
+export async function loadStudentReviewPdf(examId: number, attemptId: number, signal: AbortSignal): Promise<Blob> {
+    const { data } = await authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-file`, {
+        params: { attempt_id: attemptId }, responseType: 'blob', signal,
+    })
     return requirePdf(data)
 }
 
-export async function loadStudentReviewImage(examId: number, reference: string, signal: AbortSignal): Promise<Blob> {
+export async function loadStudentReviewImage(examId: number, attemptId: number, reference: string, signal: AbortSignal): Promise<Blob> {
     return (await authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-image`, {
-        params: { reference }, responseType: 'blob', signal, timeout: 180_000,
+        params: { attempt_id: attemptId, reference }, responseType: 'blob', signal, timeout: 180_000,
     })).data
 }
 
@@ -71,18 +74,24 @@ export async function loadStudentExamImage(attemptId: number, attemptToken: stri
     const { data } = await api.get<Blob>(`${studentExams}/attempts/${attemptId}/paper-image`, {
         headers: { Authorization: `Bearer ${attemptToken}` },
         params: { reference },
-        timeout: 180_000,
         responseType: 'blob',
         signal,
+        timeout: 180_000,
     })
     return data
+}
+
+export async function loadStudentAttemptTiming(attemptId: number, token: string, signal: AbortSignal) {
+    return (await api.get<AttemptTiming>(`${studentExams}/attempts/${attemptId}/timing`, {
+        headers: { Authorization: `Bearer ${token}` }, signal, timeout: 4_000,
+    })).data
 }
 
 export async function saveStudentAnswers(
     attemptId: number, token: string, epoch: number, version: number, answers: StudentAnswers,
     progress: IntegrityCounters,
 ) {
-    return (await api.put<{ answers_version: number; deadline_at: string; server_now: string; attempt_token: string | null }>(
+    return (await api.put<AttemptTiming & { answers_version: number }>(
         `${studentExams}/attempts/${attemptId}/answers`,
         { epoch, base_version: version, answers, progress },
         { headers: { Authorization: `Bearer ${token}` } },

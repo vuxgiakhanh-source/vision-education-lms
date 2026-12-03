@@ -56,7 +56,7 @@ export function TeacherPdfWorksheetPart({ id, index, kind, count, numbers, answe
                     </button>
                 )}
             </div>
-            {scoring.counts.length > 0 && <TeacherReviewTrueFalseScoring score={scoring.score} counts={scoring.counts} onChange={onScore} />}
+            {scoring.trueFalse && <TeacherReviewTrueFalseScoring score={scoring.score} onChange={onScore} />}
             {count === 0 ? <p className="exam-review-note">Nhập số câu để tạo phiếu cho phần này.</p> : kind && (
                 <details className="exam-review-pdf-answers" open>
                     <summary>Nhập đáp án</summary>

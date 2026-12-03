@@ -1,14 +1,14 @@
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 
-export type ExamSettingAction = 'room' | 'student' | 'force' | 'late' | 'cancel'
-export type LateSubmission = {
-    late_id: number
+export type ExamSettingAction = 'room' | 'student' | 'cancel'
+export type AddableStudent = {
     student_id: number
-    received_at: string
-    reason: string | null
-    decision: 'pending' | 'accepted' | 'rejected'
+    full_name: string
+    grade: number
+    phone_last_four: string
 }
+type AddExamStudentResult = { student_id: number; full_name: string; added: boolean }
 type ActionResult = { extended_attempts?: number | null }
 
 export function examSettingsError(error: unknown) {
@@ -17,24 +17,36 @@ export function examSettingsError(error: unknown) {
     return 'Chưa thực hiện được thay đổi. Vui lòng thử lại.'
 }
 
-export async function getLateExamSubmissions(examId: number, signal: AbortSignal) {
-    return (await authenticatedApi.get<LateSubmission[]>(`/teacher/exams/${examId}/late-submissions`, { signal })).data
+export async function findAddableStudents(examId: number, query: string, signal: AbortSignal) {
+    return (await authenticatedApi.get<AddableStudent[]>(`/teacher/exams/${examId}/addable-students`, {
+        params: { q: query }, signal,
+    })).data
+}
+
+export async function addExamStudent(examId: number, studentId: number, minutesAfterClose?: number) {
+    return (await authenticatedApi.post<AddExamStudentResult>(`/teacher/exams/${examId}/students`, {
+        student_id: studentId, minutes_after_close: minutesAfterClose,
+    })).data
+}
+
+export async function grantExtraExamAttempt(
+    examId: number, studentId: number, fields: { previousAttemptId: number; minutes: number },
+) {
+    await authenticatedApi.post(`/teacher/exams/${examId}/students/${studentId}/extra-attempt`, {
+        previous_attempt_id: fields.previousAttemptId, minutes: fields.minutes,
+    })
 }
 
 export async function applyExamSetting(examId: number, action: ExamSettingAction, fields: {
-    reason: string; minutes: number; target: number | null; accept: boolean
+    reason: string; minutes: number; target: number | null
 }) {
     const base = `/teacher/exams/${examId}`
-    const { reason, target, minutes, accept } = fields
+    const { reason, target, minutes } = fields
     switch (action) {
         case 'room':
             return (await authenticatedApi.post<ActionResult>(`${base}/extend`, { reason, minutes })).data
         case 'student':
             return (await authenticatedApi.post<ActionResult>(`${base}/attempts/${target}/extend`, { reason, minutes })).data
-        case 'force':
-            return (await authenticatedApi.post<ActionResult>(`${base}/attempts/${target}/force-submit`, { reason })).data
-        case 'late':
-            return (await authenticatedApi.post<ActionResult>(`${base}/late-submissions/${target}/decision`, { reason, accept })).data
         case 'cancel':
             return (await authenticatedApi.post<ActionResult>(`${base}/cancel`, { reason })).data
     }

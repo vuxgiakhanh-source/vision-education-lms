@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AnswerFields, QuestionText } from '../../../../student/exams/room/components/StudentExamAttempt'
-import { StudentExamPdf } from '../../../../student/exams/room/components/StudentExamPdf'
-import { formatExamScore } from '../../../../student/exams/room/utils/formatExamScore'
+import { ExamAnswerFields } from '../../../../../components/exams/ExamAnswerFields'
+import { ExamPdf } from '../../../../../components/exams/ExamPdf'
+import { ExamQuestionText } from '../../../../../components/exams/ExamQuestionText'
+import { formatExamScore } from '../../../../../lib/score'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { loadDocxReviewImage, loadExamSourceContent } from '../../imports/sourceFileService'
 import { getTeacherExamResultReview, type TeacherExamResultReview as ReviewData } from './teacherExamResultsService'
@@ -43,15 +44,15 @@ export function TeacherExamResultReview({ examId, attemptId }: { examId: number;
                 {result.submitted_at && ` · Nộp lúc ${result.submitted_at.slice(11, 16)} · ${formatDayMonthYear(result.submitted_at.slice(0, 10))}`}
                 {score && <> · Điểm <strong>{score}</strong></>}
             </p>
-            {result.paper.kind === 'pdf' && sourceId && <div className={styles.reviewPdf}><StudentExamPdf loadPdf={loadPdf} /></div>}
+            {result.paper.kind === 'pdf' && sourceId && <div className={styles.reviewPdf}><ExamPdf loadPdf={loadPdf} /></div>}
             {result.paper.sections.map((section, index) => (
                 <section key={index} className={styles.reviewSection}>
                     {section.title && <h3>{section.title}</h3>}
                     {section.questions.map(question => (
                         <article key={question.id} className={styles.reviewQuestion}>
                             <h4>Câu {question.number}</h4>
-                            {question.content && <p><QuestionText blocks={question.content.stem} edit={question.content.edits.stem} loadImage={loadImage} lazyImages /></p>}
-                            <AnswerFields question={question} answer={result.answers[question.id]} correct={result.correct_answers?.[question.id]}
+                            {question.content && <div><ExamQuestionText blocks={question.content.stem} edit={question.content.edits.stem} loadImage={loadImage} lazyImages /></div>}
+                            <ExamAnswerFields question={question} answer={result.answers[question.id]} correct={result.correct_answers?.[question.id]}
                                 shortAnswerMatches={result.short_answer_matches?.[question.id]} disabled onAnswer={() => {}} loadImage={loadImage} lazyImages />
                         </article>
                     ))}

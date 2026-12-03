@@ -66,14 +66,14 @@ class PaperSectionIn(BaseModel):
 
 
 class TrueFalseScoring(BaseModel):
-    # Khi có bậc riêng, khóa là số ý và mỗi giá trị là tỷ lệ điểm theo số ý đúng.
+    # "thpt": câu 4 ý theo bậc thang THPT cố định, câu khác 4 ý chia đều theo ý; "equal": mọi câu chia đều theo ý.
+    # Không nhận bậc thang tự đặt: khóa `ladders` của bản giao diện cũ bị bỏ qua.
     mode: Literal["thpt", "equal"]
-    ladders: dict[Literal["1", "2", "3", "4"], list[Decimal]] = Field(default_factory=dict)
 
 
 class ScoringSection(BaseModel):
     points: Decimal
-    # {mã câu: trọng số}, có đủ mọi câu của phần.
+    # {mã câu: trọng số}, có đủ mọi câu của phần. Mọi câu trong phần bằng nhau: khi lưu, giá trị được thay bằng "1".
     weights: dict[str, Decimal] = Field(max_length=200)
     true_false: TrueFalseScoring | None = None
 

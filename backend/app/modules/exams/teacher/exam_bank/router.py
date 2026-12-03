@@ -7,18 +7,19 @@ from app.database.database import DbSession
 
 from .repository import ExamBankRepository
 from .schemas import ExamPaperChoice
+from .service import ExamBankService
 
 
 exam_bank_router = APIRouter(prefix="/teacher/exam-bank")
 
 
+def get_exam_bank_service(db: DbSession) -> ExamBankService:
+    return ExamBankService(ExamBankRepository(db))
+
+
 @exam_bank_router.get("/papers")
 def list_exam_paper_choices(
     teacher_id: Annotated[int, Depends(require_teacher_access)],
-    db: DbSession,
+    service: Annotated[ExamBankService, Depends(get_exam_bank_service)],
 ) -> list[ExamPaperChoice]:
-    repository = ExamBankRepository(db)
-    return [
-        ExamPaperChoice(paper_id=paper_id, title=title)
-        for paper_id, title in repository.list_owned_choices(teacher_id)
-    ]
+    return service.list_paper_choices(teacher_id)

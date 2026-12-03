@@ -126,12 +126,15 @@ class SaveRequest(BaseModel):
     progress: ProgressIn | None = None
 
 
-class SaveResponse(_CenterTime):
-    answers_version: int
+class AttemptTiming(_CenterTime):
     deadline_at: datetime
     server_now: datetime
     # Có khi giáo viên vừa gia hạn quá hạn của token đang dùng: trình duyệt thay token cũ bằng token này.
     attempt_token: str | None = None
+
+
+class SaveResponse(AttemptTiming):
+    answers_version: int
 
 
 class SubmitRequest(BaseModel):

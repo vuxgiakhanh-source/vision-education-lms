@@ -5,10 +5,12 @@ from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.background import BackgroundTask
 
 from app.core.logger import logger
 from app.core.security import InvalidPasswordError
+from app.database.database import get_session_factory
 
 from .exceptions import (
     EmptyPasswordException,
@@ -20,8 +22,9 @@ from .exceptions import (
 )
 from app.modules.auth.session.router import SessionStarter, clear_refresh_cookie, get_session_starter, set_refresh_cookie
 
+from .repository import LoginRepository
 from .schemas import LoginRequest, LoginResponse
-from .service import LoginService, get_auth_service
+from .service import LoginService
 
 
 login_router = APIRouter()
@@ -48,6 +51,12 @@ def get_login_thread_limiter() -> CapacityLimiter:
         limiter = CapacityLimiter(MAX_CONCURRENT_LOGINS)
         _login_thread_limiter.set(limiter)
     return limiter
+
+
+async def get_auth_service(
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> LoginService:
+    return LoginService(LoginRepository(session_factory))
 
 
 def _busy() -> HTTPException:

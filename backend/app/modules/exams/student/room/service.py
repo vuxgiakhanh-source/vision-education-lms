@@ -14,7 +14,7 @@ from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token,
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
-from app.modules.exams.docx_images import docx_image_type, read_docx_image
+from app.modules.exams.docx_images import docx_image_type, paper_image_references, read_docx_image
 from app.modules.exams.libreoffice import OfficeConversionFailed, OfficeConverterUnavailable, derived_root
 from app.modules.exams.teacher.imports.exceptions import SourceFileNotFoundError, SourceFileReadError
 from app.modules.exams.teacher.imports.storage import resolve_owned_file
@@ -22,6 +22,7 @@ from app.modules.exams.teacher.imports.storage import resolve_owned_file
 from .repository import StudentRoomRepository
 from .schemas import (
     AttemptState,
+    AttemptTiming,
     EventsRequest,
     ProgressIn,
     Receipt,
@@ -80,13 +81,17 @@ class StudentRoomService:
         view = self.attempts.take_over(claims.attempt_id, claims.student_id, device_id)
         return self._state(view, claims.student_id)
 
-    def review(self, exam_id: int, student_id: int, *, include_answers: bool) -> StudentExamReview:
-        attempt = self._require_review_attempt(exam_id, student_id)
+    def review(
+        self, exam_id: int, student_id: int, *, include_answers: bool, attempt_id: int | None = None,
+    ) -> StudentExamReview:
+        if include_answers:
+            self.repository.lock_exam_for_answer_review(exam_id)
+        attempt = self._require_review_attempt(exam_id, student_id, attempt_id)
         row = self.repository.get_exam_paper(exam_id)
         if row is None:
             raise ExamNotFound("Không tìm thấy đề thi.")
         correct = None
-        if include_answers and row.show_correct_answers and self.repository.answers_can_be_released(
+        if include_answers and row.show_correct_answers and self.attempts.repo.answers_can_be_released(
             exam_id, room_closed=self.now_fn() > row.closes_at,
         ):
             correct = self.repository.get_correct_answers(row.paper_id)
@@ -104,11 +109,23 @@ class StudentRoomService:
         self.repository.db.rollback()
         return result
 
-    def review_source_claims(self, exam_id: int, student_id: int) -> AttemptClaims:
-        attempt = self._require_review_attempt(exam_id, student_id)
+    def review_source_claims(self, exam_id: int, student_id: int, attempt_id: int | None = None) -> AttemptClaims:
+        attempt = self._require_review_attempt(exam_id, student_id, attempt_id)
         return AttemptClaims(attempt_id=attempt.id, student_id=student_id)
 
     # ----- làm bài -----
+    def timing(self, claims: AttemptClaims) -> AttemptTiming:
+        deadline = self.repository.get_active_attempt_deadline(claims.attempt_id, claims.student_id)
+        self.repository.db.rollback()
+        if deadline is None:
+            raise NotAllowedToEnter("Lượt thi không còn mở.")
+        return self._timing(claims, deadline)
+
+    def _timing(self, claims: AttemptClaims, deadline: datetime) -> AttemptTiming:
+        return AttemptTiming(
+            deadline_at=deadline, server_now=self.now_fn(), attempt_token=renewed_token(claims, deadline),
+        )
+
     def save(self, claims: AttemptClaims, request: SaveRequest) -> SaveResponse:
         progress = _progress(request.progress)
         version = self.attempts.sync(
@@ -116,10 +133,7 @@ class StudentRoomService:
             answers=request.answers, progress=progress,
         )
         deadline = self.attempts.current_deadline(claims.attempt_id, claims.student_id)
-        return SaveResponse(
-            answers_version=version, deadline_at=deadline, server_now=self.now_fn(),
-            attempt_token=renewed_token(claims, deadline),
-        )
+        return SaveResponse(answers_version=version, **self._timing(claims, deadline).model_dump())
 
     def submit(self, claims: AttemptClaims, request: SubmitRequest) -> Receipt:
         result = self.attempts.submit(
@@ -153,22 +167,7 @@ class StudentRoomService:
         if source is None or source.kind != "docx":
             raise ExamNotFound("Không tìm thấy ảnh trong đề thi.")
 
-        references = set()
-        for section in (paper.structure or {}).get("sections", []):
-            for question in section.get("questions", []):
-                content = question.get("content") or {}
-                blocks = [*content.get("stem", [])]
-                for option in content.get("options", {}).values():
-                    blocks.extend(option)
-                while blocks:
-                    block = blocks.pop()
-                    if block.get("kind") in ("image", "formula"):
-                        references.add(block.get("ref"))
-                    elif block.get("kind") == "table":
-                        for row in block.get("rows") or []:
-                            for cell in row:
-                                blocks.extend(cell)
-        if reference not in references:
+        if reference not in paper_image_references(paper.structure):
             raise ExamNotFound("Không tìm thấy ảnh trong đề thi.")
         path = resolve_owned_file(self.storage_root, source.owner_id, source.storage_path)
         if path is None:
@@ -179,8 +178,8 @@ class StudentRoomService:
             raise ExamNotFound("Không đọc được ảnh trong đề thi.") from error
 
     # ----- trợ giúp -----
-    def _require_review_attempt(self, exam_id: int, student_id: int):
-        attempt = self.repository.get_review_attempt(exam_id, student_id)
+    def _require_review_attempt(self, exam_id: int, student_id: int, attempt_id: int | None):
+        attempt = self.repository.get_review_attempt(exam_id, student_id, attempt_id)
         if attempt is None or attempt.status not in ("submitted", "auto_submitted"):
             raise ExamNotFound("Không tìm thấy bài đã nộp của bạn.")
         return attempt

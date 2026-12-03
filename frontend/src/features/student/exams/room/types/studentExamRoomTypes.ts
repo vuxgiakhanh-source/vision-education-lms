@@ -1,7 +1,9 @@
+import type { ExamAnswer, ExamAnswers, ExamPaper, ExamQuestion, ExamReviewData } from '../../../../../components/exams/examPaperTypes'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 
 export type StudentExam = {
     exam_id: number
+    attempt_id: number | null
     title: string
     opens_at: string
     closes_at: string
@@ -10,21 +12,11 @@ export type StudentExam = {
     receipt_code: string | null
 }
 
-export type StudentAnswer = string | Record<string, boolean>
-export type StudentAnswers = Record<string, StudentAnswer>
+export type StudentAnswer = ExamAnswer
+export type StudentAnswers = ExamAnswers
+export type AttemptTiming = { deadline_at: string; server_now: string; attempt_token: string | null }
 
-export type { ExamQuestionBlock as StudentQuestionBlock } from '../../../../../components/exams/examPaperTypes'
-import type { ExamQuestionBlock as StudentQuestionBlock } from '../../../../../components/exams/examPaperTypes'
-export type StudentQuestion = {
-    id: string
-    number: number
-    type: 'multiple_choice' | 'true_false' | 'short_answer'
-    options?: string[] | null
-    option_labels?: Record<string, string> | null
-    statements?: string[] | null
-    page?: number | null
-    content?: { stem: StudentQuestionBlock[]; options: Record<string, StudentQuestionBlock[]>; edits: Record<string, string> } | null
-}
+export type StudentQuestion = ExamQuestion
 
 export type AttemptState = {
     attempt_id: number
@@ -41,13 +33,5 @@ export type AttemptState = {
     receipt_code: string | null
 }
 
-type StudentPaper = { kind: 'pdf' | 'structured'; title: string; has_file: boolean; sections: { title: string; questions: StudentQuestion[] }[] }
-export type StartedExam = AttemptState & { paper: StudentPaper }
-export type ExamScore = { score: string | number | null; max_score: string | number | null }
-export type StudentExamReviewData = ExamScore & {
-    paper: StudentPaper
-    receipt_code: string | null
-    answers: StudentAnswers
-    correct_answers?: Record<string, StudentAnswer | string[]>
-    short_answer_matches?: Record<string, boolean>
-}
+export type StartedExam = AttemptState & { paper: ExamPaper }
+export type StudentExamReviewData = ExamReviewData & { receipt_code: string | null }

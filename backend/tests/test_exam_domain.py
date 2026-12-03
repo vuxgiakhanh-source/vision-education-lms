@@ -227,6 +227,7 @@ def scale_with(section: int, **changes) -> dict:
 
 
 def test_custom_scale_all_correct_gets_total():
+    # SCALE có trọng số 1:2 như thang lưu trước khi mọi câu trong phần bằng nhau; vẫn chấm đúng như đã lưu.
     result = grade(SCALED_KEY, SCALE, ALL_RIGHT)
     assert result.score == result.max_score == Decimal("10")
     assert result.per_question == {"1.1": Decimal(1), "1.2": Decimal(2), "2.1": Decimal(4), "3.1": Decimal(3)}
@@ -253,21 +254,38 @@ def test_true_false_with_fewer_statements_is_split_equally_in_both_modes(mode):
     assert grade(key, scale, {"2.1": {"a": True, "b": True, "c": True}}).score == Decimal("2")
 
 
-def test_questions_in_a_section_share_its_points_equally():
-    """Phần 4 điểm gồm câu 4 ý và câu 3 ý: mỗi câu 2 điểm dù số ý khác nhau."""
-    key = {
-        "2.1": {"type": "true_false", "correct": {"a": True, "b": False, "c": True, "d": False}},
-        "2.2": {"type": "true_false", "correct": {"a": True, "b": True, "c": False}},
-    }
-    scale = {"total": "4", "sections": [
-        {"points": "4", "weights": {"2.1": "1", "2.2": "1"}, "true_false": {"mode": "thpt"}},
-    ]}
+MIXED_TF_STRUCTURE = {"sections": [{"questions": [
+    {"id": "2.1", "type": "true_false", "statements": ["a", "b", "c", "d"]},
+    {"id": "2.2", "type": "true_false", "statements": ["a", "b", "c"]},
+]}]}
+MIXED_TF_KEY = {
+    "2.1": {"type": "true_false", "correct": {"a": True, "b": False, "c": True, "d": False}},
+    "2.2": {"type": "true_false", "correct": {"a": True, "b": True, "c": False}},
+}
+
+
+@pytest.mark.parametrize("mode", ["thpt", "equal"])
+def test_questions_in_a_section_share_its_points_equally(mode):
+    """Phần II 4 điểm gồm câu 4 ý và câu 3 ý: mỗi câu 2 điểm dù số ý khác nhau. Cô gửi trọng số và bậc thang riêng
+    theo kiểu cũ thì khi lưu bị bỏ, phần vẫn chấm theo quy tắc chung."""
+    sent = {"total": "4", "sections": [{"points": "4", "weights": {"2.1": "2", "2.2": "1"},
+                                        "true_false": {"mode": mode, "ladders": {"3": ["0", "0.2", "0.5", "1"]}}}]}
+    assert scale_problems(MIXED_TF_STRUCTURE, sent) == []
+    scale = clean_scale(MIXED_TF_STRUCTURE, sent)
     answers = {"2.1": {"a": True, "b": False, "c": True, "d": True}, "2.2": {"a": True, "b": True, "c": False}}
-    result = grade(key, scale, answers)
-    assert result.per_question == {"2.1": Decimal("1"), "2.2": Decimal("2")}  # 3/4 ý: 0,5 × 2; đủ 3 ý: trọn 2
+    result = grade(MIXED_TF_KEY, scale, answers)
+
+    question_points = Decimal(4) / 2
+    four_right_three = Decimal(DEFAULT_SCORING["true_false"][3]) if mode == "thpt" else Decimal(3) / 4
+    assert result.per_question == {"2.1": question_points * four_right_three, "2.2": question_points}
+    assert result.per_question["2.1"] == (Decimal("1") if mode == "thpt" else Decimal("1.5"))
+    assert result.score == (Decimal("3") if mode == "thpt" else Decimal("3.5"))
+    # Câu 3 ý đúng 2/3 ý: chia đều theo ý ở cả hai chế độ, không theo bậc thang gửi kèm.
+    partial = grade(MIXED_TF_KEY, scale, {"2.2": {"a": True, "b": True, "c": True}}).per_question["2.2"]
+    assert partial == question_points * 2 / 3
 
 
-def test_custom_ladder_applies_to_partial_answers_and_blank_answers_get_zero():
+def test_stored_ladder_from_before_the_rule_change_still_grades_as_stored():
     key = {"2.1": {"type": "true_false", "correct": {"a": True, "b": True, "c": False}}}
     scale = {"total": "4", "sections": [{"points": "4", "weights": {"2.1": "1"},
                                          "true_false": {"mode": "thpt", "ladders": {"3": ["0", "0.2", "0.5", "1"]}}}]}
@@ -310,7 +328,6 @@ def with_points(total: str, *points: str) -> dict:
 
 
 TOTAL_PROBLEM = "Tổng điểm phải lớn hơn 0, tối đa 1000 và có tối đa 2 chữ số thập phân."
-WEIGHT_PROBLEM = "Phần 1: trọng số mỗi câu phải lớn hơn 0, tối đa 100, tối đa 2 chữ số thập phân."
 
 
 @pytest.mark.parametrize(
@@ -323,35 +340,32 @@ WEIGHT_PROBLEM = "Phần 1: trọng số mỗi câu phải lớn hơn 0, tối �
         (scale_with(0, weights={"1.1": "1"}), "Phần 1: trọng số phải có đủ và chỉ gồm các câu của phần."),
         (scale_with(0, weights={"1.1": "1", "1.2": "2", "9.9": "1"}),
          "Phần 1: trọng số phải có đủ và chỉ gồm các câu của phần."),
-        (scale_with(0, weights={"1.1": "0", "1.2": "2"}), WEIGHT_PROBLEM),
-        (scale_with(0, weights={"1.1": "101", "1.2": "2"}), WEIGHT_PROBLEM),
-        (scale_with(0, weights={"1.1": "1.005", "1.2": "2"}), WEIGHT_PROBLEM),
         (with_points("10", "-1", "4", "7"), "Phần 1: điểm phần phải từ 0 trở lên và có tối đa 2 chữ số thập phân."),
         (scale_with(0, points="2"), "Tổng điểm các phần là 9, phải bằng tổng điểm 10."),
         (scale_with(1, true_false=None), "Phần 2: chưa chọn cách chấm câu đúng/sai."),
-        (scale_with(1, true_false={"mode": "thpt", "ladders": {"4": ["0", "0.25", "0.5", "0.75", "1"]}}),
-         "Phần 2: câu đúng/sai 4 ý dùng bậc THPT 0 / 0,1 / 0,25 / 0,5 / 1."),
     ],
 )
 def test_invalid_scales_report_exactly_the_broken_rule(scale, problem):
     assert scale_problems(SCALED_STRUCTURE, scale) == [problem]
 
 
-def test_clean_scale_writes_plain_numbers_and_drops_unused_true_false_settings():
+def test_clean_scale_writes_plain_numbers_equal_weights_and_drops_unused_true_false_settings():
+    """Trọng số và bậc thang gửi lên (kể cả không hợp lệ) bị bỏ: mọi câu trong phần bằng nhau, câu 4 ý theo mẫu THPT."""
     scale = {"total": "1E+1", "sections": [
-        {"points": "3.00", "weights": {"1.1": "1.50", "1.2": "2"}, "true_false": {"mode": "equal"}},
-        {"points": "4", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt", "ladders": {"3": ["0", "0.5", "1"]}}},
+        {"points": "3.00", "weights": {"1.1": "0", "1.2": "101"}, "true_false": {"mode": "equal"}},
+        {"points": "4", "weights": {"2.1": "1.005"},
+         "true_false": {"mode": "thpt", "ladders": {"4": ["0", "0.25", "0.5", "0.75", "1"], "3": ["0", "0.5", "1"]}}},
         {"points": "3", "weights": {"3.1": "1"}},
     ]}
     assert scale_problems(SCALED_STRUCTURE, scale) == []
     assert clean_scale(SCALED_STRUCTURE, scale) == {"total": "10", "sections": [
-        {"points": "3", "weights": {"1.1": "1.5", "1.2": "2"}},
+        {"points": "3", "weights": {"1.1": "1", "1.2": "1"}},
         {"points": "4", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt"}},
         {"points": "3", "weights": {"3.1": "1"}},
     ]}
 
 
-def test_suggested_scale_gives_equal_weights_and_matches_legacy_for_single_type_sections():
+def test_suggested_scale_gives_equal_weights_and_matches_legacy_for_same_maximum_sections():
     suggested = suggest_scale(SCALED_STRUCTURE)
     assert suggested == {"total": "2", "sections": [
         {"points": "0.5", "weights": {"1.1": "1", "1.2": "1"}},
@@ -362,6 +376,40 @@ def test_suggested_scale_gives_equal_weights_and_matches_legacy_for_single_type_
     for answers in (ALL_RIGHT, {"1.1": "B", "2.1": {"a": True, "b": True}}, {}):
         legacy, scaled = grade(SCALED_KEY, DEFAULT_SCORING, answers), grade(SCALED_KEY, suggested, answers)
         assert (scaled.score, scaled.max_score) == (legacy.score, legacy.max_score)
+
+
+def test_suggested_scale_splits_partial_true_false_with_fewer_statements_equally():
+    """Câu 3 ý và câu 2 ý theo quy tắc mới chia đều theo ý, khác bậc thang cũ (0,25 / 0,5 và 0,1 / 0,25)."""
+    structure = {"sections": [
+        {"questions": [{"id": "1.1", "type": "true_false", "statements": ["a", "b", "c"]}]},
+        {"questions": [{"id": "2.1", "type": "true_false", "statements": ["a", "b"]}]},
+    ]}
+    key = {
+        "1.1": {"type": "true_false", "correct": {"a": True, "b": True, "c": False}},
+        "2.1": {"type": "true_false", "correct": {"a": True, "b": False}},
+    }
+    answers = {"1.1": {"a": True, "b": True, "c": True}, "2.1": {"a": True, "b": True}}
+    suggested = suggest_scale(structure)
+    assert suggested == {"total": "0.75", "sections": [
+        {"points": "0.5", "weights": {"1.1": "1"}, "true_false": {"mode": "thpt"}},
+        {"points": "0.25", "weights": {"2.1": "1"}, "true_false": {"mode": "thpt"}},
+    ]}
+    assert scale_problems(structure, suggested) == []
+    scaled, legacy = grade(key, suggested, answers), grade(key, DEFAULT_SCORING, answers)
+    assert scaled.per_question == {"1.1": Decimal("0.5") * 2 / 3, "2.1": Decimal("0.125")}
+    assert legacy.per_question == {"1.1": Decimal("0.25"), "2.1": Decimal("0.1")}
+    assert (scaled.score, scaled.max_score) == (Decimal("0.46"), legacy.max_score)  # 0,4583… làm tròn ở tổng
+
+
+def test_scale_built_like_the_review_screen_default_splits_three_statement_question_equally():
+    """Màn duyệt luôn gửi thang: điểm phần gợi ý (1 + 0,5), trọng số "1", công tắc THPT bật."""
+    sent = {"total": "1.5", "sections": [{"points": "1.5", "weights": {"2.1": "1", "2.2": "1"},
+                                          "true_false": {"mode": "thpt"}}]}
+    assert scale_problems(MIXED_TF_STRUCTURE, sent) == []
+    scale = clean_scale(MIXED_TF_STRUCTURE, sent)
+    result = grade(MIXED_TF_KEY, scale, {"2.2": {"a": True, "b": True, "c": True}})
+    assert result.per_question == {"2.1": Decimal(0), "2.2": Decimal("0.75") * 2 / 3}
+    assert result.score == Decimal("0.5")
 
 
 # ----- tráo đề -----

@@ -1,10 +1,7 @@
 import math
 import re
 from datetime import datetime, timedelta
-from typing import Annotated, Protocol
-
-from fastapi import Depends
-from sqlalchemy.orm import Session, sessionmaker
+from typing import Protocol
 
 from app.core import clock
 from app.core.config import settings
@@ -17,7 +14,6 @@ from app.core.security import (
     validate_password_length,
     verify_password,
 )
-from app.database.database import get_session_factory
 
 from .exceptions import (
     UserNotFoundException,
@@ -118,10 +114,3 @@ def create_login_response(user: TokenOwner) -> LoginResponse:
         access_token=access_token, token_type=token_type,
         must_change_password=user.must_change_password, role=user.role,
     )
-
-
-
-async def get_auth_service(
-    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
-) -> LoginService:
-    return LoginService(LoginRepository(session_factory))

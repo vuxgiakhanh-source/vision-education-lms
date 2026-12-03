@@ -42,7 +42,7 @@ type ReviewPaper = {
     sections: { title: string; questions: ReviewPaperQuestion[] }[]
 }
 
-export async function saveReviewPaper(paper: ReviewPaper, clientKey: string, scoring?: PaperScoring) {
+export async function saveReviewPaper(paper: ReviewPaper, clientKey: string, scoring: PaperScoring) {
     const { data } = await authenticatedApi.post<{ paper_id: number; missing: string[] }>(
         '/teacher/exams/papers', { ...paper, client_key: clientKey, visibility: 'private', scoring },
     )
