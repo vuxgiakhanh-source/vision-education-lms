@@ -1,108 +1,26 @@
-import { Check, ChevronLeft, Download, Pencil } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { MathFormula } from '../../../../../lib/math'
-import { getPaperScoring, type PaperScoring } from '../../scoring/paperScoringService'
-import { questionKindLabel, ReviewPartOptions } from './reviewParts'
-import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
-import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from './TeacherReviewSectionScoring'
-import { buildDocxPaperQuestion, docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from './docxPaperService'
-import { buildReviewScoring, reviewPartScore, restoreReviewPartScore, reviewTotalPoints, type ReviewPartScore } from './reviewScoring'
+import { Check, ChevronLeft, Download } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { getPaperScoring, type PaperScoring } from '../../../scoring/paperScoringService'
+import { ReviewPartOptions } from '../reviewParts'
+import { TeacherReviewQuestionStrip } from '../TeacherReviewQuestionStrip'
+import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from '../TeacherReviewSectionScoring'
+import {
+    buildDocxPaperQuestion, docxPartScore, emptyDraft, hasCompleteDocxAnswer, publishedDocxAnswers, publishedDocxReview,
+    restoreDocxReview, type DocxDraft,
+} from './docxPaper'
+import { buildReviewScoring, restoreReviewPartScore, reviewTotalPoints, type ReviewPartScore } from '../reviewScoring'
 import {
     changedPublishedAnswers, getSavedReviewPaper, reviewPaperError, saveReviewPaper, updatePublishedAnswers,
     type AttachedExamPaper, type PaperAnswer, type SavedReviewPaper,
-} from './reviewPaperService'
-import { TeacherDocxBlocks } from './TeacherDocxBlocks'
+} from '../reviewPaperService'
+import { TeacherDocxQuestionCard } from './TeacherDocxQuestionCard'
 import { TeacherDocxSourcePreview } from './TeacherDocxSourcePreview'
-import {
-    loadDocxReview,
-    type DocxReviewBlock, type DocxReviewQuestion, type DocxReviewResult,
-} from '../sourceFileService'
+import { loadDocxReview, type DocxReviewResult } from '../../sourceFileService'
 
-const emptyDraft: DocxDraft = { answers: {}, edits: {} }
-
-function docxPartScore(questions: DocxReviewQuestion[], index: number, drafts: Record<string, DocxDraft>, saved?: ReviewPartScore) {
-    return reviewPartScore(questions.map((question, questionIndex) => {
-        const type = drafts[`${index}:${questionIndex}`]?.kind ?? question.kind
-        return { type, statementCount: type === 'true_false' ? docxQuestionOptions(question, type).length : undefined }
-    }), saved)
-}
-
-function publishedDocxReview(paper: SavedReviewPaper): DocxReviewResult {
-    const exam = Number(paper.title.match(/ · Đề (\d+)$/)?.[1] ?? 1)
-    return {
-        flags: [],
-        sections: paper.sections.map(section => ({
-            title: section.title,
-            exam,
-            questions: section.questions.map(question => {
-                const labels = question.type === 'multiple_choice' ? question.options ?? ['A', 'B', 'C', 'D']
-                    : question.type === 'true_false' ? question.statements ?? ['a', 'b', 'c', 'd'] : []
-                return {
-                    number: question.number,
-                    kind: question.type,
-                    stem: question.content?.stem ?? [],
-                    options: Object.fromEntries(labels.map(label => [label, question.content?.options?.[label] ?? []])),
-                    answer: { status: 'missing', value: null },
-                    flags: [],
-                }
-            }),
-        })),
-    }
-}
-
-function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper, published: boolean) {
-    const parts = review.sections.filter(section => section.questions.length)
-    const exam = Number(paper.title.match(/ · Đề (\d+)$/)?.[1] ?? 1)
-    const matching = parts.flatMap((section, index) => (section.exam ?? 1) === exam ? [{ section, index }] : [])
-    if (!matching.length || matching.length !== paper.sections.length) return null
-
-    const drafts: Record<string, DocxDraft> = {}
-    for (const [sectionIndex, { section, index }] of matching.entries()) {
-        const saved = paper.sections[sectionIndex]
-        if (saved.title !== section.title || saved.questions.length !== section.questions.length) return null
-        for (const [questionIndex, question] of saved.questions.entries()) {
-            if (question.number !== section.questions[questionIndex].number) return null
-            const answer = paper.answers[question.id]
-            const answers: Record<string, string> = {}
-            if (typeof answer === 'string') answers[question.type === 'short_answer' ? 'short' : 'choice'] = answer
-            else if (Array.isArray(answer)) answers.short = published ? answer.join(' / ') : answer[0] ?? ''
-            else if (answer) {
-                for (const [label, value] of Object.entries(answer)) answers[label] = value ? 'Đúng' : 'Sai'
-            }
-            drafts[index + ':' + questionIndex] = { answers, edits: question.content?.edits ?? {}, kind: question.type }
-        }
-    }
-    return { drafts, exam, partIndexes: matching.map(({ index }) => index) }
-}
-
-// Đáp án hiện trên màn của đề đã phát hành, theo mã câu đã lưu. Ô trả lời ngắn ghép nhiều đáp án bằng " / ".
-function publishedDocxAnswers(paper: SavedReviewPaper, drafts: Record<string, DocxDraft>) {
-    return Object.fromEntries(paper.sections.flatMap((section, sectionIndex) => section.questions.map((question, index)
-        : [string, PaperAnswer | null] => {
-        const answers = drafts[`${sectionIndex}:${index}`]?.answers ?? {}
-        if (question.type === 'multiple_choice') return [question.id, answers.choice || null]
-        if (question.type === 'true_false') {
-            const labels = question.statements ?? ['a', 'b', 'c', 'd']
-            return [question.id, labels.every(label => answers[label])
-                ? Object.fromEntries(labels.map(label => [label, answers[label] === 'Đúng'])) : null]
-        }
-        const values = (answers.short ?? '').split(' / ').map(value => value.trim()).filter(Boolean)
-        return [question.id, values.length > 1 ? values : values[0] ?? null]
-    })))
-}
-
-function hasCompleteDocxAnswer(question: DocxReviewQuestion, draft?: DocxDraft) {
-    if (!draft) return false
-    const kind = draft.kind ?? question.kind
-    if (kind === 'multiple_choice') return Boolean(draft.answers.choice)
-    if (kind === 'short_answer') return Boolean(draft.answers.short?.trim())
-    if (kind === 'true_false') {
-        const options = docxQuestionOptions(question, kind)
-        return options.length > 0 && options.every(([option]) => Boolean(draft.answers[option]))
-    }
-    return false
-}
-
+/**
+ * Duyệt đề Word: xem đề gốc, đặt đáp án và điểm từng phần rồi lưu thành đề. Tệp có nhiều đề thì lưu từng đề.
+ * Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
+ */
 export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
     url: string
     file: File
@@ -143,11 +61,18 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const hasMultipleExams = parts.some((item) => (item.exam ?? 1) !== currentExam)
     const activeScore = part && docxPartScore(part.questions, partIndex, drafts, partScores[partIndex])
     const examParts = parts.flatMap((item, index) => (item.exam ?? 1) === currentExam ? [{ item, index }] : [])
-    const totalPoints = reviewTotalPoints(examParts.map(({ item, index }) => docxPartScore(item.questions, index, drafts, partScores[index])))
+    const scoreOf = (index: number) => docxPartScore(parts[index].questions, index, drafts, partScores[index])
+    const totalPoints = reviewTotalPoints(examParts.map(({ index }) => scoreOf(index)))
 
-    function editPartScore(score: ReviewPartScore) {
+    function editPartScore(score: ReviewPartScore, index = partIndex) {
         setSaveError('')
-        setPartScores(previous => ({ ...previous, [partIndex]: score }))
+        setPartScores(previous => ({ ...previous, [index]: score }))
+    }
+
+    function editDraft(draftKey: string, draft: DocxDraft) {
+        setSaveError('')
+        setSavedMessage('')
+        setDrafts(previous => ({ ...previous, [draftKey]: draft }))
     }
 
     function hasPartEdits(item: typeof parts[number], index: number) {
@@ -292,7 +217,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         // Luôn gửi thang theo quy tắc mới, kể cả khi cô chưa sửa điểm hay công tắc (dùng điểm phần gợi ý).
         let scoring: PaperScoring
         try {
-            scoring = buildReviewScoring(examParts.map(({ item, index }) => docxPartScore(item.questions, index, drafts, partScores[index])))
+            scoring = buildReviewScoring(examParts.map(({ index }) => scoreOf(index)))
         } catch (error) {
             if (!(error instanceof Error)) throw error
             showSaveError(error.message)
@@ -393,13 +318,9 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                                     onSelect={(index) => selectQuestion(partIndex, index)}
                                     completedLabel="Đã có đáp án"
                                 />
-                                <DocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
+                                <TeacherDocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
                                     contentLocked={published}
-                                    onChange={(draft) => {
-                                        setSaveError('')
-                                        setSavedMessage('')
-                                        setDrafts((previous) => ({ ...previous, [key]: draft }))
-                                    }} />
+                                    onChange={(draft) => editDraft(key, draft)} />
                             </>
                         )}
                     </div>
@@ -423,114 +344,5 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                 </section>
             </div>
         </section>
-    )
-}
-
-function blockText(block: DocxReviewBlock): string {
-    if (block.kind === 'text') return block.text.normalize('NFC')
-    return block.kind === 'formula' && block.latex ? '$' + block.latex + '$' : ''
-}
-
-// contentLocked: đề đã phát hành, chỉ đổi đáp án; nội dung câu giữ như học sinh đang thấy.
-function DocxQuestionCard({ question, draft, contentLocked, onChange, sourceFileId }: {
-    sourceFileId: number
-    contentLocked: boolean
-    question: DocxReviewQuestion
-    draft: DocxDraft
-    onChange: (draft: DocxDraft) => void
-}) {
-    const [editing, setEditing] = useState(false)
-    const radioGroup = useId()
-    const kind = draft.kind ?? question.kind
-    const options = docxQuestionOptions(question, kind)
-    const fields = [['stem', 'Nội dung câu', question.stem] as const, ...options.map(([option, blocks]) => [option, `Phương án ${option}`, blocks] as const)]
-    // Ô sửa: công thức giữ dạng $LaTeX$ để sửa chữ không làm mất công thức (trước đây chỉ ghép phần chữ, phương án
-    // toàn công thức thành "A. .").
-    const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? blocks.map(blockText).join('')
-    const contentFor = (id: string, blocks: DocxReviewBlock[]) => {
-        const edit = draft.edits[id]
-        if (edit === undefined) return <TeacherDocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
-        return <>{edit.split(/(\$[^$]+\$)/).map((part, index) =>
-            part.startsWith('$') && part.endsWith('$')
-                ? <MathFormula key={index} latex={part.slice(1, -1)} className="exam-docx-math" /> : part,
-        )}<TeacherDocxBlocks blocks={blocks.filter(block => block.kind !== 'text' && !block.latex)} sourceFileId={sourceFileId} /></>
-    }
-    const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
-    const suggestion = question.answer.status === 'suggested' ? question.answer.value : null
-
-    return (
-        <article className="exam-review-pdf-card">
-            <header className="exam-review-pdf-card-head">
-                <div className="exam-review-pdf-card-title">
-                    <h3>Câu {question.number}</h3>
-                    <span className="exam-review-badge">{questionKindLabel[kind]}</span>
-                    {question.flags.some((flag) => flag.code === 'formula_unverified') && (
-                        <span className="exam-review-pdf-card-state">Cần đối chiếu</span>
-                    )}
-                </div>
-                {!contentLocked && <button className="exam-button" type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil aria-hidden="true" /> {editing ? 'Xong' : 'Sửa'}</button>}
-            </header>
-            {question.kind === 'unknown' && (
-                <label className="exam-review-pdf-extracted-label">
-                    Loại câu
-                    <select value={draft.kind ?? ''} onChange={(event) => onChange({
-                        ...draft, kind: (event.target.value || undefined) as DocxQuestionKind | undefined,
-                        answers: {},
-                    })}>
-                        <option value="">Chọn loại câu</option>
-                        {docxQuestionOptions(question, 'multiple_choice').length >= 2 && <option value="multiple_choice">Trắc nghiệm</option>}
-                        {docxQuestionOptions(question, 'true_false').length > 0 && <option value="true_false">Đúng/Sai</option>}
-                        <option value="short_answer">Trả lời ngắn</option>
-                    </select>
-                </label>
-            )}
-            {editing ? (
-                <div className="exam-review-pdf-question-edit">
-                    {fields.map(([id, label, blocks]) => (
-                        <label className="exam-review-pdf-extracted-label" key={id}>
-                            {label}
-                            <textarea value={textFor(id, blocks)} onChange={(event) => onChange({
-                                ...draft, edits: { ...draft.edits, [id]: event.target.value },
-                            })} />
-                        </label>
-                    ))}
-                </div>
-            ) : <div className="exam-review-pdf-card-copy">{question.stem.length || draft.edits.stem ? contentFor('stem', question.stem) : 'Xem nội dung trích từ Word.'}</div>}
-            {question.flags.map((flag) => <p className="exam-review-note" key={flag.code}>{flag.message}</p>)}
-            {suggestion !== null && (
-                <p className="exam-review-note">Gợi ý từ tệp: {typeof suggestion === 'string' ? suggestion
-                    : Object.entries(suggestion).map(([key, value]) => `${key} ${value ? 'Đúng' : 'Sai'}`).join(' · ')}</p>
-            )}
-            {kind === 'multiple_choice' && (
-                <fieldset className="exam-review-pdf-card-options">
-                    <legend className="sr-only">Chọn đáp án</legend>
-                    {options.map(([option, blocks]) => (
-                        <label className="exam-review-pdf-card-choice" key={option}>
-                            <input type="radio" name={radioGroup} checked={draft.answers.choice === option} onChange={() => setAnswer('choice', option)} />
-                            <span>{option}. {contentFor(option, blocks)}</span>
-                        </label>
-                    ))}
-                </fieldset>
-            )}
-            {kind === 'true_false' && (
-                <div className="exam-review-pdf-card-statements">
-                    {options.map(([option, blocks]) => (
-                        <label key={option}>
-                            <span>{option}. {contentFor(option, blocks)}</span>
-                            <select value={draft.answers[option] ?? ''} onChange={(event) => setAnswer(option, event.target.value)}>
-                                <option value="">Chọn</option>
-                                <option>Đúng</option>
-                                <option>Sai</option>
-                            </select>
-                        </label>
-                    ))}
-                </div>
-            )}
-            {kind === 'short_answer' && (
-                <div className="exam-review-pdf-card-statements">
-                    <label>Đáp án <input value={draft.answers.short ?? ''} onChange={(event) => setAnswer('short', event.target.value)} /></label>
-                </div>
-            )}
-        </article>
     )
 }

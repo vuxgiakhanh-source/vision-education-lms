@@ -21,6 +21,7 @@ export type ExamDraftFields = {
     show_correct_answers: boolean
     early_entry: boolean
     save_to_bank: boolean
+    // Đề Word: đảo câu và phương án. null: cô chưa chọn (hỏi khi mở duyệt đề), khi thi coi như đảo.
 }
 
 export type ExamDraft = ExamDraftFields & {
@@ -182,6 +183,16 @@ export function publishProblems(error: unknown): string[] {
     const detail = errorDetail(error)
     if (detail && typeof detail === 'object' && !Array.isArray(detail) && detail.problems?.length) return detail.problems
     return [draftValidationMessage(error)]
+}
+
+// Lời nhắn khi bấm phát hành không thành công, theo mã lỗi của API.
+export function publishFailureProblems(error: unknown): string[] {
+    const code = draftErrorStatus(error)
+    if (code === 422) return publishProblems(error)
+    if (code === 409) return ['Kỳ thi vừa được cập nhật ở nơi khác. Hãy tải lại trang rồi phát hành.']
+    if (code === 404 || code === 410) return ['Kỳ thi nháp này không còn trong danh sách.']
+    if (code === 401 || code === 403) return ['Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.']
+    return ['Chưa phát hành được kỳ thi. Hãy thử lại.']
 }
 
 // Kiểm tra trước ở trình duyệt các điều kiện phát hành không cần dữ liệu máy chủ, cùng thứ tự với backend.

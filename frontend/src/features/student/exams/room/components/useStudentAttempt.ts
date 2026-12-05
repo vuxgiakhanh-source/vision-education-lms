@@ -1,0 +1,295 @@
+import { isAxiosError } from 'axios'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { LoadExamImage } from '../../../../../components/exams/ExamQuestionText'
+import type { ExamScore } from '../../../../../components/exams/examPaperTypes'
+import type { IntegrityCounters } from '../integrity/integrityTracker'
+import { useExamIntegrity } from '../integrity/useExamIntegrity'
+import { writeStudentAttemptDraft, type StudentAttemptDraft } from '../services/studentAttemptDraft'
+import {
+    loadStudentExamImage, loadStudentExamPdf, loadStudentExamReview, saveStudentAnswers, submitStudentAnswers,
+    takeOverStudentAttempt,
+} from '../services/studentExamRoomService'
+import type { StartedExam, StudentAnswer, StudentAnswers } from '../types/studentExamRoomTypes'
+import { useAttemptTiming } from './useAttemptTiming'
+
+const saveIntervalMs = 15_000
+
+function requestError(error: unknown, fallback: string) {
+    const detail: unknown = isAxiosError(error) ? error.response?.data?.detail : undefined
+    if (typeof detail === 'string') return detail
+    if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') return detail.message
+    return fallback
+}
+
+/**
+ * Vòng đời một lượt thi phía máy em: bản nháp trên thiết bị, tự lưu lên máy chủ, hết giờ, nộp và nộp lại,
+ * chuyển thiết bị. Màn làm bài chỉ lo hiển thị và chọn câu.
+ */
+export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: {
+    started: StartedExam
+    examId: number
+    draftKey: string
+    restoredDraft: StudentAttemptDraft | null
+}) {
+    const { attempt_id: attemptId } = started
+    const auth = useRef<{ token: string; epoch: number | null; version: number }>({ token: started.attempt_token, epoch: started.write_epoch, version: started.answers_version })
+    const [answers, setAnswers] = useState(restoredDraft?.answers ?? started.answers)
+    const [receipt, setReceipt] = useState(started.receipt_code)
+    const [receivedLate, setReceivedLate] = useState(false)
+    const [score, setScore] = useState<ExamScore | null>(null)
+    const [status, setStatus] = useState(restoredDraft
+        ? 'Khôi phục từ bản lưu tạm, chờ đồng bộ.'
+        : started.answers_version > 0 ? 'Đã tải bài đã lưu' : '')
+    const [error, setError] = useState('')
+    const [working, setWorking] = useState(false)
+    const [locked, setLocked] = useState(false)
+    const [retrySubmit, setRetrySubmit] = useState(false)
+    const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null)
+    const [canWrite, setCanWrite] = useState(started.write_epoch !== null && !started.takeover_required)
+    const [integrityCounters, setIntegrityCounters] = useState(started.integrity)
+    const inProgress = receipt === null && started.status === 'in_progress'
+    const getAttemptToken = useCallback(() => auth.current.token, [])
+    const setAttemptToken = useCallback((token: string) => { auth.current.token = token }, [])
+    const { timing, applyTiming } = useAttemptTiming({
+        started, active: inProgress, getToken: getAttemptToken, setToken: setAttemptToken,
+    })
+    const deadlineReached = expiredDeadline === timing.deadlineAt
+    const attemptEnded = receipt !== null || started.status !== 'in_progress' || deadlineReached
+
+    // `latest` là bản trên máy, `saved` là bản máy chủ đã nhận; so sánh tham chiếu để biết còn gì chưa gửi.
+    const latest = useRef(restoredDraft?.answers ?? started.answers)
+    const saved = useRef(started.answers)
+    const savedProgress = useRef<IntegrityCounters | undefined>(started.integrity)
+    const saveTask = useRef<Promise<void> | null>(null)
+    const saveClosedAt = useRef<number | null>(null)
+    const finalSave = useRef<Promise<void> | null>(null)
+    const pendingSave = useRef<StudentAnswers | null>(restoredDraft?.sent ?? null)
+    const draftClosed = useRef(false)
+    const pendingSubmit = useRef<{ key: string; answers: StudentAnswers } | null>(null)
+    const submitting = useRef(false)
+
+    const integrity = useExamIntegrity({
+        attemptId, getAttemptToken, serverCounters: integrityCounters,
+        enabled: !attemptEnded && canWrite && !locked,
+    })
+    const { getProgress } = integrity
+    const loadImage = useCallback<LoadExamImage>((reference, signal) =>
+        loadStudentExamImage(attemptId, auth.current.token, reference, signal), [attemptId])
+    const loadPdf = useCallback((signal: AbortSignal) =>
+        loadStudentExamPdf(attemptId, auth.current.token, signal), [attemptId])
+
+    const persistDraft = useCallback(() => {
+        const { epoch, version } = auth.current
+        if (draftClosed.current || epoch === null) return false
+        return writeStudentAttemptDraft(draftKey, latest.current === saved.current ? null : {
+            epoch, version, answers: latest.current, sent: pendingSave.current,
+        })
+    }, [draftKey])
+
+    const clearDraft = useCallback(() => {
+        draftClosed.current = true
+        writeStudentAttemptDraft(draftKey, null)
+    }, [draftKey])
+
+    const flush = useCallback(() => {
+        if (saveTask.current) return saveTask.current
+        const { epoch, token, version } = auth.current
+        const progress = getProgress()
+        const progressChanged = Object.entries(progress).some(([key, value]) =>
+            value !== (savedProgress.current?.[key as keyof IntegrityCounters] ?? 0))
+        if (epoch === null || saveClosedAt.current === timing.deadlineAt || pendingSubmit.current
+            || latest.current === saved.current && !pendingSave.current && !progressChanged) {
+            return Promise.resolve()
+        }
+        const snapshot = pendingSave.current ?? latest.current
+        pendingSave.current = snapshot
+        persistDraft()
+        setStatus('Đang lưu…')
+        const request = saveStudentAnswers(attemptId, token, epoch, version, snapshot, progress).then(result => {
+            pendingSave.current = null
+            saved.current = snapshot
+            savedProgress.current = progress
+            auth.current.version = result.answers_version
+            persistDraft()
+            applyTiming(result)
+            const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
+                .format(new Date(result.server_now))
+            setStatus(latest.current === snapshot ? `Đã tự động lưu lúc ${time}` : 'Đang chờ lưu…')
+        }).catch(reason => {
+            const code = isAxiosError(reason) ? reason.response?.status : undefined
+            if (code === 410 && Date.now() >= timing.endsAt) {
+                // Lưu nháp đã đóng, nhưng vẫn có thể gửi bản trên máy qua API nộp bài.
+                saveClosedAt.current = timing.deadlineAt
+                setStatus('Bài chưa đồng bộ')
+                return
+            }
+            if (code && code < 500) {
+                auth.current.epoch = null
+                setLocked(true)
+                setError(requestError(reason, 'Chưa lưu được bài. Hãy mở lại phòng thi để tiếp tục.'))
+            }
+            setStatus('Bài chưa đồng bộ')
+        }).finally(() => { saveTask.current = null })
+        saveTask.current = request
+        return request
+    }, [applyTiming, attemptId, getProgress, persistDraft, timing.deadlineAt, timing.endsAt])
+
+    useEffect(() => {
+        if (!inProgress) return
+        const { endsAt, deadlineAt } = timing
+        function closeWhenDue() {
+            if (Date.now() < endsAt || expiredDeadline === deadlineAt) return
+            setExpiredDeadline(deadlineAt)
+            // Sau giới hạn chỉnh bài, bộ đệm phía máy chủ vẫn cho đồng bộ bản cuối.
+            if (canWrite && !locked && navigator.onLine) finalSave.current = flush().then(flush)
+        }
+        const timer = window.setTimeout(closeWhenDue, Math.max(0, endsAt - Date.now()))
+        window.addEventListener('focus', closeWhenDue)
+        document.addEventListener('visibilitychange', closeWhenDue)
+        return () => {
+            window.clearTimeout(timer)
+            window.removeEventListener('focus', closeWhenDue)
+            document.removeEventListener('visibilitychange', closeWhenDue)
+        }
+    }, [canWrite, expiredDeadline, flush, inProgress, locked, timing])
+
+    useEffect(() => {
+        if (score || working || retrySubmit || (!deadlineReached && started.status === 'in_progress')) return
+        const controller = new AbortController()
+        let timer: number | undefined
+        async function checkResult() {
+            await (finalSave.current ?? saveTask.current)
+            if (controller.signal.aborted) return
+            if ((latest.current !== saved.current || pendingSave.current) && !locked) {
+                // Hết giờ khi còn đáp án chưa gửi (thường do mất mạng): để em nộp bản trên máy. Quá ân hạn thì máy chủ
+                // giữ làm bản nộp muộn cho cô duyệt, không thay bài đã chốt.
+                setStatus('Còn đáp án chưa gửi lên máy chủ. Khi có mạng, bấm Nộp lại để gửi.')
+                setRetrySubmit(true)
+                return
+            }
+            // Lượt đã bị khóa (phiên làm bài hết hạn hoặc máy chủ từ chối): bản trên máy không gửi được nữa,
+            // nên không mời bấm Nộp lại mà chờ kết quả theo đáp án máy chủ đã lưu.
+            if (locked && latest.current !== saved.current) {
+                setStatus('Không gửi được phần chưa đồng bộ. Hệ thống chốt theo đáp án đã lưu trước đó; báo cô nếu cần.')
+            }
+            try {
+                const result = await loadStudentExamReview(examId, attemptId, false, controller.signal)
+                if (controller.signal.aborted) return
+                if (latest.current === saved.current && !pendingSave.current) clearDraft()
+                setScore(result)
+                setReceipt(result.receipt_code)
+            } catch (error) {
+                if (!controller.signal.aborted && (!isAxiosError(error) || !error.response || error.response.status === 404 || error.response.status >= 500)) {
+                    timer = window.setTimeout(checkResult, 5_000)
+                }
+            }
+        }
+        void checkResult()
+        return () => {
+            controller.abort()
+            window.clearTimeout(timer)
+        }
+    }, [attemptId, clearDraft, deadlineReached, examId, locked, retrySubmit, score, started.status, working])
+
+    useEffect(() => {
+        if (!inProgress) return
+        // Sau giờ nộp, lưu nháp bị từ chối và khóa lượt; phần chưa gửi đi theo đường Nộp lại.
+        const sync = () => { if (canWrite && !locked && !deadlineReached && navigator.onLine) void flush() }
+        if (restoredDraft) sync()
+        const timer = window.setInterval(sync, saveIntervalMs)
+        const warn = (event: BeforeUnloadEvent) => {
+            if (latest.current === saved.current && !pendingSubmit.current) return
+            event.preventDefault()
+        }
+        window.addEventListener('online', sync)
+        window.addEventListener('beforeunload', warn)
+        return () => {
+            window.clearInterval(timer)
+            window.removeEventListener('online', sync)
+            window.removeEventListener('beforeunload', warn)
+        }
+    }, [canWrite, deadlineReached, flush, inProgress, locked, restoredDraft])
+
+    const inputLocked = !canWrite || working || locked || retrySubmit || attemptEnded
+
+    function setAnswer(questionId: string, value?: StudentAnswer) {
+        if (inputLocked || Date.now() >= timing.endsAt) return
+        const next = { ...latest.current }
+        if (value === undefined || value === '') delete next[questionId]
+        else next[questionId] = value
+        latest.current = next
+        setAnswers(next)
+        setStatus(persistDraft() ? 'Lưu tạm trên thiết bị, chờ đồng bộ.' : 'Chưa lưu được trên thiết bị, chờ đồng bộ.')
+    }
+
+    async function changeDevice() {
+        if (working) return
+        setWorking(true)
+        setError('')
+        try {
+            const response = await takeOverStudentAttempt(attemptId, auth.current.token)
+            auth.current.epoch = response.write_epoch
+            auth.current.version = response.answers_version
+            latest.current = saved.current = response.answers
+            pendingSave.current = null
+            writeStudentAttemptDraft(draftKey, null)
+            setAnswers(response.answers)
+            applyTiming(response)
+            setCanWrite(response.write_epoch !== null && !response.takeover_required)
+            savedProgress.current = response.integrity
+            setIntegrityCounters(response.integrity)
+            setReceipt(response.receipt_code)
+        } catch (reason) {
+            setError(requestError(reason, 'Chưa chuyển được lượt thi sang thiết bị này.'))
+        } finally {
+            setWorking(false)
+        }
+    }
+
+    /** Gửi lại cùng khóa nộp khi lần trước chưa xác nhận, để máy chủ không tạo hai bản nộp. */
+    async function submit() {
+        if (working || submitting.current || auth.current.epoch === null) return
+        submitting.current = true
+        setWorking(true)
+        setError('')
+        const request = pendingSubmit.current ?? { key: crypto.randomUUID(), answers: latest.current }
+        pendingSubmit.current = request
+        try {
+            await saveTask.current
+            const { token, epoch } = auth.current
+            if (epoch === null) {
+                pendingSubmit.current = null
+                return
+            }
+            const result = await submitStudentAnswers(attemptId, token, epoch, request.key, request.answers)
+            clearDraft()
+            pendingSubmit.current = null
+            setRetrySubmit(false)
+            saved.current = request.answers
+            setReceipt(result.receipt_code)
+            setScore(result)
+            setReceivedLate(result.late)
+        } catch (reason) {
+            const code = isAxiosError(reason) ? reason.response?.status : undefined
+            if (code === 401 || code === 403) {
+                // Token lượt thi hết hạn (quá 60 phút sau giờ nộp) hoặc không còn hợp lệ: gửi lại cũng bị từ chối.
+                auth.current.epoch = null
+                setLocked(true)
+                setError('Phiên làm bài đã hết hạn nên không gửi được bài nữa.')
+            } else {
+                if (deadlineReached && (code === 409 || code === 410 || code === 422)) setLocked(true)
+                setError(requestError(reason, 'Chưa xác nhận được bài đã nộp. Bấm Nộp lại để gửi lại bài.'))
+            }
+            if (code && code < 500) pendingSubmit.current = null
+            setRetrySubmit(Boolean(pendingSubmit.current))
+        } finally {
+            submitting.current = false
+            setWorking(false)
+        }
+    }
+
+    return {
+        answers, timing, receipt, receivedLate, score, status, error, working, locked, retrySubmit, canWrite,
+        deadlineReached, attemptEnded, inputLocked, integrity, loadImage, loadPdf, setAnswer, changeDevice, submit,
+    }
+}

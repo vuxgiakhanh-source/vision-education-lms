@@ -1,7 +1,7 @@
 import { ChevronRight, UserRoundPlus, Users, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { searchText } from '../../../../lib/text'
-import { getExamAudienceOptions, type ExamAudienceOptions, type ExamDraftAudience } from '../drafts/draftService'
+import { searchText } from '../../../../../lib/text'
+import { getExamAudienceOptions, type ExamAudienceOptions, type ExamDraftAudience } from '../../drafts/draftService'
 
 const emptyAudience: ExamDraftAudience = { class_ids: [], student_ids: [] }
 

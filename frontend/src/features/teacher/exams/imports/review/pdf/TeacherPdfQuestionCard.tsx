@@ -1,8 +1,8 @@
 import { Pencil } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import { questionKindLabel } from './reviewParts'
-import { TeacherPdfQuestionImage, type PdfQuestionPosition, type usePdfDocument } from './TeacherPdfPages'
-import type { PdfReviewQuestion } from '../sourceFileService'
+import { questionKindLabel } from '../reviewParts'
+import { TeacherPdfQuestionImage, type PdfQuestionPosition, type usePdfDocument } from '../TeacherPdfPages'
+import type { PdfReviewQuestion } from '../../sourceFileService'
 
 export type PdfQuestionDraft = { text: string; checked: boolean; answers: string[] }
 

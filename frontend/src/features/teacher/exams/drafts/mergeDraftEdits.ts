@@ -73,3 +73,8 @@ export function sameDraftFields(first: ExamDraftFields, second: ExamDraftFields)
             key === 'audience' || key === 'source_file_id' || key === 'show_correct_answers' || first[key] === second[key],
         )
 }
+
+/** Áp lần lượt các bản sửa chưa lưu (của tab này và bản khôi phục) lên một nội dung gốc, ưu tiên chữ trong máy. */
+export function replayDraftEdits(entries: { base?: ExamDraftFields; fields: ExamDraftFields }[], view: ExamDraftFields) {
+    return entries.reduce((current, entry) => mergeDraftEdits(entry.base, entry.fields, current, 'local').fields, view)
+}

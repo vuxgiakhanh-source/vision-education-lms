@@ -3,8 +3,8 @@
 import { isAxiosError } from 'axios'
 import { CloudUpload, Eye, FileText, FileUp, FolderOpen, Trash2 } from 'lucide-react'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../imports/sourceFileService'
-import type { AttachedExamPaper } from '../imports/review/reviewPaperService'
+import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../../imports/sourceFileService'
+import type { AttachedExamPaper } from '../../imports/review/reviewPaperService'
 
 const MAX_SOURCE_BYTES = 50_000_000
 const fileTooLargeMessage = 'Tệp đề vượt quá giới hạn 50 MB.'

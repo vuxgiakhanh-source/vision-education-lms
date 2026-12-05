@@ -1,0 +1,86 @@
+import { ArrowLeftRight, FileText, Layers } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { listExamBankChoices, type ExamBankChoice } from '../../exam_bank/examBankService'
+
+/** Nguồn đề "Chọn từ Kho đề & câu hỏi": đề đang gắn và hộp chọn đề trong kho. */
+export function TeacherExamPaperPicker({ paperId, attachedTitle, invalidMessage, confirmDiscardReview, onPick }: {
+    paperId: number | null
+    attachedTitle?: string
+    /** Lời nhắn khi đề đang gắn không dùng được nữa. */
+    invalidMessage: string | null
+    confirmDiscardReview: () => boolean
+    onPick: (paperId: number | null) => void
+}) {
+    const [papers, setPapers] = useState<ExamBankChoice[] | 'loading' | 'failed'>('loading')
+    const [paperToPick, setPaperToPick] = useState<number | null>(null)
+    const picker = useRef<HTMLDialogElement>(null)
+    const selectedPaper = Array.isArray(papers) ? papers.find((paper) => paper.paper_id === paperId) : undefined
+    const paperTitle = selectedPaper?.title ?? attachedTitle ?? (paperId ? `Đề đã chọn (${paperId})` : 'Chưa chọn đề')
+
+    useEffect(() => {
+        const controller = new AbortController()
+        listExamBankChoices(controller.signal)
+            .then(setPapers)
+            .catch(() => {
+                if (!controller.signal.aborted) setPapers('failed')
+            })
+        return () => controller.abort()
+    }, [])
+
+    function openPicker() {
+        setPaperToPick(paperId)
+        picker.current?.showModal()
+    }
+
+    return (
+        <>
+            <div className="exam-wizard-paper" data-invalid={invalidMessage !== null || undefined}>
+                <div className="exam-wizard-paper-copy">
+                    <span className="exam-icon"><FileText aria-hidden="true" /></span>
+                    <div>
+                        <strong id="exam-event-paper-title">{paperTitle}</strong>
+                        <p className={invalidMessage !== null ? 'exam-wizard-error' : undefined}>
+                            {invalidMessage ?? (paperId ? 'Đề đã gắn vào bản nháp.' : 'Chọn một đề từ kho đề.')}
+                        </p>
+                    </div>
+                </div>
+                <div className="exam-wizard-paper-actions">
+                    <button className="exam-button" type="button" onClick={openPicker}>
+                        <ArrowLeftRight aria-hidden="true" />
+                        {paperId ? 'Đổi đề' : 'Chọn đề'}
+                    </button>
+                </div>
+            </div>
+            <dialog className="exam-card exam-fields exam-paper-picker" ref={picker} aria-labelledby="exam-paper-picker-title">
+                <header className="exam-card-head">
+                    <h2 id="exam-paper-picker-title"><Layers aria-hidden="true" />Chọn đề từ Kho đề</h2>
+                </header>
+                <label>
+                    Đề trong kho
+                    <select value={paperToPick ?? ''} disabled={!Array.isArray(papers)}
+                        onChange={(event) => setPaperToPick(event.target.value ? Number(event.target.value) : null)}>
+                        <option value="">
+                            {papers === 'loading' ? 'Đang tải Kho đề…' : papers === 'failed' ? 'Chưa tải được Kho đề' : 'Chọn đề đã lưu'}
+                        </option>
+                        {paperToPick !== null && (!Array.isArray(papers) || !papers.some((paper) => paper.paper_id === paperToPick)) && (
+                            <option value={paperToPick}>Đề đã chọn ({paperToPick})</option>
+                        )}
+                        {Array.isArray(papers) && papers.map((paper) => (
+                            <option value={paper.paper_id} key={paper.paper_id}>{paper.title}</option>
+                        ))}
+                    </select>
+                </label>
+                <div className="exam-paper-picker-actions">
+                    <button type="button" className="exam-button" onClick={() => picker.current?.close()}>Hủy</button>
+                    <button type="button" className="exam-button exam-primary" disabled={!Array.isArray(papers)} onClick={() => {
+                        if (!confirmDiscardReview()) return
+                        onPick(paperToPick)
+                        picker.current?.close()
+                    }}>
+                        Dùng đề này
+                    </button>
+                </div>
+            </dialog>
+        </>
+    )
+}

@@ -1,5 +1,5 @@
 import { numberOccurrences } from '../../../../../lib/numberOccurrences'
-import type { StartedExam } from '../types/studentExamRoomTypes'
+import type { StartedExam, StudentAnswer, StudentQuestion } from '../types/studentExamRoomTypes'
 
 export function studentExamQuestions(paper: StartedExam['paper']) {
     let position = 0
@@ -28,4 +28,13 @@ export function studentExamQuestions(paper: StartedExam['paper']) {
             shortLabel: duplicate ? `P${sectionIndex + 1}·${number}${occurrence ? `/${occurrence}` : ''}` : String(number),
         }
     })
+}
+
+/** Câu đúng/sai đủ mọi ý, các loại còn lại có đáp án khác rỗng. */
+export function isAnswerComplete(question: StudentQuestion, answer?: StudentAnswer) {
+    if (question.type === 'true_false') {
+        const labels = question.statements ?? ['a', 'b', 'c', 'd']
+        return answer != null && typeof answer === 'object' && labels.every(label => typeof answer[label] === 'boolean')
+    }
+    return typeof answer === 'string' && Boolean(answer.trim())
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { loadDocxPreviewPdf, type DocxPreviewProblem } from '../sourceFileService'
-import { TeacherPdfPages, usePdfDocument } from './TeacherPdfPages'
+import { loadDocxPreviewPdf, type DocxPreviewProblem } from '../../sourceFileService'
+import { TeacherPdfPages, usePdfDocument } from '../TeacherPdfPages'
 
 type PreviewView = { pdfUrl: string } | 'fallback' | { problem: string }
 

@@ -1,107 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { meService } from '../../../auth/me/services/meService'
 import {
-    createExamDraft,
-    draftErrorStatus,
-    draftValidationMessage,
-    emptyExamDraft,
-    getExamDraft,
-    getExamDraftByKey,
-    isPaperUnavailable,
-    publishExam,
-    publishProblems,
-    toDraftFields,
-    updateExamDraft,
-    type ExamDraft,
-    type ExamDraftFields,
-    type PublishExamResult,
+    draftErrorStatus, draftValidationMessage, emptyExamDraft, getExamDraft, getExamDraftByKey, isPaperUnavailable,
+    publishExam, publishFailureProblems, toDraftFields, type ExamDraft, type ExamDraftFields, type PublishExamResult,
 } from './draftService'
 import { getAccessToken, tokenUserId } from '../../../auth/session/accessToken'
-import { mergeDraftEdits, sameDraftFields } from './mergeDraftEdits'
+import { mergeDraftEdits, replayDraftEdits, sameDraftFields } from './mergeDraftEdits'
 import {
-    clearDraftEdits,
-    clearPendingDraft,
-    discardStoredExamDraft,
-    isLocalDraftDeleted,
-    markDraftCreationRequested,
-    readPendingDrafts,
-    writePendingDraft,
-    type PendingExamDraft,
+    clearDraftEdits, clearPendingDraft, discardStoredExamDraft, isLocalDraftDeleted, markDraftCreationRequested,
+    readPendingDrafts, writePendingDraft, type PendingExamDraft,
 } from './pendingDrafts'
+import { saveDraftEntry, sameDraftEntry, type DraftConflict, type SentFields } from './saveDraftEntry'
 
 const saveDelayMs = 450
 
-type SaveStatus =
-    | 'loading'
-    | 'idle'
-    | 'pending'
-    | 'saving'
-    | 'saved'
-    | 'local'
-    | 'error'
-    | 'invalid'
-    | 'conflict'
-    | 'gone'
-    | 'loadFailed'
-    | 'deleting'
-    | 'deleteFailed'
-    | 'signedOut'
+type SaveStatus = 'loading' | 'idle' | 'pending' | 'saving' | 'saved' | 'local' | 'error' | 'invalid' | 'conflict' | 'gone'
+    | 'loadFailed' | 'deleting' | 'deleteFailed' | 'signedOut'
 
-type Conflict = { draft: PendingExamDraft; server: ExamDraft; fields: string[] }
-
-// Nội dung tab này đã gửi đi nhưng chưa nhận được phản hồi (mạng chậm, quá 15 giây). Máy chủ có thể đã ghi
-// rồi; khi gặp 409 mà bản trên máy chủ trùng một nội dung trong danh sách này thì đó là lần ghi của chính tab
-// này, không phải thay đổi "ở tab khác".
-type SentFields = { remember: (fields: ExamDraftFields) => void; wasSent: (fields: ExamDraftFields) => boolean }
-
-async function saveEntry(
-    draft: PendingExamDraft,
-    known: ExamDraft | null,
-    onId: (id: number) => void,
-    sent: SentFields,
-) {
-    let latest = known
-    const id = latest?.exam_id ?? draft.examId ?? (await createExamDraft(draft.fields, draft.key))
-    onId(id)
-    if (!latest && draft.version !== null) {
-        try {
-            sent.remember(draft.fields)
-            return { saved: await updateExamDraft(id, draft.version, draft.fields) }
-        } catch (error) {
-            if (draftErrorStatus(error) !== 409) throw error
-        }
-    }
-
-    while (true) {
-        latest ??= await getExamDraft(id)
-        const remote = toDraftFields(latest)
-        // Bản trên máy chủ là lần ghi trước của chính tab này: lấy nó làm gốc, chỉ gửi phần mới sửa sau đó.
-        const base = sent.wasSent(remote)
-            ? remote
-            : (draft.base ?? (draft.version === latest.version ? remote : undefined))
-        const { fields, conflicts } = mergeDraftEdits(base, draft.fields, remote)
-        if (conflicts.length) return { conflict: { draft, server: latest, fields: conflicts } }
-        if (sameDraftFields(fields, remote)) return { saved: latest }
-        try {
-            sent.remember(fields)
-            return { saved: await updateExamDraft(id, latest.version, fields) }
-        } catch (error) {
-            if (draftErrorStatus(error) !== 409) throw error
-            latest = null
-        }
-    }
-}
-
-function sameEntry(a: PendingExamDraft, b: PendingExamDraft) {
-    return a.key === b.key && a.writer === b.writer
-}
-
-export function useExamDraft(
-    teacherId: number,
-    examId: number | null,
-    draftKey: string | null,
-    start: boolean,
-) {
+/**
+ * Tự lưu kỳ thi nháp: giữ bản sửa trong máy (localStorage) trước, gửi lên máy chủ sau 450 ms, khôi phục bản chưa lưu
+ * của tab đã đóng, báo xung đột khi tab khác sửa cùng ô và dừng lưu khi đổi tài khoản. Cũng lo xóa và phát hành nháp.
+ */
+export function useExamDraft(teacherId: number, examId: number | null, draftKey: string | null, start: boolean) {
     const [fields, setFields] = useState(emptyExamDraft)
     const [status, setStatus] = useState<SaveStatus>('loading')
     const [hasDraft, setHasDraft] = useState(false)
@@ -113,7 +33,7 @@ export function useExamDraft(
     const own = useRef<PendingExamDraft | null>(null)
     const recovered = useRef<PendingExamDraft[]>([])
     const writer = useRef('')
-    const conflict = useRef<Conflict | null>(null)
+    const conflict = useRef<DraftConflict | null>(null)
     const rejected = useRef<PendingExamDraft | null>(null)
     const inFlight = useRef<Promise<void> | null>(null)
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -149,18 +69,17 @@ export function useExamDraft(
 
     const addStoredEdits = useCallback(() => {
         for (const entry of readPendingDrafts(teacherId)) {
-            const matches =
-                entry.key === identity.current.key ||
-                (identity.current.examId !== null && entry.examId === identity.current.examId)
-            if (
-                matches &&
-                entry.writer !== writer.current &&
-                !recovered.current.some((item) => sameEntry(item, entry))
-            ) {
+            const matches = entry.key === identity.current.key
+                || (identity.current.examId !== null && entry.examId === identity.current.examId)
+            if (matches && entry.writer !== writer.current && !recovered.current.some((item) => sameDraftEntry(item, entry))) {
                 recovered.current.push(entry)
             }
         }
     }, [teacherId])
+
+    // Bản sửa này còn nằm nguyên trong máy: mất mạng thì báo "đã lưu trên máy" thay vì báo lỗi.
+    const hasDurableCopy = useCallback((draft: PendingExamDraft) => readPendingDrafts(teacherId).some(
+        (entry) => sameDraftEntry(entry, draft) && sameDraftFields(entry.fields, draft.fields)), [teacherId])
 
     const hasUnsaved = useCallback(() => Boolean(own.current || recovered.current.length), [])
 
@@ -194,14 +113,8 @@ export function useExamDraft(
                     return
                 }
                 if (conflict.current || rejected.current || sessionChanged()) return
-                const snapshot = draft
-                const hasDurableCopy = () =>
-                    readPendingDrafts(teacherId).some(
-                        (entry) =>
-                            sameEntry(entry, snapshot) && sameDraftFields(entry.fields, snapshot.fields),
-                    )
                 if (!navigator.onLine) {
-                    if (active.current) setStatus(hasDurableCopy() ? 'local' : 'error')
+                    if (active.current) setStatus(hasDurableCopy(draft) ? 'local' : 'error')
                     return
                 }
                 if (!server.current && draft.examId === null) {
@@ -210,27 +123,18 @@ export function useExamDraft(
                 }
                 if (active.current) setStatus('saving')
                 try {
-                    const result = await saveEntry(
-                        draft,
-                        server.current,
-                        (id) => {
-                            identity.current.examId = id
-                            if (!deleting.current && own.current && own.current.examId === null) {
-                                own.current.examId = id
-                                writePendingDraft(teacherId, own.current)
-                            }
-                        },
-                        sent.current,
-                    )
+                    const result = await saveDraftEntry(draft, server.current, (id) => {
+                        identity.current.examId = id
+                        if (!deleting.current && own.current && own.current.examId === null) {
+                            own.current.examId = id
+                            writePendingDraft(teacherId, own.current)
+                        }
+                    }, sent.current)
                     if (deleting.current || isLocalDraftDeleted(teacherId, draft.key)) return
                     if (result.conflict) {
                         conflict.current = result.conflict
                         if (active.current) {
-                            setMessage(
-                                'Có thay đổi ở tab khác trong: ' +
-                                    result.conflict.fields.join(', ') +
-                                    '.',
-                            )
+                            setMessage('Có thay đổi ở tab khác trong: ' + result.conflict.fields.join(', ') + '.')
                             setStatus('conflict')
                         }
                         return
@@ -244,25 +148,14 @@ export function useExamDraft(
                     recovered.current = recovered.current.filter((item) => item !== draft)
                     if (own.current === draft) {
                         own.current = null
-                    } else if (own.current && sameEntry(own.current, draft)) {
-                        const fields = mergeDraftEdits(
-                            draft.fields,
-                            own.current.fields,
-                            remote,
-                            'local',
-                        ).fields
+                    } else if (own.current && sameDraftEntry(own.current, draft)) {
+                        const fields = mergeDraftEdits(draft.fields, own.current.fields, remote, 'local').fields
                         own.current = { ...own.current, fields, base: remote, version: saved.version }
                         writePendingDraft(teacherId, own.current)
                     }
                     clearPendingDraft(teacherId, draft)
                     const remaining = [...recovered.current, ...(own.current ? [own.current] : [])]
-                    display(
-                        remaining.reduce(
-                            (view, entry) =>
-                                mergeDraftEdits(entry.base, entry.fields, view, 'local').fields,
-                            remote,
-                        ),
-                    )
+                    display(replayDraftEdits(remaining, remote))
                     if (active.current && remaining.length === 0) setStatus('saved')
                 } catch (error) {
                     if (deleting.current || isLocalDraftDeleted(teacherId, draft.key)) return
@@ -283,7 +176,7 @@ export function useExamDraft(
                         }
                     } else if (code === 422) {
                         // If an edit arrived while the request was in flight, validate that newer edit instead.
-                        if (own.current && own.current !== draft && sameEntry(own.current, draft)) {
+                        if (own.current && own.current !== draft && sameDraftEntry(own.current, draft)) {
                             draft = own.current
                             continue
                         }
@@ -295,11 +188,7 @@ export function useExamDraft(
                             setStatus('invalid')
                         }
                     } else if (active.current) {
-                        const durable = readPendingDrafts(teacherId).some(
-                            (entry) =>
-                                sameEntry(entry, draft) && sameDraftFields(entry.fields, draft.fields),
-                        )
-                        setStatus(durable ? 'local' : 'error')
+                        setStatus(hasDurableCopy(draft) ? 'local' : 'error')
                     }
                     return
                 }
@@ -313,7 +202,7 @@ export function useExamDraft(
         })
         inFlight.current = job
         return job
-    }, [cancelTimer, display, sessionChanged, teacherId])
+    }, [cancelTimer, display, hasDurableCopy, sessionChanged, teacherId])
 
     useEffect(() => {
         active.current = true
@@ -332,15 +221,7 @@ export function useExamDraft(
                 if (first) {
                     identity.current = { key: first.key, examId: examId ?? first.examId }
                     addStoredEdits()
-                    display(
-                        recovered.current
-                            .slice(1)
-                            .reduce(
-                                (view, entry) =>
-                                    mergeDraftEdits(entry.base, entry.fields, view, 'local').fields,
-                                first.fields,
-                            ),
-                    )
+                    display(replayDraftEdits(recovered.current.slice(1), first.fields))
                     setHasDraft(true)
                     void flush()
                     return
@@ -353,14 +234,7 @@ export function useExamDraft(
                     } catch (error) {
                         if (!start || draftErrorStatus(error) !== 404) throw error
                         const fields = emptyExamDraft
-                        const entry = {
-                            key: draftKey,
-                            examId: null,
-                            fields,
-                            base: fields,
-                            version: null,
-                            writer: writer.current,
-                        }
+                        const entry = { key: draftKey, examId: null, fields, base: fields, version: null, writer: writer.current }
                         own.current = entry
                         writePendingDraft(teacherId, entry)
                         display(fields)
@@ -375,20 +249,10 @@ export function useExamDraft(
                         setStatus('gone')
                         return
                     }
-                    identity.current = {
-                        key: saved.autosave_key ?? `id-${saved.exam_id}`,
-                        examId: saved.exam_id,
-                    }
+                    identity.current = { key: saved.autosave_key ?? `id-${saved.exam_id}`, examId: saved.exam_id }
                     server.current = saved
                     addStoredEdits()
-                    const remote = toDraftFields(saved)
-                    display(
-                        recovered.current.reduce(
-                            (view, entry) =>
-                                mergeDraftEdits(entry.base, entry.fields, view, 'local').fields,
-                            remote,
-                        ),
-                    )
+                    display(replayDraftEdits(recovered.current, toDraftFields(saved)))
                     setHasDraft(true)
                     setStatus('saved')
                     void flush()
@@ -477,17 +341,12 @@ export function useExamDraft(
         const blocked = conflict.current
         if (!blocked) return
         const remote = toDraftFields(blocked.server)
-        const latest = own.current && sameEntry(own.current, blocked.draft) ? own.current : blocked.draft
+        const latest = own.current && sameDraftEntry(own.current, blocked.draft) ? own.current : blocked.draft
         const fields = mergeDraftEdits(latest.base, latest.fields, remote, resolution).fields
         server.current = blocked.server
         conflict.current = null
         const entry = {
-            ...latest,
-            fields,
-            base: remote,
-            examId: blocked.server.exam_id,
-            version: blocked.server.version,
-            writer: writer.current,
+            ...latest, fields, base: remote, examId: blocked.server.exam_id, version: blocked.server.version, writer: writer.current,
         }
         if (latest === own.current) {
             own.current = entry
@@ -497,11 +356,7 @@ export function useExamDraft(
             recovered.current = recovered.current.map((item) => (item === latest ? entry : item))
         }
         if (writePendingDraft(teacherId, entry)) clearPendingDraft(teacherId, latest)
-        display(
-            own.current && own.current !== entry
-                ? mergeDraftEdits(own.current.base, own.current.fields, fields, 'local').fields
-                : fields,
-        )
+        display(own.current && own.current !== entry ? replayDraftEdits([own.current], fields) : fields)
         await flush()
     }
 
@@ -536,11 +391,9 @@ export function useExamDraft(
                 // Chưa xác minh được thì coi như chưa đăng nhập lại.
             }
             if (!sameTeacher || token !== localStorage.getItem('access_token')) {
-                setMessage(
-                    token
-                        ? 'Trình duyệt đang đăng nhập tài khoản khác. Đăng nhập lại đúng tài khoản để lưu bản nháp.'
-                        : 'Phiên đăng nhập đã kết thúc. Đăng nhập lại ở tab khác rồi bấm Thử lưu lại.',
-                )
+                setMessage(token
+                    ? 'Trình duyệt đang đăng nhập tài khoản khác. Đăng nhập lại đúng tài khoản để lưu bản nháp.'
+                    : 'Phiên đăng nhập đã kết thúc. Đăng nhập lại ở tab khác rồi bấm Thử lưu lại.')
                 setStatus('signedOut')
                 return
             }
@@ -566,27 +419,9 @@ export function useExamDraft(
             if (identity.current.key) clearDraftEdits(teacherId, identity.current.key)
             return { result }
         } catch (error) {
-            const code = draftErrorStatus(error)
-            if (code === 422) return { problems: publishProblems(error) }
-            if (code === 409) return { problems: ['Kỳ thi vừa được cập nhật ở nơi khác. Hãy tải lại trang rồi phát hành.'] }
-            if (code === 404 || code === 410) return { problems: ['Kỳ thi nháp này không còn trong danh sách.'] }
-            if (code === 401 || code === 403) return { problems: ['Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.'] }
-            return { problems: ['Chưa phát hành được kỳ thi. Hãy thử lại.'] }
+            return { problems: publishFailureProblems(error) }
         }
     }
 
-    return {
-        fields,
-        status,
-        message,
-        invalidField,
-        hasDraft,
-        edit,
-        editFields,
-        flush,
-        retry,
-        resolveConflict,
-        discard,
-        publish,
-    }
+    return { fields, status, message, invalidField, hasDraft, edit, editFields, flush, retry, resolveConflict, discard, publish }
 }

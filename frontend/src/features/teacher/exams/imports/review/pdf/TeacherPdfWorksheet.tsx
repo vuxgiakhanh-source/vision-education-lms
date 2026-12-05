@@ -1,9 +1,9 @@
 import { Trash2 } from 'lucide-react'
 import { useCallback } from 'react'
-import { numberOccurrences } from '../../../../../lib/numberOccurrences'
-import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from './TeacherReviewSectionScoring'
-import type { PaperAnswer, ReviewPaperQuestion, SavedReviewPaper } from './reviewPaperService'
-import type { ReviewPartScore, ReviewPartScoring } from './reviewScoring'
+import { numberOccurrences } from '../../../../../../lib/numberOccurrences'
+import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from '../TeacherReviewSectionScoring'
+import type { PaperAnswer, ReviewPaperQuestion, SavedReviewPaper } from '../reviewPaperService'
+import type { ReviewPartScore, ReviewPartScoring } from '../reviewScoring'
 
 const questionKinds = {
     multiple_choice: 'Trắc nghiệm',

@@ -1,4 +1,4 @@
-import { TeacherCreateExamPage } from '../../../../features/teacher/exams/create_exam/TeacherCreateExamPage'
+import { TeacherCreateExamPage } from '../../../../features/teacher/exams/create_exam/pages/TeacherCreateExamPage'
 
 export default async function CreateExamPage({ searchParams }: {
     searchParams: Promise<{ id?: string | string[]; draft?: string | string[]; start?: string | string[] }>

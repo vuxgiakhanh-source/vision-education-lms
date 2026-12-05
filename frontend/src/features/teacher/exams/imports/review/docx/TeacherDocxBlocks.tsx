@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ExamQuestionTable } from '../../../../../components/exams/ExamQuestionText'
-import { MathFormula } from '../../../../../lib/math'
-import { loadDocxReviewImage, type DocxReviewBlock } from '../sourceFileService'
+import { ExamQuestionTable } from '../../../../../../components/exams/ExamQuestionText'
+import { MathFormula } from '../../../../../../lib/math'
+import { loadDocxReviewImage, type DocxReviewBlock } from '../../sourceFileService'
 
 export function TeacherDocxBlocks({ blocks, sourceFileId }: { blocks: DocxReviewBlock[]; sourceFileId: number }) {
     return blocks.map((block, index) => {

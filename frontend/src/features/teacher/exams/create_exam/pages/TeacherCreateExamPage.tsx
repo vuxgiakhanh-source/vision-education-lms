@@ -1,0 +1,151 @@
+'use client'
+
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import { MonitorCheck } from 'lucide-react'
+import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
+import { useExamDraft } from '../../drafts/useExamDraft'
+import { TeacherDocxReview } from '../../imports/review/docx/TeacherDocxReview'
+import { TeacherPdfReview } from '../../imports/review/pdf/TeacherPdfReview'
+import { getAttachedExamPaper, type AttachedExamPaper } from '../../imports/review/reviewPaperService'
+import type { UploadedExamSource } from '../../imports/sourceFileService'
+import { TeacherExamWizard } from '../components/TeacherExamWizard'
+import { useConfirmLeave } from './useConfirmLeave'
+import '../../TeacherExamForm.css'
+import '../../imports/review/TeacherExamReview.css'
+import './TeacherCreateExamPage.css'
+
+type Props = { examId: number | null; draftKey: string | null; start: boolean }
+
+const leaveReviewMessage = 'Đáp án đã nhập ở màn duyệt đề chưa được lưu và sẽ mất. Vẫn tiếp tục?'
+
+export function TeacherCreateExamPage(props: Props) {
+    const profile = useAuthProfile()
+    if (!profile) return null
+    return <TeacherExamDraftEditor key={`${props.examId ?? ''}:${props.draftKey ?? ''}`} {...props} teacherId={profile.id} />
+}
+
+/** Màn tạo kỳ thi: form nháp tự lưu, và màn duyệt đề Word/PDF mở đè lên form khi cô bấm "Xem & duyệt đề". */
+function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & { teacherId: number }) {
+    const router = useRouter()
+    const draft = useExamDraft(teacherId, examId, draftKey, start)
+    const { status, flush } = draft
+    const [review, setReview] = useState<{ file: File; url: string; source: UploadedExamSource } | null>(null)
+    const [reviewOpen, setReviewOpen] = useState(false)
+    // Màn duyệt có đáp án chưa lưu thành đề: hỏi lại trước khi rời trang hoặc đổi nguồn đề.
+    const [reviewDirty, setReviewDirty] = useState(false)
+    const [attachedPaper, setAttachedPaper] = useState<AttachedExamPaper | null>(null)
+    // Đề Word mà kỳ thi chưa chọn đảo câu: hỏi trước, chọn xong mới mở màn duyệt.
+    const reviewUrl = review?.url
+    const { paper_id: paperId, source_file_id: sourceFileId } = draft.fields
+    const reviewingCurrentSource = reviewOpen && review?.source.source_file_id === sourceFileId
+    useConfirmLeave(reviewDirty, leaveReviewMessage)
+
+    useEffect(() => {
+        if (reviewUrl) return () => URL.revokeObjectURL(reviewUrl)
+    }, [reviewUrl])
+
+    useEffect(() => {
+        if (!paperId || !sourceFileId || attachedPaper?.id === paperId) return
+        const controller = new AbortController()
+        void getAttachedExamPaper(paperId, controller.signal).then((paper) => {
+            if (!controller.signal.aborted) setAttachedPaper(paper)
+        }).catch(() => {})
+        return () => controller.abort()
+    }, [paperId, sourceFileId, attachedPaper?.id])
+
+    function confirmDiscardReview() {
+        return !reviewDirty || window.confirm(leaveReviewMessage)
+    }
+
+    function changeSource(nextSourceFileId: number | null, nextPaperId?: number | null) {
+        if (nextPaperId === undefined && nextSourceFileId === sourceFileId) return
+        setReview(null)
+        setReviewOpen(false)
+        setReviewDirty(false)
+        draft.editFields({ paper_id: nextPaperId ?? null, source_file_id: nextSourceFileId })
+        void flush()
+    }
+
+    function openReview(file: File, source: UploadedExamSource) {
+        if (review?.file !== file) {
+            const original = source.kind === 'pdf' ? file.slice(0, file.size, 'application/pdf') : file
+            setReview({ file, source, url: URL.createObjectURL(original) })
+            setReviewDirty(false)
+        }
+        setReviewOpen(true)
+    }
+
+    function closeReview() {
+        setReviewOpen(false)
+        requestAnimationFrame(() => document.getElementById('exam-event-file-preview')?.focus())
+    }
+
+    function usePaper(paper: AttachedExamPaper, otherEdits: boolean) {
+        draft.edit('paper_id', paper.id)
+        setAttachedPaper(paper)
+        setReviewDirty(otherEdits)
+        closeReview()
+        void flush()
+    }
+
+    return (
+        <main className="teacher-reference-main" data-exam-review={reviewingCurrentSource ? '' : undefined}>
+            <div id="teacher-exams-view">
+                <div className="exam-wizard" id="exam-wizard" hidden={reviewingCurrentSource}>
+                    <header className="teacher-page-heading detail-id">
+                        <nav className="detail-path" aria-label="Vị trí trong Phòng thi ảo">
+                            <ol>
+                                <li>
+                                    <Link className="teacher-page-title" href="/teacher-exams" onClick={() => void flush()}>
+                                        <span className="teacher-page-icon"><MonitorCheck aria-hidden="true" /></span>
+                                        Phòng thi ảo
+                                    </Link>
+                                </li>
+                                <li aria-current="page">
+                                    <span className="detail-separator" aria-hidden="true" />
+                                    <h1 id="exam-event-dialog-title" tabIndex={-1}>Tạo kỳ thi</h1>
+                                </li>
+                            </ol>
+                        </nav>
+                    </header>
+                    {status === 'loading' ? (
+                        <p role="status">Đang mở bản nháp…</p>
+                    ) : status === 'gone' || status === 'loadFailed' ? (
+                        <p role="alert">
+                            {status === 'gone' ? 'Kỳ thi nháp này không còn trong danh sách.' : 'Chưa mở được kỳ thi nháp. Hãy tải lại trang.'}
+                        </p>
+                    ) : (
+                        <TeacherExamWizard
+                            draft={draft}
+                            attachedPaper={attachedPaper?.id === draft.fields.paper_id ? attachedPaper : null}
+                            onReview={openReview}
+                            confirmDiscardReview={confirmDiscardReview}
+                            onSourceChange={changeSource}
+                            onPublished={(id) => {
+                                setReviewDirty(false)
+                                router.replace(`/teacher-exams?created=${id}`)
+                            }}
+                            onDiscard={async () => {
+                                if (window.confirm('Xóa bản nháp này?') && (await draft.discard())) router.replace('/teacher-exams')
+                            }}
+                        />
+                    )}
+                </div>
+                {review && review.source.source_file_id === sourceFileId && (
+                    // onChange nổi bọt từ mọi ô nhập của màn duyệt (kể cả phiếu đáp án không điều khiển).
+                    <div hidden={!reviewingCurrentSource} onChange={() => setReviewDirty(true)}>
+                        {review.source.kind === 'docx' ? (
+                            <TeacherDocxReview key={review.url} url={review.url} file={review.file} filename={review.file.name}
+                                savedPaperId={paperId} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
+                        ) : (
+                            <TeacherPdfReview key={review.url} pdfUrl={review.url} filename={review.file.name}
+                                savedPaperId={paperId} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
+                        )}
+                    </div>
+                )}
+            </div>
+        </main>
+    )
+}
