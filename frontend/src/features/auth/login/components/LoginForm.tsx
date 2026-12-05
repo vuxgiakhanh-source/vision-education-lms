@@ -11,7 +11,7 @@ import { authService } from '../services/loginService'
 import type { LoginFormData } from '../types/loginTypes'
 import { setAccessToken } from '../../session/accessToken'
 import { dashboardPath } from '../../session/dashboardPath'
-import logoImage from '../../../../assets/images/logo.webp'
+import { AuthFormCard, authFormStyles } from '../../AuthFormCard'
 
 export function LoginForm() {
     const [showPassword, setShowPassword] = useState(false)
@@ -47,21 +47,12 @@ export function LoginForm() {
     }
 
     return (
-        <div className="w-full max-w-[430px] bg-white rounded-[32px] p-8 sm:p-9 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.1)] flex flex-col items-center border border-white">
-            {/* Logo VE chính thức */}
-            <div className="mb-3">
-                <img
-                    src={logoImage.src}
-                    alt="Vision Education Logo"
-                    className="h-12 w-auto object-contain drop-shadow-sm"
-                />
-            </div>
-
+        <AuthFormCard>
             {/* Header */}
-            <h2 className="text-[23px] font-bold text-[#1e2329] mb-1 text-center tracking-tight">
+            <h2 className={authFormStyles.title}>
                 Chào mừng trở lại!
             </h2>
-            <p className="text-[12px] text-[#8b95a5] mb-6 text-center font-normal">
+            <p className={authFormStyles.description}>
                 Đăng nhập để tiếp tục hành trình học tập
             </p>
 
@@ -69,20 +60,21 @@ export function LoginForm() {
             <form className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
                 {/* Input Số điện thoại */}
                 <div className="space-y-1.5">
-                    <label className="block text-[12px] font-semibold text-[#374151]">
+                    <label htmlFor="login-phone" className={authFormStyles.label}>
                         Số điện thoại
                     </label>
                     <div className="relative flex items-center">
-                        <span className="absolute left-3.5 text-[#9ca3af] pointer-events-none">
+                        <span className={authFormStyles.fieldIcon}>
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
                             </svg>
                         </span>
                         <input
+                            id="login-phone"
                             type="tel"
                             placeholder="Nhập số điện thoại"
                             {...register("phoneNumber")}
-                            className="w-full pl-10 pr-4 py-3.5 text-[13px] bg-[#f8f9fd] border border-[#edf0f7] rounded-[14px] focus:outline-none focus:ring-2 focus:ring-[#6366f1]/40 focus:bg-white transition-all text-[#1f2937] placeholder-[#a0aec0]"
+                            className={`${authFormStyles.field} pl-10 pr-4`}
                         />
                     </div>
                     {errors.phoneNumber && (
@@ -92,26 +84,28 @@ export function LoginForm() {
 
                 {/* Input Mật khẩu */}
                 <div className="space-y-1.5">
-                    <label className="block text-[12px] font-semibold text-[#374151]">
+                    <label htmlFor="login-password" className={authFormStyles.label}>
                         Mật khẩu
                     </label>
                     <div className="relative flex items-center">
-                        <span className="absolute left-3.5 text-[#9ca3af] pointer-events-none">
+                        <span className={authFormStyles.fieldIcon}>
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                             </svg>
                         </span>
                         <input
+                            id="login-password"
                             type={showPassword ? "text" : "password"}
                             placeholder="Nhập mật khẩu"
                             {...register("password")}
-                            className="w-full pl-10 pr-11 py-3.5 text-[13px] bg-[#f8f9fd] border border-[#edf0f7] rounded-[14px] focus:outline-none focus:ring-2 focus:ring-[#6366f1]/40 focus:bg-white transition-all text-[#1f2937] placeholder-[#a0aec0]"
+                            className={`${authFormStyles.field} pl-10 pr-11`}
                         />
                         {/* Nút mắt */}
                         <button
                             type="button"
                             onClick={() => setShowPassword(!showPassword)}
-                            className="absolute right-3.5 text-[#9ca3af] hover:text-[#6b7280] cursor-pointer focus:outline-none p-1"
+                            aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                            className={authFormStyles.passwordToggle}
                         >
                             {showPassword ? (
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -130,11 +124,11 @@ export function LoginForm() {
                     )}
                     <div className="flex items-center justify-between gap-3 pt-0.5">
                         {/* Mặc định không tick: máy phòng tin và máy dùng chung không được giữ phiên của em. */}
-                        <label className="flex items-center gap-2 text-[12px] text-[#4b5563] cursor-pointer select-none">
-                            <input type="checkbox" className="size-4 accent-[#5850ec]" {...register('remember')} />
-                            <span>Ghi nhớ đăng nhập 7 ngày <span className="text-[#9ca3af]">(không dùng trên máy chung)</span></span>
+                        <label className="flex cursor-pointer select-none items-center gap-2 text-xs text-[#284866]">
+                            <input type="checkbox" className="size-4 shrink-0 accent-[#18558e]" {...register('remember')} />
+                            <span>Ghi nhớ đăng nhập 7 ngày <span className="text-[#49617d]">(không dùng trên máy chung)</span></span>
                         </label>
-                        <Link href="/forgot-password" className="text-[12px] text-[#5850ec] hover:underline font-medium">
+                        <Link href="/forgot-password" className="shrink-0 text-xs font-semibold text-[#0e5189] hover:underline">
                             Quên mật khẩu?
                         </Link>
                     </div>
@@ -151,30 +145,22 @@ export function LoginForm() {
                 <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full py-3.5 bg-gradient-to-r from-[#5a60ec] to-[#7076f7] hover:from-[#4f55e0] hover:to-[#6369eb] active:scale-[0.99] text-white font-medium text-sm rounded-[14px] transition-all shadow-[0_10px_25px_rgba(90,96,236,0.35)] cursor-pointer mt-1"
+                    className={authFormStyles.submit}
                 >
                     {isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}
                 </button>
             </form>
 
-            {/* Phân cách 'hoặc' */}
-            <div className="w-full flex items-center my-4">
-                <div className="flex-grow border-t border-[#f0f2f5]"></div>
-                <span className="flex-shrink mx-3 text-[11px] text-[#9ca3af]">hoặc</span>
-                <div className="flex-grow border-t border-[#f0f2f5]"></div>
-            </div>
-
-            {/* Hộp thông báo màu tím pastel */}
-            <div className="p-3.5 bg-[#f4f2ff] border border-[#e8e4ff] rounded-[18px] w-full flex items-start space-x-3">
-                <div className="w-6 h-6 rounded-full bg-[#e8e4ff] flex items-center justify-center flex-shrink-0 mt-0.5 text-[#5a60ec]">
+            <div className="mt-5 flex w-full items-start gap-3 rounded-[16px] border border-[#d2e1f3] bg-[#e8f1fc] p-3.5">
+                <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#d4e5f8] text-[#18558e]">
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                     </svg>
                 </div>
-                <p className="text-[11px] text-[#6b7280] leading-relaxed text-left">
-                    <strong className="text-[#374151] font-semibold">Tài khoản do quản trị viên cung cấp.</strong> Vui lòng liên hệ giáo viên hoặc quản trị viên nếu bạn cần hỗ trợ.
+                <p className="text-left text-xs leading-relaxed text-[#3f5b78]">
+                    <strong className="font-semibold text-[#203b5b]">Tài khoản do quản trị viên cung cấp.</strong> Vui lòng liên hệ giáo viên hoặc quản trị viên nếu bạn cần hỗ trợ.
                 </p>
             </div>
-        </div>
+        </AuthFormCard>
     )
 }

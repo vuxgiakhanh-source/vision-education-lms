@@ -11,7 +11,7 @@ import { meService } from '../../me/services/meService'
 import { changePasswordService } from '../services/changePasswordService'
 import { MAX_PASSWORD_BYTES, MIN_NEW_PASSWORD_CHARACTERS } from '../../passwordPolicy'
 import type { ChangePasswordFormData } from '../types/changePasswordTypes'
-import logoImage from '../../../../assets/images/logo.webp'
+import { AuthFormCard, authFormStyles } from '../../AuthFormCard'
 
 export function ChangePasswordForm() {
     const [showNewPassword, setShowNewPassword] = useState(false)
@@ -67,21 +67,12 @@ export function ChangePasswordForm() {
     }
 
     return (
-        <div className="w-full max-w-[430px] bg-white rounded-[32px] p-8 sm:p-9 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.1)] flex flex-col items-center border border-white">
-            {/* Logo VE */}
-            <div className="mb-4">
-                <img
-                    src={logoImage.src}
-                    alt="Vision Education Logo"
-                    className="h-12 w-auto object-contain drop-shadow-sm"
-                />
-            </div>
-
+        <AuthFormCard>
             {/* Header */}
-            <h2 className="text-[23px] font-bold text-[#1e2329] mb-1.5 text-center tracking-tight">
+            <h2 className={authFormStyles.title}>
                 Đổi mật khẩu
             </h2>
-            <p className="text-[13px] text-[#8b95a5] mb-6 text-center font-normal">
+            <p className={authFormStyles.description}>
                 Vui lòng nhập mật khẩu mới của bạn
             </p>
 
@@ -95,19 +86,19 @@ export function ChangePasswordForm() {
             {/* Form */}
             <form className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
                 {firstChange === 'failed' && <p role="alert">Chưa tải được tài khoản. Hãy làm mới trang rồi thử lại.</p>}
-                {firstChange === false && <label className="block text-sm font-medium text-slate-700">
+                {firstChange === false && <label className={authFormStyles.label}>
                     Mật khẩu hiện tại
                     <input type="password" autoComplete="current-password" required {...register('currentPassword')}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3" />
+                        className={`${authFormStyles.field} mt-1 px-3.5`} />
                     {errors.currentPassword && <span role="alert">{errors.currentPassword.message}</span>}
                 </label>}
                 {/* Mật khẩu mới */}
                 <div className="space-y-1.5">
-                    <label htmlFor="new-password" className="block text-[12px] font-semibold text-[#374151]">
+                    <label htmlFor="new-password" className={authFormStyles.label}>
                         Mật khẩu mới
                     </label>
                     <div className="relative flex items-center">
-                        <span className="absolute left-3.5 text-[#9ca3af] pointer-events-none">
+                        <span className={authFormStyles.fieldIcon}>
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                             </svg>
@@ -120,12 +111,13 @@ export function ChangePasswordForm() {
                             aria-invalid={Boolean(errors.newPassword)}
                             placeholder="Nhập mật khẩu mới"
                             {...register("newPassword")}
-                            className="w-full pl-10 pr-11 py-3.5 text-[13px] bg-[#f8f9fd] border border-[#edf0f7] rounded-[14px] focus:outline-none focus:ring-2 focus:ring-[#6366f1]/40 focus:bg-white transition-all text-[#1f2937] placeholder-[#a0aec0]"
+                            className={`${authFormStyles.field} pl-10 pr-11`}
                         />
                         <button
                             type="button"
                             onClick={() => setShowNewPassword(!showNewPassword)}
-                            className="absolute right-3.5 text-[#9ca3af] hover:text-[#6b7280] cursor-pointer focus:outline-none p-1"
+                            aria-label={showNewPassword ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
+                            className={authFormStyles.passwordToggle}
                         >
                             {showNewPassword ? (
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -139,21 +131,21 @@ export function ChangePasswordForm() {
                             )}
                         </button>
                     </div>
-                    <p id="new-password-help" className="text-xs text-slate-600">
+                    <p id="new-password-help" className="text-xs text-[#49617d]">
                         Ít nhất {MIN_NEW_PASSWORD_CHARACTERS} ký tự, tối đa {MAX_PASSWORD_BYTES} byte UTF-8.
                     </p>
                     {errors.newPassword && (
-                        <p id="new-password-error" className="text-red-500 text-xs mt-1 font-medium">{errors.newPassword.message}</p>
+                        <p id="new-password-error" className="text-red-700 text-xs mt-1 font-medium">{errors.newPassword.message}</p>
                     )}
                 </div>
 
                 {/* Xác nhận mật khẩu mới */}
                 <div className="space-y-1.5">
-                    <label htmlFor="confirm-new-password" className="block text-[12px] font-semibold text-[#374151]">
+                    <label htmlFor="confirm-new-password" className={authFormStyles.label}>
                         Xác nhận mật khẩu mới
                     </label>
                     <div className="relative flex items-center">
-                        <span className="absolute left-3.5 text-[#9ca3af] pointer-events-none">
+                        <span className={authFormStyles.fieldIcon}>
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                             </svg>
@@ -166,12 +158,13 @@ export function ChangePasswordForm() {
                             aria-describedby={errors.confirmNewPassword ? 'confirm-new-password-error' : undefined}
                             placeholder="Nhập lại mật khẩu mới"
                             {...register("confirmNewPassword")}
-                            className="w-full pl-10 pr-11 py-3.5 text-[13px] bg-[#f8f9fd] border border-[#edf0f7] rounded-[14px] focus:outline-none focus:ring-2 focus:ring-[#6366f1]/40 focus:bg-white transition-all text-[#1f2937] placeholder-[#a0aec0]"
+                            className={`${authFormStyles.field} pl-10 pr-11`}
                         />
                         <button
                             type="button"
                             onClick={() => setShowConfirmNewPassword(!showConfirmNewPassword)}
-                            className="absolute right-3.5 text-[#9ca3af] hover:text-[#6b7280] cursor-pointer focus:outline-none p-1"
+                            aria-label={showConfirmNewPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
+                            className={authFormStyles.passwordToggle}
                         >
                             {showConfirmNewPassword ? (
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -186,13 +179,13 @@ export function ChangePasswordForm() {
                         </button>
                     </div>
                     {errors.confirmNewPassword && (
-                        <p id="confirm-new-password-error" className="text-red-500 text-xs mt-1 font-medium">{errors.confirmNewPassword.message}</p>
+                        <p id="confirm-new-password-error" className="text-red-700 text-xs mt-1 font-medium">{errors.confirmNewPassword.message}</p>
                     )}
                 </div>
 
                 {/* Lỗi server */}
                 {errors.root && (
-                    <div role="alert" className="w-full p-3 bg-red-50 border border-red-200 text-red-600 text-xs rounded-[14px] font-medium text-center">
+                    <div role="alert" className="w-full p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-[14px] font-medium text-center">
                         {errors.root.message}
                     </div>
                 )}
@@ -201,7 +194,7 @@ export function ChangePasswordForm() {
                 <button
                     type="submit"
                     disabled={isSubmitting || Boolean(successMessage) || typeof firstChange !== 'boolean'}
-                    className="w-full py-3.5 bg-gradient-to-r from-[#5a60ec] to-[#7076f7] hover:from-[#4f55e0] hover:to-[#6369eb] active:scale-[0.99] text-white font-medium text-sm rounded-[14px] transition-all shadow-[0_10px_25px_rgba(90,96,236,0.35)] cursor-pointer mt-2"
+                    className={authFormStyles.submit}
                 >
                     {isSubmitting ? "Đang xử lí..." : "Đổi mật khẩu"}
                 </button>
@@ -211,12 +204,12 @@ export function ChangePasswordForm() {
             <div className="mt-6 text-center">
                 <Link
                     href="/login"
-                    className="inline-flex items-center gap-1.5 text-[13px] text-[#4b5563] hover:text-[#111827] font-medium transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-semibold text-[#0e5189] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18558e]"
                 >
                     <span>←</span>
                     <span>Quay lại đăng nhập</span>
                 </Link>
             </div>
-        </div>
+        </AuthFormCard>
     )
 }
