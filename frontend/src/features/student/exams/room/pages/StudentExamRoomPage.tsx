@@ -88,11 +88,8 @@ export function StudentExamRoomPage() {
         setStarting(examId)
         setStartError('')
         try {
-            if (!isFullscreen()) {
-                if (!isFullscreenSupported()) {
-                    setStartError('Trình duyệt này không bật được chế độ toàn màn hình. Hãy mở kỳ thi bằng trình duyệt có hỗ trợ.')
-                    return
-                }
+            // iPhone Safari không cho trang web vào toàn màn hình: vẫn cho vào thi, việc chuyển tab vẫn được ghi lại.
+            if (isFullscreenSupported() && !isFullscreen()) {
                 // Bắt đầu ngay từ thao tác bấm, trước khi chờ API tạo lượt thi.
                 const full = await requestFullscreen()
                 if (controller.signal.aborted) {
@@ -113,7 +110,7 @@ export function StudentExamRoomPage() {
             }
             const attempt = await startStudentExam(examId, controller.signal)
             if (controller.signal.aborted) return
-            if (!isFullscreen()) {
+            if (isFullscreenSupported() && !isFullscreen()) {
                 leaveFullscreen()
                 reloadExams()
                 setStartError('Bạn đã thoát toàn màn hình khi đang mở bài. Bấm Tiếp tục để vào lại ở chế độ toàn màn hình.')

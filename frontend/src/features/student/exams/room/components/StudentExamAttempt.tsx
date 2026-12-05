@@ -9,7 +9,7 @@ import { ExamAnswerFields } from '../../../../../components/exams/ExamAnswerFiel
 import { ExamPdf } from '../../../../../components/exams/ExamPdf'
 import { ExamQuestionText, type LoadExamImage } from '../../../../../components/exams/ExamQuestionText'
 import type { ExamScore } from '../../../../../components/exams/examPaperTypes'
-import { isFullscreen, subscribeFullscreen } from '../integrity/fullscreen'
+import { isFullscreen, isFullscreenSupported, subscribeFullscreen } from '../integrity/fullscreen'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 import { useExamIntegrity } from '../integrity/useExamIntegrity'
 import { StudentExamIntegrityBanner } from '../integrity/StudentExamIntegrityBanner'
@@ -100,7 +100,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const fullscreen = useSyncExternalStore(subscribeFullscreen, isFullscreen, () => false)
     const deadlineReached = expiredDeadline === timing.deadlineAt
     const attemptEnded = receipt !== null || started.status !== 'in_progress' || deadlineReached
-    const fullscreenPaused = !fullscreen && !attemptEnded
+    // Máy không hỗ trợ toàn màn hình (iPhone Safari) thì không khóa màn làm bài.
+    const fullscreenPaused = !fullscreen && !attemptEnded && isFullscreenSupported()
     const [integrityCounters, setIntegrityCounters] = useState(started.integrity)
     const latest = useRef(restoredDraft?.answers ?? started.answers)
     const saved = useRef(started.answers)
@@ -261,6 +262,13 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
         async function checkResult() {
             await (finalSave.current ?? saveTask.current)
             if (controller.signal.aborted) return
+            if (latest.current !== saved.current || pendingSave.current) {
+                // Hết giờ khi còn đáp án chưa gửi (thường do mất mạng): để em nộp bản trên máy. Quá ân hạn thì máy chủ
+                // giữ làm bản nộp muộn cho cô duyệt, không thay bài đã chốt.
+                setStatus('Còn đáp án chưa gửi lên máy chủ. Khi có mạng, bấm Nộp lại để gửi.')
+                setRetrySubmit(true)
+                return
+            }
             try {
                 const result = await loadStudentExamReview(examId, attemptId, false, controller.signal)
                 if (controller.signal.aborted) return
@@ -282,7 +290,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
 
     useEffect(() => {
         if (receipt || started.status !== 'in_progress') return
-        const sync = () => { if (canWrite && !locked && navigator.onLine) void flush() }
+        // Sau giờ nộp, lưu nháp bị từ chối và khóa lượt; phần chưa gửi đi theo đường Nộp lại.
+        const sync = () => { if (canWrite && !locked && !deadlineReached && navigator.onLine) void flush() }
         if (restoredDraft) sync()
         const timer = window.setInterval(sync, saveIntervalMs)
         const warn = (event: BeforeUnloadEvent) => {
@@ -296,7 +305,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             window.removeEventListener('online', sync)
             window.removeEventListener('beforeunload', warn)
         }
-    }, [canWrite, flush, locked, receipt, restoredDraft, started.status])
+    }, [canWrite, deadlineReached, flush, locked, receipt, restoredDraft, started.status])
 
     function edit(value?: StudentAnswer) {
         if (!question || lockedInput || Date.now() >= timing.endsAt) return
@@ -421,7 +430,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                 <section className={styles.receipt}>
                     {receipt && <CheckCircle2 aria-hidden="true" />}
                     <h2>{receipt ? 'Đã nhận bài thi' : deadlineReached ? 'Đã hết giờ làm bài' : 'Lượt thi đã kết thúc'}</h2>
-                    {deadlineReached && !receipt && <p>Hệ thống sẽ chốt theo đáp án đã lưu.</p>}
+                    {deadlineReached && !receipt && !retrySubmit && <p>Hệ thống sẽ chốt theo đáp án đã lưu.</p>}
                     {receipt && receivedLate && <p>Hệ thống đã nhận bản đến sau hạn.</p>}
                     {!receipt && status && <p>{status}</p>}
                     {formattedScore && <p role="status">Điểm <strong>{formattedScore}</strong></p>}
