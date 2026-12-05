@@ -10,7 +10,7 @@ import learning from '../../../assets/images/teacher-sidebar-learning.png'
 const teacherNavigation = [
     { label: 'Trang chủ', icon: House, href: '/teacher-dashboard' },
     { label: 'Lịch dạy', icon: CalendarDays, href: '/teacher-schedule' },
-    { label: 'Lớp học', icon: Calculator },
+    { label: 'Lớp học', icon: Calculator, href: '/teacher-classes' },
     { label: 'Học sinh', icon: Users },
     { label: 'Phòng thi ảo', icon: MonitorCheck, href: '/teacher-exams' },
     { label: 'Tài liệu', icon: FileText },

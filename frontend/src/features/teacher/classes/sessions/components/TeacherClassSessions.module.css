@@ -1,0 +1,56 @@
+.sessionActions { display: flex; align-items: center; gap: .45rem .65rem; }
+
+.sessionCard {
+    padding: clamp(.85rem, 1.65vw, 1.35rem);
+    border: 1px solid #dde7f3;
+    border-radius: 1.1rem;
+    background: linear-gradient(150deg, #fff, #fbfcfe);
+    box-shadow: 0 5px 15px #25436908;
+    color: #112949;
+}
+
+.sessionControls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .6rem 1rem;
+    margin-block-end: .85rem;
+}
+
+.sessionControls h2 { display: flex; align-items: center; gap: .45rem; font-size: 1.06rem; font-weight: 800; letter-spacing: -.042em; }
+.sessionControls h2 svg { color: #1b5eaa; }
+.sessionActions { flex-wrap: nowrap; }
+.sessionActions :is(input, select) { min-block-size: 2.4rem; padding: .4rem .65rem; border: 1px solid #d4e1f2; border-radius: .6rem; background: #fff; }
+.sessionActions input { inline-size: 9.75rem; max-inline-size: 100%; }
+.sessionActions button { flex: none; white-space: nowrap; }
+.sessionList { display: grid; gap: .4rem; max-block-size: 32rem; overflow: auto; }
+
+.sessionRow {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: .3rem .75rem;
+    inline-size: 100%;
+    min-block-size: 3.5rem;
+    padding: .58rem .7rem;
+    text-align: start;
+    border: 1px solid var(--card-border);
+    border-radius: .8rem;
+    background: var(--card-fill);
+    cursor: pointer;
+}
+
+.sessionRow:hover { border-color: #bed3f1; background: #eaf2fd; }
+.sessionRow:focus-visible { outline-offset: -3px; }
+.sessionCopy { display: grid; gap: .2rem; }
+.sessionCopy strong { font-size: .9rem; font-weight: 800; letter-spacing: -.025em; }
+.sessionCopy small { color: #526885; font-size: .79rem; line-height: 1.4; }
+.sessionWeek { padding: .46rem .55rem; border-radius: .55rem; background: #eaf2fd; color: #1a5095; font-size: .79rem; font-weight: 750; white-space: nowrap; }
+
+@container class-workspace (max-width: 33rem) {
+    .sessionActions { flex-wrap: wrap; }
+    .sessionRow { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .sessionRow .sessionStatus { grid-column: 2; grid-row: 2; }
+    .sessionRow > svg { grid-column: 3; grid-row: 1; }
+}

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate } from '../../../../lib/date'
+import { useTeacherClassPreview } from '../../classes/components/TeacherClassPreviewProvider'
 import { getTeacherSession } from '../../sessions/services/teacherSessionService'
 import { TeacherSessionAdjustmentDialog } from '../../sessions/components/TeacherSessionAdjustmentDialog'
 import { TeacherSessionDialog } from '../../sessions/components/TeacherSessionDialog'
@@ -30,7 +31,11 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     initialSessionId?: number
 }) {
     const today = preview?.today ?? formatCenterDate(new Date())
-    const [weekStart, setWeekStart] = useState(() => initialDate ? mondayOf(initialDate) : preview?.weekStart ?? mondayOf(today))
+    const { classes } = useTeacherClassPreview()
+    const [chosenWeek, setWeekStart] = useState<string>()
+    const newestClassDate = preview ? classes.findLast(entry => entry.schedule?.length)?.schedule?.[0]?.date : undefined
+    const firstWeekDate = initialDate ?? newestClassDate
+    const weekStart = chosenWeek ?? (firstWeekDate ? mondayOf(firstWeekDate) : preview?.weekStart ?? mondayOf(today))
     const [week, setWeek] = useState<TeacherWeeklySchedule>()
     const [weekError, setWeekError] = useState(false)
     const [nextSession, setNextSession] = useState<TeacherSession | null>()
@@ -121,13 +126,21 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
         setScheduleRevision(revision => revision + 1)
     }
 
-    const loadedWeek = preview ?? week
-    const displayedWeek = loadedWeek?.weekStart === weekStart ? loadedWeek : undefined
+    const endOfWeek = addCalendarDays(weekStart, 7)
+    const previewWeek = preview ? {
+        weekStart,
+        sessions: [
+            ...preview.sessions,
+            ...classes.flatMap(entry => entry.schedule?.map(toScheduledTeacherSession) ?? []),
+        ].filter(session => session.date >= weekStart && session.date < endOfWeek)
+            .sort((first, second) => first.startsAt.localeCompare(second.startsAt) || first.id - second.id),
+    } : undefined
+    const displayedWeek = previewWeek ?? (week?.weekStart === weekStart ? week : undefined)
     const sessions = displayedWeek?.sessions ?? []
     const selected = preview ? sessions.find(session => session.id === selectedId) : detail?.id === selectedId ? detail : undefined
     const notice = preview ? (
         <>
-            {selectedId !== null && !selected ? 'Không tìm thấy buổi dạy trong tuần mẫu.' : displayedWeek ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'}{' '}
+            {selectedId !== null && !selected ? 'Không tìm thấy buổi dạy trong tuần mẫu.' : sessions.length ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'}{' '}
             <Link href="/teacher-schedule?live=1" className="font-semibold underline underline-offset-2">Xem lịch thật</Link>
         </>
     )

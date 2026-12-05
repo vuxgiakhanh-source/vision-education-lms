@@ -1,0 +1,156 @@
+.gradeIcon { display: grid; place-items: center; flex: none; aspect-ratio: 1; }
+
+.grade h2 { display: flex; align-items: center; flex-wrap: wrap; }
+
+.grade { display: grid; gap: .7rem; }
+
+.gradeHeader, .scrollControls {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.gradeHeader { justify-content: space-between; }
+
+.scrollControls button {
+    display: grid;
+    place-items: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    border: 1px solid #c6d9f0;
+    border-radius: .65rem;
+    background: #f8fbff;
+    color: #185da7;
+    cursor: pointer;
+}
+
+.scrollControls button:not([aria-disabled='true']):hover { background: #e5f0ff; }
+.scrollControls button[aria-disabled='true'] { color: #506b88; opacity: .55; cursor: default; }
+
+.grade h2 {
+    gap: .6rem;
+    color: #101d35;
+    font-size: clamp(1rem, .785rem + .48vw, 1.34rem);
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -.053em;
+}
+
+.grade h2 small { color: #4b638e; font-size: .8em; font-weight: 600; }
+.gradeIcon { inline-size: 2.35rem; border-radius: .72rem; background: #dce8ff; color: #1665ad; }
+
+.grid {
+    --columns: 3;
+    --column-gap: clamp(.65rem, 1.3vw, 1.25rem);
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    gap: var(--column-gap);
+}
+
+.grid li { min-inline-size: 0; }
+
+.scrollingGrid {
+    min-inline-size: 0;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: calc((100% - (var(--columns) - 1) * var(--column-gap)) / var(--columns));
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-block-end: .5rem;
+}
+
+@supports not (scrollbar-width: none) {
+    .scrollingGrid::-webkit-scrollbar { display: none; }
+}
+
+.scrollingGrid:focus-visible { outline: 2px solid #185da7; outline-offset: 2px; }
+.scrollingGrid .tile:focus-visible { outline-offset: -3px; }
+
+.tile {
+    display: grid;
+    align-content: space-between;
+    gap: .65rem;
+    min-block-size: 7.5rem;
+    block-size: 100%;
+    padding: clamp(.82rem, 1.25vw, 1.2rem);
+    border: 1px solid var(--card-border);
+    border-radius: 1.35rem;
+    background: var(--card-fill);
+    box-shadow: var(--card-shadow);
+}
+
+.tile:hover { border-color: #88a7d4; box-shadow: 0 7px 15px #18397822; }
+.liveTile { background: #edf6f0; border-color: #c4dccc; }
+.liveTile .tileHead { border-inline-start-color: #20734a; }
+
+.tileHead {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: .35rem .65rem;
+    border-inline-start: 4px solid #18346f;
+    border-radius: 3px;
+    padding-inline-start: .7rem;
+    overflow-wrap: anywhere;
+}
+
+.tile h3 { font-size: .89rem; font-weight: 800; line-height: 1.25; letter-spacing: -.065em; }
+.tile p { margin-block-start: .29rem; color: #2a4265; font-size: .84rem; }
+
+.live {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: .35rem;
+    padding: .25rem .45rem;
+    border-radius: 2rem;
+    background: #d5f0df;
+    color: #17552b;
+    font-size: .73rem;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.live::before { content: ''; inline-size: .43rem; aspect-ratio: 1; border-radius: 50%; background: currentColor; }
+.tileFooter, .stats { display: flex; align-items: center; flex-wrap: wrap; gap: .38rem .65rem; }
+.tileFooter { justify-content: space-between; margin-inline-start: .9rem; }
+.stats { color: #2a4265; font-size: .82rem; }
+.stats > span { display: inline-flex; align-items: center; gap: .32rem; white-space: nowrap; }
+.stats > span + span { border-inline-start: 1px solid var(--card-border); padding-inline-start: .55rem; }
+
+.arrow {
+    display: grid;
+    place-items: center;
+    inline-size: 2.25rem;
+    block-size: 1.85rem;
+    margin-inline-start: auto;
+    border: 1px solid var(--card-border);
+    border-radius: .65rem;
+    color: #185da7;
+}
+
+.create {
+    min-block-size: 2.5rem;
+    padding: .45rem .85rem;
+    background: #f5f9ff;
+    border-color: #d6e6fb;
+    color: #123c76;
+    box-shadow: 0 3px 8px #091e4833;
+}
+
+.create:hover { background: #dcecff; border-color: #c2d9f7; }
+
+@container class-workspace (max-width: 56rem) {
+    .grid { --columns: 2; }
+}
+
+@container class-workspace (max-width: 34rem) {
+    .grid { --columns: 1; }
+}
+
+@media (max-width: 480px) {
+    .grade h2 { font-size: 1rem; }
+
+}

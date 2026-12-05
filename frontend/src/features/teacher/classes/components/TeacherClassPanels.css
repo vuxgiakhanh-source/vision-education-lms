@@ -1,0 +1,102 @@
+/* Styles from the Lớp học reference, scoped to the teacher classroom route. */
+#teacher-classes-view {
+  --class-ink: #112949;
+  --class-muted: #526885;
+  --class-blue: #1b5eaa;
+  --class-line: #dde7f3;
+  --class-surface: #fbfcfe;
+  --class-pad: clamp(.85rem, 1.65vw, 1.35rem);
+  --teacher-card-border: #e6edf7;
+  --teacher-card-fill: linear-gradient(150deg, #fbfcfe, #f8fafd);
+  --teacher-card-shadow: 0 12px 24px #21457909, 0 2px 5px #21457904;
+}
+
+#teacher-classes-view [hidden] { display: none !important; }
+#teacher-classes-view .class-row-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: #e4edfb;
+  color: #205e9e;
+}
+#teacher-classes-view .class-meta { margin-block-start: .3rem; color: var(--class-muted); font-size: .83rem; line-height: 1.4; }
+#teacher-classes-view .class-card-head h2 { display: flex; align-items: center; gap: .45rem; }
+#teacher-classes-view .lesson-dialog {
+  inline-size: min(52.5rem, calc(100% - 24px));
+  max-block-size: calc(100dvh - 26px);
+  margin: auto;
+  overflow: auto;
+  color: #101832;
+  font: 400 .95rem/1.45 var(--teacher-reference-font);
+  border: 1px solid #e9eef8;
+  border-radius: 1.4rem;
+  background: #f8fafd;
+  box-shadow: 0 24px 60px #13244950;
+}
+#teacher-classes-view .lesson-dialog:modal { overscroll-behavior: contain; }
+#teacher-classes-view .lesson-dialog::backdrop { background: #202f52a0; overflow: hidden; overscroll-behavior: contain; }
+#teacher-classes-view .lesson-dialog h2 { font-size: 1.48rem; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; }
+#teacher-classes-view .lesson-dialog .dialog-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 1rem; padding: 1rem 1.1rem .8rem; }
+#teacher-classes-view .dialog-avatar { display: grid; place-items: center; inline-size: 3.75rem; aspect-ratio: 1; border-radius: .85rem; background: #e5edff; color: #1459c1; }
+#teacher-classes-view .dialog-body { display: grid; gap: .85rem; padding: .75rem 1.1rem 1rem; }
+#teacher-classes-view .dialog-footer { display: flex; justify-content: flex-end; align-items: center; gap: .55rem; padding: .85rem 1.1rem; border-block-start: 1px solid #e5ecf9; }
+#teacher-classes-view .dialog-close { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .62rem; color: #224b86; }
+#teacher-classes-view .dialog-close:hover { background: #e6effb; }
+:where(#teacher-classes-view) :where(#class-panel-students, #class-panel-attendance, #class-panel-files) svg {
+  flex: none;
+  inline-size: 1.25em;
+  block-size: 1.25em;
+  stroke-width: 1.8;
+}
+#teacher-classes-view .dialog-avatar svg { inline-size: 1.65rem; block-size: 1.65rem; }
+
+  #teacher-classes-view .class-button {
+    display:inline-flex; align-items:center; justify-content:center; gap:.45rem; min-block-size:2.65rem;
+    padding:.48rem .8rem; border:1px solid #d7e4f4; border-radius:.64rem; background:#f8fbff;
+    color:#205684; font-size:.82rem; font-weight:750; line-height:1.3; text-decoration:none; cursor:pointer;
+  }
+  #teacher-classes-view .class-button:hover { background:#e9f1fc; border-color:#b9cfe8; }
+  #teacher-classes-view .class-button.class-primary { background:#235e9f; border-color:#235e9f; color:#fff; }
+  #teacher-classes-view .class-button.class-primary:hover { background:#174c85; }
+  #teacher-classes-view .class-card {
+    min-inline-size:0; padding:var(--class-pad); border:1px solid var(--class-line); border-radius:1.1rem;
+    background:linear-gradient(150deg,#fff,var(--class-surface)); box-shadow:0 5px 15px #25436908;
+  }
+  #teacher-classes-view .class-card-head {
+    display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.4rem .8rem;
+    min-block-size:1.7rem; margin-block-end:.85rem;
+  }
+  #teacher-classes-view .class-card-head h2 { font-size:1.06rem; font-weight:800; letter-spacing:-.042em; white-space:normal; }
+  #teacher-classes-view .class-card-head h2 svg { color:var(--class-blue); }
+  #teacher-classes-view .class-text-button {
+    display:inline-flex; align-items:center; gap:.35rem; padding:.35rem .1rem; min-block-size:2.25rem;
+    color:var(--class-blue); background:none; border:0; font-size:.81rem; font-weight:750; text-align:start;
+  }
+  #teacher-classes-view :is(button,summary).class-row:hover { background:#f0f6fe; }
+  #teacher-classes-view .class-row-icon { inline-size:2.4rem; block-size:2.4rem; border-radius:.6rem; font-size:.95rem; }
+  #teacher-classes-view .class-row-icon.attendance-icon { background:#fdf0dc; color:#80530e; }
+  #teacher-classes-view .class-row-copy { display:grid; gap:.22rem; min-inline-size:0; overflow-wrap:anywhere; }
+  #teacher-classes-view .class-row-copy strong { font-size:.9rem; font-weight:800; letter-spacing:-.025em; }
+  #teacher-classes-view .class-row-copy small { color:var(--class-muted); font-size:.79rem; line-height:1.4; }
+  #teacher-classes-view .class-row > svg { color:var(--class-blue); }
+  #teacher-classes-view .class-row-tag { color:#40648a; font-size:.76rem; text-align:end; }
+  #teacher-classes-view .class-empty { padding:.65rem .1rem; color:var(--class-muted); font-size:.86rem; line-height:1.45; }
+  #teacher-classes-view .class-search {
+    display:flex; align-items:center; gap:.45rem; width:min(100%,16rem); padding:.55rem .7rem;
+    border:1px solid var(--class-line); border-radius:.65rem; background:#f8fbff; color:#42678f;
+  }
+  #teacher-classes-view .class-search input { min-inline-size:0; inline-size:100%; border:0; background:none; color:var(--class-ink); font:inherit; }
+  #teacher-classes-view .class-search:focus-within { outline:2px solid #3377c0; outline-offset:1px; }
+  #teacher-classes-view .class-search input:focus-visible { outline:0; }
+
+  #teacher-classes-view .class-student-selection { min-inline-size: 0; }
+  #teacher-classes-view .class-student-selection legend { padding-block-end: .55rem; font-size: .87rem; font-weight: 750; }
+  #teacher-classes-view .class-student-options { display: grid; gap: .35rem; max-block-size: min(45dvh, 20rem); overflow: auto; }
+  #teacher-classes-view .class-student-options label {
+    display: flex; align-items: center; gap: .65rem; min-block-size: 44px; padding: .4rem .65rem;
+    border: 1px solid #d7e4f4; border-radius: .55rem; background: #fff; cursor: pointer;
+  }
+  #teacher-classes-view .class-student-options label:has(:checked) { background: #eaf2fd; border-color: #b6d2f2; }
+  #teacher-classes-view .class-student-options label:has(:disabled) { opacity: .6; cursor: not-allowed; }
+  #teacher-classes-view .class-student-options input { flex: none; inline-size: 1.2em; aspect-ratio: 1; accent-color: #235e9f; }
+  #teacher-classes-view .class-student-count { margin-inline-end: auto; }

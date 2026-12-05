@@ -1,0 +1,101 @@
+  #class-panel-files .files-workspace { display:grid; grid-template-columns:minmax(12.5rem,16.5rem) minmax(0,1fr); gap:.85rem; align-items:stretch; }
+  #class-panel-files .files-card { border-color:var(--teacher-card-border); background:var(--teacher-card-fill); box-shadow:var(--teacher-card-shadow); min-block-size:31rem; }
+  #class-panel-files :is(.files-heading,.files-tools,.files-folder-row,.files-document,.files-actions) { display:flex; align-items:center; gap:.55rem; }
+  #class-panel-files .files-heading > div { min-inline-size:0; }
+  #class-panel-files .files-heading .class-row-icon { flex:none; }
+  #class-panel-files .files-heading h2 { display:block; margin:0; color:#091a38; font-size:clamp(1rem,.92rem + .36vw,1.28rem); font-weight:800; letter-spacing:-.044em; line-height:1.3; overflow-wrap:anywhere; }
+  #class-panel-files .files-heading p { margin:.25rem 0 0; color:#536b8d; font-size:.84rem; }
+  #class-panel-files .files-tree-heading { padding-block-end:.8rem; margin-block-end:.48rem; border-block-end:1px solid var(--teacher-card-border); }
+  #class-panel-files .files-folders { display:grid; gap:.2rem; }
+  #class-panel-files .files-mobile-folders { display:none; }
+  #class-panel-files .files-folder-row { justify-content:flex-start; inline-size:100%; min-block-size:2.55rem; padding:.4rem .55rem; border:0; border-radius:.64rem; background:transparent; color:#142d52; text-align:start; font:inherit; font-size:.83rem; font-weight:750; cursor:pointer; }
+  #class-panel-files .files-folder-row:hover { background:#edf3fc; }
+  #class-panel-files .files-folder-row[aria-current="true"] { background:#dceafb; color:#1a5095; }
+  #class-panel-files .files-folder-row svg { flex:none; color:#0856bd; }
+  #class-panel-files .files-folder-row :is(.files-folder-count,span:last-child) { overflow-wrap:anywhere; }
+  #class-panel-files .files-folder-count { margin-inline-start:auto; min-inline-size:1.7rem; padding:.15rem .32rem; border-radius:.55rem; background:#e9eef7; color:#314a70; text-align:center; }
+  #class-panel-files .files-folder-row[aria-current="true"] .files-folder-count { background:#c7ddfa; color:#174b83; }
+  #class-panel-files .files-folders summary { list-style:none; }
+  #class-panel-files .files-folders summary::-webkit-details-marker { display:none; }
+  #class-panel-files .files-folders summary > svg:first-child { transition:transform .15s; }
+  #class-panel-files .files-folders details[open] > summary > svg:first-child { transform:rotate(90deg); }
+  #class-panel-files .files-folder-children { display:grid; gap:.15rem; padding-inline-start:.9rem; }
+  #teacher-class-files-sessions { max-block-size:14rem; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+  #class-panel-files .files-toolbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.9rem; margin-block-end:1.05rem; }
+  #class-panel-files .files-tools { flex-wrap:wrap; max-inline-size:100%; }
+  #class-panel-files .files-tools .class-search { flex:1 1 12.2rem; min-inline-size:9rem; margin:0; }
+  #teacher-classes-view #class-panel-files .class-search input { color:#091a38; font:400 .9rem/1.5 var(--teacher-reference-font); letter-spacing:-.035em; }
+  #class-panel-files .class-search input::placeholder { color:#526a8b; opacity:1; }
+  #class-panel-files .files-toolbar .class-primary { background:linear-gradient(115deg,#102b50,#174273); }
+  #class-panel-files .files-toolbar .class-primary:hover { background:#174f91; }
+  #class-panel-files .files-selection { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-block-size:2.25rem; color:#314a70; font-size:.82rem; }
+  #class-panel-files .files-table-wrap { overflow:auto; max-inline-size:100%; border-radius:.7rem; }
+  #class-panel-files table { inline-size:100%; border-spacing:0; text-align:start; font-size:.84rem; }
+  #class-panel-files thead th { background:#eaf2fd; color:#142d52; font-weight:800; }
+  #class-panel-files :is(th,td) { padding:.62rem .45rem; text-align:start; }
+  #class-panel-files tbody :is(th,td) { border-block-end:1px solid var(--teacher-card-border); }
+  #class-panel-files tbody tr[data-selected] { background:#eaf2fdb5; }
+  #class-panel-files thead button { display:inline-flex; align-items:center; gap:.35rem; min-block-size:1.5rem; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+  #class-panel-files th[aria-sort="ascending"] button > svg { transform:rotate(180deg); }
+  #class-panel-files input[type="checkbox"] { inline-size:1rem; block-size:1rem; margin:0; accent-color:#0856bd; cursor:pointer; }
+  #class-panel-files .files-document > div { min-inline-size:0; }
+  #class-panel-files .files-document button { border:0; padding:0; background:transparent; color:#091a38; font:inherit; font-weight:800; text-align:start; overflow-wrap:anywhere; cursor:pointer; }
+  #class-panel-files .files-document button:hover { color:#0856bd; text-decoration:underline; }
+  #class-panel-files .files-document p { margin:.22rem 0 0; color:#536b8d; font-size:.77rem; font-weight:400; overflow-wrap:anywhere; }
+  #class-panel-files .files-badge { display:grid; place-items:center; flex:none; inline-size:3.18rem; aspect-ratio:1; border-radius:.9rem; color:#314a70; background:#e9eef7; font-size:.66rem; font-weight:800; line-height:1.5; }
+  #class-panel-files .files-badge > span { position:relative; box-shadow:0 3px 9px #19284214; border:1px solid currentColor; border-radius:.22rem; padding:.28rem .16rem; background:#ffffffb5; }
+  #class-panel-files .files-badge[data-ext="PDF"] { color:#b9253b; background:#fae9ee; }
+  #class-panel-files .files-badge:is([data-ext="PPTX"],[data-ext="PPT"]) { color:#9b5808; background:#fff1df; }
+  #class-panel-files .files-badge:is([data-ext="DOCX"],[data-ext="DOC"]) { color:#1662b4; background:#e2eefc; }
+  #class-panel-files .files-kind { display:inline-block; padding:.22rem .48rem; border-radius:3rem; background:#e9eef7; color:#314a70; font-size:.72rem; font-weight:750; white-space:nowrap; }
+  #class-panel-files .files-kind[data-kind="lesson"] { background:#dceafb; color:#1a5095; }
+  #class-panel-files .files-kind[data-kind="exercise"] { background:#eee7fc; color:#5d398e; }
+  #class-panel-files .files-kind[data-kind="review"] { background:#def3e8; color:#146647; }
+  #class-panel-files .files-kind[data-kind="summary"] { background:#fcf0dc; color:#8b4b00; }
+  #class-panel-files .files-number { color:#40597f; white-space:nowrap; font-size:.79rem; }
+  #class-panel-files .files-actions { gap:.1rem; }
+  #class-panel-files .files-icon-button { display:grid; place-items:center; inline-size:2rem; min-block-size:2rem; padding:0; border:0; border-radius:.45rem; color:#3b5984; background:transparent; cursor:pointer; }
+  #class-panel-files .files-icon-button:hover { background:#eaf2fd; color:#0856bd; }
+  #class-panel-files :is(button,summary,input,select,textarea):focus-visible { outline:2px solid #2566ae; outline-offset:1px; }
+  #class-panel-files .files-fields { display:grid; gap:.75rem; }
+  #class-panel-files .files-fields label { display:grid; gap:.35rem; font-weight:750; }
+  #class-panel-files .files-fields :is(input,select,textarea) { inline-size:100%; min-inline-size:0; padding:.55rem; border:1px solid #ccd9ee; border-radius:.55rem; background:#fbfdff; color:#091a38; font:inherit; }
+  #class-panel-files .files-fields input[type="file"] { padding:.5rem; }
+  #class-panel-files .files-fields textarea { resize:vertical; }
+  #class-panel-files .files-fields p { margin:0; color:#536b8d; font-size:.84rem; }
+  #class-panel-files .files-classification { min-inline-size:0; margin:0; padding:.65rem .7rem; border:1px solid var(--teacher-card-border); border-radius:.65rem; }
+  #class-panel-files .files-classification legend { padding-inline:.3rem; color:#142d52; font-weight:800; }
+  #class-panel-files .files-classification-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; }
+  #class-panel-files .files-classification .files-reference-choice { display:flex; align-items:center; margin-block-start:.65rem; font-size:.82rem; }
+  #class-panel-files .files-reference-choice input { flex:none; inline-size:1rem; padding:0; }
+  #teacher-classes-view #class-panel-files .lesson-dialog { width:min(32rem,calc(100% - 24px)); }
+  #class-panel-files [hidden] { display:none; }
+  #class-panel-files .class-files-form-dialog { inline-size:min(32rem,calc(100% - 24px)); }
+  #teacher-classes-view #class-panel-files .files-mobile-folders { display:none; }
+  @media (max-width:480px) {
+    #teacher-classes-view #class-panel-files .files-mobile-folders { display:flex; }
+    #class-panel-files .files-badge { inline-size:2.58rem; border-radius:.65rem; }
+    #class-panel-files .files-classification-grid { grid-template-columns:minmax(0,1fr); }
+  }
+  @container class-workspace (max-width:56rem) {
+    #class-panel-files .files-workspace { grid-template-columns:minmax(0,1fr); }
+    #class-panel-files .files-card { min-block-size:0; }
+    #class-panel-files .files-folders { grid-template-columns:repeat(auto-fit,minmax(10rem,1fr)); align-items:start; }
+  }
+  @container class-workspace (max-width:39rem) {
+    #class-panel-files .files-mobile-folders { display:flex; justify-content:space-between; align-items:center; inline-size:100%; }
+    #class-panel-files .files-mobile-folders[aria-expanded="false"] + .files-folders { display:none; }
+    #class-panel-files .files-mobile-folders[aria-expanded="true"] svg { transform:rotate(180deg); }
+    #class-panel-files .files-folders { margin-block-start:.35rem; }
+    #class-panel-files :is(table,thead,tbody) { display:block; }
+    #class-panel-files thead tr { display:flex; align-items:center; justify-content:space-between; gap:.3rem; background:#eaf2fd; }
+    #class-panel-files thead th:not(:first-child):not(.files-sort-header) { display:none; }
+    #class-panel-files tbody tr { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.35rem .45rem; padding:.55rem .2rem; border-block-end:1px solid var(--teacher-card-border); }
+    #class-panel-files tbody :is(th,td) { padding:0; border:0; min-inline-size:0; }
+    #class-panel-files tbody th { grid-column:2/-1; }
+    #class-panel-files .files-kind-cell { grid-column:2; }
+    #class-panel-files .files-size-cell { grid-column:3; }
+    #class-panel-files .files-date-cell { grid-column:2; grid-row:3; white-space:normal; }
+    #class-panel-files .files-actions-cell { grid-column:3; grid-row:3; }
+    #class-panel-files .files-number { font-size:.73rem; }
+  }

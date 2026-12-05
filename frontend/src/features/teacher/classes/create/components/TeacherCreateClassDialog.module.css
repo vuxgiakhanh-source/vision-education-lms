@@ -1,0 +1,51 @@
+.dialog {
+    inline-size: min(52.5rem, calc(100% - 24px));
+    max-block-size: calc(100dvh - 26px);
+    margin: auto;
+    overflow: auto;
+    border: 1px solid #e9eef8;
+    border-radius: 1.4rem;
+    background: #f8fafd;
+    color: #101832;
+    font-size: .95rem;
+    line-height: 1.45;
+    box-shadow: 0 24px 60px #13244950;
+    zoom: var(--chrome-scale, 1);
+}
+
+.dialog:modal { overscroll-behavior: contain; }
+.dialog::backdrop { background: #202f52a0; overflow: hidden; overscroll-behavior: contain; }
+.dialogHead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 1rem; padding: 1rem 1.1rem .8rem; }
+.dialogHead h2 { font-size: 1.48rem; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; }
+.dialogHead p { margin-block-start: .3rem; color: #526885; font-size: .83rem; line-height: 1.4; }
+.dialogIcon { display: grid; place-items: center; inline-size: 3.75rem; aspect-ratio: 1; border-radius: .85rem; background: #e5edff; color: #1459c1; }
+.fields { display: grid; gap: .8rem; padding: 1rem 1.15rem; }
+.fields label { display: grid; gap: .32rem; font-size: .87rem; font-weight: 700; }
+.fields :is(input, select) { inline-size: 100%; border: 1px solid #cad9ed; border-radius: .55rem; padding: .6rem; background: #fff; color: #173457; font: inherit; }
+.fields select:user-invalid { border-color: #a5232b; }
+.fields fieldset { min-inline-size: 0; padding: .75rem; border: 1px solid #e0eafb; border-radius: .8rem; }
+.fields legend { padding-inline: .3rem; color: #153b64; font-weight: 800; }
+.fieldGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.fieldGrid :is(input, select) { min-inline-size: 0; min-block-size: 2.65rem; }
+.scheduleRows { display: grid; gap: .65rem; margin-block-end: .85rem; }
+.scheduleRows > button { justify-self: start; }
+.scheduleRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: .65rem; }
+.scheduleRow:has(.removeSchedule) { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+.scheduleRow :is(label, select) { min-inline-size: 0; }
+.removeSchedule { min-inline-size: 2.65rem; }
+.help { color: #526885; font-size: .83rem; }
+.fieldGrid + .help { margin-block-start: .55rem; }
+.error { color: #a5232b; font-size: .85rem; }
+.dialogFooter { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .55rem; padding: .85rem 1.1rem; border-block-start: 1px solid #e5ecf9; }
+
+
+@media (max-width: 480px) {
+    .fieldGrid { grid-template-columns: minmax(0, 1fr); }
+    .scheduleRow, .scheduleRow:has(.removeSchedule) { grid-template-columns: minmax(0, 1fr); }
+    .removeSchedule { justify-self: end; }
+    .dialog { border-radius: .95rem; font-size: .88rem; }
+    .dialogHead { padding: .7rem .72rem; gap: .65rem; }
+    .dialogIcon { inline-size: 2.7rem; }
+    .dialogIcon svg { inline-size: 1.2rem; }
+    .dialogFooter { padding-inline: .72rem; }
+}
