@@ -133,3 +133,36 @@ export function hasCompleteDocxAnswer(question: DocxReviewQuestion, draft?: Docx
     }
     return false
 }
+
+/**
+ * Đáp án bộ đọc tìm được trong tệp (dấu đánh dấu, lời giải) đổi thành bản nháp để tự điền vào phiếu.
+ * Chỉ lấy trạng thái `suggested`; mâu thuẫn hoặc không khớp phương án của câu thì để trống cho cô chọn.
+ */
+export function suggestedDocxDraft(question: DocxReviewQuestion): DocxDraft | null {
+    const { status, value } = question.answer
+    if (status !== 'suggested' || value === null) return null
+    const labels = docxQuestionOptions(question, question.kind).map(([label]) => label)
+    if (question.kind === 'multiple_choice') {
+        return typeof value === 'string' && labels.includes(value) ? { answers: { choice: value }, edits: {} } : null
+    }
+    if (question.kind === 'true_false') {
+        if (typeof value === 'string' || !labels.length || !labels.every(label => typeof value[label] === 'boolean')) return null
+        return { answers: Object.fromEntries(labels.map(label => [label, value[label] ? 'Đúng' : 'Sai'])), edits: {} }
+    }
+    if (question.kind === 'short_answer' && typeof value === 'string' && value.trim() && value.trim().length <= 50) {
+        return { answers: { short: value.trim() }, edits: {} }
+    }
+    return null
+}
+
+/** Bản nháp tự điền cho mọi câu có gợi ý, khóa `phần:câu` theo danh sách phần có câu hỏi. */
+export function suggestedDocxDrafts(review: DocxReviewResult) {
+    const drafts: Record<string, DocxDraft> = {}
+    review.sections.filter(section => section.questions.length).forEach((section, index) => {
+        section.questions.forEach((question, questionIndex) => {
+            const draft = suggestedDocxDraft(question)
+            if (draft) drafts[`${index}:${questionIndex}`] = draft
+        })
+    })
+    return drafts
+}

@@ -6,13 +6,14 @@ import { TeacherReviewQuestionStrip } from '../TeacherReviewQuestionStrip'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from '../TeacherReviewSectionScoring'
 import {
     buildDocxPaperQuestion, docxPartScore, emptyDraft, hasCompleteDocxAnswer, publishedDocxAnswers, publishedDocxReview,
-    restoreDocxReview, type DocxDraft,
+    restoreDocxReview, suggestedDocxDrafts, type DocxDraft,
 } from './docxPaper'
 import { buildReviewScoring, restoreReviewPartScore, reviewTotalPoints, type ReviewPartScore } from '../reviewScoring'
 import {
     changedPublishedAnswers, getSavedReviewPaper, reviewPaperError, saveReviewPaper, updatePublishedAnswers,
     type AttachedExamPaper, type PaperAnswer, type SavedReviewPaper,
 } from '../reviewPaperService'
+import { TeacherDocxAnswerSheet } from './TeacherDocxAnswerSheet'
 import { TeacherDocxQuestionCard } from './TeacherDocxQuestionCard'
 import { TeacherDocxSourcePreview } from './TeacherDocxSourcePreview'
 import { loadDocxReview, type DocxReviewResult } from '../../sourceFileService'
@@ -35,6 +36,8 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const backButton = useRef<HTMLButtonElement>(null)
     const saveRequests = useRef(new Map<number, { fingerprint: string; key: string }>())
     const savedDrafts = useRef<Record<string, DocxDraft>>({})
+    // Bản nháp tự điền từ gợi ý của bộ đọc. Câu còn giữ đúng bản này (cô chưa sửa) hiện nhãn Tự điền.
+    const suggestedDrafts = useRef<Record<string, DocxDraft>>({})
     const savedPartScores = useRef<Record<number, ReviewPartScore>>({})
     const initialPaperId = useRef(savedPaperId)
     const savedPapers = useRef(new Map<number, AttachedExamPaper>())
@@ -44,6 +47,8 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const errorMessage = useRef<HTMLParagraphElement>(null)
     const [result, setResult] = useState<DocxReviewResult | 'failed' | null>(null)
     const [attempt, setAttempt] = useState(0)
+    // Từng câu: xem nội dung và đặt đáp án từng câu. Phiếu: điền nhanh mọi câu của đề đang chọn.
+    const [mode, setMode] = useState<'question' | 'sheet'>('question')
     const [partIndex, setPartIndex] = useState(0)
     const [questionIndex, setQuestionIndex] = useState(0)
     const [visitedQuestions, setVisitedQuestions] = useState<Set<string>>(() => new Set())
@@ -63,6 +68,13 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const examParts = parts.flatMap((item, index) => (item.exam ?? 1) === currentExam ? [{ item, index }] : [])
     const scoreOf = (index: number) => docxPartScore(parts[index].questions, index, drafts, partScores[index])
     const totalPoints = reviewTotalPoints(examParts.map(({ index }) => scoreOf(index)))
+    const examQuestionCount = examParts.reduce((count, { item }) => count + item.questions.length, 0)
+    const examAnsweredCount = examParts.reduce((count, { item, index }) => count + item.questions.filter((entry, questionIndex) =>
+        hasCompleteDocxAnswer(entry, drafts[`${index}:${questionIndex}`])).length, 0)
+    const exams = [...new Set(parts.map(item => item.exam ?? 1))]
+    const isAutoFilled = (draftKey: string) => drafts[draftKey] !== undefined && drafts[draftKey] === suggestedDrafts.current[draftKey]
+    const examAutoFilledCount = examParts.reduce((count, { item, index }) =>
+        count + item.questions.filter((_, questionIndex) => isAutoFilled(`${index}:${questionIndex}`)).length, 0)
 
     function editPartScore(score: ReviewPartScore, index = partIndex) {
         setSaveError('')
@@ -73,6 +85,12 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         setSaveError('')
         setSavedMessage('')
         setDrafts(previous => ({ ...previous, [draftKey]: draft }))
+    }
+
+    // Từ phiếu mở đúng câu ở chế độ từng câu (câu có cảnh báo, câu chưa rõ loại, câu lỗi khi lưu).
+    function openQuestion(nextPart: number, nextQuestion: number) {
+        setMode('question')
+        selectQuestion(nextPart, nextQuestion)
     }
 
     function hasPartEdits(item: typeof parts[number], index: number) {
@@ -140,6 +158,12 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                     setSaveError('Không đối chiếu được đề đã lưu với tệp Word hiện tại. Hãy kiểm tra trước khi dùng đề mới.')
                 }
             }
+            if (!published) {
+                // Tự điền câu chưa có đáp án; đáp án đã lưu hoặc cô đã điền luôn được giữ.
+                const suggested = suggestedDocxDrafts(value)
+                suggestedDrafts.current = suggested
+                setDrafts(previous => ({ ...suggested, ...previous }))
+            }
             setResult(value)
         }).catch(() => {
             if (controller.signal.aborted) return
@@ -203,7 +227,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                     questions.push(buildDocxPaperQuestion(item, drafts[`${index}:${itemIndex}`] ?? emptyDraft))
                 } catch (error) {
                     if (!(error instanceof Error)) throw error
-                    selectQuestion(index, itemIndex)
+                    openQuestion(index, itemIndex)
                     showSaveError(`Câu ${item.number}: ${error.message}`)
                     return
                 }
@@ -276,6 +300,10 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                             <h2 id="exam-docx-questions-title">Đặt đáp án</h2>
                             {totalPoints && <span className="exam-review-pdf-overview">Tổng: {totalPoints} điểm</span>}
                         </div>
+                        {parts.length > 0 && <div className="exam-review-pdf-views" role="group" aria-label="Cách đặt đáp án đề Word">
+                            <button className="exam-button" type="button" aria-pressed={mode === 'question'} onClick={() => setMode('question')}>Từng câu</button>
+                            <button className="exam-button" type="button" aria-pressed={mode === 'sheet'} onClick={() => setMode('sheet')}>Phiếu đáp án</button>
+                        </div>}
                     </header>
                     <div className="exam-review-pdf-parts" inert={saving}>
                         {result === 'failed' && (
@@ -293,7 +321,30 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         {result && result !== 'failed' && result.flags.filter(flag => flag.code === 'no_answer_marks').map(flag => (
                             <p key={flag.code} className="exam-review-note">{flag.message}</p>
                         ))}
-                        {question && activeScore && (
+                        {question && mode === 'sheet' && (
+                            <>
+                                <div className="exam-docx-sheet-summary">
+                                    {hasMultipleExams && (
+                                        <label>
+                                            Đề
+                                            <select value={currentExam} onChange={(event) => {
+                                                const next = parts.findIndex(item => (item.exam ?? 1) === Number(event.target.value))
+                                                if (next >= 0) selectQuestion(next, 0)
+                                            }}>
+                                                {exams.map(exam => <option key={exam} value={exam}>Đề {exam}</option>)}
+                                            </select>
+                                        </label>
+                                    )}
+                                    <p className="exam-review-note">Đã có đáp án <strong>{examAnsweredCount}/{examQuestionCount}</strong></p>
+                                </div>
+                                {examAutoFilledCount > 0 && <p className="exam-review-note">
+                                    Đã tự điền {examAutoFilledCount} câu theo dấu đánh dấu hoặc lời giải trong tệp. Cô kiểm lại các ô có nhãn Tự điền trước khi dùng đề.
+                                </p>}
+                                <TeacherDocxAnswerSheet parts={parts} exam={currentExam} drafts={drafts} scoreOf={scoreOf} locked={published} isAutoFilled={isAutoFilled}
+                                    onDraft={editDraft} onScore={(index, score) => editPartScore(score, index)} onOpenQuestion={openQuestion} />
+                            </>
+                        )}
+                        {question && activeScore && mode === 'question' && (
                             <>
                                 <div className="exam-review-pdf-selectors exam-review-scored-selectors">
                                     <label>
