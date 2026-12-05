@@ -34,6 +34,7 @@ from .schemas import (
     StartResponse,
     StudentExamItem,
     StudentExamReview,
+    StudentExamScore,
     SubmitRequest,
     TakeOverRequest,
 )
@@ -63,6 +64,16 @@ def list_my_exams(
     service: Annotated[StudentRoomService, Depends(get_room_service)],
 ) -> list[StudentExamItem]:
     return service.list_exams(student_id)
+
+
+@student_room_router.get("/scores")
+def list_my_exam_scores(
+    response: Response,
+    student_id: Annotated[int, Depends(require_student_access)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+) -> list[StudentExamScore]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.list_scores(student_id)
 
 
 @student_room_router.get("/{exam_id}/review")

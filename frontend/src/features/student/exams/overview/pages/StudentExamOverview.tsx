@@ -3,6 +3,7 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import { StudentPageBanner } from '../../../../../components/layout/student/StudentPageBanner'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import { StudentExamScores, type StudentScoreSummary } from '../components/StudentExamScores'
+import { schoolTerm, StudentExamStatistics, type StatisticsPreview } from '../components/StudentExamStatistics'
 import type { StudentExam } from '../../room/types/studentExamRoomTypes'
 import styles from '../components/StudentExamOverview.module.css'
 
@@ -32,11 +33,13 @@ type ExamOverviewProps = {
     onReview?: (examId: number, attemptId: number) => void
     onReload: () => void
     previewScores?: StudentScoreSummary
+    statisticsPreview?: StatisticsPreview
 }
 
-export function StudentExamOverview({ exams, starting, startError, onEnter, onReview, onReload, previewScores }: ExamOverviewProps) {
+export function StudentExamOverview({ exams, starting, startError, onEnter, onReview, onReload, previewScores, statisticsPreview }: ExamOverviewProps) {
     const [view, setView] = useState<(typeof views)[number]['id']>('exams')
     const [filter, setFilter] = useState('all')
+    const [term, setTerm] = useState(() => statisticsPreview ? '1' : schoolTerm(formatCenterDate(new Date())).term)
     const tabId = useId()
     const currentView = views.find(item => item.id === view) ?? views[0]
     const ViewIcon = currentView.icon
@@ -77,23 +80,35 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
     return (
         <div className={styles.overview}>
             <div>
-                <StudentPageBanner className={styles.examBanner} title="Phòng thi ảo" icon={<Trophy />}>
+                <StudentPageBanner title="Phòng thi ảo" icon={<Trophy />}>
                     <p className={styles.bannerDescription}>Tham gia các kỳ thi và theo dõi kết quả của bạn.</p>
                 </StudentPageBanner>
 
-                <div role="tablist" aria-label="Mục trong Phòng thi ảo" className={styles.tabs} onKeyDown={handleTabKeyDown}>
-                    {views.map(({ id, label, icon: Icon }) => (
-                        <button key={id} id={`${tabId}-${id}`} type="button" role="tab" aria-selected={view === id}
-                            tabIndex={view === id ? 0 : -1} onClick={() => setView(id)}>
-                            <Icon aria-hidden="true" />{label}
-                        </button>
-                    ))}
+                <div className={styles.tabHeader}>
+                    <div role="tablist" aria-label="Mục trong Phòng thi ảo" className={styles.tabs} onKeyDown={handleTabKeyDown}>
+                        {views.map(({ id, label, icon: Icon }) => (
+                            <button key={id} id={`${tabId}-${id}`} type="button" role="tab" aria-selected={view === id}
+                                tabIndex={view === id ? 0 : -1} onClick={() => setView(id)}>
+                                <Icon aria-hidden="true" />{label}
+                            </button>
+                        ))}
+                    </div>
+                    {view === 'stats' && (
+                        <span className={`${styles.selectWrap} ${styles.termFilter}`}>
+                            <select aria-label="Học kỳ thống kê" value={term} onChange={event => setTerm(event.target.value)}>
+                                <option value="1">Học kỳ 1</option>
+                                <option value="2">Học kỳ 2</option>
+                            </select>
+                            <ChevronDown aria-hidden="true" />
+                        </span>
+                    )}
                 </div>
             </div>
 
             <div role="tabpanel" aria-labelledby={`${tabId}-${view}`} className={styles.columns}
                 data-view={view} data-preview={previewScores ? true : undefined}>
-                <section className={styles.panel} aria-labelledby="student-exams-title" hidden={view === 'stats'}>
+                {view === 'stats' ? <StudentExamStatistics preview={statisticsPreview} term={term} /> : <>
+                <section className={styles.panel} aria-labelledby="student-exams-title">
                     <div className={styles.panelHeader}>
                         <h2 id="student-exams-title" className={styles.heading}>
                             <ViewIcon aria-hidden="true" />
@@ -131,6 +146,7 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
                 </section>
 
                 <StudentExamScores firstTerm={previewScores} />
+                </>}
             </div>
         </div>
     )

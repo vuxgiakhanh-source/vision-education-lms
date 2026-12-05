@@ -2,25 +2,28 @@
   display: flex; align-items: center; gap: calc(1.82 * var(--student-unit));
   min-block-size: calc(9.3 * var(--student-unit)); padding: calc(1.4 * var(--student-unit)) clamp(calc(1.3 * var(--student-unit)), 2.15vw, calc(2.2 * var(--student-unit)));
   border-radius: calc(1.45 * var(--student-unit)); color: #fff;
-  background:
-    var(--student-banner-overlay, linear-gradient(90deg, #12294b 1%, #18365f 37%, #1b3b65 47%, #1837632e 69%, #18355b00 84%)),
-    url(../../../features/student/dashboard/assets/class-banner.png) right 49% / min(54%, calc(47 * var(--student-unit))) auto no-repeat,
-    linear-gradient(128deg, #1b3e6d, #294e78);
-  box-shadow: inset 0 0 0 1px #a4c7ff23; isolation: isolate; position: relative;
+  background: linear-gradient(110deg, #12294b 1%, #18365f 52%, #1b3b65);
+  box-shadow: inset 0 0 0 1px #a4c7ff23; isolation: isolate; position: relative; overflow: hidden;
 }
-.banner::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(150deg, transparent 43%, #17345730 43.2%, transparent 74%); pointer-events: none; }
+.banner::before {
+  content: ""; position: absolute; inset: 0 0 0 auto; z-index: -1; pointer-events: none;
+  inline-size: min(61%, calc(56 * var(--student-unit)));
+  background: url(../../../features/student/dashboard/assets/class-banner.png) right 49% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent 4%, #000 53%);
+}
 .icon { display: grid; place-items: center; flex: none; inline-size: calc(5.66 * var(--student-unit)); aspect-ratio: 1; border-radius: calc(1.25 * var(--student-unit)); background: linear-gradient(155deg, #396ba9, #264f84); box-shadow: inset 0 0 0 1px #719bce30, 0 8px 14px #0b22458c; }
 .icon svg { inline-size: calc(3.05 * var(--student-unit)); block-size: calc(3.05 * var(--student-unit)); fill: none; stroke: currentColor; stroke-width: 2.05; }
 .copy { min-inline-size: 0; }
 .banner h1 { font-size: clamp(calc(2 * var(--student-unit)), calc(1.4 * var(--student-unit)) + 1.2vw, calc(2.65 * var(--student-unit))); font-weight: 800; line-height: 1.1; letter-spacing: -.07em; }
 
 @container (max-width: 45em) {
-  .banner { min-block-size: calc(7.4 * var(--student-unit)); gap: calc(1 * var(--student-unit)); background-size: auto, auto 115%, auto; }
+  .banner { min-block-size: calc(7.4 * var(--student-unit)); gap: calc(1 * var(--student-unit)); }
+  .banner::before { inline-size: 70%; }
   .icon { inline-size: calc(4.25 * var(--student-unit)); border-radius: calc(.95 * var(--student-unit)); }
   .icon svg { inline-size: calc(2.25 * var(--student-unit)); block-size: calc(2.25 * var(--student-unit)); }
   .banner h1 { font-size: clamp(calc(1.7 * var(--student-unit)), calc(1.27 * var(--student-unit)) + 2.8vw, calc(2.1 * var(--student-unit))); }
 }
 
 @media (max-width: 480px) {
-  .banner { background-size: auto, auto 104%, auto; background-image: linear-gradient(90deg, #12294b, #17365f 36%, #17365fdd 53%, #17365f24 94%), url(../../../features/student/dashboard/assets/class-banner.png), linear-gradient(128deg, #1b3e6d, #294e78); }
+  .banner::before { inline-size: 80%; opacity: .55; }
 }

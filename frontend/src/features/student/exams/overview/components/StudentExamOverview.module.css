@@ -12,9 +12,6 @@
   color: var(--exam-ink);
 }
 
-.examBanner {
-  --student-unit: .8rem;
-}
 .bannerDescription {
   margin-block-start: .6rem;
   color: #edf4ff;
@@ -23,16 +20,31 @@
   line-height: 1.38;
 }
 
-.tabs {
+.tabHeader {
   display: flex;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
+  align-items: center;
+  gap: .4rem;
   margin-block-start: .55rem;
   border-block-end: 1px solid var(--exam-line);
   border-radius: .9rem .9rem .15rem .15rem;
   background: linear-gradient(180deg, #fbfcfed9, #f6f8fcaf);
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
   gap: .25rem;
+}
+.termFilter { flex: none; margin-inline: auto .55rem; }
+
+@container student-exams (width < 36rem) {
+  .tabHeader:has(.termFilter) { flex-wrap: wrap; }
+  .tabHeader:has(.termFilter) .tabs { flex-basis: 100%; }
+  .termFilter { margin-block-end: .38rem; }
 }
 
 .tabs button {
@@ -57,6 +69,14 @@
 .tabs button:focus-visible { outline-offset: -4px; }
 .tabs button[aria-selected='true'] { border-block-end-color: currentColor; color: #0955b9; }
 .tabs button svg { flex: none; inline-size: 1.15em; block-size: 1.15em; }
+
+@container student-exams (width < 29rem) {
+  .tabs { gap: 0; }
+  .tabs button { flex: 1 0 auto; gap: .3rem; padding-inline: .4rem; }
+}
+@container student-exams (width < 24rem) {
+  .tabs button svg { display: none; }
+}
 
 .columns { display: grid; align-items: start; gap: clamp(.8rem, 1.25cqi, 1.1rem); }
 .columns[data-preview] { align-items: stretch; }
@@ -98,7 +118,8 @@
   padding-inline: clamp(.75rem, 1.2cqi, 1.2rem) 2.35rem;
   border: 1px solid var(--exam-line);
   border-radius: .6rem;
-  background: #f7f9fd;
+  background: var(--dashboard-card-fill);
+  color: #142e53;
   cursor: pointer;
   font: inherit;
   font-size: clamp(.81rem, .73rem + .25cqi, .95rem);
@@ -268,7 +289,7 @@
 
 @container student-exams (width >= 61rem) {
   .columns { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
-  .columns[data-view='stats'] { grid-template-columns: minmax(0, 45rem); }
+  .columns[data-view='stats'] { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (width >= 112.5rem) {

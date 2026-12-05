@@ -24,6 +24,21 @@ class StudentRoomRepository:
             .with_for_update(read=True)
         )
 
+    def listed_scores(self, student_id: int) -> Sequence[Row]:
+        return self.db.execute(
+            select(ExamAttempt.id.label("attempt_id"), ExamAttempt.submitted_at,
+                   ExamAttempt.score, ExamAttempt.max_score, Exam.title)
+            .join(Exam, Exam.id == ExamAttempt.exam_id)
+            .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id, ExamParticipant.student_id == student_id))
+            .where(
+                ExamAttempt.student_id == student_id,
+                Exam.status == "published",
+                ExamAttempt.status.in_(("submitted", "auto_submitted")),
+                ExamAttempt.submitted_at.is_not(None),
+            )
+            .order_by(ExamAttempt.submitted_at, ExamAttempt.id)
+        ).all()
+
     def list_exams(self, student_id: int) -> Sequence[Row]:
         """Kỳ thi đã phát hành mà em có tên, kèm lượt hiện hành (attempt_no lớn nhất) nếu đã vào."""
         latest = (

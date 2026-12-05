@@ -40,6 +40,7 @@ from .schemas import (
     StudentExamItem,
     StudentExamReview,
     StudentPaper,
+    StudentExamScore,
     SubmitRequest,
 )
 
@@ -81,6 +82,10 @@ class StudentRoomService:
             ))
         self.repository.db.rollback()
         return items
+
+    def list_scores(self, student_id: int) -> list[StudentExamScore]:
+        with self.repository.db.begin():
+            return [StudentExamScore.model_validate(row._mapping) for row in self.repository.listed_scores(student_id)]
 
     # ----- vào phòng -----
     def start(self, exam_id: int, student_id: int, device_id: str) -> StartResponse:

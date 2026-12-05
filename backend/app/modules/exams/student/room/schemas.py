@@ -30,6 +30,14 @@ class StudentExamItem(_CenterTime):
     opens_in_seconds: int | None = None
 
 
+class StudentExamScore(_CenterTime):
+    attempt_id: int
+    submitted_at: datetime
+    title: str
+    score: Decimal | None
+    max_score: Decimal | None
+
+
 class StartRequest(BaseModel):
     device_id: DeviceId
 

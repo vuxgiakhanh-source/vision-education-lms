@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { addCalendarDays, formatCenterDate } from '../../../../../lib/date'
 import { StudentExamOverview, type StudentExamListItem } from '../pages/StudentExamOverview'
+import type { StatisticsPreview } from '../components/StudentExamStatistics'
 
 const referenceExams = [
     { title: 'Kiểm tra Chương 2 – Đạo hàm', offset: 0, start: '19:30', end: '21:00', duration: 90, count: 25, state: 'open' },
@@ -13,6 +14,15 @@ const referenceExams = [
 ] as const
 
 const referenceScores = { average: 8.4, bestRank: '3 / 42', accuracy: 92, trend: [5.3, 6.8, 6.1, 7.45, 8.5] }
+const statistics: StatisticsPreview = {
+    scores: [7, 7.75, 7.4, 8.15, 8.3, 9.5, 9.15, 8.75].map((score, index) => ({
+        attempt_id: index + 1,
+        title: 'Kỳ thi mẫu ' + (index + 1),
+        submitted_at: '2026-' + ['11-07', '11-14', '11-21', '11-28', '12-05', '12-12', '12-19', '12-26'][index] + 'T19:00:00+07:00',
+        score,
+        max_score: 10,
+    })),
+}
 
 export function StudentExamPreview() {
     const [message, setMessage] = useState('')
@@ -36,5 +46,5 @@ export function StudentExamPreview() {
 
     return <StudentExamOverview exams={exams} starting={null} startError={message}
         onEnter={() => setMessage('Đây là kỳ thi mẫu của bản xem trước.')}
-        onReload={() => setMessage('')} previewScores={referenceScores} />
+        onReload={() => setMessage('')} previewScores={referenceScores} statisticsPreview={statistics} />
 }
