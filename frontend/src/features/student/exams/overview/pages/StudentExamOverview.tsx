@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, ChartLine, ChevronDown, ChevronRight, Clock3, FileText, GraduationCap, Play, Trophy } from 'lucide-react'
+import { BarChart3, CalendarDays, ChartLine, ChevronDown, ChevronRight, Clock3, FileText, GraduationCap, Play, SquareCheck, Trophy, type LucideIcon } from 'lucide-react'
 import { useId, useState, type KeyboardEvent } from 'react'
 import { StudentPageBanner } from '../../../../../components/layout/student/StudentPageBanner'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
@@ -16,13 +16,13 @@ const views = [
 ] as const
 
 const states = {
-    in_progress: { label: 'Đang làm', priority: 0 },
-    open: { label: 'Đang diễn ra', priority: 1 },
-    lobby: { label: 'Phòng chờ', priority: 1 },
-    upcoming: { label: 'Sắp tới', priority: 2 },
-    submitted: { label: 'Đã nộp', priority: 3 },
-    closed: { label: 'Đã kết thúc', priority: 3 },
-} satisfies Record<StudentExam['state'], { label: string; priority: number }>
+    in_progress: { label: 'Đang làm', priority: 0, icon: FileText, color: 'blue' },
+    open: { label: 'Đang diễn ra', priority: 1, icon: FileText, color: 'blue' },
+    lobby: { label: 'Phòng chờ', priority: 1, icon: Clock3, color: 'blue' },
+    upcoming: { label: 'Sắp tới', priority: 2, icon: CalendarDays, color: 'amber' },
+    submitted: { label: 'Đã nộp', priority: 3, icon: SquareCheck, color: 'green' },
+    closed: { label: 'Đã kết thúc', priority: 3, icon: Clock3, color: 'neutral' },
+} satisfies Record<StudentExam['state'], { label: string; priority: number; icon: LucideIcon; color: string }>
 
 export type StudentExamListItem = StudentExam & { question_count?: number }
 
@@ -160,13 +160,14 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
     const enterLabel = exam.state === 'open' ? 'Vào thi' : exam.state === 'lobby' ? 'Vào phòng chờ' : 'Tiếp tục'
     const { attempt_id: attemptId } = exam
     const state = states[exam.state]
+    const StateIcon = state.icon
     const opensOn = exam.opens_at.slice(0, 10)
     const openDay = opensOn === formatCenterDate(new Date()) ? 'Hôm nay' : formatDayMonth(opensOn)
     const detailId = `student-exam-detail-${exam.exam_id}`
 
     return (
         <li className={styles.examRow} data-state={exam.state} data-active={canEnter || undefined}>
-            <span className={styles.fileIcon}><FileText aria-hidden="true" /></span>
+            <span className={`${styles.fileIcon} ${styles.statusIcon}`} data-color={state.color}><StateIcon aria-hidden="true" /></span>
             <div className={styles.examCopy}>
                 <h3 className={styles.examTitle}>{exam.title}</h3>
                 <div className={styles.examMeta}>

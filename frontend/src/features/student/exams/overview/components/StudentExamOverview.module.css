@@ -149,12 +149,8 @@
   inline-size: 2.55rem;
   aspect-ratio: 1;
   border-radius: .65rem;
-  background: #e6eefb;
-  color: var(--exam-blue);
 }
-.examRow[data-active] .fileIcon { background: #d6e6fc; color: #123e79; }
-.examRow:is([data-state='closed'], [data-state='submitted']) .fileIcon { background: #e9edf3; color: #4b617f; }
-.fileIcon svg { inline-size: 56%; block-size: auto; stroke-width: 1.75; }
+.fileIcon svg { inline-size: 56%; block-size: auto; stroke-width: 1.8; }
 
 .statusIcon[data-color='blue'] { color: #1a5095; background: #dceafb; }
 .statusIcon[data-color='green'] { color: #146647; background: #def3e8; }
