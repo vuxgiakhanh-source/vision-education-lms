@@ -58,6 +58,7 @@ export function useExamDraft(teacherId: number, examId: number | null, draftKey:
             early_entry: next.early_entry ?? true,
             save_to_bank: next.save_to_bank ?? true,
             shuffle_questions: next.shuffle_questions ?? null,
+            page_view: next.page_view ?? false,
         }
         currentFields.current = fields
         if (active.current) setFields(fields)

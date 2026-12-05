@@ -31,6 +31,9 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const attempt = useStudentAttempt({ started, examId, draftKey, restoredDraft })
     const { answers, attemptEnded, canWrite, deadlineReached, inputLocked, locked, retrySubmit, status, working } = attempt
     const [questionIndex, setQuestionIndex] = useState(0)
+    // Mặc định xem từng câu; em tự chuyển sang Cả trang. Bản cả trang không tải được thì quay về từng câu và báo.
+    const [showPages, setShowPages] = useState(false)
+    const [pagesFailed, setPagesFailed] = useState(false)
     const [marked, setMarked] = useState<Set<string>>(() => new Set())
     const dialog = useRef<HTMLDialogElement>(null)
     const questionHeading = useRef<HTMLHeadingElement>(null)
@@ -120,13 +123,27 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                                     <Bookmark aria-hidden="true" />
                                 </button>}
                             </header>
-                            {started.paper.kind === 'pdf' && started.paper.has_file &&
-                                <div className={styles.pdf}><ExamPdf loadPdf={attempt.loadPdf} allowExternal={false} /></div>}
+                            {started.paper.page_view && (
+                                <div className={styles.viewOptions} role="group" aria-label="Cách xem đề">
+                                    <button type="button" className={styles.secondary} aria-pressed={!showPages} onClick={() => setShowPages(false)}>Từng câu</button>
+                                    <button type="button" className={styles.secondary} aria-pressed={showPages} onClick={() => {
+                                        setPagesFailed(false)
+                                        setShowPages(true)
+                                    }}>Cả trang</button>
+                                    {pagesFailed && <p role="status" className={styles.viewNotice}>Chưa tải được bản cả trang. Đang hiện từng câu, bấm Cả trang để thử lại.</p>}
+                                </div>
+                            )}
+                            {(started.paper.kind === 'pdf' || showPages) && started.paper.has_file &&
+                                <div className={styles.pdf}><ExamPdf loadPdf={attempt.loadPdf} allowExternal={false}
+                                    onFailed={started.paper.kind === 'pdf' ? undefined : () => {
+                                        setShowPages(false)
+                                        setPagesFailed(true)
+                                    }} /></div>}
                             {!question && <p className={styles.questionBody}>Kỳ thi chưa có phiếu trả lời.</p>}
                             {question && <div className={styles.questionBody}>
-                                {started.paper.kind === 'structured' &&
+                                {started.paper.kind === 'structured' && !showPages &&
                                     <div className={styles.stem}><ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={attempt.loadImage} /></div>}
-                                <ExamAnswerFields key={question.id} question={question} answer={answers[question.id]} disabled={inputLocked}
+                                <ExamAnswerFields key={question.id} question={showPages ? { ...question, content: undefined } : question} answer={answers[question.id]} disabled={inputLocked}
                                     onAnswer={value => attempt.setAnswer(question.id, value)} loadImage={attempt.loadImage} />
                             </div>}
                         </section>

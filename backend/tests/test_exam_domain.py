@@ -592,3 +592,63 @@ def test_docx_review_question_reports_solution_without_sending_it(solution, expe
     })
     assert question.has_solution is expected
     assert "solution_text" not in question.model_dump()
+
+
+@pytest.mark.parametrize("page_view, shuffle_questions, source_kind, shown", [
+    (True, False, "docx", True),
+    (False, False, "docx", False),
+    (True, None, "docx", False),   # cô chưa chọn đảo: khi thi coi như đảo, không xem trang
+    (True, True, "docx", False),
+    (True, False, "pdf", False),   # đề PDF đã luôn xem trang theo kind="pdf"
+])
+def test_page_view_flag_only_for_unshuffled_word_exam(page_view, shuffle_questions, source_kind, shown):
+    from app.modules.exams.domain.paper_view import build_exam_paper
+    from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
+
+    row = _docx_paper_row(shuffle_questions)
+    row.page_view, row.source_kind = page_view, source_kind
+    paper = build_exam_paper(row, 7, DOCX_SHUFFLE_VERSION)
+    assert paper.get("page_view", False) is shown
+
+
+def _room_service_with(tmp_path, *, page_view, shuffle_questions, kind="docx", sha="3" * 64):
+    from types import SimpleNamespace
+
+    from app.modules.exams.student.room.service import StudentRoomService
+
+    service = StudentRoomService(repository=None, attempts=None, storage_root=tmp_path)  # type: ignore[arg-type]
+    paper = SimpleNamespace(page_view=page_view, shuffle_questions=shuffle_questions, source_file_id=5)
+    source = SimpleNamespace(kind=kind, sha256=sha, owner_id=1, storage_path="de.docx")
+    service._attempt_paper_and_source = lambda claims: (paper, source)  # type: ignore[method-assign]
+    return service
+
+
+def test_paper_file_serves_the_pdf_prepared_at_publish_for_page_view(tmp_path):
+    from app.modules.exams.source_files.docx_preview import PREVIEW_NAME
+    from app.modules.exams.source_files.libreoffice import derived_root
+
+    service = _room_service_with(tmp_path, page_view=True, shuffle_questions=False)
+    cached = derived_root(tmp_path) / ("3" * 64) / PREVIEW_NAME
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"%PDF-1.7")
+    assert service.paper_file(claims=None) == cached
+
+
+@pytest.mark.parametrize("page_view, shuffle_questions, prepared", [
+    (True, False, False),  # PDF đã mất (ví dụ mất thư mục _derived): không chuyển lại giữa giờ thi
+    (False, False, True),  # kỳ thi không bật xem trang
+    (True, None, True),
+    (True, True, True),
+])
+def test_paper_file_refuses_word_exam_without_page_view_or_pdf(tmp_path, page_view, shuffle_questions, prepared):
+    from app.modules.exams.domain.errors import ExamNotFound
+    from app.modules.exams.source_files.docx_preview import PREVIEW_NAME
+    from app.modules.exams.source_files.libreoffice import derived_root
+
+    service = _room_service_with(tmp_path, page_view=page_view, shuffle_questions=shuffle_questions)
+    if prepared:
+        cached = derived_root(tmp_path) / ("3" * 64) / PREVIEW_NAME
+        cached.parent.mkdir(parents=True)
+        cached.write_bytes(b"%PDF-1.7")
+    with pytest.raises(ExamNotFound):
+        service.paper_file(claims=None)

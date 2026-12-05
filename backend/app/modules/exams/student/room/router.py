@@ -162,9 +162,10 @@ def get_paper_file(
 def _pdf_response(path: FilePath) -> Response:
     headers = {"Cache-Control": "private, no-store"}
     if settings.exam_file_accel_prefix:
-        # Sau Nginx: chỉ trả đường dẫn nội bộ <chủ đề>/<tệp>, Nginx tự gửi tệp từ cùng thư mục lưu đề
+        # Sau Nginx: chỉ trả đường dẫn nội bộ tương đối với thư mục lưu đề, Nginx tự gửi tệp
         # (deploy/nginx/lms.conf, mục /protected-exams/). Tiến trình Python không giữ kết nối trong lúc truyền.
-        accel = f"{settings.exam_file_accel_prefix}{path.parent.name}/{path.name}"
+        relative = path.resolve().relative_to(settings.exam_source_storage_root.resolve()).as_posix()
+        accel = f"{settings.exam_file_accel_prefix}{relative}"
         return Response(media_type="application/pdf", headers={**headers, "X-Accel-Redirect": accel})
     return FileResponse(path, media_type="application/pdf", headers=headers)
 

@@ -6,6 +6,11 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
 from app.models.exam import Exam
+from app.modules.exams.source_files.exceptions import (
+    OfficeConverterError, SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError,
+)
+from app.modules.exams.teacher.imports.schemas import DocxReviewResponse
+from app.modules.exams.teacher.imports.service import ExamImportService
 from app.modules.exams.teacher.papers.repository import PaperRepository
 from app.modules.exams.domain.answer_key import missing_questions
 from .exceptions import (
@@ -35,9 +40,12 @@ from .schemas import (
 
 
 class ExamDraftService:
-    def __init__(self, repository: ExamDraftRepository, papers: PaperRepository) -> None:
+    def __init__(
+        self, repository: ExamDraftRepository, papers: PaperRepository, imports: ExamImportService | None = None,
+    ) -> None:
         self.repository = repository
         self.papers = papers
+        self.imports = imports
 
     def create_draft(self, teacher_id: int, request: CreateExamDraftRequest) -> int:
         key = str(request.autosave_key) if request.autosave_key is not None else None
@@ -138,6 +146,8 @@ class ExamDraftService:
           học sinh vào lớp sau đó không tự có tên.
         - Bấm phát hành lặp (hai tab, gửi lại) chỉ tạo một danh sách: lần sau trả lại kết quả đã có.
         """
+        # Dựng PDF theo lựa chọn đã lưu trong nháp. Giao dịch phát hành sẽ kiểm lại phiên bản trước khi chốt.
+        page_view = self._prepare_page_view(teacher_id, exam_id, request.version)
         now = clock.center_local_now()
         with self.repository.transaction():
             exam = self.repository.get_owned_exam(teacher_id, exam_id, for_update=True)
@@ -197,9 +207,60 @@ class ExamDraftService:
             if exam.save_to_bank and paper.visibility == "private":
                 paper.visibility = "bank"
             exam.status = "published"
+            exam.page_view = page_view
             exam.source_file_id = None
             exam.version += 1
             return PublishExamResponse(exam_id=exam.id, participants=len(participants), skipped_student_ids=skipped)
+
+    def _prepare_page_view(self, teacher_id: int, exam_id: int, version: int) -> bool:
+        """True khi kỳ thi sẽ cho xem cả trang (đã kiểm tệp và có sẵn PDF). Không bật thì trả False, không kiểm gì.
+
+        Tách chuyển đổi khỏi giao dịch phát hành. Giao dịch ghi kiểm lại version trước khi chốt.
+        """
+        with self.repository.transaction():
+            exam = self.repository.get_owned_exam(teacher_id, exam_id)
+            if exam is None or exam.discarded_at is not None:
+                raise DraftNotFoundError("Không tìm thấy kỳ thi.")
+            if exam.status != "draft":
+                # Đã phát hành (gửi lại) hoặc đã hủy: giao dịch phát hành tự trả kết quả hoặc báo lỗi.
+                return False
+            if not exam.page_view:
+                return False
+            if exam.version != version:
+                raise DraftConflictError("Kỳ thi đã được cập nhật ở nơi khác. Hãy tải lại trước khi phát hành.")
+            paper = self.papers.get_owned(exam.paper_id, teacher_id) if exam.paper_id else None
+            source_id = exam.source_file_id
+            if (
+                not self.imports or exam.shuffle_questions is not False or not source_id or not paper
+                or paper.kind != "structured" or paper.source_file_id != source_id
+            ):
+                raise ExamNotReadyError(["chỉ có thể xem cả trang với đề Word đã duyệt và tắt đảo câu"])
+            question_layout = [
+                [(question["number"], question["type"]) for question in section["questions"]]
+                for section in paper.structure["sections"]
+            ]
+            if any(
+                (question.get("content") or {}).get("edits")
+                for section in paper.structure["sections"] for question in section["questions"]
+            ):
+                raise ExamNotReadyError(["tệp Word và nội dung câu đã chỉnh khác nhau, hãy cập nhật tệp gốc trước"])
+
+        try:
+            review = DocxReviewResponse.model_validate(self.imports.read_review(teacher_id, source_id, "docx"))
+            sections = [section for section in review.sections if section.questions]
+            if len({section.exam for section in sections}) != 1:
+                raise ExamNotReadyError(["mỗi tệp Word để xem cả trang phải chứa đúng một đề"])
+            if any(
+                question.has_solution or question.answer.status != "missing"
+                for section in sections for question in section.questions
+            ):
+                raise ExamNotReadyError(["tệp Word có dấu đáp án hoặc lời giải, hãy tải bản đề sạch"])
+            if question_layout != [[(q.number, q.kind) for q in section.questions] for section in sections]:
+                raise ExamNotReadyError(["câu hỏi trên tệp Word và phiếu trả lời phải trùng loại và thứ tự"])
+            self.imports.read_docx_preview(teacher_id, source_id)
+        except (OfficeConverterError, SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError, ValidationError) as error:
+            raise ExamNotReadyError(["chưa chuẩn bị được PDF của đề Word, hãy kiểm tra tệp rồi thử lại"]) from error
+        return True
 
     def _resolve_participants(self, audience: dict, now) -> tuple[list[tuple[int, str, int | None]], list[int]]:
         chosen_students = sorted(set(audience.get("student_ids") or []))

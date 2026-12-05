@@ -74,6 +74,7 @@ class StudentPaper(BaseModel):
     title: str
     sections: list[PaperSection]
     has_file: bool
+    page_view: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class StudentExamReview(_CenterTime):

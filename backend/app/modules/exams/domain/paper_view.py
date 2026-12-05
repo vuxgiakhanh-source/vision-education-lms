@@ -23,7 +23,10 @@ def build_exam_paper(row, shuffle_seed: int | None, shuffle_version: int) -> dic
         if seed is not None:
             questions = _shuffle_docx_section(seed, str(index), title, questions)
         sections.append({"title": title, "questions": questions})
-    return {"kind": row.kind, "title": row.title, "sections": sections, "has_file": row.source_file_id is not None}
+    paper = {"kind": row.kind, "title": row.title, "sections": sections, "has_file": row.source_file_id is not None}
+    if getattr(row, "page_view", False) and row.source_kind == "docx" and row.shuffle_questions is False:
+        paper["page_view"] = True
+    return paper
 
 
 def _docx_text(content: dict, key: str) -> str:

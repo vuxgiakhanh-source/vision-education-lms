@@ -17,13 +17,14 @@ from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.source_files.docx_images import docx_image_type, paper_image_references, read_docx_image
+from app.modules.exams.source_files.docx_preview import PREVIEW_NAME
 from app.modules.exams.source_files.exceptions import (
     OfficeConversionFailed,
     OfficeConverterUnavailable,
     SourceFileNotFoundError,
     SourceFileReadError,
 )
-from app.modules.exams.source_files.libreoffice import derived_root
+from app.modules.exams.source_files.libreoffice import derived_root, is_sha256
 from app.modules.exams.source_files.repository import resolve_owned_file
 
 from .repository import StudentRoomRepository
@@ -162,8 +163,15 @@ class StudentRoomService:
 
     def paper_file(self, claims: AttemptClaims) -> Path:
         """Tệp PDF gốc của đề, chỉ cho em đang có lượt trong kỳ thi đó."""
-        _, source = self._attempt_paper_and_source(claims)
-        if source is None or source.kind != "pdf":
+        paper, source = self._attempt_paper_and_source(claims)
+        if source is None:
+            raise ExamNotFound("Kỳ thi không có tệp đề.")
+        if source.kind == "docx" and paper.page_view and paper.shuffle_questions is False and is_sha256(source.sha256):
+            cached = derived_root(self.storage_root) / source.sha256 / PREVIEW_NAME
+            if cached.is_file():
+                return cached
+            raise ExamNotFound("Không tìm thấy bản xem cả trang. Bạn vẫn có thể xem từng câu.")
+        if source.kind != "pdf":
             raise ExamNotFound("Kỳ thi không có tệp đề.")
         path = resolve_owned_file(self.storage_root, source.owner_id, source.storage_path)
         if path is None:

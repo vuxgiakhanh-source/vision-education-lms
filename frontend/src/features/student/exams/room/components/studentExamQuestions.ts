@@ -4,7 +4,7 @@ import type { StartedExam, StudentAnswer, StudentQuestion } from '../types/stude
 export function studentExamQuestions(paper: StartedExam['paper']) {
     let position = 0
     const rows = paper.sections.flatMap((section, index) => {
-        const usesPrintedNumbers = paper.kind === 'pdf' && section.questions.some(question => question.page != null)
+        const usesPrintedNumbers = paper.page_view === true || (paper.kind === 'pdf' && section.questions.some(question => question.page != null))
         const occurrences = usesPrintedNumbers ? numberOccurrences(section.questions.map(question => question.number)) : []
         return section.questions.map((question, questionIndex) => {
             position += 1

@@ -56,7 +56,7 @@ class StudentRoomRepository:
     def get_exam_paper(self, exam_id: int) -> Row | None:
         """Đề của kỳ thi: chỉ cấu trúc phiếu (không đáp án) và tệp nguồn."""
         return self.db.execute(
-            select(Exam.id, Exam.title, Exam.closes_at, Exam.show_correct_answers, Exam.shuffle_questions,
+            select(Exam.id, Exam.title, Exam.closes_at, Exam.show_correct_answers, Exam.shuffle_questions, Exam.page_view,
                    ExamPaper.id.label("paper_id"), ExamPaper.kind, ExamPaper.structure,
                    ExamPaper.source_file_id, ExamPaper.created_by, ExamSourceFile.kind.label("source_kind"))
             .join(ExamPaper, ExamPaper.id == Exam.paper_id)
@@ -82,7 +82,7 @@ class StudentRoomRepository:
 
     def get_source_file(self, source_file_id: int) -> Row | None:
         return self.db.execute(
-            select(ExamSourceFile.owner_id, ExamSourceFile.storage_path, ExamSourceFile.kind)
+            select(ExamSourceFile.owner_id, ExamSourceFile.storage_path, ExamSourceFile.kind, ExamSourceFile.sha256)
             .where(ExamSourceFile.id == source_file_id)
         ).first()
 

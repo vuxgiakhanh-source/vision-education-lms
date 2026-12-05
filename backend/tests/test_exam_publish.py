@@ -285,3 +285,116 @@ def test_parallel_publish_clicks_create_one_participant_list_on_mysql(monkeypatc
             db.execute(delete(Student).where(Student.user_id == ids["student"]))
             db.execute(delete(User).where(User.id.in_([ids["teacher"], ids["student"]])))
         engine.dispose()
+
+
+# ----- Cho học sinh xem cả trang đề Word -----
+
+def _review(questions):
+    """Kết quả đọc lại tệp Word lúc phát hành, dạng DocxReviewResponse."""
+    return {"flags": [], "sections": [{"title": "PHẦN I", "exam": 1, "questions": [
+        {"number": number, "kind": "multiple_choice", "stem": [], "options": {}, "flags": [],
+         "answer": {"status": "missing", "value": None}, **extra}
+        for number, extra in questions
+    ]}]}
+
+
+@pytest.fixture
+def page_view_api(publish_api, monkeypatch, tmp_path):
+    """Đề Word 92 hai câu đã duyệt; bộ đọc và LibreOffice được thay bằng hàm giả có ghi lại lượt gọi."""
+    from app.modules.exams.teacher.imports.service import ExamImportService
+
+    client, session_factory = publish_api
+    with session_factory.begin() as db:
+        db.add(ExamSourceFile(id=92, owner_id=1, kind="docx", original_name="de.docx", sha256="2" * 64,
+                              size_bytes=10, storage_path="de.docx", created_at=center_local_now()))
+    block = {"kind": "text", "text": "Phương án", "ref": "", "latex": "", "needs_conversion": False}
+    saved = client.post("/teacher/exams/papers", headers=authorization(), json={
+        "client_key": str(uuid.uuid4()), "title": "Đề Word", "source_file_id": 92,
+        "sections": [{"title": "PHẦN I", "questions": [
+            {"number": number, "type": "multiple_choice", "answer": "B",
+             "content": {"stem": [], "options": {label: [block] for label in "ABCD"}}}
+            for number in (1, 2)
+        ]}],
+    })
+    assert saved.status_code == 201, saved.text
+    state = {"review": _review([(1, {}), (2, {})]), "preview_error": None, "calls": []}
+
+    def read_review(self, owner_id, source_file_id, kind):
+        state["calls"].append(("review", source_file_id, kind))
+        return state["review"]
+
+    def read_docx_preview(self, owner_id, source_file_id):
+        state["calls"].append(("preview", source_file_id))
+        if state["preview_error"]:
+            raise state["preview_error"]
+        return tmp_path / "preview.pdf"
+
+    monkeypatch.setattr(ExamImportService, "read_review", read_review)
+    monkeypatch.setattr(ExamImportService, "read_docx_preview", read_docx_preview)
+
+    def draft(**overrides):
+        fields = {"paper_id": saved.json()["paper_id"], "source_file_id": 92, "shuffle_questions": False, "page_view": True}
+        return ready_draft(client, **{**fields, **overrides})
+
+    def publish(exam_id, version):
+        return client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+
+    return client, session_factory, state, draft, publish
+
+
+def test_page_view_choice_is_saved_with_the_draft(page_view_api):
+    client, _, _, draft, _ = page_view_api
+    exam_id, _ = draft()
+    assert client.get(f"/teacher/exams/{exam_id}", headers=authorization()).json()["page_view"] is True
+
+
+def test_clean_word_file_is_published_with_page_view_and_a_ready_pdf(page_view_api):
+    _, session_factory, state, draft, publish = page_view_api
+    exam_id, version = draft()
+    response = publish(exam_id, version)
+    assert response.status_code == 200, response.text
+    assert state["calls"] == [("review", 92, "docx"), ("preview", 92)]  # PDF tạo sẵn lúc phát hành
+    with session_factory() as db:
+        assert db.get(Exam, exam_id).page_view is True
+
+
+@pytest.mark.parametrize("questions, overrides, problem", [
+    ([(1, {"has_solution": True}), (2, {})], {}, "dấu đáp án hoặc lời giải"),  # lời giải tự luận
+    ([(1, {"answer": {"status": "suggested", "value": "B"}}), (2, {})], {}, "dấu đáp án hoặc lời giải"),
+    ([(1, {}), (3, {})], {}, "trùng loại và thứ tự"),
+    ([(1, {}), (2, {})], {"shuffle_questions": True}, "tắt đảo câu"),
+    ([(1, {}), (2, {})], {"shuffle_questions": None}, "tắt đảo câu"),
+])
+def test_page_view_is_refused_when_students_could_see_answers_or_a_different_paper(page_view_api, questions, overrides, problem):
+    _, session_factory, state, draft, publish = page_view_api
+    state["review"] = _review(questions)
+    exam_id, version = draft(**overrides)
+    response = publish(exam_id, version)
+    assert response.status_code == 422
+    assert any(problem in message for message in response.json()["detail"]["problems"])
+    assert ("preview", 92) not in state["calls"]
+    with session_factory() as db:
+        exam = db.get(Exam, exam_id)
+        assert exam.status == "draft" and exam.page_view is True  # nháp giữ lựa chọn để cô sửa tệp rồi thử lại
+
+
+def test_page_view_is_refused_when_the_pdf_cannot_be_prepared(page_view_api):
+    from app.modules.exams.source_files.exceptions import OfficeConverterUnavailable
+
+    _, session_factory, state, draft, publish = page_view_api
+    state["preview_error"] = OfficeConverterUnavailable()
+    exam_id, version = draft()
+    response = publish(exam_id, version)
+    assert response.status_code == 422
+    assert any("chưa chuẩn bị được PDF" in message for message in response.json()["detail"]["problems"])
+    with session_factory() as db:
+        assert db.get(Exam, exam_id).status == "draft"
+
+
+def test_exam_without_page_view_does_not_read_the_file_again(page_view_api):
+    _, session_factory, state, draft, publish = page_view_api
+    exam_id, version = draft(page_view=False)
+    assert publish(exam_id, version).status_code == 200
+    assert state["calls"] == []
+    with session_factory() as db:
+        assert db.get(Exam, exam_id).page_view is False

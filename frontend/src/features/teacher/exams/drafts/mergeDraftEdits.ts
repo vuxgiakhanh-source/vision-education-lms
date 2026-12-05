@@ -10,6 +10,7 @@ const fieldLabels = {
     early_entry: 'Cho phép vào phòng chờ trước 10 phút',
     save_to_bank: 'Lưu đề vào Kho đề & câu hỏi',
     shuffle_questions: 'Đảo câu và phương án',
+    page_view: 'Cho học sinh xem cả trang',
     duration_minutes: 'Thời lượng làm bài',
     opens_date: 'Ngày mở',
     opens_time: 'Giờ mở',
@@ -63,6 +64,7 @@ export function mergeDraftEdits(
         early_entry: merge('early_entry'),
         save_to_bank: merge('save_to_bank'),
         shuffle_questions: merge('shuffle_questions'),
+        page_view: merge('page_view'),
     }
     return { fields, conflicts }
 }

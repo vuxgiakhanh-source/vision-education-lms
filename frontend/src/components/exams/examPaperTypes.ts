@@ -19,7 +19,7 @@ export type ExamQuestion = {
     content?: { stem: ExamQuestionBlock[]; options: Record<string, ExamQuestionBlock[]>; edits: Record<string, string> } | null
 }
 
-export type ExamPaper = { kind: 'pdf' | 'structured'; title: string; has_file: boolean; sections: { title: string; questions: ExamQuestion[] }[] }
+export type ExamPaper = { kind: 'pdf' | 'structured'; title: string; has_file: boolean; page_view?: boolean; sections: { title: string; questions: ExamQuestion[] }[] }
 export type ExamScore = { score: string | number | null; max_score: string | number | null }
 export type ExamReviewData = ExamScore & {
     paper: ExamPaper

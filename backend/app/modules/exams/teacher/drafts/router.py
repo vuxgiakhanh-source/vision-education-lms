@@ -6,6 +6,9 @@ from fastapi import APIRouter, Depends, Path, status
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
+from app.core.config import settings
+from app.modules.exams.teacher.imports.repository import ExamImportRepository
+from app.modules.exams.teacher.imports.service import ExamImportService
 from app.modules.exams.teacher.papers.repository import PaperRepository
 
 from .exceptions import (
@@ -46,7 +49,8 @@ exam_drafts_router = APIRouter(prefix="/teacher/exams", route_class=DraftRoute)
 
 
 def get_exam_draft_service(db: DbSession) -> ExamDraftService:
-    return ExamDraftService(ExamDraftRepository(db), PaperRepository(db))
+    imports = ExamImportService(ExamImportRepository(db), settings.exam_source_storage_root)
+    return ExamDraftService(ExamDraftRepository(db), PaperRepository(db), imports)
 
 
 @exam_drafts_router.post("", status_code=status.HTTP_201_CREATED)

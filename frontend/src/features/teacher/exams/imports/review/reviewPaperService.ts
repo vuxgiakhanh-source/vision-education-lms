@@ -3,7 +3,7 @@ import type { DocxReviewBlock } from '../sourceFileService'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { PaperScoring } from '../../scoring/paperScoringService'
 
-export type AttachedExamPaper = { id: number; title: string; sourceFileId: number; missing: number }
+export type AttachedExamPaper = { id: number; title: string; sourceFileId: number; missing: number; isWord?: boolean }
 
 export type ReviewPaperQuestion = {
     number: number
@@ -72,11 +72,11 @@ export async function updatePublishedAnswers(paper: SavedReviewPaper, answers: R
 }
 
 export async function getAttachedExamPaper(id: number, signal: AbortSignal): Promise<AttachedExamPaper | null> {
-    const { data } = await authenticatedApi.get<{ title: string; source_file_id: number | null; missing: string[] }>(
+    const { data } = await authenticatedApi.get<{ title: string; kind: 'structured' | 'pdf'; source_file_id: number | null; missing: string[] }>(
         `/teacher/exams/papers/${id}`, { signal },
     )
     return data.source_file_id === null ? null : {
-        id, title: data.title, sourceFileId: data.source_file_id, missing: data.missing.length,
+        id, title: data.title, sourceFileId: data.source_file_id, missing: data.missing.length, isWord: data.kind === 'structured',
     }
 }
 

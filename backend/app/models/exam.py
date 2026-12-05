@@ -72,6 +72,7 @@ class Exam(Base):
     # để sau này cho xem nguyên trang. None: cô chưa chọn (màn Tạo kỳ thi sẽ hỏi), khi thi coi như đảo.
     # Đổi được khi còn nháp; phát hành rồi thì giữ nguyên.
     shuffle_questions: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    page_view: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="draft")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

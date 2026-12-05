@@ -66,7 +66,8 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
         setReview(null)
         setReviewOpen(false)
         setReviewDirty(false)
-        draft.editFields({ paper_id: nextPaperId ?? null, source_file_id: nextSourceFileId })
+        // Xác nhận "tệp không có đáp án" gắn với tệp cũ: đổi tệp thì cô phải xác nhận lại.
+        draft.editFields({ paper_id: nextPaperId ?? null, source_file_id: nextSourceFileId, page_view: false })
         void flush()
     }
 

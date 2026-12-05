@@ -1,15 +1,21 @@
 'use client'
 
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
 const pageButton = 'grid size-10 cursor-pointer place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:cursor-default disabled:opacity-40'
 
 type PdfState = { url: string; document: PDFDocumentProxy | null } | 'loading' | 'failed'
 
-export function ExamPdf({ loadPdf, allowExternal = true }: { loadPdf: (signal: AbortSignal) => Promise<Blob>; allowExternal?: boolean }) {
+// onFailed: không tải hoặc không mở được tệp, để nơi gọi chuyển sang cách xem khác (ví dụ xem từng câu).
+export function ExamPdf({ loadPdf, allowExternal = true, onFailed }: {
+    loadPdf: (signal: AbortSignal) => Promise<Blob>
+    allowExternal?: boolean
+    onFailed?: () => void
+}) {
     const [pdf, setPdf] = useState<PdfState>('loading')
+    const reportFailed = useEffectEvent(() => onFailed?.())
     const [revision, setRevision] = useState(0)
     const [pageNumber, setPageNumber] = useState(1)
 
@@ -36,19 +42,23 @@ export function ExamPdf({ loadPdf, allowExternal = true }: { loadPdf: (signal: A
                     setPdf({ url, document })
                 }
             } catch {
-                if (!controller.signal.aborted) setPdf({ url, document: null })
+                if (controller.signal.aborted) return
+                setPdf({ url, document: null })
+                if (!allowExternal) reportFailed()
             }
         }
 
         void load().catch(() => {
-            if (!controller.signal.aborted) setPdf('failed')
+            if (controller.signal.aborted) return
+            setPdf('failed')
+            reportFailed()
         })
         return () => {
             controller.abort()
             if (url) URL.revokeObjectURL(url)
             void task?.destroy().catch(() => {})
         }
-    }, [loadPdf, revision])
+    }, [loadPdf, revision, allowExternal])
 
     if (pdf === 'loading') return <p role="status" className="py-10 text-center text-sm text-slate-600">Đang tải đề PDF…</p>
     if (pdf === 'failed' || (!allowExternal && !pdf.document)) return (

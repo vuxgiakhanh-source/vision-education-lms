@@ -34,7 +34,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     onSourceChange: (sourceFileId: number | null, paperId?: number | null) => void
     onPublished: (id: number) => void
 }) {
-    const { fields, status, message, invalidField, hasDraft, edit, flush, publish } = draft
+    const { fields, status, message, invalidField, hasDraft, edit, editFields, flush, publish } = draft
     const [source, setSource] = useState<(typeof sourceOptions)[number]['value']>(
         fields.paper_id && !fields.source_file_id ? 'library' : 'upload',
     )
@@ -43,6 +43,8 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     const selectedPaperId = source === 'upload' ? uploadedPaper?.id ?? null : fields.source_file_id === null ? fields.paper_id : null
     const readiness = examPublishProblems({ ...fields, paper_id: selectedPaperId }, { missingAnswers: uploadedPaper?.missing })
     const [publishing, setPublishing] = useState(false)
+    // Công tắc xem cả trang lưu cùng nháp. Chỉ hiện với đề Word vừa tải và đã tắt đảo câu.
+    const pageViewEligible = source === 'upload' && fields.shuffle_questions === false && uploadedPaper?.isWord === true
     const [problems, setProblems] = useState<{ message: string; openReview?: boolean }[]>([])
     const problemsDialog = useRef<HTMLDialogElement>(null)
     const openSourceReview = useRef<() => Promise<void>>(null)
@@ -132,7 +134,11 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                 </div>
                 <div className="exam-create-sections">
                     <TeacherExamSchedule fields={fields} edit={edit} sectionAlert={readiness.schedule.length > 0 && sectionAlert} />
-                    <TeacherExamConfig fields={fields} onChange={edit} onShuffleChange={value => edit('shuffle_questions', value)} />
+                    <TeacherExamConfig fields={fields} onChange={edit}
+                        // Bật lại đảo câu thì không thể xem cả trang (chữ A–D trên trang không khớp nữa): tắt luôn.
+                        onShuffleChange={value => editFields(value ? { shuffle_questions: true, page_view: false } : { shuffle_questions: false })}
+                        pageView={pageViewEligible ? fields.page_view : undefined}
+                        onPageViewChange={value => edit('page_view', value)} />
                 </div>
             </div>
             <footer className="exam-wizard-footer">

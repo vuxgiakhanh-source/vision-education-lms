@@ -52,6 +52,9 @@ class ExamDraftFields(BaseModel):
     save_to_bank: bool = Field(default=True, strict=True)
     # None: cô chưa chọn đảo câu hay không; khi thi coi như đảo.
     shuffle_questions: bool | None = Field(default=None, strict=True)
+    # Cô xác nhận tệp Word không có đáp án và cho học sinh xem cả trang. Chỉ có hiệu lực khi tắt đảo câu;
+    # điều kiện tệp được kiểm lúc phát hành.
+    page_view: bool = Field(default=False, strict=True)
 
     @field_validator("opens_at", "closes_at")
     @classmethod
@@ -130,6 +133,7 @@ class ExamDraftResponse(BaseModel):
     early_entry: bool
     save_to_bank: bool
     shuffle_questions: bool | None
+    page_view: bool
 
     @field_serializer("opens_at", "closes_at")
     def serialize_center_time(self, value: datetime | None) -> str | None:

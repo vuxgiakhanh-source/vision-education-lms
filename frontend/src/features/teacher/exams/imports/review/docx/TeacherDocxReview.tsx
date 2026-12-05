@@ -150,7 +150,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                     // Đề lưu theo thang cũ không dùng lại được: bấm "Dùng đề này" sẽ tạo đề mới với thang theo quy tắc hiện tại.
                     if (response.custom) {
                         savedPapers.current.set(saved.exam, {
-                            id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length,
+                            id: paper.paper_id, title: paper.title, sourceFileId, missing: paper.missing.length, isWord: true,
                         })
                     }
                 } else {
@@ -271,7 +271,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                 })
             }
             const otherEdits = parts.some((item, index) => (item.exam ?? 1) !== currentExam && hasPartEdits(item, index))
-            const attached = { id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }
+            const attached = { id: saved.paper_id, title, sourceFileId, missing: saved.missing.length, isWord: true }
             savedPapers.current.set(currentExam, attached)
             onUsePaper(attached, otherEdits)
         } catch (error) {
@@ -326,8 +326,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         {result && result !== 'failed' && !question && <p role="status">Chưa tìm được câu hỏi trong tệp Word.</p>}
                         {result && result !== 'failed' && result.exam_code && <p className="exam-review-note">Mã đề {result.exam_code}</p>}
                         {shuffleQuestions === false && fileHasAnswers && <p className="exam-review-note exam-docx-answers-warning">
-                            Tệp có sẵn đáp án hoặc lời giải. Học sinh chỉ xem từng câu (không thấy dấu đánh dấu hay lời giải),
-                            không được xem nguyên trang đề để tránh lộ đáp án. Muốn cho xem nguyên trang, hãy tải bản đề không có đáp án.
+                            Tệp có sẵn đáp án hoặc lời giải. Để bật chế độ Cả trang cho học sinh, hãy tải bản đề sạch.
                         </p>}
                         {result && result !== 'failed' && result.flags.filter(flag => flag.code === 'no_answer_marks').map(flag => (
                             <p key={flag.code} className="exam-review-note">{flag.message}</p>
