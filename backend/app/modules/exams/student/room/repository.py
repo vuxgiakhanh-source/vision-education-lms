@@ -35,6 +35,7 @@ class StudentRoomRepository:
         return self.db.execute(
             select(
                 Exam.id, Exam.title, Exam.opens_at, Exam.closes_at, Exam.duration_minutes, Exam.results_visible_at,
+                Exam.early_entry,
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.status.label("attempt_status"),
                 ExamAttempt.deadline_at, ExamAttempt.receipt_code,
             )

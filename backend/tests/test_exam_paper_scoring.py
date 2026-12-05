@@ -299,6 +299,8 @@ MYSQL_SCALE = {"total": "10", "sections": [{"points": "10", "weights": {"1.1": "
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
 def test_parallel_saves_of_one_version_keep_one_on_mysql():
+    from app.modules.exams.attempts.repository import AttemptRepository
+    from app.modules.exams.attempts.service import AttemptService
     from app.modules.exams.teacher.papers.repository import PaperRepository
     from app.modules.exams.teacher.papers.schemas import UpdatePaperScoringRequest
     from app.modules.exams.teacher.papers.service import PaperService
@@ -314,7 +316,7 @@ def test_parallel_saves_of_one_version_keep_one_on_mysql():
         with Session(engine) as db:
             barrier.wait(timeout=30)
             try:
-                saved = PaperService(PaperRepository(db)).update_scoring(ids["teacher"], ids["paper"], request)
+                saved = PaperService(PaperRepository(db), AttemptService(AttemptRepository(db))).update_scoring(ids["teacher"], ids["paper"], request)
                 results.append(saved.version)
             except Exception as exc:  # noqa: BLE001
                 results.append(exc)
@@ -338,6 +340,8 @@ def test_publish_racing_a_scale_save_does_not_deadlock_on_mysql():
     from app.modules.exams.teacher.drafts.repository import ExamDraftRepository
     from app.modules.exams.teacher.drafts.schemas import PublishExamRequest
     from app.modules.exams.teacher.drafts.service import ExamDraftService
+    from app.modules.exams.attempts.repository import AttemptRepository
+    from app.modules.exams.attempts.service import AttemptService
     from app.modules.exams.teacher.papers.repository import PaperRepository
     from app.modules.exams.teacher.papers.schemas import UpdatePaperScoringRequest
     from app.modules.exams.teacher.papers.service import PaperService
@@ -374,7 +378,7 @@ def test_publish_racing_a_scale_save_does_not_deadlock_on_mysql():
                 with Session(engine) as db:
                     barrier.wait(timeout=30)
                     try:
-                        results["save"] = PaperService(PaperRepository(db)).update_scoring(
+                        results["save"] = PaperService(PaperRepository(db), AttemptService(AttemptRepository(db))).update_scoring(
                             ids["teacher"], ids["paper"], request).version
                     except Exception as exc:  # noqa: BLE001
                         results["save"] = exc

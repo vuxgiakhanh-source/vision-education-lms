@@ -4,7 +4,8 @@
 - Đề và khóa đáp án được ghi trong CÙNG một giao dịch: không có đề thiếu dòng khóa.
 - `structure` không bao giờ chứa đáp án; đáp án chỉ nằm ở exam_answer_keys (API học sinh không đọc bảng này).
 - Gửi lại cùng client_key trả lại đúng đề đã tạo, không tạo đề thứ hai.
-- Đề đã khóa (đã gắn với kỳ thi phát hành) không sửa đáp án được: bảo vệ đề đang được dùng để chấm.
+- Đề đã khóa (đã gắn với kỳ thi phát hành) vẫn sửa được đáp án, nhưng phải đủ đáp án; bản cũ được giữ lại và mọi
+  bài đã nộp được chấm lại ngay trong cùng giao dịch, nên không bài nào mang điểm theo đáp án đã bị thay.
 - Tạo đề không tự đưa đề vào Kho: visibility mặc định 'private'.
 - Thang điểm chỉ đổi được khi chưa kỳ thi nào dùng đề mở phòng hay có bài làm: mọi bài của một đề chấm cùng một thang.
 """
@@ -18,7 +19,8 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
-from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
+from app.modules.exams.attempts.service import AttemptService
 from app.modules.exams.domain.answer_key import missing_questions
 from app.modules.exams.domain.grading import DEFAULT_SCORING
 from app.modules.exams.domain.scoring import clean_scale, scale_problems, suggest_scale
@@ -27,7 +29,6 @@ from .exceptions import (
     InvalidPaperError,
     InvalidScoringError,
     PaperConflictError,
-    PaperLockedError,
     PaperNotFoundError,
     ScoringLockedError,
 )
@@ -40,6 +41,7 @@ from .schemas import (
     PaperScoring,
     PaperScoringResponse,
     UpdatePaperAnswersRequest,
+    UpdatePaperAnswersResponse,
     UpdatePaperScoringRequest,
 )
 
@@ -47,8 +49,9 @@ _SOURCE_KIND_TO_PAPER_KIND = {"pdf": "pdf", "docx": "structured"}
 
 
 class PaperService:
-    def __init__(self, repository: PaperRepository) -> None:
+    def __init__(self, repository: PaperRepository, attempts: AttemptService) -> None:
         self.repository = repository
+        self.attempts = attempts
 
     # ----- tạo đề -----
     def create(self, teacher_id: int, request: CreatePaperRequest) -> tuple[int, list[str]]:
@@ -109,22 +112,42 @@ class PaperService:
         return _response(paper, key.key if key else {})
 
     # ----- bổ sung, sửa đáp án -----
-    def update_answers(self, teacher_id: int, paper_id: int, request: UpdatePaperAnswersRequest) -> PaperResponse:
+    def update_answers(
+        self, teacher_id: int, paper_id: int, request: UpdatePaperAnswersRequest
+    ) -> UpdatePaperAnswersResponse:
+        """Đề nháp: sửa tự do. Đề đã phát hành: giữ bản cũ, đổi đáp án và chấm lại mọi bài đã nộp, cùng một giao dịch.
+
+        Thứ tự khóa: đề → mọi lượt thi dùng đề → dòng đáp án, giống thứ tự lượt → đáp án của nộp bài và quét chốt.
+        Bài nộp đang chờ khóa lượt sẽ đọc đáp án mới sau khi giao dịch này xong.
+        """
         with self.repository.transaction():
             paper = self.repository.get_owned(paper_id, teacher_id, for_update=True)
             if paper is None:
                 raise PaperNotFoundError("Không tìm thấy đề.")
-            if paper.status != "draft":
-                raise PaperLockedError("Đề đã gắn với kỳ thi đã phát hành, không sửa đáp án được nữa.")
             if paper.version != request.version:
                 raise PaperConflictError("Đề đã được sửa ở nơi khác. Hãy tải lại.")
+            published = paper.status == "locked"
+            attempts = self.attempts.lock_attempts_of_paper(paper.id) if published else []
             key_row = self._lock_answer_key(paper)
-            merged = {q_id: entry for q_id, entry in (key_row.key or {}).items() if q_id not in request.answers}
+            old_key = key_row.key or {}
+            merged = {q_id: entry for q_id, entry in old_key.items() if q_id not in request.answers}
             merged.update(_build_key(paper.structure, {k: v for k, v in request.answers.items() if v is not None}))
+            if merged == old_key:
+                return UpdatePaperAnswersResponse(**_response(paper, merged).model_dump(), regraded=0)
+            if published:
+                missing = missing_questions(_questions(paper.structure), merged)
+                if missing:
+                    raise InvalidPaperError("Đề đã phát hành phải có đủ đáp án, còn thiếu: " + ", ".join(missing) + ".")
+            now = clock.center_local_now()
+            if published:
+                self.repository.add_key_revision(ExamAnswerKeyRevision(
+                    paper_id=paper.id, version=key_row.version, key=old_key, replaced_by=teacher_id, replaced_at=now,
+                ))
             key_row.key = merged
             key_row.version = (key_row.version or 0) + 1
             paper.version += 1
-            return _response(paper, merged)
+            regraded = self.attempts.regrade(attempts, key_row, now)
+            return UpdatePaperAnswersResponse(**_response(paper, merged).model_dump(), regraded=regraded)
 
     # ----- thang điểm -----
     def get_scoring(self, teacher_id: int, paper_id: int) -> PaperScoringResponse:

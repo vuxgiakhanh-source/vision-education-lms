@@ -20,6 +20,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
 from app.core.logger import logger
+from app.models.exam_attempt import ExamAttempt
+from app.models.exam_paper import ExamAnswerKey
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.domain.answers import validate_answers, validate_progress_item
 from app.modules.exams.domain.deadline import (
@@ -36,7 +38,7 @@ from app.modules.exams.domain.errors import (
     RequestIdReused,
     VersionConflict,
 )
-from app.modules.exams.domain.grading import DEFAULT_SCORING, grade
+from app.modules.exams.domain.grading import DEFAULT_SCORING, GradeResult, grade
 from app.modules.exams.domain.monitor import (
     ALLOWED_EVENT_TYPES,
     MAX_EVENT_PAYLOAD_BYTES,
@@ -334,13 +336,13 @@ class AttemptService:
         request_id: str | None, now: datetime, *, reason: str,
     ) -> SubmitResult:
         """MỘT hàm chốt cho cả nộp tay và quét tự động. Gọi trong giao dịch đã khóa dòng lượt thi."""
-        paper_id = self.repo.get_paper_id_for_attempt(attempt.exam_id)
-        key_row = self.repo.get_answer_key(paper_id) if paper_id else None
+        key_row = self.answer_key_for(attempt.exam_id)
         if key_row is None:
             # Kỳ thi đã phát hành thì phải có khóa. Thiếu thì dừng, lượt giữ nguyên để thử lại, không mất bài.
-            raise RuntimeError(f"Thiếu khóa đáp án cho đề {paper_id}.")
-        scoring = key_row.scoring or DEFAULT_SCORING
-        result = grade(key_row.key, scoring, final_answers)
+            raise RuntimeError(f"Thiếu khóa đáp án cho kỳ thi {attempt.exam_id}.")
+        result = self.grade_and_record(
+            attempt_id=attempt.id, key_row=key_row, answers=final_answers, now=now, reason=reason
+        )
         digest = content_digest(final_answers)
 
         for attempt_no in range(RECEIPT_RETRIES):
@@ -356,13 +358,44 @@ class AttemptService:
             except IntegrityError:
                 if attempt_no == RECEIPT_RETRIES - 1:
                     raise
-        self.repo.add_grade_history(
-            attempt_id=attempt.id, key_version=key_row.version, score=result.score, now=now, reason=reason
-        )
         return SubmitResult(
             attempt_id=attempt.id, status=status, receipt_code=code, submitted_at=now,
             content_digest=digest, score=result.score, max_score=result.max_score,
         )
+
+    # ----- chấm điểm: MỘT chỗ cho nộp bài, quét chốt, nhận bài muộn và chấm lại khi cô đổi đáp án -----
+    def answer_key_for(self, exam_id: int) -> ExamAnswerKey | None:
+        """Đáp án hiện hành của kỳ thi. Gọi sau khi đã khóa dòng lượt thi (thứ tự khóa: lượt → đáp án)."""
+        paper_id = self.repo.get_paper_id_for_attempt(exam_id)
+        return self.repo.get_answer_key(paper_id) if paper_id else None
+
+    def grade_and_record(
+        self, *, attempt_id: int, key_row: ExamAnswerKey, answers: dict[str, Any], now: datetime, reason: str,
+    ) -> GradeResult:
+        """Chấm theo đáp án và thang của key_row rồi thêm một dòng lịch sử chấm. Ghi điểm lên lượt do luồng gọi."""
+        result = grade(key_row.key, key_row.scoring or DEFAULT_SCORING, answers)
+        self.repo.add_grade_history(
+            attempt_id=attempt_id, key_version=key_row.version, score=result.score, now=now, reason=reason
+        )
+        return result
+
+    def lock_attempts_of_paper(self, paper_id: int) -> list[ExamAttempt]:
+        """Khóa mọi lượt thi dùng đề trước khi khóa dòng đáp án để đổi đáp án (cùng thứ tự lượt → đáp án)."""
+        return self.repo.lock_attempts_of_paper(paper_id)
+
+    def regrade(self, attempts: list[ExamAttempt], key_row: ExamAnswerKey, now: datetime) -> int:
+        """Chấm lại các lượt đã chốt theo đáp án mới. Lượt đang làm sẽ được chấm khi nộp."""
+        regraded = 0
+        for attempt in attempts:
+            if attempt.status == "in_progress":
+                continue
+            result = self.grade_and_record(
+                attempt_id=attempt.id, key_row=key_row, answers=attempt.answers or {}, now=now,
+                reason="answer_key_changed",
+            )
+            attempt.score, attempt.max_score = result.score, result.max_score
+            regraded += 1
+        return regraded
 
     # ----- quét chốt các lượt quá hạn -----
     def sweep(self, batch_size: int = 100) -> int:

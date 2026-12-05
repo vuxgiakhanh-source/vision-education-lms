@@ -141,6 +141,11 @@ class PaperResponse(BaseModel):
     missing: list[str]
 
 
+class UpdatePaperAnswersResponse(PaperResponse):
+    # Số bài đã nộp được chấm lại theo đáp án mới (đề nháp hoặc không đổi gì thì 0).
+    regraded: int
+
+
 class CreatePaperResponse(BaseModel):
     paper_id: int
     missing: list[str]

@@ -13,10 +13,11 @@ import io
 import re
 import unicodedata
 
+from app.modules.exams.source_files.safety import MAX_FILE_BYTES, UnsafeFileError
+
 from .answer_text import RE_CHOSEN, RE_SHORT_ANSWER_ANYWHERE, short_answer_value, tf_verdict
 from .headings import RE_FIRST_PART, UNTITLED_SECTION, exam_heading_number, infer_untitled_first_part, section_kind
 from .model import Answer, Block, ParsedDocument, Question, Section
-from .safety import MAX_FILE_BYTES, UnsafeFileError
 from .validators import validate
 
 MAX_PAGES = 200

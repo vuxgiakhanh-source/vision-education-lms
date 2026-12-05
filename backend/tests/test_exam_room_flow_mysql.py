@@ -25,7 +25,7 @@ from app.main import app
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
-from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
 from app.models.user import User
@@ -72,6 +72,7 @@ def room(monkeypatch, tmp_path):
         db.execute(delete(ExamParticipant).where(ExamParticipant.exam_id.in_(exam_ids)))
         db.execute(delete(Exam).where(Exam.id.in_(exam_ids)))
         paper_ids = list(db.scalars(select(ExamPaper.id).where(ExamPaper.created_by.in_(teachers))))
+        db.execute(delete(ExamAnswerKeyRevision).where(ExamAnswerKeyRevision.paper_id.in_(paper_ids)))
         db.execute(delete(ExamAnswerKey).where(ExamAnswerKey.paper_id.in_(paper_ids)))
         db.execute(delete(ExamPaper).where(ExamPaper.id.in_(paper_ids)))
         db.execute(delete(ExamSourceFile).where(ExamSourceFile.owner_id.in_(teachers)))
@@ -79,7 +80,8 @@ def room(monkeypatch, tmp_path):
         db.execute(delete(User).where(User.id.in_(list(ids.values()))))
 
 
-def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5, docx_sections=None, show_correct_answers=False):
+def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5, docx_sections=None, show_correct_answers=False,
+                 **options):
     teacher = login(ids["teacher"])
     file = ("de.docx", make_docx(p(run("Đề thử")))) if docx_sections else ("de.pdf", BytesIO(PDF), "application/pdf")
     source = client.post("/teacher/exams/imports/source-files", headers=teacher,
@@ -98,7 +100,7 @@ def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5,
         "title": "Thi thử", "paper_id": paper.json()["paper_id"], "opens_at": opens.isoformat(),
         "closes_at": (opens + timedelta(minutes=minutes_open)).isoformat(), "duration_minutes": duration,
         "audience": {"student_ids": [ids["student"], ids["classmate"]]},
-        "show_correct_answers": show_correct_answers,
+        "show_correct_answers": show_correct_answers, **options,
     }).json()["exam_id"]
     version = client.get(f"/teacher/exams/{exam_id}", headers=teacher).json()["version"]
     published = client.post(f"/teacher/exams/{exam_id}/publish", headers=teacher, json={"version": version})
@@ -108,6 +110,80 @@ def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5,
 
 
 FULL = {"1.1": "B", "2.1": {"a": True, "b": False, "c": True, "d": False}, "3.1": "3.5"}
+
+
+def start_attempt(client, ids, exam_id, role):
+    response = client.post(f"/student/exams/{exam_id}/start", headers=login(ids[role]), json={"device_id": f"d-{role}"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def submit_attempt(client, attempt, request_id, answers=FULL):
+    return client.post(
+        f"/student/exams/attempts/{attempt['attempt_id']}/submit", headers=bearer(attempt["attempt_token"]),
+        json={"epoch": attempt["write_epoch"], "request_id": request_id, "answers": answers},
+    )
+
+
+def paper_of(exam_id):
+    with SessionLocal() as db:
+        paper_id = db.get(Exam, exam_id).paper_id
+        return paper_id, db.get(ExamPaper, paper_id).version
+
+
+def test_changing_answers_after_publish_regrades_submitted_work_and_keeps_history(room):
+    client, ids = room
+    teacher = login(ids["teacher"])
+    exam_id = publish_exam(client, ids)
+    student = start_attempt(client, ids, exam_id, "student")
+    assert submit_attempt(client, student, "regrade-student").status_code == 200
+    classmate = start_attempt(client, ids, exam_id, "classmate")  # đang làm lúc cô đổi đáp án
+    paper_id, version = paper_of(exam_id)
+
+    changed = client.put(f"/teacher/exams/papers/{paper_id}/answers", headers=teacher,
+                         json={"version": version, "answers": {"1.1": "C"}})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["regraded"] == 1  # chỉ bài đã nộp; bài đang làm chấm khi nộp
+
+    assert submit_attempt(client, classmate, "regrade-classmate").status_code == 200
+    with SessionLocal() as db:
+        key = db.get(ExamAnswerKey, paper_id)
+        attempts = {a.student_id: a for a in db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id))}
+        # Cả bài nộp trước và bài nộp sau khi đổi đều mất điểm câu 1.1 như nhau.
+        assert attempts[ids["student"]].score == attempts[ids["classmate"]].score < attempts[ids["student"]].max_score
+        history = db.execute(
+            select(ExamGradeHistory.answer_key_version, ExamGradeHistory.reason)
+            .where(ExamGradeHistory.attempt_id == attempts[ids["student"]].id).order_by(ExamGradeHistory.id)
+        ).all()
+        assert [tuple(row) for row in history] == [(key.version - 1, "submit"), (key.version, "answer_key_changed")]
+        revision = db.scalars(select(ExamAnswerKeyRevision).where(ExamAnswerKeyRevision.paper_id == paper_id)).one()
+        assert revision.version == key.version - 1 and revision.key["1.1"]["correct"] == "B"
+        assert revision.replaced_by == ids["teacher"]
+
+
+def test_submission_racing_an_answer_change_is_graded_with_the_final_key(room):
+    client, ids = room
+    teacher = login(ids["teacher"])
+    exam_id = publish_exam(client, ids)
+    attempts = [start_attempt(client, ids, exam_id, role) for role in ("student", "classmate")]
+    paper_id, version = paper_of(exam_id)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        submits = [pool.submit(submit_attempt, client, attempt, f"race-submit-{i}") for i, attempt in enumerate(attempts)]
+        change = pool.submit(client.put, f"/teacher/exams/papers/{paper_id}/answers", headers=teacher,
+                             json={"version": version, "answers": {"1.1": "C"}})
+        results = [future.result() for future in submits]
+        assert all(r.status_code == 200 for r in results), [r.text for r in results]
+        assert change.result().status_code == 200, change.result().text
+
+    with SessionLocal() as db:
+        key_version = db.get(ExamAnswerKey, paper_id).version
+        for attempt in db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id)):
+            latest = db.scalars(select(ExamGradeHistory).where(ExamGradeHistory.attempt_id == attempt.id)
+                                .order_by(ExamGradeHistory.id.desc()).limit(1)).one()
+            # Dù nộp trước, trong hay sau lúc đổi, điểm hiện hành là điểm theo đáp án mới nhất.
+            assert latest.answer_key_version == key_version and latest.score == attempt.score
+            assert attempt.score < attempt.max_score
 
 
 def test_results_return_birth_date_and_use_only_unambiguous_class(room):
@@ -147,6 +223,38 @@ def test_results_return_birth_date_and_use_only_unambiguous_class(room):
             with SessionLocal.begin() as db:
                 db.execute(delete(ClassEnrollment).where(ClassEnrollment.class_id.in_(class_ids)))
                 db.execute(delete(Class).where(Class.id.in_(class_ids)))
+
+
+def bank_paper_ids(client, ids):
+    return {row["paper_id"] for row in client.get("/teacher/exam-bank/papers", headers=login(ids["teacher"])).json()}
+
+
+def test_publishing_moves_the_new_paper_into_the_bank_only_when_the_teacher_keeps_the_option(room):
+    client, ids = room
+    kept, _ = paper_of(publish_exam(client, ids))
+    private, _ = paper_of(publish_exam(client, ids, save_to_bank=False))
+
+    assert kept in bank_paper_ids(client, ids)
+    assert private not in bank_paper_ids(client, ids)
+
+
+def test_lobby_opens_ten_minutes_early_but_the_paper_waits_for_the_opening_time(room):
+    client, ids = room
+    lobby = publish_exam(client, ids, opens_offset=5)
+    no_lobby = publish_exam(client, ids, opens_offset=5, early_entry=False)
+    later = publish_exam(client, ids, opens_offset=15)
+
+    listed = {row["exam_id"]: row for row in client.get("/student/exams", headers=login(ids["student"])).json()}
+    assert listed[lobby]["state"] == "lobby"
+    assert 280 <= listed[lobby]["opens_in_seconds"] <= 300
+    assert listed[no_lobby]["state"] == "upcoming" and listed[no_lobby]["opens_in_seconds"] is None
+    assert listed[later]["state"] == "upcoming"
+    early = client.post(f"/student/exams/{lobby}/start", headers=login(ids["student"]), json={"device_id": "d-student"})
+    assert early.status_code == 403
+
+    with SessionLocal.begin() as db:
+        db.get(Exam, lobby).opens_at = center_local_now() - timedelta(seconds=1)
+    assert start_attempt(client, ids, lobby, "student")["status"] == "in_progress"
 
 
 def test_teacher_adds_existing_student_to_open_exam_without_creating_an_attempt(room):

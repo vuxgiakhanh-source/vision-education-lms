@@ -1,16 +1,16 @@
 import { Pencil } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { questionKindLabel } from './reviewParts'
-import { TeacherPdfQuestionImage, type usePdfDocument } from './TeacherPdfPages'
+import { TeacherPdfQuestionImage, type PdfQuestionPosition, type usePdfDocument } from './TeacherPdfPages'
 import type { PdfReviewQuestion } from '../sourceFileService'
 
 export type PdfQuestionDraft = { text: string; checked: boolean; answers: string[] }
 
-export function TeacherPdfQuestionCard({ document, question, draft, nextTop, onChange, onPage }: {
+export function TeacherPdfQuestionCard({ document, question, draft, next, onChange, onPage }: {
     document: ReturnType<typeof usePdfDocument>
     question: PdfReviewQuestion
     draft: PdfQuestionDraft
-    nextTop?: number
+    next?: PdfQuestionPosition
     onChange: (draft: PdfQuestionDraft) => void
     onPage: () => void
 }) {
@@ -54,7 +54,7 @@ export function TeacherPdfQuestionCard({ document, question, draft, nextTop, onC
             {!editing && (
                 draft.checked
                     ? <p className="exam-review-pdf-card-copy">{draft.text || 'Chưa có nội dung.'}</p>
-                    : <TeacherPdfQuestionImage pdf={document.pdf} pageNumber={page} top={top} nextTop={nextTop} questionNumber={number} />
+                    : <TeacherPdfQuestionImage pdf={document.pdf} pageNumber={page} top={top} next={next} questionNumber={number} />
             )}
             {kind === 'multiple_choice' && (
                 <fieldset className="exam-review-pdf-card-options">

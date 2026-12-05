@@ -7,7 +7,10 @@ import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from './TeacherReviewSectionScoring'
 import { buildDocxPaperQuestion, docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from './docxPaperService'
 import { buildReviewScoring, reviewPartScore, restoreReviewPartScore, reviewTotalPoints, type ReviewPartScore } from './reviewScoring'
-import { getSavedReviewPaper, reviewPaperError, saveReviewPaper, type AttachedExamPaper, type SavedReviewPaper } from './reviewPaperService'
+import {
+    changedPublishedAnswers, getSavedReviewPaper, reviewPaperError, saveReviewPaper, updatePublishedAnswers,
+    type AttachedExamPaper, type PaperAnswer, type SavedReviewPaper,
+} from './reviewPaperService'
 import { TeacherDocxBlocks } from './TeacherDocxBlocks'
 import { TeacherDocxSourcePreview } from './TeacherDocxSourcePreview'
 import {
@@ -72,6 +75,22 @@ function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper, pu
     return { drafts, exam, partIndexes: matching.map(({ index }) => index) }
 }
 
+// Đáp án hiện trên màn của đề đã phát hành, theo mã câu đã lưu. Ô trả lời ngắn ghép nhiều đáp án bằng " / ".
+function publishedDocxAnswers(paper: SavedReviewPaper, drafts: Record<string, DocxDraft>) {
+    return Object.fromEntries(paper.sections.flatMap((section, sectionIndex) => section.questions.map((question, index)
+        : [string, PaperAnswer | null] => {
+        const answers = drafts[`${sectionIndex}:${index}`]?.answers ?? {}
+        if (question.type === 'multiple_choice') return [question.id, answers.choice || null]
+        if (question.type === 'true_false') {
+            const labels = question.statements ?? ['a', 'b', 'c', 'd']
+            return [question.id, labels.every(label => answers[label])
+                ? Object.fromEntries(labels.map(label => [label, answers[label] === 'Đúng'])) : null]
+        }
+        const values = (answers.short ?? '').split(' / ').map(value => value.trim()).filter(Boolean)
+        return [question.id, values.length > 1 ? values : values[0] ?? null]
+    })))
+}
+
 function hasCompleteDocxAnswer(question: DocxReviewQuestion, draft?: DocxDraft) {
     if (!draft) return false
     const kind = draft.kind ?? question.kind
@@ -101,6 +120,8 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const savedPartScores = useRef<Record<number, ReviewPartScore>>({})
     const initialPaperId = useRef(savedPaperId)
     const savedPapers = useRef(new Map<number, AttachedExamPaper>())
+    // Đề đã phát hành đang sửa đáp án: mã câu và phiên bản để gửi đúng đề.
+    const publishedPaper = useRef<SavedReviewPaper | null>(null)
     const saveInProgress = useRef(false)
     const errorMessage = useRef<HTMLParagraphElement>(null)
     const [result, setResult] = useState<DocxReviewResult | 'failed' | null>(null)
@@ -112,6 +133,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const [partScores, setPartScores] = useState<Record<number, ReviewPartScore>>({})
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
+    const [savedMessage, setSavedMessage] = useState('')
     const [loadError, setLoadError] = useState('')
     const parts = result && result !== 'failed' ? result.sections.filter((part) => part.questions.length) : []
     const part = parts[partIndex]
@@ -175,6 +197,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         setPartScores(restored)
                     }
                     savedDrafts.current = saved.drafts
+                    if (published) publishedPaper.current = paper
                     setDrafts(saved.drafts)
                     setPartIndex(saved.partIndexes[0])
                     // Đề lưu theo thang cũ không dùng lại được: bấm "Dùng đề này" sẽ tạo đề mới với thang theo quy tắc hiện tại.
@@ -201,8 +224,44 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
         return () => controller.abort()
     }, [sourceFileId, attempt, published])
 
+    async function savePublishedAnswers() {
+        const paper = publishedPaper.current
+        if (!paper || saveInProgress.current) return
+        let changed: Record<string, PaperAnswer>
+        try {
+            changed = changedPublishedAnswers(paper, publishedDocxAnswers(paper, drafts))
+        } catch (error) {
+            if (!(error instanceof Error)) throw error
+            showSaveError(error.message)
+            return
+        }
+        const count = Object.keys(changed).length
+        if (!count) {
+            setSavedMessage('Chưa có đáp án nào thay đổi.')
+            return
+        }
+        if (!window.confirm(`Đổi đáp án ${count} câu và chấm lại mọi bài đã nộp theo đáp án mới?`)) return
+        saveInProgress.current = true
+        setSaving(true)
+        setSaveError('')
+        try {
+            const saved = await updatePublishedAnswers(paper, changed)
+            publishedPaper.current = saved
+            setSavedMessage(saved.regraded ? `Đã lưu đáp án và chấm lại ${saved.regraded} bài đã nộp.` : 'Đã lưu đáp án.')
+        } catch (error) {
+            showSaveError(reviewPaperError(error, 'Chưa lưu được đáp án. Bấm Lưu thay đổi để thử lại.'))
+        } finally {
+            saveInProgress.current = false
+            setSaving(false)
+        }
+    }
+
     async function usePaper(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (published) {
+            await savePublishedAnswers()
+            return
+        }
         if (!onUsePaper) return
         if (!part || saveInProgress.current) return
 
@@ -319,11 +378,11 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                                         </select>
                                     </label>
                                     <TeacherReviewSectionPoints points={activeScore.score.points}
-                                        onChange={points => editPartScore({ ...activeScore.score, points })} />
+                                        onChange={published ? undefined : points => editPartScore({ ...activeScore.score, points })} />
                                 </div>
                                 {part.flags?.map(flag => <p key={flag.code} className="exam-review-note">{flag.message}</p>)}
                                 {activeScore.trueFalse && <TeacherReviewTrueFalseScoring
-                                    score={activeScore.score} onChange={editPartScore} />}
+                                    score={activeScore.score} onChange={published ? undefined : editPartScore} />}
                                 <TeacherReviewQuestionStrip
                                     questions={part.questions.map((item, index) => ({
                                         number: item.number,
@@ -335,8 +394,10 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                                     completedLabel="Đã có đáp án"
                                 />
                                 <DocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
+                                    contentLocked={published}
                                     onChange={(draft) => {
                                         setSaveError('')
+                                        setSavedMessage('')
                                         setDrafts((previous) => ({ ...previous, [key]: draft }))
                                     }} />
                             </>
@@ -344,15 +405,16 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                     </div>
                     <footer>
                         {saveError && <p ref={errorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
+                        {savedMessage && <p role="status" className="exam-review-note">{savedMessage}</p>}
                         <form className="exam-review-footer" onSubmit={usePaper} aria-busy={saving}>
                             {question && (
                                 <>
-                                    <p className="exam-review-note">
-                                        {published ? 'Chưa hỗ trợ lưu thay đổi.'
+                                    {!savedMessage && <p className="exam-review-note">
+                                        {published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.'
                                             : hasMultipleExams ? `Lưu và gắn Đề ${currentExam} vào kỳ thi nháp.` : 'Lưu và gắn đề vào kỳ thi nháp.'}
-                                    </p>
-                                    <button className="exam-button exam-primary" type="submit" disabled={published || saving}>
-                                        <Check aria-hidden="true" /> {published ? 'Lưu thay đổi' : saving ? 'Đang lưu đề…' : 'Dùng đề này'}
+                                    </p>}
+                                    <button className="exam-button exam-primary" type="submit" disabled={saving}>
+                                        <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : 'Dùng đề này'}
                                     </button>
                                 </>
                             )}
@@ -369,8 +431,10 @@ function blockText(block: DocxReviewBlock): string {
     return block.kind === 'formula' && block.latex ? '$' + block.latex + '$' : ''
 }
 
-function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
+// contentLocked: đề đã phát hành, chỉ đổi đáp án; nội dung câu giữ như học sinh đang thấy.
+function DocxQuestionCard({ question, draft, contentLocked, onChange, sourceFileId }: {
     sourceFileId: number
+    contentLocked: boolean
     question: DocxReviewQuestion
     draft: DocxDraft
     onChange: (draft: DocxDraft) => void
@@ -404,7 +468,7 @@ function DocxQuestionCard({ question, draft, onChange, sourceFileId }: {
                         <span className="exam-review-pdf-card-state">Cần đối chiếu</span>
                     )}
                 </div>
-                <button className="exam-button" type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil aria-hidden="true" /> {editing ? 'Xong' : 'Sửa'}</button>
+                {!contentLocked && <button className="exam-button" type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil aria-hidden="true" /> {editing ? 'Xong' : 'Sửa'}</button>}
             </header>
             {question.kind === 'unknown' && (
                 <label className="exam-review-pdf-extracted-label">

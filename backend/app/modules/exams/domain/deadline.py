@@ -5,11 +5,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 DEFAULT_GRACE_SECONDS = 30
+EARLY_ENTRY_MINUTES = 10
 
 
 def can_enter(now: datetime, opens_at: datetime, closes_at: datetime) -> bool:
     """Vào được trong [opens_at, closes_at). Sau giờ đóng thì không bắt đầu lượt mới."""
     return opens_at <= now < closes_at
+
+
+def in_lobby(now: datetime, opens_at: datetime, early_entry: bool) -> bool:
+    """Phòng chờ mở EARLY_ENTRY_MINUTES phút trước giờ mở. Trong phòng chờ chưa tạo lượt, chưa xem đề."""
+    return early_entry and opens_at - timedelta(minutes=EARLY_ENTRY_MINUTES) <= now < opens_at
 
 
 def compute_deadline(now: datetime, closes_at: datetime, duration_minutes: int) -> datetime:

@@ -7,6 +7,8 @@ const fieldLabels = {
     source_file_id: 'Tệp đề đã tải',
     audience: 'Đối tượng tham gia',
     show_correct_answers: 'Cho học sinh xem đáp án',
+    early_entry: 'Cho phép vào phòng chờ trước 10 phút',
+    save_to_bank: 'Lưu đề vào Kho đề & câu hỏi',
     duration_minutes: 'Thời lượng làm bài',
     opens_date: 'Ngày mở',
     opens_time: 'Giờ mở',
@@ -57,6 +59,8 @@ export function mergeDraftEdits(
         duration_minutes: merge('duration_minutes'),
         audience: merge('audience'),
         show_correct_answers: merge('show_correct_answers'),
+        early_entry: merge('early_entry'),
+        save_to_bank: merge('save_to_bank'),
     }
     return { fields, conflicts }
 }

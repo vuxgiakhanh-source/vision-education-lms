@@ -6,18 +6,25 @@ lệnh SQL. Lớp này chỉ: chọn trường đề được phép cho học si
 
 from collections.abc import Callable
 from datetime import datetime
+from math import ceil
 from pathlib import Path
 
 from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, AttemptView, Progress
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token, renewed_token, verify_attempt_token
+from app.modules.exams.domain.deadline import in_lobby
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
-from app.modules.exams.docx_images import docx_image_type, paper_image_references, read_docx_image
-from app.modules.exams.libreoffice import OfficeConversionFailed, OfficeConverterUnavailable, derived_root
-from app.modules.exams.teacher.imports.exceptions import SourceFileNotFoundError, SourceFileReadError
-from app.modules.exams.teacher.imports.storage import resolve_owned_file
+from app.modules.exams.source_files.docx_images import docx_image_type, paper_image_references, read_docx_image
+from app.modules.exams.source_files.exceptions import (
+    OfficeConversionFailed,
+    OfficeConverterUnavailable,
+    SourceFileNotFoundError,
+    SourceFileReadError,
+)
+from app.modules.exams.source_files.libreoffice import derived_root
+from app.modules.exams.source_files.repository import resolve_owned_file
 
 from .repository import StudentRoomRepository
 from .schemas import (
@@ -57,6 +64,8 @@ class StudentRoomService:
                 state = "submitted"
             elif row.attempt_status == "in_progress":
                 state = "closed" if row.deadline_at is not None and now >= row.deadline_at else "in_progress"
+            elif in_lobby(now, row.opens_at, row.early_entry):
+                state = "lobby"
             elif now < row.opens_at:
                 state = "upcoming"
             elif now < row.closes_at:
@@ -67,6 +76,7 @@ class StudentRoomService:
                 exam_id=row.id, title=row.title, opens_at=row.opens_at, closes_at=row.closes_at,
                 duration_minutes=row.duration_minutes, state=state, attempt_id=row.attempt_id,
                 deadline_at=row.deadline_at, receipt_code=row.receipt_code,
+                opens_in_seconds=max(0, ceil((row.opens_at - now).total_seconds())) if state == "lobby" else None,
             ))
         self.repository.db.rollback()
         return items

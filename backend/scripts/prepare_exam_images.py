@@ -10,10 +10,10 @@ from app.database.database import SessionLocal
 from app.models.exam import Exam
 from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamSourceFile
-from app.modules.exams.docx_images import paper_image_references, read_docx_image
-from app.modules.exams.libreoffice import OfficeConverterError, derived_root
-from app.modules.exams.teacher.imports.exceptions import SourceFileNotFoundError, SourceFileReadError
-from app.modules.exams.teacher.imports.storage import resolve_owned_file
+from app.modules.exams.source_files.docx_images import paper_image_references, read_docx_image
+from app.modules.exams.source_files.exceptions import OfficeConverterError, SourceFileNotFoundError, SourceFileReadError
+from app.modules.exams.source_files.libreoffice import derived_root
+from app.modules.exams.source_files.repository import resolve_owned_file
 
 
 def main() -> int:

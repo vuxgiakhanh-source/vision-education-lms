@@ -24,7 +24,7 @@ from app.core.clock import center_local_now
 from app.models.exam import Exam
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
 from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
-from app.modules.exams.domain.grading import DEFAULT_SCORING, grade, short_matches
+from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.integrity import FLAGGED, OK, assess
 from app.modules.exams.domain.monitor import answered_count, classify
 from app.modules.exams.domain.paper_view import build_exam_paper
@@ -426,20 +426,17 @@ class TeacherControlService:
                 raise InvalidTeacherAction("Lượt thi đang được làm tiếp; chờ em nộp hoặc hết giờ rồi mới quyết định.")
             result = None
             if accept:
-                paper_id = self.attempts.repo.get_paper_id_for_attempt(attempt.exam_id)
-                key_row = self.attempts.repo.get_answer_key(paper_id) if paper_id else None
+                key_row = self.attempts.answer_key_for(attempt.exam_id)
                 if key_row is None:
                     raise InvalidTeacherAction("Kỳ thi thiếu khóa đáp án, chưa chấm lại được.")
-                graded = grade(key_row.key, key_row.scoring or DEFAULT_SCORING, late.answers)
+                graded = self.attempts.grade_and_record(
+                    attempt_id=attempt.id, key_row=key_row, answers=late.answers, now=self.now_fn(),
+                    reason="late_accepted",
+                )
                 digest = content_digest(late.answers)
                 self.attempts.repo.replace_final_answers(
                     attempt_id=attempt.id, answers=late.answers, digest=digest,
                     score=graded.score, max_score=graded.max_score,
-                )
-                now = self.now_fn()
-                self.attempts.repo.add_grade_history(
-                    attempt_id=attempt.id, key_version=key_row.version, score=graded.score, now=now,
-                    reason="late_accepted",
                 )
                 result = SubmitResult(
                     attempt_id=attempt.id, status=attempt.status, receipt_code=attempt.receipt_code,

@@ -6,7 +6,7 @@ Tệp đề là dữ liệu không tin cậy, nên mỗi lượt chạy:
 - chỉ một lượt một lúc trên cả máy: khóa trong tiến trình + khóa tệp giữa các worker uvicorn.
 
 Kết quả chuyển đổi được lưu đệm dưới <storage_root>/_derived/<sha256 của tệp nguồn>/; cùng nội dung thì dùng chung.
-Module chỉ ném lỗi thuần Python (OfficeConverter*); router đổi sang mã HTTP.
+Module chỉ ném lỗi thuần Python (OfficeConverter*, ở exceptions.py); router đổi sang mã HTTP.
 """
 
 import hashlib
@@ -24,6 +24,8 @@ from threading import BoundedSemaphore
 
 from app.core.config import settings
 
+from .exceptions import OfficeConversionFailed, OfficeConverterBusy, OfficeConverterTimeout, OfficeConverterUnavailable
+
 DERIVED_DIRNAME = "_derived"
 # Chờ tối đa bấy nhiêu giây để tới lượt dùng soffice; quá thì báo bận cho người dùng thử lại.
 BUSY_WAIT_SECONDS = 15.0
@@ -40,45 +42,6 @@ _POSIX_PATHS = (
     "/usr/local/bin/soffice",
     "/opt/libreoffice/program/soffice",
 )
-
-
-class OfficeConverterError(Exception):
-    """Lỗi chung của bộ chuyển đổi. `detail` là nội dung phản hồi cho giao diện."""
-
-    code = "preview_failed"
-    default_message = "Không tạo được bản xem trước của tệp Word."
-
-    def __init__(self, message: str = "") -> None:
-        super().__init__(message or self.default_message)
-
-    @property
-    def detail(self) -> dict:
-        return {"code": self.code, "message": str(self)}
-
-
-class OfficeConverterUnavailable(OfficeConverterError):
-    code = "preview_unavailable"
-    default_message = "Máy chủ chưa cài bộ chuyển đổi Word (LibreOffice)."
-
-
-class OfficeConverterBusy(OfficeConverterError):
-    code = "preview_busy"
-    default_message = "Bộ chuyển đổi Word đang bận. Hãy thử lại sau ít phút."
-
-
-class OfficeConverterTimeout(OfficeConverterError):
-    code = "preview_timeout"
-    default_message = "Chuyển tệp Word quá lâu. Hãy thử lại."
-
-
-class OfficeConversionFailed(OfficeConverterError):
-    code = "preview_failed"
-    default_message = "Không chuyển được tệp Word."
-
-
-class OfficeOutputInvalid(OfficeConversionFailed):
-    code = "preview_invalid"
-    default_message = "Bộ chuyển đổi trả về kết quả không hợp lệ."
 
 
 def derived_root(storage_root: Path) -> Path:

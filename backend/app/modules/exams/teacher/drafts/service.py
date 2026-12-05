@@ -187,6 +187,9 @@ class ExamDraftService:
             if paper.status != "locked":
                 paper.status = "locked"
                 paper.locked_at = now
+            # Đề chọn từ Kho đã là 'bank'; chỉ đề mới tải cho kỳ thi này mới đổi.
+            if exam.save_to_bank and paper.visibility == "private":
+                paper.visibility = "bank"
             exam.status = "published"
             exam.source_file_id = None
             exam.version += 1

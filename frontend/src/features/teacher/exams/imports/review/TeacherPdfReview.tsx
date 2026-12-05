@@ -5,11 +5,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { getPaperScoring, type PaperScoring } from '../../scoring/paperScoringService'
 import { TeacherPdfPages, usePdfDocument } from './TeacherPdfPages'
 import { TeacherPdfQuestionCard, type PdfQuestionDraft } from './TeacherPdfQuestionCard'
-import { readPdfWorksheetQuestions, TeacherPdfWorksheetPart, type WorksheetQuestionKind } from './TeacherPdfWorksheet'
+import { readPdfWorksheetAnswers, readPdfWorksheetQuestions, TeacherPdfWorksheetPart, type WorksheetQuestionKind } from './TeacherPdfWorksheet'
 import { TeacherReviewQuestionStrip } from './TeacherReviewQuestionStrip'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from './TeacherReviewSectionScoring'
 import { ReviewPartOptions } from './reviewParts'
-import { getSavedReviewPaper, reviewPaperError, saveReviewPaper, type AttachedExamPaper } from './reviewPaperService'
+import {
+    changedPublishedAnswers, getSavedReviewPaper, reviewPaperError, saveReviewPaper, updatePublishedAnswers,
+    type AttachedExamPaper, type PaperAnswer, type SavedReviewPaper,
+} from './reviewPaperService'
 import { buildReviewScoring, restoreReviewPartScore, reviewPartScore, reviewTotalPoints, type ReviewPartScore } from './reviewScoring'
 import { loadPdfReview, type PdfQuestionKind, type PdfReviewQuestion, type PdfReviewResult } from '../sourceFileService'
 
@@ -21,10 +24,47 @@ type WorksheetPart = {
     answers?: string[][]
     statementCounts?: Record<number, number>
     numbers?: number[]
+    /** Số câu bộ đọc không thấy trên PDF, đã thêm vào phiếu để cô đối chiếu. */
+    missing?: number[]
     source?: PdfLocation
 }
 type ReviewablePdfKind = Exclude<PdfQuestionKind, 'unknown'>
 const emptyWorksheet: WorksheetPart[] = [{ id: 0, count: 0, kind: 'multiple_choice' }]
+
+// Câu đứng ngay sau trong tệp (theo trang rồi vị trí), xét mọi phần và mọi đề, vì phần hoặc đề sau có thể bắt đầu
+// ngay dưới câu cuối của phần trước.
+function nextQuestionPosition(sections: PdfReviewResult['sections'], question: PdfReviewQuestion) {
+    let next: PdfReviewQuestion | undefined
+    for (const item of sections.flatMap((section) => section.questions)) {
+        const after = item.page > question.page || (item.page === question.page && item.top > question.top)
+        const closer = !next || item.page < next.page || (item.page === next.page && item.top < next.top)
+        if (after && closer) next = item
+    }
+    return next && { page: next.page, top: next.top }
+}
+
+// Bộ đọc có thể bỏ sót câu. Số tăng dần mà hụt ít (tối đa MAX_FILLED_GAP số liền nhau) thì thêm câu thiếu vào phiếu
+// để phiếu khớp số in trên đề. Hụt nhiều hơn, số lặp hoặc giảm (đánh số lại) thì giữ nguyên để cô tự sửa.
+const MAX_FILLED_GAP = 3
+
+function withMissingQuestions(detected: number[]) {
+    const numbers: number[] = []
+    const sources: (number | null)[] = []
+    const missing: number[] = []
+    detected.forEach((number, index) => {
+        const previous = numbers.at(-1)
+        if (previous !== undefined && number - previous > 1 && number - previous - 1 <= MAX_FILLED_GAP) {
+            for (let gap = previous + 1; gap < number; gap += 1) {
+                numbers.push(gap)
+                sources.push(null)
+                missing.push(gap)
+            }
+        }
+        numbers.push(number)
+        sources.push(index)
+    })
+    return { numbers, sources, missing }
+}
 
 function canUseSuggestions(parts: WorksheetPart[]) {
     return parts.length > 0 && parts.length <= 20 && parts.every(part => part.count <= 200)
@@ -58,6 +98,8 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
     const nextPartId = useRef(1)
     const initialPaperId = useRef(savedPaperId)
     const savedWorksheet = useRef<AttachedExamPaper | null>(null)
+    // Đề đã phát hành đang sửa đáp án: mã câu và phiên bản để gửi đúng đề.
+    const publishedPaper = useRef<SavedReviewPaper | null>(null)
     const worksheetChanged = useRef(false)
     const [restoring, setRestoring] = useState(savedPaperId !== null)
     const worksheet = useRef<HTMLFormElement>(null)
@@ -77,6 +119,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
     const [jump, setJump] = useState<{ page: number } | null>(null)
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
+    const [savedMessage, setSavedMessage] = useState('')
     const pdf = usePdfDocument(pdfUrl)
     const foundSections = result && result !== 'failed' ? result.sections : []
     // Mọi phần có câu của mọi đề trong tệp; bộ đọc ghi phần thuộc đề nào (exam), ô chọn phần gom theo đề.
@@ -102,13 +145,15 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
         if ((item.exam ?? 1) !== exam) return []
         const kind = sectionKind(index)
         const { page, top } = item.questions[0]
+        const filled = withMissingQuestions(item.questions.map(question => question.number))
         return [{
             id: -index - 1,
             kind: kind === 'unknown' ? undefined : kind,
-            count: item.questions.length,
-            numbers: item.questions.map(question => question.number),
+            count: filled.numbers.length,
+            numbers: filled.numbers,
+            missing: filled.missing.length ? filled.missing : undefined,
             source: { page, top },
-            answers: item.questions.map((_, questionIndex) => drafts[`${index}:${questionIndex}`]?.answers ?? []),
+            answers: filled.sources.map(questionIndex => questionIndex === null ? [] : drafts[`${index}:${questionIndex}`]?.answers ?? []),
         }]
     })
     const suggestedParts = partsFromExam(currentExam)
@@ -162,6 +207,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
             }
             const response = await getPaperScoring(paper.paper_id, controller.signal)
             if (controller.signal.aborted) return
+            if (published) publishedPaper.current = paper
             const restored = paper.sections.map(({ questions }, index): WorksheetPart => ({
                 id: index + 1,
                 count: questions.length,
@@ -264,8 +310,46 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
         requestAnimationFrame(() => saveErrorMessage.current?.focus())
     }
 
+    async function savePublishedAnswers(form: HTMLFormElement) {
+        const paper = publishedPaper.current
+        if (!paper || saveInProgress.current) return
+        const data = new FormData(form)
+        let changed: Record<string, PaperAnswer>
+        try {
+            changed = changedPublishedAnswers(paper, Object.assign({}, ...paper.sections.map((section, index) =>
+                readPdfWorksheetAnswers(data, index + 1, section.questions, paper.answers))))
+        } catch (error) {
+            if (!(error instanceof Error)) throw error
+            showSaveError(error.message)
+            return
+        }
+        const count = Object.keys(changed).length
+        if (!count) {
+            setSavedMessage('Chưa có đáp án nào thay đổi.')
+            return
+        }
+        if (!window.confirm(`Đổi đáp án ${count} câu và chấm lại mọi bài đã nộp theo đáp án mới?`)) return
+        saveInProgress.current = true
+        setSaving(true)
+        setSaveError('')
+        try {
+            const saved = await updatePublishedAnswers(paper, changed)
+            publishedPaper.current = saved
+            setSavedMessage(saved.regraded ? `Đã lưu đáp án và chấm lại ${saved.regraded} bài đã nộp.` : 'Đã lưu đáp án.')
+        } catch (error) {
+            showSaveError(reviewPaperError(error, 'Chưa lưu được đáp án. Bấm Lưu thay đổi để thử lại.'))
+        } finally {
+            setSaving(false)
+            saveInProgress.current = false
+        }
+    }
+
     async function usePaper(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (published) {
+            await savePublishedAnswers(event.currentTarget)
+            return
+        }
         if (!onUsePaper) return
         if (mode !== 'worksheet' || saveInProgress.current || preparingWorksheet) return
         if (!worksheetChanged.current && savedWorksheet.current) {
@@ -410,6 +494,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                                 worksheetChanged.current = true
                                 setWorksheetParts(previous => previous ?? parts)
                                 setSaveError('')
+                                setSavedMessage('')
                             }}>
                             {scoredParts.map(({ part, scoring }, index) => (
                                 <TeacherPdfWorksheetPart
@@ -419,9 +504,11 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                                     kind={part.kind}
                                     count={part.count}
                                     numbers={part.numbers}
+                                    missing={part.missing}
                                     answers={part.answers}
                                     statementCounts={part.statementCounts}
                                     scoring={scoring}
+                                    locked={published}
                                     onCount={count => updateWorksheetPart(part.id, current => ({ ...current, count }))}
                                     onKind={kind => updateWorksheetPart(part.id, current => ({ ...current, kind, answers: undefined, statementCounts: undefined }))}
                                     onStatements={(question, count) => updateWorksheetPart(part.id, current => ({
@@ -484,9 +571,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                                             document={pdf}
                                             question={question}
                                             draft={drafts[draftKey] ?? { text: question.stem.map((block) => block.text).join(' '), answers: [], checked: false }}
-                                            nextTop={foundSections.flatMap((item) => item.questions)
-                                                .filter((item) => item.page === question.page && item.top > question.top)
-                                                .reduce<number | undefined>((nearest, item) => nearest === undefined ? item.top : Math.min(nearest, item.top), undefined)}
+                                            next={nextQuestionPosition(foundSections, question)}
                                             onPage={() => setJump({ page: question.page })}
                                             onChange={(draft) => setDrafts((previous) => ({ ...previous, [draftKey]: draft }))}
                                         />
@@ -531,10 +616,11 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                         ) : (
                             <>
                                 {saveError && <p ref={saveErrorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
-                                <p className="exam-review-note">{published ? 'Chưa hỗ trợ lưu thay đổi.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>
+                                {savedMessage && <p role="status" className="exam-review-note">{savedMessage}</p>}
+                                {!savedMessage && <p className="exam-review-note">{published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
                                 {!published && worksheetParts && canUseSuggestions(worksheetSuggestions) && <button className="exam-button" type="button" disabled={saving} onClick={applySuggestions}>Dùng gợi ý</button>}
-                                <button className="exam-button exam-primary" type="submit" form="exam-pdf-worksheet" disabled={published || saving || preparingWorksheet}>
-                                    <Check aria-hidden="true" /> {published ? 'Lưu thay đổi' : saving ? 'Đang lưu đề…' : 'Dùng đề này'}
+                                <button className="exam-button exam-primary" type="submit" form="exam-pdf-worksheet" disabled={saving || preparingWorksheet}>
+                                    <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : 'Dùng đề này'}
                                 </button>
                             </>
                         )}

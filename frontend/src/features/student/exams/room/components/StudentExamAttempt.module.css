@@ -195,6 +195,7 @@
 .receipt > svg { margin-inline: auto; color: #078168; }
 .receipt h2 { font-weight: 850; }
 .receipt button { margin-block-start: .8rem; }
+.lobbyRules { max-inline-size: 34rem; margin: 1rem auto; padding-inline-start: 1.2rem; list-style: disc; text-align: start; color: var(--muted); line-height: 1.55; }
 
 .releasedReview {
     inline-size: 100%;

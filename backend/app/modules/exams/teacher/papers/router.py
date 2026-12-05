@@ -5,12 +5,13 @@ from fastapi import APIRouter, Depends, Path, status
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
+from app.modules.exams.attempts.repository import AttemptRepository
+from app.modules.exams.attempts.service import AttemptService
 
 from .exceptions import (
     InvalidPaperError,
     InvalidScoringError,
     PaperConflictError,
-    PaperLockedError,
     PaperNotFoundError,
     ScoringLockedError,
 )
@@ -21,6 +22,7 @@ from .schemas import (
     PaperResponse,
     PaperScoringResponse,
     UpdatePaperAnswersRequest,
+    UpdatePaperAnswersResponse,
     UpdatePaperScoringRequest,
 )
 from .service import PaperService
@@ -29,7 +31,6 @@ from .service import PaperService
 PaperRoute = mapped_error_route({
     PaperNotFoundError: status.HTTP_404_NOT_FOUND,
     PaperConflictError: status.HTTP_409_CONFLICT,
-    PaperLockedError: status.HTTP_409_CONFLICT,
     ScoringLockedError: status.HTTP_409_CONFLICT,
     InvalidPaperError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     InvalidScoringError: status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -39,7 +40,7 @@ exam_papers_router = APIRouter(prefix="/teacher/exams/papers", route_class=Paper
 
 
 def get_paper_service(db: DbSession) -> PaperService:
-    return PaperService(PaperRepository(db))
+    return PaperService(PaperRepository(db), AttemptService(AttemptRepository(db)))
 
 
 @exam_papers_router.post("", status_code=status.HTTP_201_CREATED)
@@ -67,7 +68,7 @@ def update_paper_answers(
     request: UpdatePaperAnswersRequest,
     teacher_id: Annotated[int, Depends(require_teacher_access)],
     service: Annotated[PaperService, Depends(get_paper_service)],
-) -> PaperResponse:
+) -> UpdatePaperAnswersResponse:
     return service.update_answers(teacher_id, paper_id, request)
 
 

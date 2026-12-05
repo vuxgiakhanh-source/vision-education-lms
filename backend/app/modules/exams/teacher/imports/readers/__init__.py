@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from .model import ParsedDocument
-from .safety import (
+from app.modules.exams.source_files.safety import (
     LEGACY_OFFICE_MESSAGE,
     UNSUPPORTED_MESSAGE,
     XLSX_MESSAGE,
@@ -11,6 +10,8 @@ from .safety import (
     UnsupportedFormatError,
     detect_format,
 )
+
+from .model import ParsedDocument
 
 __all__ = ["read_exam", "ParsedDocument", "UnsafeFileError", "UnsupportedFormatError"]
 

@@ -18,7 +18,7 @@ from app.database.database import get_session_factory
 from app.main import app
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.student import Student
 from app.models.user import User
 
@@ -96,9 +96,33 @@ def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_
     assert details["exam"]["state"] == "upcoming"
     assert [(row["student_id"], row["class_name"]) for row in details["students"]] == [(10, "12A"), (13, None)]
     assert client.get("/teacher/exams/drafts", headers=authorization()).json() == []  # không còn là nháp
-    # Đề đã khóa: không sửa đáp án được nữa.
-    assert client.put("/teacher/exams/papers/50/answers", headers=authorization(),
-                      json={"version": 1, "answers": {"1.1": "C"}}).status_code == 409
+
+
+def test_published_paper_answers_change_keeps_the_old_key_and_stays_complete(publish_api):
+    client, session_factory = publish_api
+    exam_id, version = ready_draft(client)
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version}).status_code == 200
+    paper_version = client.get("/teacher/exams/papers/50", headers=authorization()).json()["version"]
+    url = "/teacher/exams/papers/50/answers"
+
+    # Đề đã phát hành không được thiếu đáp án.
+    cleared = client.put(url, headers=authorization(), json={"version": paper_version, "answers": {"1.1": None}})
+    assert cleared.status_code == 422
+    # Gửi lại đúng đáp án đang có: không tăng phiên bản, không lưu bản cũ.
+    same = client.put(url, headers=authorization(), json={"version": paper_version, "answers": {"1.1": "B"}})
+    assert same.status_code == 200 and same.json()["version"] == paper_version and same.json()["regraded"] == 0
+
+    changed = client.put(url, headers=authorization(), json={"version": paper_version, "answers": {"1.1": "C"}})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["answers"] == {"1.1": "C"} and changed.json()["version"] == paper_version + 1
+    with session_factory() as db:
+        revision = db.scalars(select(ExamAnswerKeyRevision)).one()
+        assert (revision.paper_id, revision.version, revision.key, revision.replaced_by) == (50, 1, KEY, 1)
+        assert db.get(ExamAnswerKey, 50).version == 2
+    # Phiên bản cũ thì báo xung đột, không ghi đè.
+    assert client.put(url, headers=authorization(), json={"version": paper_version, "answers": {"1.1": "D"}}).status_code == 409
+    # Giáo viên khác không thấy đề.
+    assert client.put(url, headers=authorization(2), json={"version": paper_version + 1, "answers": {"1.1": "D"}}).status_code == 404
 
 
 def test_inactive_chosen_student_is_skipped_and_reported(publish_api):

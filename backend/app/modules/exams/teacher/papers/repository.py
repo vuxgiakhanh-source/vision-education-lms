@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.models.exam import Exam
 from app.models.exam_attempt import ExamAttempt
-from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
 
 
@@ -66,3 +66,7 @@ class PaperRepository:
         self.db.add(key)
         self.db.flush()
         return cast(int, paper.id)
+
+    def add_key_revision(self, revision: ExamAnswerKeyRevision) -> None:
+        self.db.add(revision)
+

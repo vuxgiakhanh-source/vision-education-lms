@@ -2,10 +2,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.modules.exams.source_files.repository import ExamSourceKind
+
 from .readers.model import QuestionKind
 
 
-ExamSourceKind = Literal["pdf", "docx"]
 
 
 class ExamSourceUploadResponse(BaseModel):

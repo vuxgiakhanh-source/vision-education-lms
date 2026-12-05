@@ -19,6 +19,8 @@ export type ExamDraftFields = {
     duration_minutes: number | null
     audience: ExamDraftAudience | null
     show_correct_answers: boolean
+    early_entry: boolean
+    save_to_bank: boolean
 }
 
 export type ExamDraft = ExamDraftFields & {
@@ -40,6 +42,8 @@ export const emptyExamDraft: ExamDraftFields = {
     duration_minutes: null,
     audience: null,
     show_correct_answers: false,
+    early_entry: true,
+    save_to_bank: true,
 }
 
 const examsUrl = '/teacher/exams'
@@ -117,6 +121,8 @@ export function toDraftFields(
         closes_at: centerInputTime('closes_at'),
         duration_minutes: exam.duration_minutes,
         show_correct_answers: exam.show_correct_answers ?? false,
+        early_entry: exam.early_entry ?? true,
+        save_to_bank: exam.save_to_bank ?? true,
         audience: exam.audience?.class_ids.length || exam.audience?.student_ids.length
             ? {
                   class_ids: [...new Set(exam.audience.class_ids)].sort((a, b) => a - b),

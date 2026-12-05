@@ -17,17 +17,14 @@ from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
-from app.modules.exams.libreoffice import (
-    BUSY_WAIT_SECONDS,
+from .exceptions import (
     OfficeConversionFailed,
     OfficeConverterUnavailable,
-    exclusive_file_lock,
-    find_soffice,
-    run_soffice,
-    source_digest,
+    SourceFileNotFoundError,
+    SourceFileReadError,
 )
-from app.modules.exams.teacher.imports.exceptions import SourceFileNotFoundError, SourceFileReadError
-from app.modules.exams.teacher.imports.readers.safety import MAX_COMPRESSION_RATIO
+from .libreoffice import BUSY_WAIT_SECONDS, exclusive_file_lock, find_soffice, run_soffice, source_digest
+from .safety import MAX_COMPRESSION_RATIO
 
 
 _MAX_IMAGE_BYTES = 8 * 1024 * 1024

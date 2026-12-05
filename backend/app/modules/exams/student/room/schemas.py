@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
 
 from app.core.clock import to_center_iso
-from app.modules.exams.docx_images import docx_image_type
+from app.modules.exams.source_files.docx_images import docx_image_type
 
 DeviceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=64)]
 
@@ -22,10 +22,12 @@ class StudentExamItem(_CenterTime):
     opens_at: datetime
     closes_at: datetime
     duration_minutes: int
-    state: Literal["upcoming", "open", "in_progress", "submitted", "closed"]
+    state: Literal["upcoming", "lobby", "open", "in_progress", "submitted", "closed"]
     attempt_id: int | None
     deadline_at: datetime | None
     receipt_code: str | None
+    # Chỉ có ở phòng chờ: số giây tới giờ mở, tính theo đồng hồ máy chủ để không lệch theo máy học sinh.
+    opens_in_seconds: int | None = None
 
 
 class StartRequest(BaseModel):

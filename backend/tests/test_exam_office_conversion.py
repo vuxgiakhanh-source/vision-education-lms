@@ -22,9 +22,9 @@ from PIL import Image
 from app.core.clock import center_local_now
 from app.core.config import settings
 from app.main import app
-from app.modules.exams import docx_images, docx_preview, libreoffice
+from app.modules.exams.source_files import docx_images, docx_preview, exceptions, libreoffice
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token
-from app.modules.exams.docx_preview import docx_preview_pdf
+from app.modules.exams.source_files.docx_preview import docx_preview_pdf
 from app.modules.exams.domain.errors import ExamNotFound
 from app.modules.exams.student.room.router import get_room_service
 from app.modules.exams.student.room.schemas import StudentQuestionBlock
@@ -393,7 +393,7 @@ def test_student_room_serves_converted_formula_only_when_referenced(stub_soffice
 
 @pytest.mark.parametrize(
     "conversion_error",
-    [libreoffice.OfficeConverterBusy, libreoffice.OfficeConverterTimeout],
+    [exceptions.OfficeConverterBusy, exceptions.OfficeConverterTimeout],
 )
 def test_student_room_can_retry_after_transient_formula_conversion_error(
     upload_client, stub_soffice, tmp_path, monkeypatch, conversion_error,

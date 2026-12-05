@@ -58,46 +58,64 @@ export function TeacherPdfPages({ document, jump }: {
     )
 }
 
-export function TeacherPdfQuestionImage({ pdf, pageNumber, top, nextTop, questionNumber }: {
+// Vị trí câu kế tiếp trong tệp, để biết ảnh câu dừng ở đâu.
+export type PdfQuestionPosition = { page: number; top: number }
+
+export function TeacherPdfQuestionImage({ pdf, pageNumber, top, next, questionNumber }: {
     pdf?: PDFDocumentProxy
     pageNumber: number
     top: number
-    nextTop?: number
+    next?: PdfQuestionPosition
     questionNumber: number
 }) {
     const host = useRef<HTMLDivElement>(null)
     const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+    const nextPage = next?.page
+    const nextTop = next?.top
 
     useEffect(() => {
         const element = host.current
         if (!pdf || !element) return
         let active = true
         let task: RenderTask | undefined
-        const canvas = document.createElement('canvas')
+        // Câu tràn sang trang sau khi câu kế tiếp bắt đầu ở đúng trang sau. Cách xa hơn (thường là phần lời giải
+        // xen giữa) thì chỉ lấy tới hết trang đầu như trước.
+        const spansNextPage = nextPage === pageNumber + 1 && nextTop !== undefined
+        const slices = [{
+            page: pageNumber,
+            start: Math.max(0, top - 8), // chừa lề nhỏ để giữ dấu và số câu
+            end: nextPage === pageNumber && nextTop !== undefined && nextTop > top ? nextTop - 4 : undefined,
+        }]
+        if (spansNextPage) slices.push({ page: nextPage, start: 0, end: nextTop - 4 })
         const image = document.createElement('canvas')
         image.setAttribute('role', 'img')
-        image.setAttribute('aria-label', `Ảnh gốc câu ${questionNumber}, trang ${pageNumber}`)
+        image.setAttribute('aria-label', `Ảnh gốc câu ${questionNumber}, trang ${pageNumber}${spansNextPage ? `–${nextPage}` : ''}`)
 
         async function render() {
             if (!pdf || !element) return
-            const page = await pdf.getPage(pageNumber)
-            if (!active) return
-            const original = page.getViewport({ scale: 1 })
-            const scale = 1300 / Math.max(original.width, original.height)
-            const viewport = page.getViewport({ scale })
-            // Bộ đọc trả vị trí tính từ mép trên. Chừa lề nhỏ để giữ dấu và số câu.
-            const start = Math.max(0, top - 8)
-            const end = Math.min(original.height, nextTop !== undefined && nextTop > top ? nextTop - 4 : original.height)
-            if (end <= start) throw new Error('Invalid question bounds')
-            canvas.width = Math.ceil(viewport.width)
-            canvas.height = Math.ceil((end - start) * scale)
-            task = page.render({ canvas, viewport, transform: [1, 0, 0, 1, 0, -start * scale] })
-            await task.promise
-            if (active) {
-                trimQuestionWhitespace(canvas, image, Math.ceil(scale * 5))
-                element.append(image)
-                setStatus('ready')
+            const canvases: HTMLCanvasElement[] = []
+            let padding = 0
+            for (const slice of slices) {
+                const page = await pdf.getPage(slice.page)
+                if (!active) return
+                const original = page.getViewport({ scale: 1 })
+                const scale = 1300 / Math.max(original.width, original.height)
+                const viewport = page.getViewport({ scale })
+                // Bộ đọc trả vị trí tính từ mép trên trang.
+                const end = Math.min(original.height, slice.end ?? original.height)
+                if (end <= slice.start) continue
+                const canvas = document.createElement('canvas')
+                canvas.width = Math.ceil(viewport.width)
+                canvas.height = Math.ceil((end - slice.start) * scale)
+                task = page.render({ canvas, viewport, transform: [1, 0, 0, 1, 0, -slice.start * scale] })
+                await task.promise
+                canvases.push(canvas)
+                padding = Math.ceil(scale * 5)
             }
+            if (!active) return
+            joinQuestionSlices(canvases, image, padding)
+            element.append(image)
+            setStatus('ready')
         }
 
         void render().catch(() => { if (active) setStatus('failed') })
@@ -106,7 +124,7 @@ export function TeacherPdfQuestionImage({ pdf, pageNumber, top, nextTop, questio
             task?.cancel()
             image.remove()
         }
-    }, [pdf, pageNumber, top, nextTop, questionNumber])
+    }, [pdf, pageNumber, top, nextPage, nextTop, questionNumber])
 
     return (
         <div className="exam-review-pdf-question-image" ref={host}>
@@ -116,7 +134,33 @@ export function TeacherPdfQuestionImage({ pdf, pageNumber, top, nextTop, questio
     )
 }
 
-function trimQuestionWhitespace(source: HTMLCanvasElement, image: HTMLCanvasElement, padding: number) {
+// Cắt bỏ khoảng trắng của từng mảnh rồi xếp chồng theo thứ tự trang. Các mảnh dùng chung lề trái phải để chữ
+// ở hai trang thẳng hàng. Mảnh trắng hoàn toàn (câu kết thúc đúng cuối trang) bị bỏ qua.
+function joinQuestionSlices(sources: HTMLCanvasElement[], image: HTMLCanvasElement, padding: number) {
+    const pieces = sources.flatMap((source) => {
+        const bounds = inkBounds(source)
+        return bounds ? [{ source, ...bounds }] : []
+    })
+    if (pieces.length === 0) throw new Error('Empty question crop')
+    const width = Math.max(...pieces.map((piece) => piece.source.width))
+    const x = Math.max(0, Math.min(...pieces.map((piece) => piece.left)) - padding)
+    const right = Math.min(width, Math.max(...pieces.map((piece) => piece.right)) + padding + 1)
+    const rows = pieces.map((piece) => {
+        const y = Math.max(0, piece.top - padding)
+        return { source: piece.source, y, height: Math.min(piece.source.height, piece.bottom + padding + 1) - y }
+    })
+    image.width = right - x
+    image.height = rows.reduce((total, row) => total + row.height, 0)
+    const context = image.getContext('2d')
+    if (!context) throw new Error('Canvas unavailable')
+    let offset = 0
+    for (const row of rows) {
+        context.drawImage(row.source, x, row.y, image.width, row.height, 0, offset, image.width, row.height)
+        offset += row.height
+    }
+}
+
+function inkBounds(source: HTMLCanvasElement) {
     const { width, height } = source
     const context = source.getContext('2d')
     if (!context) throw new Error('Canvas unavailable')
@@ -136,12 +180,7 @@ function trimQuestionWhitespace(source: HTMLCanvasElement, image: HTMLCanvasElem
             }
         }
     }
-    if (bottom < top) throw new Error('Empty question crop')
-    const x = Math.max(0, left - padding)
-    const y = Math.max(0, top - padding)
-    image.width = Math.min(width, right + padding + 1) - x
-    image.height = Math.min(height, bottom + padding + 1) - y
-    image.getContext('2d')?.drawImage(source, x, y, image.width, image.height, 0, 0, image.width, image.height)
+    return bottom < top ? null : { top, bottom, left, right }
 }
 
 function PdfPage({ pdf, number }: { pdf: PDFDocumentProxy; number: number }) {

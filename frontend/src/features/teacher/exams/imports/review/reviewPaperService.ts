@@ -15,8 +15,11 @@ export type ReviewPaperQuestion = {
     answer: string | Record<string, boolean> | null
 }
 
+export type PaperAnswer = string | string[] | Record<string, boolean>
+
 export type SavedReviewPaper = {
     paper_id: number
+    version: number
     source_file_id: number | null
     title: string
     sections: {
@@ -26,7 +29,7 @@ export type SavedReviewPaper = {
             content?: { stem: DocxReviewBlock[]; options: Record<string, DocxReviewBlock[]>; edits: Record<string, string> } | null
         })[]
     }[]
-    answers: Record<string, string | string[] | Record<string, boolean>>
+    answers: Record<string, PaperAnswer>
     missing: string[]
 }
 
@@ -49,6 +52,25 @@ export async function saveReviewPaper(paper: ReviewPaper, clientKey: string, sco
     return data
 }
 
+// Đề đã phát hành: chỉ gửi câu đổi đáp án. Máy chủ giữ bản cũ và chấm lại mọi bài đã nộp.
+export function changedPublishedAnswers(paper: SavedReviewPaper, answers: Record<string, PaperAnswer | null>) {
+    const changed: Record<string, PaperAnswer> = {}
+    for (const question of paper.sections.flatMap(section => section.questions)) {
+        if (!(question.id in answers)) continue
+        const answer = answers[question.id]
+        if (answer === null) throw new Error(`Câu ${question.number}: đề đã phát hành phải có đáp án.`)
+        if (JSON.stringify(answer) !== JSON.stringify(paper.answers[question.id])) changed[question.id] = answer
+    }
+    return changed
+}
+
+export async function updatePublishedAnswers(paper: SavedReviewPaper, answers: Record<string, PaperAnswer>) {
+    const { data } = await authenticatedApi.put<SavedReviewPaper & { regraded: number }>(
+        `/teacher/exams/papers/${paper.paper_id}/answers`, { version: paper.version, answers },
+    )
+    return data
+}
+
 export async function getAttachedExamPaper(id: number, signal: AbortSignal): Promise<AttachedExamPaper | null> {
     const { data } = await authenticatedApi.get<{ title: string; source_file_id: number | null; missing: string[] }>(
         `/teacher/exams/papers/${id}`, { signal },
@@ -58,7 +80,7 @@ export async function getAttachedExamPaper(id: number, signal: AbortSignal): Pro
     }
 }
 
-export function reviewPaperError(error: unknown) {
+export function reviewPaperError(error: unknown, fallback = 'Chưa lưu được đề. Bấm Dùng đề này để thử lại.') {
     const detail = isAxiosError<{ detail?: unknown }>(error) ? error.response?.data?.detail : undefined
     // Lỗi kiểu dữ liệu từ FastAPI (422) trả về mảng chi tiết theo từng trường.
     if (Array.isArray(detail)) return 'Dữ liệu phiếu hoặc thang điểm chưa hợp lệ. Kiểm tra lại các ô đã nhập.'
@@ -66,5 +88,5 @@ export function reviewPaperError(error: unknown) {
         if ('problems' in detail && Array.isArray(detail.problems) && detail.problems.length) return detail.problems.join(' ')
         if ('message' in detail && typeof detail.message === 'string') return detail.message
     }
-    return typeof detail === 'string' ? detail : 'Chưa lưu được đề. Bấm Dùng đề này để thử lại.'
+    return typeof detail === 'string' ? detail : fallback
 }

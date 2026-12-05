@@ -14,15 +14,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
-from app.modules.exams.libreoffice import (
-    BUSY_WAIT_SECONDS,
-    OfficeConversionFailed,
-    OfficeOutputInvalid,
-    exclusive_file_lock,
-    is_sha256,
-    run_soffice,
-)
-from app.modules.exams.teacher.imports.readers.safety import (
+from .exceptions import OfficeConversionFailed, OfficeOutputInvalid
+from .libreoffice import BUSY_WAIT_SECONDS, exclusive_file_lock, is_sha256, run_soffice
+from .safety import (
     MAX_COMPRESSION_RATIO,
     MAX_TOTAL_UNCOMPRESSED,
     MAX_XML_BYTES,

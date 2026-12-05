@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 from zipfile import BadZipFile
 
-from .readers.safety import (
+from .safety import (
     LEGACY_OFFICE_MESSAGE,
     OLE_MAGIC,
     UNSUPPORTED_MESSAGE,
@@ -24,7 +24,8 @@ from .readers.safety import (
     detect_format,
     open_docx_parts,
 )
-from .schemas import ExamSourceKind
+
+ExamSourceKind = Literal["pdf", "docx"]
 
 MAX_UPLOAD_BYTES = 50_000_000
 UPLOAD_TOO_LARGE_MESSAGE = "Tệp đề vượt quá giới hạn 50 MB."

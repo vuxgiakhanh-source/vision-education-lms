@@ -48,6 +48,8 @@ class ExamDraftFields(BaseModel):
     duration_minutes: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
     audience: ExamDraftAudience | None = None
     show_correct_answers: bool = Field(default=False, strict=True)
+    early_entry: bool = Field(default=True, strict=True)
+    save_to_bank: bool = Field(default=True, strict=True)
 
     @field_validator("opens_at", "closes_at")
     @classmethod
@@ -123,6 +125,8 @@ class ExamDraftResponse(BaseModel):
     duration_minutes: int | None
     audience: ExamDraftAudience | None
     show_correct_answers: bool
+    early_entry: bool
+    save_to_bank: bool
 
     @field_serializer("opens_at", "closes_at")
     def serialize_center_time(self, value: datetime | None) -> str | None:

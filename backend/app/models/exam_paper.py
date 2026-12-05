@@ -46,3 +46,20 @@ class ExamAnswerKey(Base):
     key = Column(JSON, nullable=False)
     scoring = Column(JSON, nullable=False)
     version = Column(Integer, nullable=False, default=1)
+
+
+class ExamAnswerKeyRevision(Base):
+    """Bản đáp án cũ bị thay khi cô sửa đáp án sau phát hành, kèm ai sửa và lúc nào.
+
+    `version` là phiên bản khóa đáp án của bản cũ, khớp `exam_grade_history.answer_key_version`: điểm cũ của mọi bài
+    tra được đáp án đã dùng để chấm. Phiên bản hiện hành nằm ở exam_answer_keys.
+    """
+
+    __tablename__ = "exam_answer_key_revisions"
+    __table_args__ = (UniqueConstraint("paper_id", "version", name="uq_exam_answer_key_revisions_paper_version"),)
+    id = Column(Integer, primary_key=True)
+    paper_id = Column(Integer, ForeignKey("exam_papers.id"), nullable=False)
+    version = Column(Integer, nullable=False)
+    key = Column(JSON, nullable=False)
+    replaced_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    replaced_at = Column(DateTime, nullable=False)

@@ -29,8 +29,8 @@ from app.database.database import get_session_factory
 from app.models.exam import Exam
 from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamImportJob, ExamSourceFile
-from app.modules.exams.libreoffice import derived_root, is_sha256
-from app.modules.exams.teacher.imports.storage import lock_source_storage, resolve_owned_file
+from app.modules.exams.source_files.libreoffice import derived_root, is_sha256
+from app.modules.exams.source_files.repository import lock_source_storage, resolve_owned_file
 
 SOURCE_SUFFIXES = {".pdf", ".docx"}
 

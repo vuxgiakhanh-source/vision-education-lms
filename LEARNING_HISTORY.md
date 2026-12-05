@@ -9,6 +9,8 @@
 
 ## Ý chờ ghi vào sổ tay
 
+- **Phản biện ngày 05/12/2026 về điểm dừng của Phòng thi ảo · 8/10.** Người dùng chỉ ra đề Word thực tế vẫn bị đọc sai, nên kiểm bộ đọc trên một nhóm tệp chưa đủ để nghiệm thu. Còn thiếu tên tệp, số câu và sai khác cụ thể. **Cần luyện** định vị lỗi nhập đề: lấy một câu sai, đối chiếu Word gốc, phản hồi API đọc DOCX và khung Duyệt đề để tìm chỗ sai đầu tiên.
+
 - **Phản biện ngày 03/12/2026 · 8/10.** Người dùng bỏ mã học sinh khỏi bảng điểm dành cho giáo viên, chọn họ tên, lớp, ngày sinh và điểm, rồi bổ sung xuất theo bộ lọc. Các cột bám mục đích đọc bảng. Ca cần kiểm là hai em trùng họ tên trong cùng lớp và bảng sau khi vừa đổi lớp lọc hoặc từ khóa.
 
 - **Phản biện ngày 03/12/2026 · 8/10.** Người dùng yêu cầu bỏ lý do khi cấp lượt mới và bỏ chốt/duyệt thủ công ở Cài đặt vì phòng thi có hạn nộp. Nhận ra thao tác thừa trong luồng cô dùng. Ca cần kiểm là sau hạn, bài được chấm theo đáp án đã đồng bộ với máy chủ, còn phần gửi vượt khoảng đệm không đổi điểm chính thức.
@@ -68,6 +70,10 @@ Ba ý trên đã được gộp vào bài **Luồng mở Phòng thi ảo từ si
 Đã đồng bộ năm ý trên vào ba ghi chú **Bcrypt cost và tải đăng nhập**, **Đưa LMS ra Internet và đọc cấu hình CPU**, **Tính dung lượng backup và đọc cảnh báo ngân sách Oracle**.
 
 - [x] **30/11/2026 · Cơ chế băm một chiều của bcrypt, salt và cost.** Lộ hash vẫn không dịch ngược được ra mật khẩu vì thông tin gốc đã bị trộn và cắt gọn; cả server lẫn hacker chỉ băm xuôi để đối chiếu. `cost` và `salt` nằm công khai trong chuỗi DB; `cost` làm chậm tốc độ đoán mò hàng trăm nghìn lần so với hàm băm nhanh, còn `salt` riêng buộc hacker dò từng tài khoản một. Mật khẩu quá yếu vẫn dễ bị đoán trúng theo chiều xuôi. Đã ghi ngay vào bài **Cách bcrypt bảo vệ mật khẩu: băm một chiều, salt và cost** và đồng bộ bản sổ tay cài trên máy ngày 30/11/2026.
+
+## 05/12/2026 · Bộ file chuẩn và phần dùng chung trong backend `exams`
+
+- **Phản biện · 7/10.** Người dùng đối chiếu `exams/source_files/` với quy ước mỗi chức năng chỉ có `__init__`, `router`, `schemas`, `service`, `repository`, `exceptions`. Câu hỏi bắt đúng chỗ lệch vì thư mục mới có bốn file ngoài bộ chuẩn. Lập luận chưa tách thư mục chức năng có API với phần dùng chung không có router. `domain/`, `attempts/` và `imports/readers/` đã theo mẫu này từ trước, và quy tắc 3 cấp cho phép đặt phần dùng chung ở module cha. **Cần luyện** phân loại thư mục trước khi áp bộ file chuẩn: có router hay không, có bao nhiêu luồng gọi tới. Tự kiểm bằng cách liệt kê các thư mục trong `backend/app/modules`, đánh dấu thư mục có `router.py`, rồi chỉ so bộ file chuẩn với những thư mục đó.
 
 ## 29/11/2026 · Ngân sách cảnh báo và credit dùng thử trên Oracle Cloud
 

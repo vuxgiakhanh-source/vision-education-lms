@@ -7,20 +7,21 @@ from app.core.config import settings
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
-
-from app.modules.exams.libreoffice import (
+from app.modules.exams.source_files.exceptions import (
     OfficeConversionFailed,
     OfficeConverterBusy,
     OfficeConverterTimeout,
     OfficeConverterUnavailable,
+    SourceFileNotFoundError,
+    SourceFileReadError,
+    SourceFileUnavailableError,
 )
+from app.modules.exams.source_files.repository import MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE_MESSAGE
+from app.modules.exams.source_files.safety import UnsafeFileError, UnsupportedFormatError
 
-from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
-from .readers.safety import UnsafeFileError, UnsupportedFormatError
 from .repository import ExamImportRepository
 from .schemas import DocxReviewResponse, ExamSourceInfo, ExamSourceUploadResponse, PdfReviewResponse
 from .service import ExamImportService
-from .storage import MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE_MESSAGE
 
 ImportRoute = mapped_error_route({
     SourceFileNotFoundError: status.HTTP_404_NOT_FOUND,

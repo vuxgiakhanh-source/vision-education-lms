@@ -8,8 +8,10 @@ export type StudentExam = {
     opens_at: string
     closes_at: string
     duration_minutes: number
-    state: 'upcoming' | 'open' | 'in_progress' | 'submitted' | 'closed'
+    state: 'upcoming' | 'lobby' | 'open' | 'in_progress' | 'submitted' | 'closed'
     receipt_code: string | null
+    /** Chỉ có ở phòng chờ: số giây tới giờ mở theo đồng hồ máy chủ. */
+    opens_in_seconds?: number | null
 }
 
 export type StudentAnswer = ExamAnswer

@@ -131,7 +131,13 @@ export function useExamDraft(
     })
 
     const display = useCallback((next: ExamDraftFields) => {
-        const fields = { ...next, source_file_id: next.source_file_id ?? null, show_correct_answers: next.show_correct_answers ?? false }
+        const fields = {
+            ...next,
+            source_file_id: next.source_file_id ?? null,
+            show_correct_answers: next.show_correct_answers ?? false,
+            early_entry: next.early_entry ?? true,
+            save_to_bank: next.save_to_bank ?? true,
+        }
         currentFields.current = fields
         if (active.current) setFields(fields)
     }, [])

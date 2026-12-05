@@ -16,6 +16,7 @@ const views = [
 const states = {
     in_progress: { label: 'Đang làm', priority: 0 },
     open: { label: 'Đang diễn ra', priority: 1 },
+    lobby: { label: 'Phòng chờ', priority: 1 },
     upcoming: { label: 'Sắp tới', priority: 2 },
     submitted: { label: 'Đã nộp', priority: 3 },
     closed: { label: 'Đã kết thúc', priority: 3 },
@@ -140,7 +141,8 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
     onEnter: (examId: number) => void; onReview?: ExamOverviewProps['onReview']
 }) {
     const [expanded, setExpanded] = useState(false)
-    const canEnter = exam.state === 'open' || exam.state === 'in_progress'
+    const canEnter = exam.state === 'open' || exam.state === 'in_progress' || exam.state === 'lobby'
+    const enterLabel = exam.state === 'open' ? 'Vào thi' : exam.state === 'lobby' ? 'Vào phòng chờ' : 'Tiếp tục'
     const { attempt_id: attemptId } = exam
     const state = states[exam.state]
     const opensOn = exam.opens_at.slice(0, 10)
@@ -161,7 +163,7 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
             <div className={styles.rowActions}>
                 <span className={styles.badge}>{state.label}</span>
                 {canEnter ? <button type="button" disabled={starting !== null} onClick={() => onEnter(exam.exam_id)} className={styles.enter} aria-describedby={detailId}>
-                    <Play size={15} aria-hidden="true" />{starting === exam.exam_id ? 'Đang vào…' : exam.state === 'open' ? 'Vào thi' : 'Tiếp tục'}
+                    <Play size={15} aria-hidden="true" />{starting === exam.exam_id ? 'Đang vào…' : enterLabel}
                 </button> : exam.state === 'submitted' && attemptId !== null && onReview ? (
                     <button type="button" className={styles.enter} onClick={() => onReview(exam.exam_id, attemptId)}>Xem bài làm</button>
                 ) : <button type="button" className={styles.detailsButton} aria-label={`Giờ mở và đóng của ${exam.title}`} aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>

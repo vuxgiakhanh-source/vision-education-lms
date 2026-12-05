@@ -173,14 +173,17 @@ def test_answers_can_be_completed_later_with_version_check(paper_api):
     assert unknown.status_code == 422
 
 
-def test_locked_paper_answers_cannot_change(paper_api):
+def test_locked_paper_answers_change_only_to_a_complete_key(paper_api):
     client, session_factory = paper_api
     paper_id = client.post("/teacher/exams/papers", headers=authorization(), json=pdf_paper()).json()["paper_id"]
     with session_factory.begin() as db:
         db.get(ExamPaper, paper_id).status = "locked"
-    response = client.put(f"/teacher/exams/papers/{paper_id}/answers", headers=authorization(),
-                          json={"version": 1, "answers": {"1.2": "A"}})
-    assert response.status_code == 409
+    url = f"/teacher/exams/papers/{paper_id}/answers"
+    still_missing = client.put(url, headers=authorization(), json={"version": 1, "answers": {"1.1": "C"}})
+    assert still_missing.status_code == 422 and "1.2" in still_missing.json()["detail"]
+    completed = client.put(url, headers=authorization(), json={"version": 1, "answers": {"1.2": "A"}})
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["missing"] == [] and completed.json()["regraded"] == 0
 
 
 def test_paper_permissions(paper_api):
@@ -196,6 +199,8 @@ def test_paper_permissions(paper_api):
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
 def test_parallel_resends_of_one_client_key_create_one_paper_on_mysql():
+    from app.modules.exams.attempts.repository import AttemptRepository
+    from app.modules.exams.attempts.service import AttemptService
     from app.modules.exams.teacher.papers.repository import PaperRepository
     from app.modules.exams.teacher.papers.schemas import CreatePaperRequest
     from app.modules.exams.teacher.papers.service import PaperService
@@ -215,7 +220,7 @@ def test_parallel_resends_of_one_client_key_create_one_paper_on_mysql():
         with Session(engine) as db:
             barrier.wait(timeout=30)
             try:
-                results.append(PaperService(PaperRepository(db)).create(teacher_id, request)[0])
+                results.append(PaperService(PaperRepository(db), AttemptService(AttemptRepository(db))).create(teacher_id, request)[0])
             except Exception as exc:  # noqa: BLE001
                 results.append(exc)
 

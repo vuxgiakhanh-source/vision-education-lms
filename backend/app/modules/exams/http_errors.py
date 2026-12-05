@@ -20,7 +20,7 @@ from app.modules.exams.domain.errors import (
     RequestIdReused,
     VersionConflict,
 )
-from app.modules.exams.libreoffice import OfficeConverterBusy, OfficeConverterTimeout
+from app.modules.exams.source_files.exceptions import OfficeConverterBusy, OfficeConverterTimeout
 
 ExamDomainRoute = mapped_error_route({
     OfficeConverterBusy: status.HTTP_503_SERVICE_UNAVAILABLE,

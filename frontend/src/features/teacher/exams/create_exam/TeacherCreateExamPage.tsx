@@ -456,8 +456,9 @@ function TeacherExamWizard({
                                 <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} defaultChecked disabled />
                             </label>
                             <label>
-                                Cho phép vào trước 10 phút
-                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} defaultChecked aria-describedby="exam-config-preview" />
+                                <span>Cho phép vào phòng chờ trước 10 phút <small>Đề vẫn mở đúng giờ thi</small></span>
+                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }}
+                                    checked={fields.early_entry} onChange={(event) => edit('early_entry', event.target.checked)} />
                             </label>
                             <label>
                                 <span>Cho học sinh xem đáp án <small>Khi mọi em đã nộp hoặc phòng đã đóng và các lượt đã chốt</small></span>
@@ -465,13 +466,12 @@ function TeacherExamWizard({
                                     checked={fields.show_correct_answers} onChange={(event) => edit('show_correct_answers', event.target.checked)} />
                             </label>
                             <label>
-                                Lưu đề vào Kho đề &amp; câu hỏi
-                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} defaultChecked aria-describedby="exam-config-preview" />
+                                <span>Lưu đề vào Kho đề &amp; câu hỏi <small>Đề mới tải vào Kho khi phát hành</small></span>
+                                <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }}
+                                    checked={fields.save_to_bank} onChange={(event) => edit('save_to_bank', event.target.checked)} />
                             </label>
                         </div>
-                        <p id="exam-config-preview" className="exam-config-preview">
-                            Điểm hiện ngay sau khi chấm. Vào sớm và lưu Kho đề đang ở chế độ xem thử.
-                        </p>
+                        <p className="exam-config-preview">Điểm hiện ngay sau khi chấm.</p>
                     </section>
                 </div>
             </div>

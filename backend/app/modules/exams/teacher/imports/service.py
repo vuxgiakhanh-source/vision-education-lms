@@ -9,15 +9,15 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
 from app.models.exam_source import ExamSourceFile
-from app.modules.exams.docx_images import docx_image_type, read_docx_image
-from app.modules.exams.docx_preview import docx_preview_pdf
-from app.modules.exams.libreoffice import derived_root, source_digest
+from app.modules.exams.source_files.docx_images import docx_image_type, read_docx_image
+from app.modules.exams.source_files.docx_preview import docx_preview_pdf
+from app.modules.exams.source_files.exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
+from app.modules.exams.source_files.libreoffice import derived_root, source_digest
+from app.modules.exams.source_files.repository import StoredSource, resolve_owned_file, save_source
+from app.modules.exams.source_files.safety import MAX_FILE_BYTES, UnsafeFileError
 
-from .exceptions import SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError
-from .readers.safety import MAX_FILE_BYTES, UnsafeFileError
 from .repository import ExamImportRepository
 from .schemas import ExamSourceInfo, ExamSourceKind
-from .storage import StoredSource, resolve_owned_file, save_source
 
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[5]

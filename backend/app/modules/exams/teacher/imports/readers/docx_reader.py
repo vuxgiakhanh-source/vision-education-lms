@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 
+from app.modules.exams.source_files.safety import open_docx_parts, read_docx_part
+
 from .model import (
     Answer,
     Block,
@@ -43,7 +45,6 @@ from .headings import (
     section_kind,
 )
 from .mathtype import MAX_OBJECT_BYTES, Formula, formula_from_ole
-from .safety import open_docx_parts, read_docx_part
 from .validators import validate
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
