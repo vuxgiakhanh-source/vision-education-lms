@@ -13,7 +13,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   title: 'Vision Education - LMS Dashboard',
-  icons: { icon: { url: '/vision-favicon.png', type: 'image/png', sizes: '64x64' } },
+  icons: { icon: { url: '/vision-tab-icon.png', type: 'image/png', sizes: '64x64' } },
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
