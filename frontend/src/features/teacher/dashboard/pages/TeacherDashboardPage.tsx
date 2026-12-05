@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
     ArrowRight, Bell, CalendarDays, ChartNoAxesColumnIncreasing, ChartPie, ChevronDown,
-    ChevronRight, GraduationCap, SquareCheck, TriangleAlert, Users,
+    ChevronRight, ClipboardCheck, GraduationCap, SquareCheck, TriangleAlert, Users,
     type LucideIcon,
 } from 'lucide-react'
 import dashboardBanner from '../assets/dashboard-banner.webp'
@@ -143,6 +143,15 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                                             {sessionStatusLabels[session.status]}
                                         </span>
                                     </Link>
+                                    {session.status === 'ongoing' && (
+                                        <Link
+                                            href={{ pathname: '/teacher-classes', query: { attendance: session.id, ...(preview ? { preview: '1' } : {}) } }}
+                                            aria-label={`Điểm danh ${session.className}, ${session.timeRange}`}
+                                            className={styles.attendanceLink}
+                                        >
+                                            <ClipboardCheck size={14} aria-hidden="true" />Điểm danh
+                                        </Link>
+                                    )}
                                 </li>
                             ))}
                         </ul> : <p role="status" className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">

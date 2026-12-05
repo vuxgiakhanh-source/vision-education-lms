@@ -172,6 +172,8 @@
 .session {
     position: relative;
     display: grid;
+    flex: 1;
+    min-inline-size: 0;
     grid-template-columns: calc(150 * var(--unit)) minmax(0, 1fr) max-content;
     align-items: center;
     gap: calc(24 * var(--unit));
@@ -179,6 +181,7 @@
     padding: calc(3 * var(--unit)) 0 calc(3 * var(--unit)) calc(21 * var(--unit));
 }
 
+.sessionRow { display: flex; align-items: center; gap: .5rem; }
 .sessionRow + .sessionRow, .student + .student { border-top: 1px solid #e2eaf7; }
 .session:hover { background-color: #edf4fc; }
 .session:focus-visible { outline: 2px solid #1665ad; outline-offset: -2px; }
@@ -224,6 +227,29 @@
 .sessionStatus[data-status='ended'] {
     background: #e9edf2;
     color: #475569;
+}
+
+.attendanceLink {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: .3rem;
+    min-block-size: 1.75rem;
+    padding-inline: .5rem;
+    border: 1px solid #c6def9;
+    border-radius: 99px;
+    background: #e8f3ff;
+    color: #124e91;
+    font-size: .76rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.attendanceLink:hover { background: #dbeeff; }
+.attendanceLink:focus-visible { outline: 2px solid #1665ad; outline-offset: 2px; }
+
+@media (pointer: coarse) {
+    .attendanceLink { min-block-size: 2.25rem; }
 }
 
 .student {
@@ -374,4 +400,7 @@
     .studentName p { font-size: .74rem; }
     .reminder { padding-inline: .55rem; font-size: .75rem; }
     .task { gap: .45rem; }
+    .sessionRow:has(.attendanceLink) { flex-wrap: wrap; gap: 0; padding-block-end: .4rem; }
+    .sessionRow:has(.attendanceLink) .session { flex-basis: 100%; }
+    .attendanceLink { margin-inline-start: auto; }
 }
