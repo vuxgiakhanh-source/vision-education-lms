@@ -177,6 +177,15 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
         : undefined
     const activePart = activeScoredPart?.part
     const activeScore = activeScoredPart?.scoring
+    const worksheetQuestion = activeScoredPart && section
+        ? withMissingQuestions(section.questions.map(question => question.number)).sources.indexOf(questionIndex)
+        : -1
+    const reviewedPart = activePart
+    const linkedPart = reviewedPart && worksheetQuestion >= 0 && worksheetQuestion < reviewedPart.count
+        && reviewedPart.numbers?.[worksheetQuestion] === question?.number ? reviewedPart : undefined
+    const cardQuestion = linkedPart?.kind && question ? { ...question, kind: linkedPart.kind } : question
+    const worksheetAnswers = linkedPart && worksheetParts
+        ? linkedPart.answers?.[worksheetQuestion] ?? [] : undefined
     const totalPoints = reviewTotalPoints(scoredParts.map(({ scoring }) => scoring))
     const preparingWorksheet = restoring || (!published && result === null && worksheetParts === null)
 
@@ -282,12 +291,35 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
         setWorksheetParts(previous => (previous ?? parts).map(part => part.id === id ? change(part) : part))
     }
 
+    function changeWorksheetAnswer(part: WorksheetPart, question: number, values: string[], fromCard = false) {
+        worksheetChanged.current = true
+        updateWorksheetPart(part.id, current => {
+            const answers = Array.from({ length: current.count }, (_, index) => index === question ? values : current.answers?.[index] ?? [])
+            const statementCounts = fromCard && current.kind === 'true_false'
+                ? { ...current.statementCounts, [question]: values.length || 4 } : current.statementCounts
+            return { ...current, answers, statementCounts }
+        })
+    }
+
+    function changeQuestionDraft(draft: PdfQuestionDraft) {
+        const before = worksheetAnswers ?? drafts[draftKey]?.answers ?? []
+        setDrafts(previous => ({ ...previous, [draftKey]: draft }))
+        if (draft.answers.length === before.length && draft.answers.every((value, index) => value === before[index])) return
+        worksheetChanged.current = true
+        if (worksheetParts && linkedPart) changeWorksheetAnswer(linkedPart, worksheetQuestion, draft.answers, true)
+    }
+
     function changeSectionKind(kind: ReviewablePdfKind) {
         const keyPrefix = `${sectionKey}:`
         const draftsInSection = Object.entries(drafts).filter(([key]) => key.startsWith(keyPrefix))
-        if (draftsInSection.some(([, draft]) => draft.answers.some((answer) => answer.trim()))
+        if ((activePart?.answers?.some(answers => answers.some(Boolean))
+            || draftsInSection.some(([, draft]) => draft.answers.some((answer) => answer.trim())))
             && !window.confirm('Đổi loại câu sẽ xóa đáp án đã nhập ở phần này. Tiếp tục?')) return
 
+        worksheetChanged.current = true
+        if (worksheetParts && activePart) {
+            updateWorksheetPart(activePart.id, part => ({ ...part, kind, answers: undefined, statementCounts: undefined }))
+        }
         setSectionKindOverrides((previous) => ({ ...previous, [sectionKey]: kind }))
         if (draftsInSection.length) {
             setDrafts((previous) => {
@@ -412,6 +444,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
             setPartScores(previous => ({ ...previous, ...stored }))
             const attached = { id: saved.paper_id, title, sourceFileId, missing: saved.missing.length }
             savedWorksheet.current = attached
+            setWorksheetParts(parts)
             worksheetChanged.current = false
             onUsePaper(attached, false)
         } catch (error) {
@@ -512,8 +545,11 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                                     onCount={count => updateWorksheetPart(part.id, current => ({ ...current, count }))}
                                     onKind={kind => updateWorksheetPart(part.id, current => ({ ...current, kind, answers: undefined, statementCounts: undefined }))}
                                     onStatements={(question, count) => updateWorksheetPart(part.id, current => ({
-                                        ...current, statementCounts: { ...current.statementCounts, [question]: count },
+                                        ...current,
+                                        answers: current.answers?.map((answer, index) => index === question ? answer.slice(0, count) : answer),
+                                        statementCounts: { ...current.statementCounts, [question]: count },
                                     }))}
+                                    onAnswer={(question, values) => changeWorksheetAnswer(part, question, values)}
                                     onScore={score => editPartScore(part, score)}
                                     onRemove={!published && parts.length > 1 ? () => {
                                         worksheetChanged.current = true
@@ -567,13 +603,17 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                                             }}
                                         />
                                         <TeacherPdfQuestionCard
-                                            key={`${draftKey}:${question.kind}`}
+                                            key={`${draftKey}:${cardQuestion?.kind ?? question.kind}`}
                                             document={pdf}
-                                            question={question}
-                                            draft={drafts[draftKey] ?? { text: question.stem.map((block) => block.text).join(' '), answers: [], checked: false }}
+                                            question={cardQuestion ?? question}
+                                            draft={{
+                                                text: drafts[draftKey]?.text ?? question.stem.map((block) => block.text).join(' '),
+                                                checked: drafts[draftKey]?.checked ?? false,
+                                                answers: worksheetAnswers ?? drafts[draftKey]?.answers ?? [],
+                                            }}
                                             next={nextQuestionPosition(foundSections, question)}
                                             onPage={() => setJump({ page: question.page })}
-                                            onChange={(draft) => setDrafts((previous) => ({ ...previous, [draftKey]: draft }))}
+                                            onChange={changeQuestionDraft}
                                         />
                                     </>
                                 ) : (

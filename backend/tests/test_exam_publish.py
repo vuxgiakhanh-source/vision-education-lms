@@ -19,6 +19,7 @@ from app.main import app
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
+from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
 from app.models.user import User
 
@@ -164,6 +165,59 @@ def test_paper_without_full_answers_blocks_publishing(publish_api):
     response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
     assert response.status_code == 422
     assert response.json()["detail"]["missing_questions"] == ["1.1"]
+
+
+def test_switching_from_bank_to_upload_requires_review_before_publish(publish_api):
+    client, session_factory = publish_api
+    with session_factory.begin() as db:
+        db.get(ExamPaper, 50).visibility = "bank"
+        db.add(ExamSourceFile(
+            id=91, owner_id=1, kind="pdf", original_name="new.pdf", sha256="1" * 64,
+            size_bytes=10, storage_path="new.pdf", created_at=center_local_now(),
+        ))
+    exam_id, version = ready_draft(client)
+    draft_url = f"/teacher/exams/{exam_id}"
+    headers = authorization()
+    updated = client.put(draft_url, headers=headers, json={"version": version, "source_file_id": 91})
+    assert updated.status_code == 200
+    assert updated.json()["paper_id"] is None
+    assert updated.json()["source_file_id"] == 91
+    version = updated.json()["version"]
+    assert client.post(f"{draft_url}/publish", headers=headers, json={"version": version}).status_code == 422
+
+    saved = client.post("/teacher/exams/papers", headers=headers, json={
+        "client_key": str(uuid.uuid4()), "title": "Đề mới", "source_file_id": 91,
+        "sections": [{"questions": [{"number": 1, "type": "multiple_choice", "answer": "C"}]}],
+    })
+    assert saved.status_code == 201, saved.text
+    new_paper_id = saved.json()["paper_id"]
+    attached = client.put(draft_url, headers=headers, json={"version": version, "paper_id": new_paper_id})
+    assert attached.status_code == 200
+    published = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+    assert published.status_code == 200
+    with session_factory() as db:
+        assert db.get(Exam, exam_id).paper_id == new_paper_id
+        assert db.get(ExamPaper, 50).visibility == "bank"
+        assert db.get(ExamAnswerKey, 50).key == KEY
+
+
+def test_publish_rejects_legacy_draft_with_an_unrelated_uploaded_source(publish_api):
+    client, session_factory = publish_api
+    exam_id, version = ready_draft(client)
+    with session_factory.begin() as db:
+        db.add(ExamSourceFile(
+            id=91, owner_id=1, kind="pdf", original_name="new.pdf", sha256="1" * 64,
+            size_bytes=10, storage_path="new.pdf", created_at=center_local_now(),
+        ))
+        db.flush()
+        db.get(Exam, exam_id).source_file_id = 91
+
+    published = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    assert published.status_code == 422
+    assert "chưa duyệt xong tệp đề đang chọn" in published.json()["detail"]["problems"]
+    with session_factory() as db:
+        assert db.get(Exam, exam_id).status == "draft"
+        assert db.get(ExamPaper, 50).status == "draft"
 
 
 def test_publish_permissions_and_stale_version(publish_api):

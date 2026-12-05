@@ -1,4 +1,5 @@
 import { Trash2 } from 'lucide-react'
+import { useCallback } from 'react'
 import { numberOccurrences } from '../../../../../lib/numberOccurrences'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from './TeacherReviewSectionScoring'
 import type { PaperAnswer, ReviewPaperQuestion, SavedReviewPaper } from './reviewPaperService'
@@ -13,7 +14,7 @@ const questionKinds = {
 export type WorksheetQuestionKind = keyof typeof questionKinds
 
 // locked: đề đã phát hành, chỉ sửa đáp án; loại câu, số câu, số ý và điểm giữ nguyên.
-export function TeacherPdfWorksheetPart({ id, index, kind, count, numbers, missing, answers = [], statementCounts, scoring, locked = false, onCount, onKind, onStatements, onScore, onRemove }: {
+export function TeacherPdfWorksheetPart({ id, index, kind, count, numbers, missing, answers = [], statementCounts, scoring, locked = false, onCount, onKind, onStatements, onAnswer, onScore, onRemove }: {
     id: number
     index: number
     kind?: WorksheetQuestionKind
@@ -27,6 +28,7 @@ export function TeacherPdfWorksheetPart({ id, index, kind, count, numbers, missi
     onCount: (count: number) => void
     onKind: (kind: WorksheetQuestionKind) => void
     onStatements: (question: number, count: number) => void
+    onAnswer: (question: number, answers: string[]) => void
     onScore: (score: ReviewPartScore) => void
     onRemove?: () => void
 }) {
@@ -72,7 +74,8 @@ export function TeacherPdfWorksheetPart({ id, index, kind, count, numbers, missi
                         {questionNumbers.map((number, question) => (
                             <AnswerField key={question} name={`${id}:${question + 1}`}
                                 label={`Câu ${number}${occurrences[question] ? ` (lần ${occurrences[question]})` : ''}`}
-                                kind={kind} locked={locked} initialAnswers={answers[question]} slots={statementCounts?.[question] ?? (answers[question]?.length || 4)}
+                                kind={kind} locked={locked} answers={answers[question]} slots={statementCounts?.[question] ?? (answers[question]?.length || 4)}
+                                onAnswer={values => onAnswer(question, values)}
                                 onSlots={next => onStatements(question, next)} />
                         ))}
                     </div>
@@ -82,43 +85,52 @@ export function TeacherPdfWorksheetPart({ id, index, kind, count, numbers, missi
     )
 }
 
-function AnswerField({ name, label, kind, locked, initialAnswers = [], slots, onSlots }: {
+function AnswerField({ name, label, kind, locked, answers = [], slots, onSlots, onAnswer }: {
     name: string
     label: string
     kind: WorksheetQuestionKind
     locked: boolean
-    initialAnswers?: string[]
+    answers?: string[]
     slots: number
     onSlots: (count: number) => void
+    onAnswer: (answers: string[]) => void
 }) {
+    const setSlotsInput = useCallback((input: HTMLInputElement | null) => {
+        if (input) input.value = String(slots)
+    }, [slots])
     if (kind === 'true_false') return (
         <fieldset className="exam-review-pdf-true-false">
             <legend>{label}</legend>
             <label>
                 Số ý
-                <input type="number" name={`${name}:slots`} required min={1} max={statementLabels.length} step={1} defaultValue={slots} disabled={locked} onChange={(event) => {
+                <input ref={setSlotsInput} type="number" name={`${name}:slots`} required min={1} max={statementLabels.length} step={1} defaultValue={slots} disabled={locked} onChange={(event) => {
                     if (event.currentTarget.value && event.currentTarget.validity.valid) onSlots(event.currentTarget.valueAsNumber)
                 }} />
             </label>
             <div className="exam-review-pdf-answer-grid">
                 {Array.from({ length: slots }, (_, index) => (
                     <AnswerSelect key={index} name={`${name}:${statementLabels[index]}`}
-                        label={`Ý ${statementLabels[index]}`} options={['Đúng', 'Sai']} initialAnswer={initialAnswers[index]} />
+                        label={`Ý ${statementLabels[index]}`} options={['Đúng', 'Sai']} answer={answers[index]}
+                        onAnswer={value => onAnswer(Array.from({ length: slots }, (_, i) => i === index ? value : answers[i] ?? ''))} />
                 ))}
             </div>
         </fieldset>
     )
-    if (kind === 'multiple_choice') return <AnswerSelect name={name} label={label} options={['A', 'B', 'C', 'D']} initialAnswer={initialAnswers[0]} />
-    return <label>{label}<input type="text" name={name} placeholder="Đáp án" maxLength={50} defaultValue={initialAnswers[0]} /></label>
+    if (kind === 'multiple_choice') return <AnswerSelect name={name} label={label} options={['A', 'B', 'C', 'D']}
+        answer={answers[0]} onAnswer={value => onAnswer([value])} />
+    return <label>{label}<input type="text" name={name} placeholder="Đáp án" maxLength={50}
+        value={answers[0] ?? ''} onChange={event => onAnswer([event.target.value])} /></label>
 }
 
 const statementLabels = ['a', 'b', 'c', 'd']
 
-function AnswerSelect({ name, label, options, initialAnswer = '' }: { name: string; label: string; options: string[]; initialAnswer?: string }) {
+function AnswerSelect({ name, label, options, answer = '', onAnswer }: {
+    name: string; label: string; options: string[]; answer?: string; onAnswer: (value: string) => void
+}) {
     return (
         <label>
             {label}
-            <select name={name} defaultValue={initialAnswer}>
+            <select name={name} value={answer} onChange={event => onAnswer(event.target.value)}>
                 <option value="">Chọn</option>
                 {options.map((option) => <option key={option}>{option}</option>)}
             </select>

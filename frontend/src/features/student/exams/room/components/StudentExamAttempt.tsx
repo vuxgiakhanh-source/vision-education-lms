@@ -108,6 +108,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const savedProgress = useRef<IntegrityCounters | undefined>(started.integrity)
     const auth = useRef({ token: started.attempt_token, epoch: started.write_epoch, version: started.answers_version })
     const saveTask = useRef<Promise<void> | null>(null)
+    const saveClosedAt = useRef<number | null>(null)
     const finalSave = useRef<Promise<void> | null>(null)
     const pendingSave = useRef<StudentAnswers | null>(restoredDraft?.sent ?? null)
     const draftClosed = useRef(false)
@@ -169,7 +170,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
         const progress = getProgress()
         const progressChanged = Object.entries(progress).some(([key, value]) =>
             value !== (savedProgress.current?.[key as keyof IntegrityCounters] ?? 0))
-        if (epoch === null || pendingSubmit.current || latest.current === saved.current && !pendingSave.current && !progressChanged) {
+        if (epoch === null || saveClosedAt.current === timing.deadlineAt || pendingSubmit.current
+            || latest.current === saved.current && !pendingSave.current && !progressChanged) {
             return Promise.resolve()
         }
         const snapshot = pendingSave.current ?? latest.current
@@ -188,6 +190,12 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             setStatus(latest.current === snapshot ? `Đã tự động lưu lúc ${time}` : 'Đang chờ lưu…')
         }).catch(reason => {
             const code = isAxiosError(reason) ? reason.response?.status : undefined
+            if (code === 410 && Date.now() >= timing.endsAt) {
+                // Lưu nháp đã đóng, nhưng vẫn có thể gửi bản trên máy qua API nộp bài.
+                saveClosedAt.current = timing.deadlineAt
+                setStatus('Bài chưa đồng bộ')
+                return
+            }
             if (code && code < 500) {
                 auth.current.epoch = null
                 setLocked(true)
@@ -197,7 +205,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
         }).finally(() => { saveTask.current = null })
         saveTask.current = request
         return request
-    }, [applyTiming, attemptId, getProgress, persistDraft])
+    }, [applyTiming, attemptId, getProgress, persistDraft, timing.deadlineAt, timing.endsAt])
 
     useEffect(() => {
         if (receipt !== null || started.status !== 'in_progress') return
@@ -370,8 +378,15 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             setScore(result)
             setReceivedLate(result.late)
         } catch (reason) {
-            setError(requestError(reason, 'Chưa xác nhận được bài đã nộp. Bấm Nộp lại để gửi lại bài.'))
             const code = isAxiosError(reason) ? reason.response?.status : undefined
+            if (code === 401 || code === 403) {
+                auth.current.epoch = null
+                setLocked(true)
+                setError('Phiên làm bài đã hết hạn nên không gửi được bài nữa.')
+            } else {
+                if (deadlineReached && (code === 409 || code === 410 || code === 422)) setLocked(true)
+                setError(requestError(reason, 'Chưa xác nhận được bài đã nộp. Bấm Nộp lại để gửi lại bài.'))
+            }
             if (code && code < 500) pendingSubmit.current = null
             setRetrySubmit(Boolean(pendingSubmit.current))
         } finally {

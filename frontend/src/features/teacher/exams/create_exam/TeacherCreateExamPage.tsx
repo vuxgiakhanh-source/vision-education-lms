@@ -129,11 +129,11 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
     }
 
     function changeSource(nextSourceFileId: number | null, nextPaperId?: number | null) {
+        if (nextPaperId === undefined && nextSourceFileId === sourceFileId) return
         setReview(null)
         setReviewOpen(false)
         setReviewDirty(false)
-        if (nextPaperId === undefined) draft.edit('source_file_id', nextSourceFileId)
-        else draft.editFields({ paper_id: nextPaperId, source_file_id: nextSourceFileId })
+        draft.editFields({ paper_id: nextPaperId ?? null, source_file_id: nextSourceFileId })
         void flush()
     }
 
@@ -250,11 +250,13 @@ function TeacherExamWizard({
     onPublished: (id: number) => void
 }) {
     const { fields, status, message, invalidField, hasDraft, edit, flush, retry, resolveConflict, publish } = draft
-    const missingAnswers = attachedPaper?.sourceFileId === fields.source_file_id ? attachedPaper.missing : 0
-    const readiness = examPublishProblems(fields, { missingAnswers })
     const [source, setSource] = useState<(typeof sourceOptions)[number]['value']>(
         fields.paper_id && !fields.source_file_id ? 'library' : 'upload',
     )
+    const uploadedPaper = fields.source_file_id !== null && attachedPaper?.sourceFileId === fields.source_file_id
+        ? attachedPaper : null
+    const selectedPaperId = source === 'upload' ? uploadedPaper?.id ?? null : fields.source_file_id === null ? fields.paper_id : null
+    const readiness = examPublishProblems({ ...fields, paper_id: selectedPaperId }, { missingAnswers: uploadedPaper?.missing })
     const [publishing, setPublishing] = useState(false)
     const [problems, setProblems] = useState<{ message: string; openReview?: boolean }[]>([])
     const problemsDialog = useRef<HTMLDialogElement>(null)
@@ -299,8 +301,8 @@ function TeacherExamWizard({
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (publishing) return
-        const missing = Object.entries(examPublishProblems(fields, { missingAnswers })).flatMap(([section, messages]) =>
-            messages.map((message) => ({ message, openReview: section === 'paper' && fields.source_file_id !== null })),
+        const missing = Object.entries(readiness).flatMap(([section, messages]) =>
+            messages.map((message) => ({ message, openReview: section === 'paper' && source === 'upload' && fields.source_file_id !== null })),
         )
         if (missing.length) {
             setProblems(missing)
@@ -396,7 +398,7 @@ function TeacherExamWizard({
                                 hidden={source !== 'upload'}
                             >
                                 <TeacherExamSourceUpload
-                                    attachedPaper={attachedPaper}
+                                    attachedPaper={uploadedPaper}
                                     sourceFileId={fields.source_file_id}
                                     onReview={onReview}
                                     openReviewRef={openSourceReview}

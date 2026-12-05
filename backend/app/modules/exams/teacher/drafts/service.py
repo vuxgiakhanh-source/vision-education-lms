@@ -94,9 +94,13 @@ class ExamDraftService:
             selected_paper = changes.get("paper_id", exam.paper_id)
             if "source_file_id" in changes and request.source_file_id != exam.source_file_id:
                 self._require_owned_source(teacher_id, request.source_file_id)
-                if exam.source_file_id is not None and exam.paper_id is not None and selected_paper == exam.paper_id:
+                if exam.paper_id is not None and selected_paper == exam.paper_id:
                     attached_paper = self.papers.get_owned(exam.paper_id, teacher_id)
-                    if attached_paper is not None and attached_paper.source_file_id == exam.source_file_id:
+                    if request.source_file_id is not None and (
+                        attached_paper is None or attached_paper.source_file_id != request.source_file_id
+                    ):
+                        changes["paper_id"] = None
+                    elif request.source_file_id is None and "paper_id" not in changes:
                         changes["paper_id"] = None
             if "paper_id" in changes:
                 self._require_usable_paper(teacher_id, changes["paper_id"])
@@ -129,7 +133,7 @@ class ExamDraftService:
 
         Điều kiện luôn đúng sau khi phát hành:
         - Kỳ thi đủ tên, đề, giờ mở/đóng và thời lượng; đề thuộc giáo viên và đủ đáp án mọi câu.
-        - Đề bị khóa (status = locked): không ai sửa được đáp án dùng để chấm kỳ thi này nữa.
+        - Đề gắn với đúng tệp đang được chọn và bị khóa cấu trúc (status = locked).
         - Danh sách người thi được chốt vào exam_participants theo thành viên lớp TẠI LÚC PHÁT HÀNH;
           học sinh vào lớp sau đó không tự có tên.
         - Bấm phát hành lặp (hai tab, gửi lại) chỉ tạo một danh sách: lần sau trả lại kết quả đã có.
@@ -168,6 +172,8 @@ class ExamDraftService:
                 paper = self.papers.get_owned(exam.paper_id, teacher_id, for_update=True)
                 if paper is None:
                     problems.append("đề đã chọn không còn dùng được")
+                elif exam.source_file_id is not None and paper.source_file_id != exam.source_file_id:
+                    problems.append("chưa duyệt xong tệp đề đang chọn")
                 else:
                     key = self.papers.get_answer_key(paper.id)
                     questions = [q for s in (paper.structure or {}).get("sections", []) for q in s.get("questions", [])]
