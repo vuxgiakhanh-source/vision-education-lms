@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { loadDocxPreviewPdf, type DocxPreviewProblem } from '../../sourceFileService'
 import { TeacherPdfPages, usePdfDocument } from '../TeacherPdfPages'
 
-type PreviewView = { pdfUrl: string } | 'fallback' | { problem: string }
+type PreviewView = { pdfUrl: string } | { problem: string }
 
-const problemMessages: Record<Exclude<DocxPreviewProblem, 'preview_unavailable'>, string> = {
+const problemMessages: Record<DocxPreviewProblem, string> = {
     preview_busy: 'Máy chủ đang bận tạo bản xem đề khác. Hãy thử lại sau ít phút.',
     preview_timeout: 'Tạo bản xem tệp Word quá lâu. Hãy thử lại.',
+    preview_unavailable: 'Máy chủ chưa tạo được bản xem đầy đủ (thiếu bộ chuyển Word sang PDF).',
 }
 
 // Khung trái phải hiện đúng tệp cô đã tải lên: ưu tiên bản PDF máy chủ chuyển từ Word (giữ công thức, hình và
-// ngắt trang). Máy chủ chưa có bộ chuyển thì dựng bản xem nhanh ngay trong trình duyệt.
+// ngắt trang). Lần đầu chuyển tệp lớn mất chừng chục giây, nên trong lúc chờ hiện ngay bản xem nhanh dựng trong
+// trình duyệt rồi thay bằng PDF khi trang đầu đã vẽ xong. Máy chủ lỗi hoặc chưa có bộ chuyển thì giữ bản xem nhanh,
+// báo lý do và cho thử lại.
 export function TeacherDocxSourcePreview({ file, url, sourceFileId }: { file: File; url: string; sourceFileId: number }) {
     const [attempt, setAttempt] = useState(0)
     const [loaded, setLoaded] = useState<{ request: string; view: PreviewView } | null>(null)
+    // Bản PDF đã vẽ xong trang đầu: tới lúc đó mới bỏ bản xem nhanh.
+    const [shownPdf, setShownPdf] = useState<string | null>(null)
     const request = `${sourceFileId}:${attempt}`
 
     useEffect(() => {
@@ -25,8 +30,7 @@ export function TeacherDocxSourcePreview({ file, url, sourceFileId }: { file: Fi
         void loadDocxPreviewPdf(sourceFileId, controller.signal).then(
             (result) => {
                 if (controller.signal.aborted) return
-                if (result === 'preview_unavailable') show('fallback')
-                else if (typeof result === 'string') show({ problem: problemMessages[result] })
+                if (typeof result === 'string') show({ problem: problemMessages[result] })
                 else {
                     pdfUrl = URL.createObjectURL(result)
                     show({ pdfUrl })
@@ -42,32 +46,36 @@ export function TeacherDocxSourcePreview({ file, url, sourceFileId }: { file: Fi
 
     // Kết quả của lần tải trước (tệp khác hoặc trước khi bấm Thử lại) không còn dùng được.
     const view = loaded?.request === request ? loaded.view : null
-    if (view === 'fallback') return <DocxFilePreview file={file} url={url} />
-    if (view && 'pdfUrl' in view) return <DocxPdfPreview pdfUrl={view.pdfUrl} file={file} url={url} />
+    const pdfUrl = view && typeof view === 'object' && 'pdfUrl' in view ? view.pdfUrl : null
+    const pdf = usePdfDocument(pdfUrl)
+    const ready = pdfUrl !== null && shownPdf === pdfUrl
+    // pdf.js không mở được bản chuyển: thông báo mặc định của bản xem nhanh.
+    const notice = view && typeof view === 'object' && 'problem' in view ? (
+        <div className="exam-review-source-message exam-docx-preview-retry">
+            <p role="alert">{view.problem} Đang hiện bản xem nhanh.</p>
+            <button className="exam-button" type="button" onClick={() => setAttempt((previous) => previous + 1)}>Thử lại</button>
+        </div>
+    ) : view === null || (pdfUrl && !pdf.failed) ? (
+        <p className="exam-review-source-message exam-review-note" role="status">
+            Đang tạo bản xem đầy đủ… Tạm hiện bản xem nhanh, có thể thiếu công thức và một số hình.
+        </p>
+    ) : undefined
+    // Hai lớp chồng cùng một ô: khung PDF dựng ngầm (ẩn nhưng vẫn có kích thước để trang đầu vẽ được), bản xem nhanh
+    // phủ lên trên tới khi trang đầu vẽ xong. Bản xem nhanh giữ cùng vị trí nên không dựng lại khi thông báo đổi.
     return (
-        <div className="exam-review-viewport">
-            {view === null ? <p className="exam-review-source-message" role="status">Đang tạo bản xem tệp Word…</p> : (
-                <div className="exam-review-source-message exam-docx-preview-retry">
-                    <p role="alert">{view.problem}</p>
-                    <button className="exam-button" type="button" onClick={() => setAttempt((previous) => previous + 1)}>Thử lại</button>
+        <div className="exam-docx-preview-stack">
+            {pdfUrl && pdf.pdf && (
+                <div className="exam-review-viewport" role="region" tabIndex={ready ? 0 : -1} aria-label="Nội dung đề gốc"
+                    data-pending={ready ? undefined : ''} inert={!ready}>
+                    <TeacherPdfPages document={pdf} jump={null} onFirstPage={() => setShownPdf(pdfUrl)} />
                 </div>
             )}
+            {!ready && <DocxFilePreview file={file} url={url} notice={notice} />}
         </div>
     )
 }
 
-function DocxPdfPreview({ pdfUrl, file, url }: { pdfUrl: string; file: File; url: string }) {
-    const pdf = usePdfDocument(pdfUrl)
-    // pdf.js không mở được bản chuyển thì vẫn còn bản xem nhanh dựng từ chính tệp Word.
-    if (pdf.failed) return <DocxFilePreview file={file} url={url} />
-    return (
-        <div className="exam-review-viewport" role="region" tabIndex={0} aria-label="Nội dung đề gốc">
-            <TeacherPdfPages document={pdf} jump={null} />
-        </div>
-    )
-}
-
-function DocxFilePreview({ file, url }: { file: File; url: string }) {
+function DocxFilePreview({ file, url, notice }: { file: File; url: string; notice?: ReactNode }) {
     const [preview, setPreview] = useState<{ html: string } | 'failed' | null>(null)
     useEffect(() => {
         let cancelled = false
@@ -97,14 +105,14 @@ function DocxFilePreview({ file, url }: { file: File; url: string }) {
 
     return (
         <div className="exam-review-viewport exam-docx-file-preview">
-            {preview === null ? <p className="exam-review-source-message" role="status">Đang mở tệp Word…</p>
-                : preview === 'failed' ? <p className="exam-review-source-message" role="status">
+            {preview === null ? <>{notice}<p className="exam-review-source-message" role="status">Đang mở tệp Word…</p></>
+                : preview === 'failed' ? <>{notice}<p className="exam-review-source-message" role="status">
                     Chưa hiển thị được tệp Word. <a href={url} download>Tải tệp gốc</a> để mở bằng Word.
-                </p>
+                </p></>
                     : <>
-                        <p className="exam-review-source-message exam-review-note">
+                        {notice ?? <p className="exam-review-source-message exam-review-note">
                             Bản xem nhanh có thể thiếu công thức và một số hình. Tải tệp gốc để đối chiếu.
-                        </p>
+                        </p>}
                         <iframe title="Toàn bộ đề Word" sandbox="allow-same-origin" srcDoc={preview.html}
                             onLoad={(event) => enableDocxZoom(event.currentTarget)} />
                     </>}

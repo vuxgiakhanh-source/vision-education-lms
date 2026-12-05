@@ -83,6 +83,18 @@
     .exam-review-source-message {
         padding: 0.65rem;
     }
+    .exam-docx-preview-stack {
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+        min-block-size: 0;
+    }
+    .exam-docx-preview-stack > * {
+        grid-area: 1 / 1;
+        min-block-size: 0;
+    }
+    .exam-docx-preview-stack > [data-pending] {
+        visibility: hidden;
+    }
     .exam-docx-file-preview {
         display: grid;
         grid-template-rows: auto minmax(0, 1fr);

@@ -1,17 +1,20 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
-export function usePdfDocument(pdfUrl: string) {
+// pdfUrl null: chưa có tệp để mở (ví dụ bản PDF máy chủ đang tạo), chưa tải gì.
+export function usePdfDocument(pdfUrl: string | null) {
     const [pdf, setPdf] = useState<PDFDocumentProxy>()
     const [failed, setFailed] = useState(false)
 
     useEffect(() => {
         let active = true
         let task: PDFDocumentLoadingTask | undefined
+        if (!pdfUrl) return
 
         async function open() {
+            if (!pdfUrl) return
             const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist')
             if (!active) return
             GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href
@@ -30,9 +33,11 @@ export function usePdfDocument(pdfUrl: string) {
     return { pdf, failed }
 }
 
-export function TeacherPdfPages({ document, jump }: {
+// onFirstPage: trang 1 đã vẽ xong (hoặc lỗi), để nơi gọi giữ bản xem tạm tới lúc đó thay vì để khung trắng.
+export function TeacherPdfPages({ document, jump, onFirstPage }: {
     document: ReturnType<typeof usePdfDocument>
     jump: { page: number } | null
+    onFirstPage?: () => void
 }) {
     const { pdf, failed } = document
     const pages = useRef<HTMLDivElement>(null)
@@ -52,7 +57,7 @@ export function TeacherPdfPages({ document, jump }: {
     return (
         <div className="exam-review-source" ref={pages}>
             {Array.from({ length: pdf.numPages }, (_, index) => (
-                <PdfPage key={index} pdf={pdf} number={index + 1} />
+                <PdfPage key={index} pdf={pdf} number={index + 1} onShown={index === 0 ? onFirstPage : undefined} />
             ))}
         </div>
     )
@@ -183,8 +188,9 @@ function inkBounds(source: HTMLCanvasElement) {
     return bottom < top ? null : { top, bottom, left, right }
 }
 
-function PdfPage({ pdf, number }: { pdf: PDFDocumentProxy; number: number }) {
+function PdfPage({ pdf, number, onShown }: { pdf: PDFDocumentProxy; number: number; onShown?: () => void }) {
     const host = useRef<HTMLDivElement>(null)
+    const reportShown = useEffectEvent(() => onShown?.())
     const [visible, setVisible] = useState(false)
     const [aspectRatio, setAspectRatio] = useState('210 / 297')
     const [failed, setFailed] = useState(false)
@@ -219,10 +225,16 @@ function PdfPage({ pdf, number }: { pdf: PDFDocumentProxy; number: number }) {
             canvas.height = Math.ceil(viewport.height)
             task = page.render({ canvas, viewport })
             await task.promise
-            if (active) element.append(canvas)
+            if (!active) return
+            element.append(canvas)
+            reportShown()
         }
 
-        void render().catch(() => { if (active) setFailed(true) })
+        void render().catch(() => {
+            if (!active) return
+            setFailed(true)
+            reportShown()
+        })
         return () => {
             active = false
             task?.cancel()
