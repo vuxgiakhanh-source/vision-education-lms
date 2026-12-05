@@ -11,6 +11,7 @@ type Props = {
     children?: ReactNode
     headingRef?: Ref<HTMLHeadingElement>
     saving?: boolean
+    showClassDetails?: boolean
 }
 
 const vietnameseDate = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: CENTER_TIME_ZONE })
@@ -23,7 +24,7 @@ export function formatClassTitle(className: string) {
     return `Lớp ${className.replace(/^Toán\s+/, '')}`
 }
 
-export function TeacherSessionDialog({ session, onClose, actions, children, headingRef, saving = false }: Props) {
+export function TeacherSessionDialog({ session, onClose, actions, children, headingRef, saving = false, showClassDetails = true }: Props) {
     const dialog = useRef<HTMLDialogElement>(null)
     const materials = session.materials ?? []
     const panelClass = styles['dialog-section']
@@ -89,7 +90,7 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                     </div>
                     <footer className={footerClass}>
                         <form method="dialog"><button className={buttonClass} type="submit">Đóng</button></form>
-                        <button className={`${buttonClass} ${styles['dialog-class-details']}`} type="button" disabled>Chi tiết lớp</button>
+                        {showClassDetails && <button className={`${buttonClass} ${styles['dialog-class-details']}`} type="button" disabled>Chi tiết lớp</button>}
                     </footer>
                 </>
             )}

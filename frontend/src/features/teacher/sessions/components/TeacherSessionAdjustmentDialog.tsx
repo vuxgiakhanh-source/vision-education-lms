@@ -15,11 +15,12 @@ type Props = {
     onClose: () => void
     onSaved: (message: string) => void
     onReload: () => void
+    preview?: { today: string; save: (adjustment: AdjustmentPreview) => void }
 }
 
 type Mode = 'details' | 'move' | 'swap' | 'review'
 
-type AdjustmentPreview =
+export type AdjustmentPreview =
     | { kind: 'move'; target: TeachingSlot }
     | { kind: 'swap'; target: TeacherSessionRecord }
 
@@ -38,11 +39,11 @@ function SlotSummary({ label, slot, isNew = false }: { label: string; slot: { da
     )
 }
 
-export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onSaved, onReload }: Props) {
+export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onSaved, onReload, preview }: Props) {
     const stepHeading = useRef<HTMLHeadingElement>(null)
     const previousMode = useRef<Mode>('details')
     const [mode, setMode] = useState<Mode>('details')
-    const today = formatCenterDate(new Date())
+    const today = preview?.today ?? formatCenterDate(new Date())
     const [date, setDate] = useState(() => session.date < today ? today : session.date)
     const [shift, setShift] = useState<TeachingShift>(() => getSessionShift(session.startsAt))
     const [swapId, setSwapId] = useState<number | null>(null)
@@ -78,6 +79,11 @@ export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onS
     async function saveAdjustment(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (!adjustment || submissionPending.current || saveError?.reload) return
+        if (preview) {
+            preview.save(adjustment)
+            onSaved('Đã lưu điều chỉnh lịch dạy.')
+            return
+        }
         submissionPending.current = true
         setSaving(true)
         setSaveError(undefined)
@@ -113,6 +119,7 @@ export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onS
             session={session}
             onClose={onClose}
             saving={saving}
+            showClassDetails={!preview}
             headingRef={mode === 'details' ? stepHeading : undefined}
             actions={
                 <section className={panelClass}>
