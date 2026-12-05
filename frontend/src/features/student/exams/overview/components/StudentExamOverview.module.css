@@ -294,11 +294,11 @@
 
 @container student-exams (width >= 61rem) {
   .columns { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
-  .columns[data-view='stats'] { grid-template-columns: minmax(0, 1fr); }
+  .columns:is([data-view='stats'], [data-view='ranking']) { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (width >= 112.5rem) {
   @container student-exams (width >= 61rem) {
-    .columns:not([data-view='stats']) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+    .columns:not([data-view='stats'], [data-view='ranking']) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
   }
 }

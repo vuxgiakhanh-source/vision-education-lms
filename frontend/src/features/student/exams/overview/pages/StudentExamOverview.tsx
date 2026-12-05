@@ -4,6 +4,7 @@ import { StudentPageBanner } from '../../../../../components/layout/student/Stud
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import { StudentExamScores, type StudentScoreSummary } from '../components/StudentExamScores'
 import { schoolTerm, StudentExamStatistics, type StatisticsPreview } from '../components/StudentExamStatistics'
+import { StudentExamLeaderboard } from '../../leaderboard/StudentExamLeaderboard'
 import type { StudentExam } from '../../room/types/studentExamRoomTypes'
 import styles from '../components/StudentExamOverview.module.css'
 
@@ -107,7 +108,7 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
 
             <div role="tabpanel" aria-labelledby={`${tabId}-${view}`} className={styles.columns}
                 data-view={view} data-preview={previewScores ? true : undefined}>
-                {view === 'stats' ? <StudentExamStatistics preview={statisticsPreview} term={term} /> : <>
+                {view === 'stats' ? <StudentExamStatistics preview={statisticsPreview} term={term} /> : view === 'ranking' ? <StudentExamLeaderboard /> : <>
                 <section className={styles.panel} aria-labelledby="student-exams-title">
                     <div className={styles.panelHeader}>
                         <h2 id="student-exams-title" className={styles.heading}>
@@ -125,9 +126,7 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
                         )}
                     </div>
                     {view === 'exams' && startError && <p role="alert" className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{startError}</p>}
-                    {view === 'ranking' ? (
-                        <p className={styles.empty}>Chưa có bảng xếp hạng kỳ thi.</p>
-                    ) : exams === 'loading' ? (
+                    {exams === 'loading' ? (
                         <p role="status" className="mt-4 text-sm text-slate-600">Đang tải kỳ thi…</p>
                     ) : exams === 'failed' ? (
                         <div className="mt-4">
