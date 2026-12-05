@@ -131,6 +131,29 @@ def test_new_blank_draft_can_be_reopened_updated_and_listed_with_same_id(draft_a
         assert db.scalar(select(func.count()).select_from(Exam)) == 1
 
 
+def test_shuffle_choice_is_kept_on_the_draft_and_frozen_after_publish(draft_api, draft_request):
+    client, session_factory = draft_api
+    headers = authorization()
+    created = client.post("/teacher/exams", json=draft_request, headers=headers)
+    path = f"/teacher/exams/{created.json()['exam_id']}"
+    draft = client.get(path, headers=headers).json()
+    assert draft["shuffle_questions"] is None  # cô chưa chọn: màn Tạo kỳ thi sẽ hỏi, khi thi coi như đảo
+
+    off = client.put(path, headers=headers, json={"shuffle_questions": False, "version": draft["version"]})
+    assert off.status_code == 200 and off.json()["shuffle_questions"] is False
+    # Bản cũ của màn Tạo kỳ thi chưa gửi trường này: lưu trường khác không được bật lại đảo câu.
+    renamed = client.put(path, headers=headers, json={"title": "Thi thử", "version": off.json()["version"]})
+    assert renamed.json()["shuffle_questions"] is False
+    assert client.put(path, headers=headers, json={"shuffle_questions": "false", "version": renamed.json()["version"]}).status_code == 422
+
+    with session_factory.begin() as db:
+        db.get(Exam, created.json()["exam_id"]).status = "published"
+    late = client.put(path, headers=headers, json={"shuffle_questions": True, "version": renamed.json()["version"]})
+    assert late.status_code == 404
+    with session_factory() as db:
+        assert db.get(Exam, created.json()["exam_id"]).shuffle_questions is False
+
+
 def test_delete_clears_the_draft_and_late_writes_do_not_restore_it(draft_api):
     client, session_factory = draft_api
     key = "b93e427f-1447-4000-8000-62a100000002"

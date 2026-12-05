@@ -593,6 +593,30 @@ def test_review_releases_answers_only_when_allowed(room, scenario):
         assert client.get(url, headers=student).json()["correct_answers"]["1.1"] == "B"
 
 
+def test_docx_exam_without_shuffle_shows_file_order_to_everyone(room, monkeypatch):
+    client, ids = room
+    block = {"kind": "text", "text": "Nội dung phương án", "ref": "", "latex": "", "needs_conversion": False}
+    choices = {label: [{**block, "text": f"Phương án gốc {index}"}] for index, label in enumerate("ABCD", start=1)}
+    questions = [
+        {"number": number, "type": "multiple_choice", "answer": "B", "content": {"stem": [], "options": choices}}
+        for number in range(1, 6)
+    ]
+    exam_id = publish_exam(client, ids, docx_sections=[{"title": "Trắc nghiệm", "questions": questions}],
+                           shuffle_questions=False)
+    # Cùng hai seed mà kỳ thi có đảo sẽ cho hai đề khác nhau (test bên dưới).
+    seeds = iter((1, 2))
+    monkeypatch.setattr("app.modules.exams.attempts.service.secrets.randbits", lambda _: next(seeds))
+    papers = []
+    for name, device in (("student", "device-aaaa"), ("classmate", "device-bbbb")):
+        response = client.post(f"/student/exams/{exam_id}/start", headers=login(ids[name]), json={"device_id": device})
+        assert response.status_code == 200, response.text
+        papers.append(response.json()["paper"])
+    assert papers[0] == papers[1]
+    shown = papers[0]["sections"][0]["questions"]
+    assert [q["id"] for q in shown] == ["1.1", "1.2", "1.3", "1.4", "1.5"]
+    assert all(q["options"] == list("ABCD") and "option_labels" not in q for q in shown)
+
+
 def test_docx_shuffle_is_stable_and_grades_original_option_ids(room, monkeypatch):
     client, ids = room
     block = {"kind": "text", "text": "Nội dung phương án", "ref": "", "latex": "", "needs_conversion": False}

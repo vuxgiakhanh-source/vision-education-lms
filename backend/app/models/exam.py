@@ -68,6 +68,10 @@ class Exam(Base):
     early_entry: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
     # Đề mới tải cho kỳ thi được đưa vào Kho đề lúc phát hành.
     save_to_bank: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
+    # Đề Word: đảo thứ tự câu và phương án cho từng học sinh. False: mọi em thấy đúng thứ tự trong tệp, điều kiện
+    # để sau này cho xem nguyên trang. None: cô chưa chọn (màn Tạo kỳ thi sẽ hỏi), khi thi coi như đảo.
+    # Đổi được khi còn nháp; phát hành rồi thì giữ nguyên.
+    shuffle_questions: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="draft")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

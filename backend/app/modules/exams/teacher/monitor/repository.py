@@ -141,7 +141,8 @@ class MonitorRepository:
     def get_submitted_attempt(self, exam_id: int, attempt_id: int, teacher_id: int) -> Row | None:
         return self.db.execute(
             select(
-                ExamAttempt, User.full_name, Exam.title, ExamPaper.kind, ExamPaper.structure, ExamPaper.source_file_id,
+                ExamAttempt, User.full_name, Exam.title, Exam.shuffle_questions, ExamPaper.kind, ExamPaper.structure,
+                ExamPaper.source_file_id,
                 ExamSourceFile.kind.label("source_kind"), ExamAnswerKey.key.label("answer_key"),
             )
             .select_from(ExamAttempt)

@@ -56,7 +56,8 @@ class StudentRoomRepository:
     def get_exam_paper(self, exam_id: int) -> Row | None:
         """Đề của kỳ thi: chỉ cấu trúc phiếu (không đáp án) và tệp nguồn."""
         return self.db.execute(
-            select(Exam.id, Exam.title, Exam.closes_at, Exam.show_correct_answers, ExamPaper.id.label("paper_id"), ExamPaper.kind, ExamPaper.structure,
+            select(Exam.id, Exam.title, Exam.closes_at, Exam.show_correct_answers, Exam.shuffle_questions,
+                   ExamPaper.id.label("paper_id"), ExamPaper.kind, ExamPaper.structure,
                    ExamPaper.source_file_id, ExamPaper.created_by, ExamSourceFile.kind.label("source_kind"))
             .join(ExamPaper, ExamPaper.id == Exam.paper_id)
             .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)

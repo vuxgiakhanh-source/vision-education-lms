@@ -87,6 +87,17 @@ class DocxReviewQuestion(BaseModel):
     options: dict[str, list[DocxReviewBlock]]
     answer: DocxReviewAnswer
     flags: list[PdfReviewFlag]
+    # Tệp có lời giải cho câu này (kể cả lời giải tự luận không ghi "Chọn ..."). Chỉ báo có hay không, không gửi
+    # nội dung lời giải. Dùng để cảnh báo cô khi học sinh có thể xem nguyên trang.
+    has_solution: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def detect_solution(cls, value):
+        if isinstance(value, dict) and "has_solution" not in value:
+            found = value.get("solution_text") or value.get("solution_choice") or value.get("solution_statements")
+            return {**value, "has_solution": bool(found)}
+        return value
 
 
 class DocxReviewSection(BaseModel):

@@ -533,3 +533,62 @@ def test_well_formed_answers_pass_unchanged():
 
     answers = {"q1": "B", "q2": {"a": True, "b": False}, "q3": "3,5", "q4": ""}
     assert validate_answers(answers) is answers
+
+
+def _docx_paper_row(shuffle_questions: bool | None):
+    from types import SimpleNamespace
+
+    def block(text: str) -> dict:
+        return {"kind": "text", "text": text, "ref": "", "latex": "", "needs_conversion": False}
+
+    questions = [
+        {
+            "id": f"1.{number}", "number": number, "type": "multiple_choice", "options": list("ABCD"),
+            "content": {"stem": [block(f"Câu {number}")], "options": {label: [block(f"Phương án {label}{number}")] for label in "ABCD"}},
+        }
+        for number in range(1, 6)
+    ]
+    return SimpleNamespace(
+        kind="structured", source_kind="docx", shuffle_questions=shuffle_questions, title="Đề Word",
+        structure={"sections": [{"title": "Trắc nghiệm", "questions": questions}]}, source_file_id=1,
+    )
+
+
+@pytest.mark.parametrize("shuffle_questions", [True, None])  # None: cô chưa chọn, giữ mặc định là đảo
+def test_docx_paper_is_shuffled_when_exam_shuffles(shuffle_questions):
+    from app.modules.exams.domain.paper_view import build_exam_paper
+    from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
+
+    orders = {
+        tuple(q["id"] for q in build_exam_paper(_docx_paper_row(shuffle_questions), seed, DOCX_SHUFFLE_VERSION)["sections"][0]["questions"])
+        for seed in range(10)
+    }
+    assert len(orders) > 1
+
+
+def test_docx_paper_keeps_file_order_when_exam_does_not_shuffle():
+    """Kỳ thi tắt đảo câu: mọi lượt, kể cả lượt đã có seed, thấy đúng thứ tự câu và phương án trong tệp."""
+    from app.modules.exams.domain.paper_view import build_exam_paper
+    from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
+
+    for seed in range(10):
+        questions = build_exam_paper(_docx_paper_row(False), seed, DOCX_SHUFFLE_VERSION)["sections"][0]["questions"]
+        assert [q["id"] for q in questions] == ["1.1", "1.2", "1.3", "1.4", "1.5"]
+        assert all(q["options"] == list("ABCD") and "option_labels" not in q for q in questions)
+
+
+@pytest.mark.parametrize("solution, expected", [
+    ({}, False),
+    ({"solution_text": "Ta có f'(x) = 2x nên ..."}, True),  # lời giải tự luận, không có "Chọn ..."
+    ({"solution_choice": "B"}, True),
+    ({"solution_statements": {"a": True}}, True),
+])
+def test_docx_review_question_reports_solution_without_sending_it(solution, expected):
+    from app.modules.exams.teacher.imports.schemas import DocxReviewQuestion
+
+    question = DocxReviewQuestion.model_validate({
+        "number": 1, "kind": "short_answer", "stem": [], "options": {}, "flags": [],
+        "answer": {"status": "missing", "value": None}, **solution,
+    })
+    assert question.has_solution is expected
+    assert "solution_text" not in question.model_dump()

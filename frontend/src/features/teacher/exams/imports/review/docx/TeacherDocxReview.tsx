@@ -22,7 +22,7 @@ import { loadDocxReview, type DocxReviewResult } from '../../sourceFileService'
  * Duyệt đề Word: xem đề gốc, đặt đáp án và điểm từng phần rồi lưu thành đề. Tệp có nhiều đề thì lưu từng đề.
  * Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
  */
-export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
+export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper, shuffleQuestions }: {
     url: string
     file: File
     filename: string
@@ -31,6 +31,8 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     open: boolean
     onBack: () => void
     onUsePaper?: (paper: AttachedExamPaper, otherEdits: boolean) => void
+    // Lựa chọn đảo câu của kỳ thi nháp; không truyền (đề đã phát hành) thì không hiện.
+    shuffleQuestions?: boolean | null
 }) {
     const published = !onUsePaper
     const backButton = useRef<HTMLButtonElement>(null)
@@ -72,6 +74,8 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
     const examAnsweredCount = examParts.reduce((count, { item, index }) => count + item.questions.filter((entry, questionIndex) =>
         hasCompleteDocxAnswer(entry, drafts[`${index}:${questionIndex}`])).length, 0)
     const exams = [...new Set(parts.map(item => item.exam ?? 1))]
+    // Tệp có dấu đáp án hoặc lời giải (kể cả lời giải tự luận): nếu học sinh xem nguyên trang sẽ thấy hết.
+    const fileHasAnswers = parts.some(item => item.questions.some(entry => entry.has_solution || entry.answer.status !== 'missing'))
     const isAutoFilled = (draftKey: string) => drafts[draftKey] !== undefined && drafts[draftKey] === suggestedDrafts.current[draftKey]
     const examAutoFilledCount = examParts.reduce((count, { item, index }) =>
         count + item.questions.filter((_, questionIndex) => isAutoFilled(`${index}:${questionIndex}`)).length, 0)
@@ -299,6 +303,9 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         <div className="exam-review-pdf-heading">
                             <h2 id="exam-docx-questions-title">Đặt đáp án</h2>
                             {totalPoints && <span className="exam-review-pdf-overview">Tổng: {totalPoints} điểm</span>}
+                            {shuffleQuestions !== undefined && <span className="exam-review-pdf-overview">
+                                {shuffleQuestions === false ? 'Không đảo câu' : 'Đảo câu'}
+                            </span>}
                         </div>
                         {parts.length > 0 && <div className="exam-review-pdf-views" role="group" aria-label="Cách đặt đáp án đề Word">
                             <button className="exam-button" type="button" aria-pressed={mode === 'question'} onClick={() => setMode('question')}>Từng câu</button>
@@ -318,6 +325,10 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                         {result === null && <p role="status">Đang đọc câu hỏi trong Word…</p>}
                         {result && result !== 'failed' && !question && <p role="status">Chưa tìm được câu hỏi trong tệp Word.</p>}
                         {result && result !== 'failed' && result.exam_code && <p className="exam-review-note">Mã đề {result.exam_code}</p>}
+                        {shuffleQuestions === false && fileHasAnswers && <p className="exam-review-note exam-docx-answers-warning">
+                            Tệp có sẵn đáp án hoặc lời giải. Học sinh chỉ xem từng câu (không thấy dấu đánh dấu hay lời giải),
+                            không được xem nguyên trang đề để tránh lộ đáp án. Muốn cho xem nguyên trang, hãy tải bản đề không có đáp án.
+                        </p>}
                         {result && result !== 'failed' && result.flags.filter(flag => flag.code === 'no_answer_marks').map(flag => (
                             <p key={flag.code} className="exam-review-note">{flag.message}</p>
                         ))}

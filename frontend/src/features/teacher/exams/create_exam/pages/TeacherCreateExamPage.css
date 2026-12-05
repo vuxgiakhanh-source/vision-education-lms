@@ -695,6 +695,26 @@
         list-style: disc;
         font-size: 0.9rem;
     }
+    .exam-publish-dialog.exam-shuffle-dialog h1 svg {
+        color: #0756d6;
+    }
+    .exam-shuffle-options {
+        display: grid;
+        gap: 0.55rem;
+        margin-block: 0.8rem 0.6rem;
+    }
+    .exam-button.exam-shuffle-option {
+        display: grid;
+        justify-items: start;
+        gap: 0.2rem;
+        padding: 0.65rem 0.8rem;
+        text-align: start;
+    }
+    .exam-shuffle-option span {
+        color: #4b6384;
+        font-size: 0.85rem;
+        font-weight: 500;
+    }
     .exam-publish-review-action {
         color: #0856bd;
         text-align: start;

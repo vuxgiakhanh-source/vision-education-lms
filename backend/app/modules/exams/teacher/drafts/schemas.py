@@ -50,6 +50,8 @@ class ExamDraftFields(BaseModel):
     show_correct_answers: bool = Field(default=False, strict=True)
     early_entry: bool = Field(default=True, strict=True)
     save_to_bank: bool = Field(default=True, strict=True)
+    # None: cô chưa chọn đảo câu hay không; khi thi coi như đảo.
+    shuffle_questions: bool | None = Field(default=None, strict=True)
 
     @field_validator("opens_at", "closes_at")
     @classmethod
@@ -127,6 +129,7 @@ class ExamDraftResponse(BaseModel):
     show_correct_answers: bool
     early_entry: bool
     save_to_bank: bool
+    shuffle_questions: bool | None
 
     @field_serializer("opens_at", "closes_at")
     def serialize_center_time(self, value: datetime | None) -> str | None:

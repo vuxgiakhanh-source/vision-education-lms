@@ -22,6 +22,7 @@ export type ExamDraftFields = {
     early_entry: boolean
     save_to_bank: boolean
     // Đề Word: đảo câu và phương án. null: cô chưa chọn (hỏi khi mở duyệt đề), khi thi coi như đảo.
+    shuffle_questions: boolean | null
 }
 
 export type ExamDraft = ExamDraftFields & {
@@ -45,6 +46,7 @@ export const emptyExamDraft: ExamDraftFields = {
     show_correct_answers: false,
     early_entry: true,
     save_to_bank: true,
+    shuffle_questions: null,
 }
 
 const examsUrl = '/teacher/exams'
@@ -124,6 +126,7 @@ export function toDraftFields(
         show_correct_answers: exam.show_correct_answers ?? false,
         early_entry: exam.early_entry ?? true,
         save_to_bank: exam.save_to_bank ?? true,
+        shuffle_questions: exam.shuffle_questions ?? null,
         audience: exam.audience?.class_ids.length || exam.audience?.student_ids.length
             ? {
                   class_ids: [...new Set(exam.audience.class_ids)].sort((a, b) => a - b),

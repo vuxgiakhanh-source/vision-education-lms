@@ -73,6 +73,8 @@ export type DocxReviewQuestion = {
     options: Record<string, DocxReviewBlock[]>
     answer: { status: 'suggested' | 'conflict' | 'missing'; value: string | Record<string, boolean> | null }
     flags: PdfReviewFlag[]
+    // Tệp có lời giải cho câu này (kể cả lời giải tự luận). Đề đã lưu dựng lại không có trường này.
+    has_solution?: boolean
 }
 
 export type DocxReviewResult = {

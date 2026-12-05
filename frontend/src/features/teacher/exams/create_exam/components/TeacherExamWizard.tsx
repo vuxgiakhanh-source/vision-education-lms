@@ -132,7 +132,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                 </div>
                 <div className="exam-create-sections">
                     <TeacherExamSchedule fields={fields} edit={edit} sectionAlert={readiness.schedule.length > 0 && sectionAlert} />
-                    <TeacherExamConfig fields={fields} onChange={edit} />
+                    <TeacherExamConfig fields={fields} onChange={edit} onShuffleChange={value => edit('shuffle_questions', value)} />
                 </div>
             </div>
             <footer className="exam-wizard-footer">

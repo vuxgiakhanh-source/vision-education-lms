@@ -10,6 +10,7 @@ import { TeacherDocxReview } from '../../imports/review/docx/TeacherDocxReview'
 import { TeacherPdfReview } from '../../imports/review/pdf/TeacherPdfReview'
 import { getAttachedExamPaper, type AttachedExamPaper } from '../../imports/review/reviewPaperService'
 import type { UploadedExamSource } from '../../imports/sourceFileService'
+import { TeacherExamShuffleDialog } from '../components/TeacherExamShuffleDialog'
 import { TeacherExamWizard } from '../components/TeacherExamWizard'
 import { useConfirmLeave } from './useConfirmLeave'
 import '../../TeacherExamForm.css'
@@ -37,6 +38,7 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
     const [reviewDirty, setReviewDirty] = useState(false)
     const [attachedPaper, setAttachedPaper] = useState<AttachedExamPaper | null>(null)
     // Đề Word mà kỳ thi chưa chọn đảo câu: hỏi trước, chọn xong mới mở màn duyệt.
+    const [askShuffle, setAskShuffle] = useState<{ file: File; source: UploadedExamSource } | null>(null)
     const reviewUrl = review?.url
     const { paper_id: paperId, source_file_id: sourceFileId } = draft.fields
     const reviewingCurrentSource = reviewOpen && review?.source.source_file_id === sourceFileId
@@ -68,6 +70,19 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
         void flush()
     }
 
+    function requestReview(file: File, source: UploadedExamSource) {
+        if (source.kind === 'docx' && draft.fields.shuffle_questions === null) setAskShuffle({ file, source })
+        else openReview(file, source)
+    }
+
+    function chooseShuffle(shuffle: boolean) {
+        const pending = askShuffle
+        setAskShuffle(null)
+        draft.edit('shuffle_questions', shuffle)
+        void flush()
+        if (pending) openReview(pending.file, pending.source)
+    }
+
     function openReview(file: File, source: UploadedExamSource) {
         if (review?.file !== file) {
             const original = source.kind === 'pdf' ? file.slice(0, file.size, 'application/pdf') : file
@@ -93,6 +108,7 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
     return (
         <main className="teacher-reference-main" data-exam-review={reviewingCurrentSource ? '' : undefined}>
             <div id="teacher-exams-view">
+                <TeacherExamShuffleDialog open={askShuffle !== null} onChoose={chooseShuffle} onCancel={() => setAskShuffle(null)} />
                 <div className="exam-wizard" id="exam-wizard" hidden={reviewingCurrentSource}>
                     <header className="teacher-page-heading detail-id">
                         <nav className="detail-path" aria-label="Vị trí trong Phòng thi ảo">
@@ -120,7 +136,7 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                         <TeacherExamWizard
                             draft={draft}
                             attachedPaper={attachedPaper?.id === draft.fields.paper_id ? attachedPaper : null}
-                            onReview={openReview}
+                            onReview={requestReview}
                             confirmDiscardReview={confirmDiscardReview}
                             onSourceChange={changeSource}
                             onPublished={(id) => {
@@ -138,7 +154,8 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                     <div hidden={!reviewingCurrentSource} onChange={() => setReviewDirty(true)}>
                         {review.source.kind === 'docx' ? (
                             <TeacherDocxReview key={review.url} url={review.url} file={review.file} filename={review.file.name}
-                                savedPaperId={paperId} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />
+                                savedPaperId={paperId} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper}
+                                shuffleQuestions={draft.fields.shuffle_questions} />
                         ) : (
                             <TeacherPdfReview key={review.url} pdfUrl={review.url} filename={review.file.name}
                                 savedPaperId={paperId} sourceFileId={review.source.source_file_id} open={reviewOpen} onBack={closeReview} onUsePaper={usePaper} />

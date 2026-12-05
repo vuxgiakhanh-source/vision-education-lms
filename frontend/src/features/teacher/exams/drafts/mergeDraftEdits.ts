@@ -9,6 +9,7 @@ const fieldLabels = {
     show_correct_answers: 'Cho học sinh xem đáp án',
     early_entry: 'Cho phép vào phòng chờ trước 10 phút',
     save_to_bank: 'Lưu đề vào Kho đề & câu hỏi',
+    shuffle_questions: 'Đảo câu và phương án',
     duration_minutes: 'Thời lượng làm bài',
     opens_date: 'Ngày mở',
     opens_time: 'Giờ mở',
@@ -61,6 +62,7 @@ export function mergeDraftEdits(
         show_correct_answers: merge('show_correct_answers'),
         early_entry: merge('early_entry'),
         save_to_bank: merge('save_to_bank'),
+        shuffle_questions: merge('shuffle_questions'),
     }
     return { fields, conflicts }
 }

@@ -10,7 +10,10 @@ _STUDENT_QUESTION_FIELDS = ("id", "number", "type", "options", "statements", "pa
 
 
 def build_exam_paper(row, shuffle_seed: int | None, shuffle_version: int) -> dict:
-    seed = shuffle_seed if row.kind == "structured" and row.source_kind == "docx" and (
+    """row cần kind, source_kind, shuffle_questions, title, structure, source_file_id."""
+    # Kỳ thi tắt đảo câu thì bỏ qua seed: mọi lượt (kể cả lượt đã có seed) thấy đúng thứ tự trong tệp.
+    # None (cô chưa chọn) giữ hành vi mặc định là đảo.
+    seed = shuffle_seed if row.shuffle_questions is not False and row.kind == "structured" and row.source_kind == "docx" and (
         shuffle_version == DOCX_SHUFFLE_VERSION
     ) else None
     sections = []

@@ -5,9 +5,10 @@ import type { ExamDraftFields } from '../../drafts/draftService'
 type ConfigField = 'early_entry' | 'show_correct_answers' | 'save_to_bank'
 
 /** Thẻ "Cấu hình kỳ thi": các công tắc lưu cùng bản nháp. */
-export function TeacherExamConfig({ fields, onChange }: {
-    fields: Pick<ExamDraftFields, ConfigField>
+export function TeacherExamConfig({ fields, onChange, onShuffleChange }: {
+    fields: Pick<ExamDraftFields, ConfigField | 'shuffle_questions'>
     onChange: (name: ConfigField, value: boolean) => void
+    onShuffleChange: (value: boolean) => void
 }) {
     const toggle = (name: ConfigField) => ({
         checked: fields[name], onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(name, event.target.checked),
@@ -29,6 +30,12 @@ export function TeacherExamConfig({ fields, onChange }: {
                 <label>
                     <span>Cho học sinh xem đáp án <small>Khi mọi em đã nộp hoặc phòng đã đóng và các lượt đã chốt</small></span>
                     <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} {...toggle('show_correct_answers')} />
+                </label>
+                <label>
+                    <span>Đảo câu và phương án <small>{fields.shuffle_questions === null
+                        ? 'Đề Word · chưa chọn, mặc định đảo' : 'Đề Word · tắt thì mọi học sinh thấy đúng thứ tự trong tệp'}</small></span>
+                    <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }}
+                        checked={fields.shuffle_questions !== false} onChange={event => onShuffleChange(event.target.checked)} />
                 </label>
                 <label>
                     <span>Lưu đề vào Kho đề &amp; câu hỏi <small>Đề mới tải vào Kho khi phát hành</small></span>
