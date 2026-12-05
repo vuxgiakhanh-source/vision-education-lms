@@ -1,4 +1,4 @@
-import { FileText, Sigma, Target, TrendingUp, Trophy } from 'lucide-react'
+import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import { formatCenterDate, formatDayMonth } from '../../../../../lib/date'
@@ -77,9 +77,9 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
     const allTopics = expandedTerm === term
     const displayedTopics = allTopics ? sampleTopics : sampleTopics.slice(0, 6)
     const tiles = [
-        { label: 'Số bài thi đã làm', value: Array.isArray(rows) ? attempts.length : '—', icon: FileText, color: 'neutral' },
-        { label: 'Điểm trung bình', value: average === null ? '—' : number.format(average) + ' / 10', icon: Sigma, color: 'blue' },
-        { label: 'Điểm cao nhất', value: best === null ? '—' : number.format(best) + ' / 10', icon: Trophy, color: 'green' },
+        { label: 'Số bài thi đã làm', value: Array.isArray(rows) ? attempts.length : '—', icon: SquareCheck, color: 'blue' },
+        { label: 'Điểm trung bình', value: average === null ? '—' : number.format(average) + ' / 10', icon: ChartNoAxesColumnIncreasing, color: 'green' },
+        { label: 'Điểm cao nhất', value: best === null ? '—' : number.format(best) + ' / 10', icon: Award, color: 'amber' },
     ]
 
     return (
@@ -92,32 +92,35 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
             <dl className={styles.tiles}>
                 {tiles.map(({ label, value, icon: Icon, color }) => (
                     <div key={label} className={styles.tile}>
-                        <span className={styles.tileIcon} data-color={color}><Icon aria-hidden="true" /></span>
+                        <span className={`${styles.tileIcon} ${layout.statusIcon}`} data-color={color}><Icon aria-hidden="true" /></span>
                         <div><dt>{label}</dt><dd>{value}</dd></div>
                     </div>
                 ))}
             </dl>
             <div className={styles.details}>
                 <section className={layout.panel} aria-labelledby="exam-trend-title">
-                    <h2 id="exam-trend-title" className={layout.heading}><TrendingUp aria-hidden="true" />Điểm theo lần thi</h2>
+                    <div className={styles.detailHeader}>
+                        <h2 id="exam-trend-title" className={layout.heading}><TrendingUp aria-hidden="true" />Điểm theo lần thi</h2>
+                        {graded.length > 0 && <span className={styles.scale}>Thang điểm 10</span>}
+                    </div>
                     {graded.length > 0 ? <ScoreTrend scores={graded.slice(-12)} /> :
                         <p className={styles.empty}>Chưa có điểm thi trong học kỳ này.</p>}
                     {graded.length > 12 && <p className={styles.note}>Hiển thị 12 lần thi gần nhất.</p>}
                 </section>
                 <section className={layout.panel} aria-labelledby="exam-topics-title">
-                    <div className={layout.panelHeader}>
+                    <div className={styles.detailHeader}>
                         <div>
                             <h2 id="exam-topics-title" className={layout.heading}><Target aria-hidden="true" />Tỉ lệ trả lời đúng theo chủ đề</h2>
                             <p className={styles.note}>Dữ liệu mẫu · {displayedTopics.length} trong {sampleTopics.length} chủ đề</p>
                         </div>
-                        <button type="button" className={styles.action} aria-expanded={allTopics}
+                        <button type="button" className={styles.topicsAction} aria-expanded={allTopics}
                             aria-controls="student-exam-topics" onClick={() => setExpandedTerm(allTopics ? null : term)}>{allTopics ? 'Thu gọn' : 'Xem tất cả'}</button>
                     </div>
                     <ul id="student-exam-topics" className={styles.topics}>
                         {displayedTopics.map(({ name, correct, total }) => {
                             const percent = Math.round(100 * correct / total)
                             return <li key={name}>
-                                <strong>{name}</strong><span>{correct}/{total} câu</span>
+                                <strong>{name}</strong><span className={styles.topicCount}>{correct}/{total} câu</span>
                                 <span className={styles.topicTrack} aria-hidden="true" data-level={percent < 40 ? 'low' : percent < 65 ? 'mid' : 'high'}>
                                     <span style={{ inlineSize: percent + '%' }} />
                                 </span>
@@ -133,35 +136,38 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
 
 function ScoreTrend({ scores }: { scores: (ExamScore & { value: number })[] }) {
     const id = useId()
-    const lowest = Math.min(...scores.map(item => item.value))
-    const floor = Math.max(0, Math.min(8, Math.floor(lowest) - 1))
+    const plotBottom = 178
+    const plotHeight = 148
+    const scoreY = (value: number) => plotBottom - plotHeight * value / 10
     const points = scores.map((item, index) => ({
-        ...item, x: scores.length === 1 ? 290 : 62 + 480 * index / (scores.length - 1),
-        y: 181 - 151 * (item.value - floor) / (10 - floor),
+        ...item,
+        x: scores.length === 1 ? 325 : 62 + 550 * index / (scores.length - 1),
+        y: scoreY(item.value),
+        label: formatDayMonth(item.submitted_at.slice(0, 10)),
     }))
-    const ticks = Array.from({ length: 5 }, (_, index) => ({ value: 10 - (10 - floor) * index / 4, y: 30 + 151 * index / 4 }))
+    const ticks = [0, 2, 4, 6, 8, 10]
     const first = points[0]
     const last = points[points.length - 1]
     const path = points.map(p => p.x + ',' + p.y).join(' ')
-    const bubbleX = Math.min(510, Math.max(45, last.x - 28))
+    const labelStride = Math.max(1, Math.ceil((points.length - 1) / 6))
+    const bubbleX = Math.min(582, Math.max(45, last.x - 28))
     const bubbleY = Math.max(0, last.y - 31)
     return (
         <figure className={styles.chart}>
-            <svg viewBox="0 0 580 218" aria-hidden="true">
-                <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor="var(--exam-blue)" stopOpacity=".2" /><stop offset="1" stopColor="var(--exam-blue)" stopOpacity=".04" /></linearGradient></defs>
-                {ticks.map(tick => <g key={tick.value}>
-                    <line x1="43" x2="560" y1={tick.y} y2={tick.y} className={styles.gridline} />
-                    <text x="35" y={tick.y + 5} textAnchor="end">{tick.value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</text>
+            <svg viewBox="0 0 650 215" aria-hidden="true">
+                <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor="var(--exam-blue)" stopOpacity=".16" /><stop offset="1" stopColor="var(--exam-blue)" stopOpacity=".03" /></linearGradient></defs>
+                {ticks.map(tick => <g key={tick}>
+                    <line x1="43" x2="629" y1={scoreY(tick)} y2={scoreY(tick)} className={styles.gridline} />
+                    <text x="35" y={scoreY(tick) + 5} textAnchor="end">{tick}</text>
                 </g>)}
                 {points.map((point, index) => <g key={point.attempt_id}>
-                    <line x1={point.x} x2={point.x} y1="30" y2="181" className={styles.gridline} />
-                    {(points.length <= 8 || index % 2 === 0 || point === last) &&
-                        <text x={point.x} y="205" textAnchor="middle">{formatDayMonth(point.submitted_at.slice(0, 10))}</text>}
+                    {(point === last || (index % labelStride === 0 && index <= points.length - 1 - labelStride)) &&
+                        <text x={point.x} y="202" textAnchor="middle">{point.label}</text>}
                 </g>)}
-                <path d={'M' + path + ' L' + last.x + ',181 L' + first.x + ',181 Z'} fill={'url(#' + id + ')'} />
+                <path d={`M${path} L${last.x},${plotBottom} L${first.x},${plotBottom} Z`} fill={`url(#${id})`} />
                 <polyline points={path} className={styles.chartLine} />
-                {points.map(point => <circle key={point.attempt_id} cx={point.x} cy={point.y} r="5.5" className={styles.point}><title>{point.title} · {number.format(point.value)} / 10</title></circle>)}
-                <rect x={bubbleX} y={bubbleY} width="56" height="25" rx="7" fill="var(--exam-blue)" />
+                {points.map(point => <circle key={point.attempt_id} cx={point.x} cy={point.y} r={point === last ? 6 : 4.5} className={styles.point}><title>{point.title} · {point.label} · {number.format(point.value)} / 10</title></circle>)}
+                <rect x={bubbleX} y={bubbleY} width="56" height="25" rx="7" className={styles.bubbleFill} />
                 <text x={bubbleX + 28} y={bubbleY + 17} textAnchor="middle" className={styles.bubble}>{number.format(last.value)}</text>
             </svg>
             <figcaption className="sr-only">
