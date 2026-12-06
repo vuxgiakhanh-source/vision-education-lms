@@ -1,5 +1,6 @@
 import { BarChart3, ChevronDown, Target, Trophy } from 'lucide-react'
 import { useId, useState, type CSSProperties } from 'react'
+import { EmptyState } from '../../../../../components/EmptyState'
 import styles from './StudentExamOverview.module.css'
 
 export type StudentScoreSummary = {
@@ -46,7 +47,9 @@ export function StudentExamScores({ firstTerm }: { firstTerm?: StudentScoreSumma
                     {scores.trend.length > 0 && <ScoreChart scores={scores.trend} />}
                 </>
             ) : (
-                <p className={styles.scoreEmpty}>Chưa có dữ liệu điểm thi trong học kỳ này.</p>
+                <EmptyState icon={BarChart3} title="Chưa có điểm thi trong học kỳ này." className={styles.scoreEmpty}>
+                    Điểm sẽ hiện sau khi em nộp bài và bài được chấm.
+                </EmptyState>
             )}
         </aside>
     )

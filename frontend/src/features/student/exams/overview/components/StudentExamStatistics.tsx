@@ -1,6 +1,7 @@
 import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
+import { EmptyState } from '../../../../../components/EmptyState'
 import { formatCenterDate, formatDayMonth } from '../../../../../lib/date'
 import layout from './StudentExamOverview.module.css'
 import styles from './StudentExamStatistics.module.css'
@@ -104,7 +105,9 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                         {graded.length > 0 && <span className={styles.scale}>Thang điểm 10</span>}
                     </div>
                     {graded.length > 0 ? <ScoreTrend scores={graded.slice(-12)} /> :
-                        <p className={styles.empty}>Chưa có điểm thi trong học kỳ này.</p>}
+                        <EmptyState icon={TrendingUp} title="Chưa có điểm thi trong học kỳ này.">
+                            Mỗi lần thi được chấm sẽ thêm một điểm vào biểu đồ.
+                        </EmptyState>}
                     {graded.length > 12 && <p className={styles.note}>Hiển thị 12 lần thi gần nhất.</p>}
                 </section>
                 <section className={layout.panel} aria-labelledby="exam-topics-title">
@@ -136,12 +139,30 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
 
 function ScoreTrend({ scores }: { scores: (ExamScore & { value: number })[] }) {
     const id = useId()
-    const plotBottom = 178
-    const plotHeight = 148
+    const chart = useRef<HTMLElement>(null)
+    const [{ width, height }, setSize] = useState({ width: 650, height: 215 })
+
+    useEffect(() => {
+        if (!chart.current) return
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry.contentRect.width <= 0) return
+            const width = Math.max(110, Math.floor(entry.contentRect.width))
+            const desktopHeight = Number.parseFloat(getComputedStyle(entry.target).getPropertyValue('--score-chart-height'))
+            const height = desktopHeight || (width < 420 ? 180 : 215)
+            setSize(previous => previous.width === width && previous.height === height ? previous : { width, height })
+        })
+        observer.observe(chart.current)
+        return () => observer.disconnect()
+    }, [])
+
+    const plotBottom = height - 32
+    const plotHeight = plotBottom - 30
+    const plotStart = 37
+    const plotEnd = width - 24
     const scoreY = (value: number) => plotBottom - plotHeight * value / 10
     const points = scores.map((item, index) => ({
         ...item,
-        x: scores.length === 1 ? 325 : 62 + 550 * index / (scores.length - 1),
+        x: scores.length === 1 ? (plotStart + plotEnd) / 2 : plotStart + (plotEnd - plotStart) * index / (scores.length - 1),
         y: scoreY(item.value),
         label: formatDayMonth(item.submitted_at.slice(0, 10)),
     }))
@@ -149,20 +170,21 @@ function ScoreTrend({ scores }: { scores: (ExamScore & { value: number })[] }) {
     const first = points[0]
     const last = points[points.length - 1]
     const path = points.map(p => p.x + ',' + p.y).join(' ')
-    const labelStride = Math.max(1, Math.ceil((points.length - 1) / 6))
-    const bubbleX = Math.min(582, Math.max(45, last.x - 28))
+    const labelIntervals = Math.max(1, Math.floor((plotEnd - plotStart) / 65))
+    const labelStride = Math.max(1, Math.ceil((points.length - 1) / labelIntervals))
+    const bubbleX = Math.min(width - 56, Math.max(29, last.x - 28))
     const bubbleY = Math.max(0, last.y - 31)
     return (
-        <figure className={styles.chart}>
-            <svg viewBox="0 0 650 215" aria-hidden="true">
+        <figure ref={chart} className={styles.chart}>
+            <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
                 <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor="var(--exam-blue)" stopOpacity=".16" /><stop offset="1" stopColor="var(--exam-blue)" stopOpacity=".03" /></linearGradient></defs>
                 {ticks.map(tick => <g key={tick}>
-                    <line x1="43" x2="629" y1={scoreY(tick)} y2={scoreY(tick)} className={styles.gridline} />
-                    <text x="35" y={scoreY(tick) + 5} textAnchor="end">{tick}</text>
+                    <line x1="25" x2={width - 10} y1={scoreY(tick)} y2={scoreY(tick)} className={styles.gridline} />
+                    <text x="19" y={scoreY(tick) + 4} textAnchor="end">{tick}</text>
                 </g>)}
                 {points.map((point, index) => <g key={point.attempt_id}>
                     {(point === last || (index % labelStride === 0 && index <= points.length - 1 - labelStride)) &&
-                        <text x={point.x} y="202" textAnchor="middle">{point.label}</text>}
+                        <text x={point.x} y={height - 12} textAnchor="middle">{point.label}</text>}
                 </g>)}
                 <path d={`M${path} L${last.x},${plotBottom} L${first.x},${plotBottom} Z`} fill={`url(#${id})`} />
                 <polyline points={path} className={styles.chartLine} />

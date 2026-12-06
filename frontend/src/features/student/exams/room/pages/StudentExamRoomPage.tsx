@@ -3,6 +3,7 @@
 import { isAxiosError } from 'axios'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
+import type { StudentExamListItem } from '../../overview/components/StudentExamList'
 import { StudentExamOverview } from '../../overview/pages/StudentExamOverview'
 import { StudentExamAttempt } from '../components/StudentExamAttempt'
 import { StudentExamLobby } from '../components/StudentExamLobby'
@@ -27,7 +28,7 @@ function startErrorMessage(error: unknown): string {
     return 'Không vào được phòng thi. Vui lòng thử lại.'
 }
 
-export function StudentExamRoomPage() {
+export function StudentExamRoomPage({ previewHomework }: { previewHomework?: StudentExamListItem[] }) {
     const profile = useAuthProfile()
     const [exams, setExams] = useState<ExamList>('loading')
     const [revision, setRevision] = useState(0)
@@ -82,6 +83,10 @@ export function StudentExamRoomPage() {
     }, [leaveFullscreen])
 
     async function enter(examId: number) {
+        if (previewHomework?.some(exam => exam.exam_id === examId)) {
+            setStartError('Đây là bài tập mẫu để xem giao diện.')
+            return
+        }
         if (entryRequest.current || !profile) return
         const controller = new AbortController()
         entryRequest.current = controller
@@ -175,6 +180,7 @@ export function StudentExamRoomPage() {
         )
     }
 
-    return <StudentExamOverview exams={exams} starting={starting} startError={startError} onEnter={enter}
+    const listedExams = Array.isArray(exams) && previewHomework ? [...exams, ...previewHomework] : exams
+    return <StudentExamOverview exams={listedExams} starting={starting} startError={startError} onEnter={enter}
         onReview={(examId, attemptId) => setReview({ examId, attemptId, includeAnswers: true })} onReload={reloadExams} />
 }

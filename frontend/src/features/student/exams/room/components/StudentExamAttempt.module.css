@@ -4,7 +4,7 @@
     --blue: #075dff;
     --line: var(--dashboard-card-line);
     --pill: var(--dashboard-soft-blue);
-    --surface: #fbfdff;
+    --surface: var(--dashboard-card-fill);
     display: flex;
     flex-direction: column;
     min-block-size: 100dvh;
@@ -100,7 +100,7 @@
     border: 1px solid #e8effd;
     border-radius: clamp(.85rem, 1.4vw, 1.5rem);
     background: var(--surface);
-    box-shadow: 0 9px 30px #1646a00a;
+    box-shadow: var(--dashboard-card-shadow);
 }
 
 .questionPanel { min-block-size: min(32rem, 55dvh); }
@@ -138,7 +138,7 @@
     cursor: pointer;
     font-weight: 800;
 }
-.grid button[data-answered] { background: #d2e5fd; }
+.grid button[data-answered] { background: var(--dashboard-blue-fill); }
 .grid button[aria-current] { background: var(--blue); color: #fff; }
 .grid button:has(svg):not([aria-current]) { border-color: #86aefd; }
 .grid button svg { position: absolute; inset: 0 .38rem auto auto; inline-size: .95rem; block-size: 1.12rem; fill: #ffd254; color: #b78508; }

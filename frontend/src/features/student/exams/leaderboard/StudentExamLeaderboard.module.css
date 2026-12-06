@@ -145,8 +145,8 @@
 .selfBadge {
     padding: .22rem .55rem;
     border-radius: .5rem;
-    background: #d1e3fa;
-    color: #1a5095;
+    background: var(--dashboard-blue-fill);
+    color: var(--dashboard-blue-ink);
     font-size: .78rem;
     font-weight: 700;
 }
@@ -158,7 +158,7 @@
 }
 .table { inline-size: 100%; border-collapse: collapse; }
 .table th, .table td { padding: .36rem clamp(.45rem, 1.35cqi, 1.2rem); text-align: start; }
-.table thead { background: #f1f5fb; }
+.table thead { background: var(--dashboard-neutral-fill); }
 .table thead th { padding-block: .45rem; color: #385271; font-size: .86rem; font-weight: 700; }
 .table tbody th { font-weight: 550; }
 .table tbody tr { border-block-start: 1px solid var(--dashboard-card-line); }

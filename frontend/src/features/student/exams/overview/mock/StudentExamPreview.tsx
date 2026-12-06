@@ -2,11 +2,12 @@
 
 import { useState } from 'react'
 import { addCalendarDays, formatCenterDate } from '../../../../../lib/date'
-import { StudentExamOverview, type StudentExamListItem } from '../pages/StudentExamOverview'
+import type { StudentExamListItem } from '../components/StudentExamList'
+import { StudentExamOverview } from '../pages/StudentExamOverview'
 import type { StatisticsPreview } from '../components/StudentExamStatistics'
+import { getStudentExamHomeworkMock } from './studentExamHomeworkMock'
 
 const referenceExams = [
-    { title: 'Luyện tập giới hạn và liên tục', offset: 0, start: '18:00', end: '18:45', duration: 45, count: 18, state: 'in_progress' },
     { title: 'Kiểm tra Chương 2 – Đạo hàm', offset: 0, start: '19:30', end: '21:00', duration: 90, count: 25, state: 'open' },
     { title: 'Kiểm tra nhanh xác suất', offset: 0, start: '21:00', end: '21:30', duration: 30, count: 12, state: 'lobby' },
     { title: 'Kiểm tra Chuyên đề Đạo hàm', offset: 1, start: '19:30', end: '20:30', duration: 60, count: 20, state: 'upcoming' },
@@ -32,7 +33,7 @@ export function StudentExamPreview() {
     const [message, setMessage] = useState('')
     const [exams] = useState<StudentExamListItem[]>(() => {
         const today = formatCenterDate(new Date())
-        return referenceExams.map((item, index) => {
+        const assessments: StudentExamListItem[] = referenceExams.map((item, index) => {
             const date = addCalendarDays(today, item.offset)
             return {
                 exam_id: index + 1,
@@ -46,9 +47,10 @@ export function StudentExamPreview() {
                 attempt_id: null,
             }
         })
+        return [...assessments, ...getStudentExamHomeworkMock()]
     })
 
     return <StudentExamOverview exams={exams} starting={null} startError={message}
-        onEnter={() => setMessage('Đây là kỳ thi mẫu của bản xem trước.')}
+        onEnter={() => setMessage('Đây là bài mẫu của bản xem trước.')}
         onReload={() => setMessage('')} previewScores={referenceScores} statisticsPreview={statistics} />
 }
