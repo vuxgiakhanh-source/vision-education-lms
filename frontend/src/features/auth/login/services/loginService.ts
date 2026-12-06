@@ -3,12 +3,12 @@ import type { LoginFormData, LoginResponse } from '../types/loginTypes'
 
 export const authService = {
     async login(data: LoginFormData): Promise<LoginResponse> {
-        // withCredentials: nhận cookie phiên ghi nhớ (httpOnly) khi cô/em tick "Ghi nhớ đăng nhập".
+        // withCredentials cho phép trình duyệt nhận cookie phiên ghi nhớ do API cấp.
         const res = await api.post<LoginResponse>('/login', {
             phone_number: data.phoneNumber,
             password: data.password,
-            remember: Boolean(data.remember),
+            remember: true,
         }, { withCredentials: true })
         return res.data
     }
-}  
+}

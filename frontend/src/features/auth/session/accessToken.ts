@@ -50,7 +50,7 @@ let refreshing: Promise<string | null> | null = null
 
 /**
  * Xin access token mới bằng phiên ghi nhớ. Nhiều request cùng gặp 401 chỉ gọi /auth/refresh một lần.
- * Trả null khi không có phiên (chưa tick "Ghi nhớ", hết 7 ngày, đã đăng xuất, tài khoản bị khóa).
+ * Trả null khi không còn phiên hợp lệ hoặc tài khoản đã bị khóa.
  */
 export async function refreshAccessToken(expectedToken = getAccessToken()): Promise<string | null> {
     if (localStorage.getItem(LOGGED_OUT)) return null

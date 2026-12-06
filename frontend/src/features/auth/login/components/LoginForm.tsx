@@ -25,7 +25,7 @@ export function LoginForm() {
     async function onSubmit(data: LoginFormData) {
         try {
             const res = await authService.login(data)
-            setAccessToken(res.access_token, Boolean(data.remember))
+            setAccessToken(res.access_token)
             if (res.must_change_password) {
                 router.replace('/change-password')
             }
@@ -72,9 +72,10 @@ export function LoginForm() {
                         <input
                             id="login-phone"
                             type="tel"
+                            autoComplete="username"
                             placeholder="Nhập số điện thoại"
                             {...register("phoneNumber")}
-                            className={`${authFormStyles.field} pl-10 pr-4`}
+                            className={`${authFormStyles.field} pl-10 pr-4 max-sm:text-base`}
                         />
                     </div>
                     {errors.phoneNumber && (
@@ -96,9 +97,10 @@ export function LoginForm() {
                         <input
                             id="login-password"
                             type={showPassword ? "text" : "password"}
+                            autoComplete="current-password"
                             placeholder="Nhập mật khẩu"
                             {...register("password")}
-                            className={`${authFormStyles.field} pl-10 pr-11`}
+                            className={`${authFormStyles.field} pl-10 pr-11 max-sm:text-base`}
                         />
                         {/* Nút mắt */}
                         <button
@@ -122,13 +124,8 @@ export function LoginForm() {
                     {errors.password && (
                         <p className="text-red-500 text-xs mt-1 font-medium">{errors.password.message}</p>
                     )}
-                    <div className="flex items-center justify-between gap-3 pt-0.5">
-                        {/* Mặc định không tick: máy phòng tin và máy dùng chung không được giữ phiên của em. */}
-                        <label className="flex cursor-pointer select-none items-center gap-2 text-xs text-[#284866]">
-                            <input type="checkbox" className="size-4 shrink-0 accent-[#18558e]" {...register('remember')} />
-                            <span>Ghi nhớ đăng nhập 7 ngày <span className="text-[#49617d]">(không dùng trên máy chung)</span></span>
-                        </label>
-                        <Link href="/forgot-password" className="shrink-0 text-xs font-semibold text-[#0e5189] hover:underline">
+                    <div className="flex justify-end pt-0.5">
+                        <Link href="/forgot-password" className="text-xs font-semibold text-[#0e5189] hover:underline">
                             Quên mật khẩu?
                         </Link>
                     </div>

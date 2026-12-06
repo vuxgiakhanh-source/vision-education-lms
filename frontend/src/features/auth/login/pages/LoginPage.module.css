@@ -1,0 +1,24 @@
+.formSlot {
+    translate: clamp(0px, 20vw - 230px, 60px);
+}
+
+@media (min-width: 1600px) and (min-height: 800px) {
+    .formSlot {
+        translate: 112px;
+    }
+
+    .formSlot > div {
+        --spacing: 0.29rem;
+        --text-xs: 0.87rem;
+        --text-sm: 1.015rem;
+        max-inline-size: 500px;
+    }
+
+    .formSlot h2 {
+        font-size: 1.8125rem;
+    }
+
+    .formSlot label {
+        font-size: 0.9375rem;
+    }
+}
