@@ -100,7 +100,7 @@
 .layout:has([data-student-exam-active]) > :not(.viewport),
 .layout:has([data-student-exam-active]) .topbar { display: none; }
 .layout:has([data-student-exam-active]) .scheduleContent { padding: 0; }
-.dashboardContent { min-width: 0; }
+.dashboardContent { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .scheduleContent {
   display: flex;
   flex: 1;
@@ -114,14 +114,23 @@
 @media (width <= 480px) {
   .scheduleContent { padding: .52rem .75rem 1.6rem; }
 }
-/* The reference uses the browser scrollbar. Keep its width for the dashboard grid. */
-:global(html):has(.dashboardContent)::-webkit-scrollbar,
-:global(body):has(.dashboardContent)::-webkit-scrollbar { width: revert; height: revert; }
-:global(html):has(.dashboardContent)::-webkit-scrollbar-track,
-:global(body):has(.dashboardContent)::-webkit-scrollbar-track { background: revert; }
-:global(html):has(.dashboardContent)::-webkit-scrollbar-thumb,
-:global(body):has(.dashboardContent)::-webkit-scrollbar-thumb { background: revert; border-radius: revert; }
-:global(html):has(.dashboardContent) { scrollbar-color: #8b8b8 #f8f8f8; }
+.scheduleContent:has(> [data-student-exam-overview]) { padding-inline: var(--page-pad); }
+@media (width <= 480px) {
+  .scheduleContent:has(> [data-student-exam-overview]) { padding-inline: calc(.75 * var(--student-unit)); }
+}
+
+/* Reserve the same native scrollbar space for both page grids. */
+:global(html):has(.dashboardContent, [data-student-exam-overview])::-webkit-scrollbar,
+:global(body):has(.dashboardContent, [data-student-exam-overview])::-webkit-scrollbar { width: revert; height: revert; }
+:global(html):has(.dashboardContent, [data-student-exam-overview])::-webkit-scrollbar-track,
+:global(body):has(.dashboardContent, [data-student-exam-overview])::-webkit-scrollbar-track { background: revert; }
+:global(html):has(.dashboardContent, [data-student-exam-overview])::-webkit-scrollbar-thumb,
+:global(body):has(.dashboardContent, [data-student-exam-overview])::-webkit-scrollbar-thumb { background: revert; border-radius: revert; }
+:global(html):has(.dashboardContent, [data-student-exam-overview]) {
+  scrollbar-width: auto;
+  scrollbar-color: #8b8b8 #f8f8f8;
+  scrollbar-gutter: stable;
+}
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -157,8 +166,8 @@
 }
 .navItem svg { flex: none; width: calc(19 * var(--student-pixel)); height: calc(19 * var(--student-pixel)); color: #4b6c92; stroke-width: 1.8; }
 .navItem:hover { background: #e8f0fb; }
-.navItem[aria-current="page"] { background: #e0ecfc; color: #17477f; box-shadow: inset calc(3 * var(--student-pixel)) 0 #3972b7; font-weight: 600; }
-.navItem[aria-current="page"] svg { color: #17477f; stroke-width: 2.2; }
+.navItem[aria-current] { background: #e0ecfc; color: #17477f; box-shadow: inset calc(3 * var(--student-pixel)) 0 #3972b7; font-weight: 600; }
+.navItem[aria-current] svg { color: #17477f; stroke-width: 2.2; }
 .drawer {
   position: fixed;
   inset: 0 auto 0 0;

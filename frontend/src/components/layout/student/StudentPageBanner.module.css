@@ -15,6 +15,7 @@
 .icon svg { inline-size: calc(3.05 * var(--student-unit)); block-size: calc(3.05 * var(--student-unit)); fill: none; stroke: currentColor; stroke-width: 2.05; }
 .copy { min-inline-size: 0; }
 .banner h1 { font-size: clamp(calc(2 * var(--student-unit)), calc(1.4 * var(--student-unit)) + 1.2vw, calc(2.65 * var(--student-unit))); font-weight: 800; line-height: 1.1; letter-spacing: -.07em; }
+.banner h1 + * { margin-block-start: calc(.67 * var(--student-unit)); font-size: clamp(calc(.83 * var(--student-unit)), calc(.6 * var(--student-unit)) + .4vw, calc(1.14 * var(--student-unit))); color: #edf4ff; letter-spacing: -.025em; }
 
 @container (max-width: 45em) {
   .banner { min-block-size: calc(7.4 * var(--student-unit)); gap: calc(1 * var(--student-unit)); }
@@ -26,4 +27,10 @@
 
 @media (max-width: 480px) {
   .banner::before { inline-size: 80%; opacity: .55; }
+  .banner h1 + * { min-block-size: calc(2.5 * var(--student-unit)); }
 }
+
+.compact { min-block-size: 3.35rem; gap: .85rem; padding: .5rem clamp(.9rem, 2cqi, 1.8rem); border-radius: 1rem; }
+.compact .icon { inline-size: 1.75rem; border-radius: 0; background: none; box-shadow: none; }
+.compact .icon svg { inline-size: 1.55rem; block-size: 1.55rem; }
+.compact h1 { font-size: clamp(1.22rem, 1.05rem + .65cqi, 1.52rem); letter-spacing: -.05em; }

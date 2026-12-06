@@ -48,6 +48,20 @@ body {
   --dashboard-soft-blue: #eaf1fb;
   --dashboard-action-ink: #075dc6;
   --dashboard-action-fill: linear-gradient(115deg, #234e89, #2b639d);
+  --dashboard-highlight-fill: linear-gradient(115deg, #edf4fe, #f1f7ff 70%, #e9f1fe);
+  --dashboard-icon-ink: #0954b5;
+  --dashboard-blue-fill: #dceafb;
+  --dashboard-blue-ink: #1a5095;
+  --dashboard-green-fill: #def3e8;
+  --dashboard-green-ink: #146647;
+  --dashboard-amber-fill: #fcf0dc;
+  --dashboard-amber-ink: #8b4b00;
+  --dashboard-purple-fill: #ede0fc;
+  --dashboard-purple-ink: #5926a1;
+  --dashboard-red-fill: #fde2eb;
+  --dashboard-red-ink: #b92432;
+  --dashboard-neutral-fill: #e9eef7;
+  --dashboard-neutral-ink: #314a70;
   --page-banner-fill:
     linear-gradient(151deg, transparent 43%, #3e84c130 43.2%, transparent 74%),
     linear-gradient(100deg, #12294b, #1b3e6d 58%, #24558d);
