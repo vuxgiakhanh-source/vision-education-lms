@@ -4,17 +4,16 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
-import { House, FileText, Calendar, BookOpen, SquareCheck, Folder, Settings, X } from 'lucide-react'
+import { House, FileText, ClipboardCheck, Calendar, Folder, Settings, X } from 'lucide-react'
 import logo from '../../../assets/images/logo.webp'
 import styles from './StudentLayout.module.css'
 
 const navigation = [
   { label: 'Trang chủ', icon: House, href: '/student-dashboard' },
   { label: 'Phòng thi ảo', icon: FileText, href: '/student-exams' },
+  { label: 'Tự luyện', icon: ClipboardCheck, href: '/student-practice' },
   { label: 'Lịch học', icon: Calendar, href: '/student-schedule' },
-  { label: 'Bài tập', icon: BookOpen, href: '/student-dashboard#homework' },
-  { label: 'Lớp học', icon: SquareCheck, href: '/student-dashboard#overview' },
-  { label: 'Tài liệu', icon: Folder, href: '/student-dashboard#materials' },
+  { label: 'Kho tài liệu', icon: Folder, href: '/student-materials' },
   { label: 'Cài đặt', icon: Settings },
 ]
 
@@ -42,8 +41,9 @@ function SidebarNavigation({ activePath, onClose }: { activePath: string; onClos
               }}>{content}</a>
             )
           }
+          const activeLocation = href && activePath.startsWith(`${href}/`)
           return href ? (
-            <Link key={label} href={href} className={styles.navItem} aria-current={activePath === href ? 'page' : undefined} onClick={onClose}>{content}</Link>
+            <Link key={label} href={href} className={styles.navItem} aria-current={activePath === href ? 'page' : activeLocation ? 'location' : undefined} onClick={onClose}>{content}</Link>
           ) : (
             <button key={label} type="button" className={styles.navItem} disabled>{content}</button>
           )
