@@ -24,15 +24,15 @@ type LoadState = { status: 'loading' | 'failed' } | { status: 'ready'; data: Per
 
 const steps = ['Lớp hiện tại', 'Chọn lớp mới', 'Xác nhận']
 const headings = ['Kiểm tra lớp hiện tại', 'Chọn lớp mới', 'Xác nhận đổi lớp']
-const primaryButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#272487] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#211E72] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55'
-const secondaryButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55'
+const primaryButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-(image:--dashboard-action-fill) px-5 py-2.5 text-sm font-semibold text-white hover:bg-none hover:bg-[#174f91] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55'
+const secondaryButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-(--dashboard-card-line) bg-(--dashboard-soft-blue) px-5 py-2.5 text-sm font-semibold text-(--dashboard-action-ink) hover:bg-(--dashboard-blue-fill) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55'
 const conflictMessages = {
     SOURCE_CHANGED: 'Lớp hiện tại đã thay đổi. Hãy kiểm tra lại trước khi tiếp tục.',
     TARGET_UNAVAILABLE: 'Lớp này không còn nhận chuyển. Hãy chọn lớp khác.',
     CLASS_FULL: 'Lớp này vừa hết chỗ. Hãy chọn lớp khác.',
 }
 const classCardColors = {
-    current: ['border-indigo-100 bg-indigo-50/60', 'border-indigo-100 bg-indigo-100/60 text-indigo-950'],
+    current: ['border-(--dashboard-card-line) bg-(--dashboard-soft-blue)', 'border-(--dashboard-card-line) bg-(--dashboard-blue-fill) text-(--dashboard-blue-ink)'],
     previous: ['border-rose-100 bg-rose-50/50', 'border-rose-100 bg-rose-100/60 text-rose-950'],
     new: ['border-emerald-200 bg-emerald-50/50', 'border-emerald-100 bg-emerald-100/60 text-emerald-900'],
 }
@@ -165,15 +165,15 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
     }
 
     return (
-        <section className="w-full min-w-0 rounded-[24px] border border-indigo-100 bg-white p-4 shadow-[0_8px_30px_rgba(40,45,95,0.05)] sm:p-6 lg:p-8">
-            <header className="flex flex-col gap-4 border-b border-indigo-100 pb-5 lg:flex-row lg:items-center lg:justify-between">
+        <section className="w-full min-w-0 rounded-[24px] border border-(--dashboard-card-line) bg-(image:--dashboard-card-fill) p-4 shadow-(--dashboard-card-shadow) sm:p-6 lg:p-8">
+            <header className="flex flex-col gap-4 border-b border-(--dashboard-card-line) pb-5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 items-center gap-3">
                     <button
                         type="button"
                         aria-label={step === 1 ? 'Về lịch học' : 'Về bước trước'}
                         disabled={submitting}
                         onClick={goBack}
-                        className="grid size-12 shrink-0 place-items-center rounded-full border border-indigo-100 bg-white text-indigo-950 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55"
+                        className="grid size-12 shrink-0 place-items-center rounded-full border border-(--dashboard-card-line) bg-(--dashboard-soft-blue) text-(--dashboard-action-ink) hover:bg-(--dashboard-blue-fill) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55"
                     >
                         <ArrowLeft aria-hidden="true" className="size-5" />
                     </button>
@@ -186,7 +186,7 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
                             aria-current={step === index + 1 ? 'step' : undefined}
                             className="flex min-w-0 flex-col items-start gap-1.5 text-xs font-semibold text-slate-700 sm:flex-row sm:items-center sm:text-sm"
                         >
-                            <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full border ${step === index + 1 ? 'border-[#272487] bg-[#272487] text-white' : 'border-indigo-200 bg-indigo-50 text-indigo-900'}`}>
+                            <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full border ${step === index + 1 ? 'border-(--dashboard-blue-ink) bg-(image:--dashboard-action-fill) text-white' : 'border-(--dashboard-card-line) bg-(--dashboard-soft-blue) text-(--dashboard-blue-ink)'}`}>
                                 {index + 1 < step ? <Check className="size-4" /> : index + 1}
                             </span>
                             <span>{label}</span>
@@ -236,7 +236,7 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
                             <legend className="sr-only">Lớp muốn chuyển đến</legend>
                             {data.options.length === 0 && <p className="text-sm text-slate-700">Chưa có lớp khác để chuyển.</p>}
                             {data.options.map(option => (
-                                <label key={option.class_id} className={`flex min-h-[72px] min-w-0 items-center gap-3 rounded-xl border px-3 py-3 sm:px-4 ${option.is_full ? 'border-slate-200 bg-slate-50' : selectedId === option.class_id ? 'cursor-pointer border-indigo-500 bg-indigo-50' : 'cursor-pointer border-indigo-100 hover:bg-indigo-50/60'}`}>
+                                <label key={option.class_id} className={`flex min-h-[72px] min-w-0 items-center gap-3 rounded-xl border px-3 py-3 sm:px-4 ${option.is_full ? 'border-slate-200 bg-slate-50' : selectedId === option.class_id ? 'cursor-pointer border-(--dashboard-icon-ink) bg-(--dashboard-blue-fill)' : 'cursor-pointer border-(--dashboard-card-line) hover:bg-(--dashboard-soft-blue)'}`}>
                                     <input
                                         type="radio"
                                         name="target_class_id"
@@ -274,10 +274,10 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
                     <form aria-labelledby={formId} method="post" onSubmit={confirm} className="mt-4 space-y-5">
                         <div className="grid items-stretch gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-4">
                             <ClassCard label="Lớp hiện tại" name={current.class_name} schedule={currentSchedule} topic={upcoming?.topic} tone="previous" />
-                            <ArrowRight aria-hidden="true" className="hidden size-5 self-center text-indigo-800 md:block" />
+                            <ArrowRight aria-hidden="true" className="hidden size-5 self-center text-(--dashboard-icon-ink) md:block" />
                             <ClassCard label="Lớp mới" name={selected.class_name} schedule={describeSession(selected.first_session)} topic={selected.first_session?.topic} tone="new" />
                         </div>
-                        <p className="flex items-start gap-2 rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-950">
+                        <p className="flex items-start gap-2 rounded-xl bg-(--dashboard-soft-blue) px-4 py-3 text-sm text-(--dashboard-blue-ink)">
                             <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                             <span>{selected.first_session ? 'Lớp mới sẽ áp dụng ngay sau khi xác nhận.' : 'Bạn vẫn có thể chuyển lớp. Lịch học sẽ hiển thị khi lớp mới có buổi phù hợp.'}</span>
                         </p>

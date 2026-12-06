@@ -1,10 +1,10 @@
 .schedule {
-    --schedule-line: #e6edf7;
+    --schedule-line: var(--dashboard-card-line);
     --schedule-ink: #091831;
     --schedule-meta: #385574;
-    --schedule-card: linear-gradient(150deg, #fbfcfe, #f8fafd);
-    --schedule-action: linear-gradient(115deg, #234e89, #2b639d);
-    --schedule-shadow: 0 12px 24px #21457909, 0 2px 5px #21457904;
+    --schedule-card: var(--dashboard-card-fill);
+    --schedule-action: var(--dashboard-action-fill);
+    --schedule-shadow: var(--dashboard-card-shadow);
     --color-brand-primary: #0856bd;
     --color-brand-hover: #174f91;
     --color-brand-light: #e6effd;
@@ -39,7 +39,8 @@
     container: weekly / inline-size;
     border: 1px solid var(--schedule-line);
     border-radius: calc(1.5 * var(--student-unit));
-    background: #fbfcfe;
+    background: var(--schedule-card);
+    box-shadow: var(--schedule-shadow);
 }
 
 .weekHeader {
@@ -51,8 +52,7 @@
     padding: calc(.85 * var(--student-unit)) var(--student-unit) calc(.65 * var(--student-unit));
     border-start-start-radius: inherit;
     border-start-end-radius: inherit;
-    background: linear-gradient(151deg, transparent 43%, #3e84c130 43.2%, transparent 74%),
-        linear-gradient(100deg, #12294b, #1b3e6d 58%, #24558d);
+    background: var(--page-banner-fill);
 }
 
 .weekHeader h1 {
@@ -70,8 +70,8 @@
     flex: none;
     place-items: center;
     border-radius: calc(.75 * var(--student-unit));
-    background: #e6effd;
-    color: #0856bd;
+    background: var(--dashboard-blue-fill);
+    color: var(--dashboard-icon-ink);
 }
 
 .weekNavigation { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: .5rem; }
@@ -139,14 +139,14 @@
     text-align: center;
     white-space: nowrap;
 }
-.shift[data-shift="morning"] { --shift-background: #dfebfc; --shift-edge: #cbdcf4; --shift-ink: #244d89; }
-.shift[data-shift="afternoon"] { --shift-background: #faedda; --shift-edge: #efd9b7; --shift-ink: #774511; }
-.shift[data-shift="evening"] { --shift-background: #eae8f8; --shift-edge: #dad5f1; --shift-ink: #4c4285; }
+.shift[data-shift="morning"] { --shift-background: var(--dashboard-blue-fill); --shift-edge: #cbdcf4; --shift-ink: var(--dashboard-blue-ink); }
+.shift[data-shift="afternoon"] { --shift-background: var(--dashboard-amber-fill); --shift-edge: #efd9b7; --shift-ink: var(--dashboard-amber-ink); }
+.shift[data-shift="evening"] { --shift-background: var(--dashboard-purple-fill); --shift-edge: #dad5f1; --shift-ink: var(--dashboard-purple-ink); }
 .shiftIcon { width: calc(1.625 * var(--student-unit)); height: calc(1.625 * var(--student-unit)); flex: none; }
 .shiftLabel { font-size: clamp(calc(.75 * var(--student-unit)), 1.25cqi, calc(.9 * var(--student-unit))); line-height: 1.375; font-weight: 800; }
 .shiftTime { color: #40536c; font-size: calc(.71875 * var(--student-unit)); line-height: 1.25; font-weight: 600; }
 .slot { min-width: 0; background: #f6f8fc; }
-.slot[data-today] { background: #e9f1fc; }
+.slot[data-today] { background: var(--dashboard-soft-blue); }
 
 .upcoming {
     position: relative;
@@ -178,8 +178,8 @@
     margin-top: calc(.875 * var(--student-unit));
     border-radius: 100vw;
     padding: calc(.25 * var(--student-unit)) calc(.75 * var(--student-unit));
-    background: #dceafb;
-    color: #1a5095;
+    background: var(--dashboard-blue-fill);
+    color: var(--dashboard-blue-ink);
     font-size: calc(.75 * var(--student-unit));
     font-weight: 600;
     line-height: 1.33;
@@ -226,7 +226,7 @@
 }
 @container schedule (min-width: 35rem) { .rail { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container schedule (width < 35rem) {
-    .rail { gap: 0; border-radius: 22px; border: 1px solid #eaeff5; background: white; box-shadow: var(--schedule-shadow); }
+    .rail { gap: 0; border-radius: 22px; border: 1px solid var(--schedule-line); background: var(--schedule-card); box-shadow: var(--schedule-shadow); }
     .rail > section { border: 0; box-shadow: none; background: transparent; }
     .transfer { padding: 0 var(--student-unit) var(--student-unit); }
 }
