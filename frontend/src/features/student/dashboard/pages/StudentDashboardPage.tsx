@@ -6,45 +6,78 @@ import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import {
   Activity, ArrowLeftRight, ArrowRight, Bell, Calculator, CalendarDays,
   ChartNoAxesColumnIncreasing, ChevronDown, ClipboardList, Clock, Download,
-  Ellipsis, FileText, Folder, House, MapPin, PencilLine, SquareCheck, Users, X,
+  Ellipsis, FileText, Folder, House, PencilLine, Users, X,
 } from 'lucide-react'
 import { StudentDashboardLayout } from '../../../../components/layout/student/StudentDashboardLayout'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
-import { classroom, documents, homework, lesson } from '../mock/studentClassroomMock'
+import { StudentClassMembers } from '../components/StudentClassMembers'
+import { classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
 import styles from './StudentDashboardPage.module.css'
 
 const tabs = [
   { id: 'overview', label: 'Tổng quan', icon: House },
   { id: 'sessions', label: 'Buổi học', icon: CalendarDays },
-  { id: 'homework', label: 'Bài tập', icon: ClipboardList },
-  { id: 'materials', label: 'Tài liệu', icon: Folder },
-  { id: 'attendance', label: 'Điểm danh', icon: SquareCheck },
   { id: 'members', label: 'Thành viên', icon: Users },
 ] as const
 type Tab = (typeof tabs)[number]['id']
 
 type Detail = { title: string; copy: string; note?: string }
-const homeworkDetails = homework.map(item => ({ title: item.title, copy: item.subtitle + ' · Hạn nộp ' + item.due + '.' }))
+const homeworkDetails = homework.map(item => ({ title: item.title, copy: item.subtitle + ' · Hạn làm ' + item.due + '.' }))
 const documentDetails = documents.map(item => ({ title: item.title, copy: item.note, note: item.note }))
+const classWeeks = [...new Set([...classSessions, ...homework].map(item => item.week))].sort((a, b) => b - a)
 
 const activity = [
   { icon: FileText, title: 'GV đăng tài liệu mới', text: documents[2].title, time: 'Hôm qua, 20:14', detail: documentDetails[2] },
   { icon: PencilLine, title: 'Giao bài tập', text: homework[1].title, time: 'Hôm qua, 14:02', detail: homeworkDetails[1] },
-  { icon: Bell, title: 'Nhắc nhở', text: 'Hạn nộp Bài tập Chương 1 vào 24/11', time: '19/11, 08:30', detail: homeworkDetails[0], warning: true },
+  { icon: Bell, title: 'Nhắc nhở', text: 'Hạn làm Bài tập Chương 1 vào 24/11', time: '19/11, 08:30', detail: homeworkDetails[0], warning: true },
 ]
 
-const pastLessons = [
-  { title: 'Tuần 16 · Khảo sát hàm số', date: '14/11', attendance: 'Có mặt' },
-  { title: 'Tuần 15 · Tính đơn điệu của hàm số', date: '07/11', attendance: 'Xin phép' },
-  { title: 'Tuần 14 · Cực trị của hàm số', date: '31/10', attendance: 'Vắng' },
-]
 const terms = [
   { present: 23, excused: 1, absent: 1 },
   { present: 16, excused: 1, absent: 1 },
 ]
 
 function CardHeading({ title, icon: Icon, children }: { title: string; icon: typeof House; children?: ReactNode }) {
-  return <div className={styles.cardHead}><h2><Icon className={styles.icon} aria-hidden="true" />{title}</h2>{children}</div>
+  return <div className={styles.cardHead}><h2 className={styles.sectionTitle}><Icon className={styles.icon} aria-hidden="true" />{title}</h2>{children}</div>
+}
+
+function SessionResourceButton({ panelId, title, type, expanded, onToggle }: {
+  panelId: string
+  title: string
+  type: 'documents' | 'homework'
+  expanded: boolean
+  onToggle: () => void
+}) {
+  const Icon = type === 'homework' ? ClipboardList : Folder
+  return (
+    <button type="button" className={styles.weekResource} data-resource={type} aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
+      <span className={styles.resourceSymbol}><Icon className={styles.icon} aria-hidden="true" /></span>
+      <span>{title}</span>
+      <ChevronDown className={styles.icon + ' ' + styles.resourceChevron} aria-hidden="true" />
+    </button>
+  )
+}
+
+function SessionStatus({ upcoming }: { upcoming: boolean }) {
+  return (
+    <div className={styles.weekStatus}>
+      <span className={styles.pill + ' ' + (upcoming ? styles.blue : styles.green)}>{upcoming ? 'Sắp tới' : 'Đã học'}</span>
+      {upcoming && (
+        <Link className={styles.textLink} href="/student-schedule">
+          <ArrowLeftRight className={styles.icon} aria-hidden="true" />Đổi lịch
+        </Link>
+      )}
+    </div>
+  )
+}
+
+function revealTab(button?: HTMLButtonElement) {
+  const tabList = button?.parentElement
+  if (!button || !tabList) return
+  const tabBounds = button.getBoundingClientRect()
+  const listBounds = tabList.getBoundingClientRect()
+  if (tabBounds.left < listBounds.left) tabList.scrollLeft += tabBounds.left - listBounds.left
+  if (tabBounds.right > listBounds.right) tabList.scrollLeft += tabBounds.right - listBounds.right
 }
 
 export function StudentDashboardPreview() {
@@ -54,27 +87,70 @@ export function StudentDashboardPreview() {
 export function StudentDashboardPage() {
   const [tab, setTab] = useState<Tab>('overview')
   const [term, setTerm] = useState(0)
-  const [checked, setChecked] = useState<boolean[]>([])
   const [detail, setDetail] = useState<Detail>()
+  const [openResources, setOpenResources] = useState(() => new Set<string>())
   const dialog = useRef<HTMLDialogElement>(null)
+  const linkedResourceTarget = useRef<HTMLElement>(null)
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement>>>({})
   const attendance = terms[term]
   const percentage = Math.round(100 * attendance.present / (attendance.present + attendance.excused + attendance.absent))
 
   useEffect(() => {
     function selectLinkedTab() {
-      const linked = tabs.find(item => item.id === window.location.hash.slice(1))
-      if (linked) setTab(linked.id)
+      const [panel] = window.location.hash.slice(1).split('/')
+      const currentPanel = panel === 'materials' || panel === 'homework' ? 'sessions' : panel === 'attendance' ? 'overview' : panel
+      const linked = tabs.find(item => item.id === currentPanel)
+      if (linked) {
+        setTab(linked.id)
+        revealTab(tabButtons.current[linked.id])
+      }
     }
     selectLinkedTab()
     window.addEventListener('hashchange', selectLinkedTab)
     return () => window.removeEventListener('hashchange', selectLinkedTab)
   }, [])
 
+  useEffect(() => {
+    if (tab !== 'sessions') return
+
+    function revealLinkedSession() {
+      const id = window.location.hash.slice(1)
+      if (!id.startsWith('sessions/')) return
+      const target = document.getElementById(id)
+      if (!target) return
+      const panel = target.closest<HTMLElement>('[data-week-resource-panel]')
+      if (!panel?.hidden) {
+        target.focus()
+        return
+      }
+      linkedResourceTarget.current = target
+      setOpenResources(previous => new Set(previous).add(panel.id))
+    }
+
+    revealLinkedSession()
+    window.addEventListener('hashchange', revealLinkedSession)
+    return () => window.removeEventListener('hashchange', revealLinkedSession)
+  }, [tab])
+
+  useEffect(() => {
+    const target = linkedResourceTarget.current
+    if (!target || target.closest('[hidden]')) return
+    target.focus()
+    linkedResourceTarget.current = null
+  }, [openResources])
+
+  function toggleResource(panelId: string) {
+    setOpenResources(previous => {
+      const next = new Set(previous)
+      if (!next.delete(panelId)) next.add(panelId)
+      return next
+    })
+  }
+
   function selectTab(next: Tab, focus = false) {
     setTab(next)
     window.history.replaceState(null, '', '#' + next)
-    tabButtons.current[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    revealTab(tabButtons.current[next])
     if (focus) tabButtons.current[next]?.focus({ preventScroll: true })
   }
 
@@ -96,38 +172,32 @@ export function StudentDashboardPage() {
     dialog.current?.showModal()
   }
 
-  const homeworkList = (
-    <ul className={styles.itemList}>
-      {homework.map((item, index) => (
-        <li key={item.title} className={styles.itemRow + ' ' + styles.task} data-tone={item.tone}>
-          <input
-            type="checkbox" aria-label={'Đánh dấu ' + item.title} checked={Boolean(checked[index])}
-            onChange={event => {
-              const value = event.target.checked
-              setChecked(previous => homework.map((_, itemIndex) => itemIndex === index ? value : Boolean(previous[itemIndex])))
-            }}
-          />
+  const homeworkList = (week?: number) => (
+    <ul className={styles.itemList} id={week === undefined ? undefined : weeklyHomeworkPanel(week)} tabIndex={week === undefined ? undefined : -1}>
+      {homework.map((item, index) => (week === undefined || item.week === week) && (
+        <li key={item.title} className={styles.itemRow + ' ' + styles.task}>
+          <span className={styles.homeworkIcon} aria-hidden="true"><ClipboardList className={styles.icon} /></span>
           <div className={styles.itemSummary}>
-            <button type="button" className={styles.itemName} onClick={() => openDetails(homeworkDetails[index])}>{item.title}</button>
-            <p>{item.subtitle}</p>
+            <p className={styles.homeworkTitle}>{item.title}</p>
+            <p className={styles.homeworkMeta}><span>{item.subtitle}</span><span>Hạn làm {item.due}</span></p>
           </div>
-          <span className={styles.itemDate}><CalendarDays className={styles.icon} aria-hidden="true" />{item.due}</span>
-          <span className={[styles.pill, styles.taskStatus, styles[checked[index] ? 'green' : item.tone]].join(' ')}>{checked[index] ? 'Đã đánh dấu' : item.status}</span>
-          <button type="button" className={styles.smallButton} aria-label={'Chi tiết ' + item.title} onClick={() => openDetails(homeworkDetails[index])}><Ellipsis className={styles.icon} aria-hidden="true" /></button>
+          <button type="button" className={`${styles.textLink} ${styles.homeworkAction}`} aria-label={`Xem bài ${item.title}`} onClick={() => openDetails(homeworkDetails[index])}>
+            Xem bài <ArrowRight className={styles.icon} aria-hidden="true" />
+          </button>
         </li>
       ))}
     </ul>
   )
 
-  const documentList = (
-    <ul className={styles.itemList}>
-      {documents.map((item, index) => (
+  const documentList = (sessionId?: string) => (
+    <ul className={styles.itemList} id={sessionId && `sessions/${sessionId}/tai-lieu`} tabIndex={sessionId ? -1 : undefined}>
+      {documents.map((item, index) => (!sessionId || item.sessionId === sessionId) && (
         <li key={item.title} className={styles.itemRow + ' ' + styles.document}>
           <span className={[styles.fileType, styles[item.type.toLowerCase()]].filter(Boolean).join(' ')} aria-hidden="true"><span>{item.type}</span></span>
           <div className={styles.itemSummary}>
             <button type="button" className={styles.itemName} onClick={() => openDetails(documentDetails[index])}>{item.title}</button>
             <p>{item.meta}</p>
-            {tab === 'materials' && 'practiceHref' in item && (
+            {sessionId && 'practiceHref' in item && (
               <Link className={styles.textLink} href={item.practiceHref}>
                 Luyện đề Đạo hàm <ArrowRight className={styles.icon} aria-hidden="true" />
               </Link>
@@ -158,21 +228,25 @@ export function StudentDashboardPage() {
       </div>
 
       {tabs.map(({ id, icon }) => (
-        <section key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={tab !== id} tabIndex={tab === id ? 0 : -1}>
+        <section key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id}
+          className={id === 'members' ? styles.tabPanel + ' ' + styles.membersPanel : styles.tabPanel}
+          hidden={tab !== id} tabIndex={tab === id ? 0 : -1}
+        >
           {tab === id && (id === 'overview' ? (
             <div className={styles.overviewGrid}>
               <article className={styles.card + ' ' + styles.lessonCard}>
                 <CardHeading title="Buổi học sắp tới" icon={CalendarDays}>
-                  <Link className={styles.textLink} href="/student-schedule">Xem lịch lớp <ArrowRight className={styles.icon} aria-hidden="true" /></Link>
+                  <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>
+                    Xem buổi học <ArrowRight className={styles.icon} aria-hidden="true" />
+                  </button>
                 </CardHeading>
                 <div className={styles.lesson}>
-                  <div className={styles.dateTile}><span>{lesson.day}</span><strong>{lesson.date}</strong></div>
+                  <div className={styles.dateTile}><span>{upcomingClassSession.day}</span><strong>{upcomingClassSession.date}</strong></div>
                   <div className={styles.lessonBody}>
-                    <h3>{lesson.title}</h3>
+                    <h3>{upcomingClassSession.title}</h3>
                     <div className={styles.lessonMeta}>
-                      <span><Clock className={styles.icon} aria-hidden="true" />{lesson.time}</span>
-                      <span><MapPin className={styles.icon} aria-hidden="true" />{lesson.room}</span>
-                      <span className={styles.pill + ' ' + styles.blue}>{lesson.shift}</span>
+                      <span><Clock className={styles.icon} aria-hidden="true" />{upcomingClassSession.time}</span>
+                      <span className={styles.pill + ' ' + styles.blue}>{upcomingClassSession.shift}</span>
                     </div>
                   </div>
                   <Link className={styles.primary + ' ' + styles.change} href="/student-schedule"><ArrowLeftRight className={styles.icon} aria-hidden="true" />Đổi lịch</Link>
@@ -202,15 +276,17 @@ export function StudentDashboardPage() {
 
               <article className={styles.card + ' ' + styles.homeworkCard}>
                 <CardHeading title="Bài tập trong lớp" icon={ClipboardList}>
-                  <button className={styles.textLink} type="button" onClick={() => selectTab('homework', true)}>Xem tất cả <ArrowRight className={styles.icon} aria-hidden="true" /></button>
+                  <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>Xem theo tuần <ArrowRight className={styles.icon} aria-hidden="true" /></button>
                 </CardHeading>
-                {homeworkList}
+                {homeworkList()}
               </article>
               <article className={styles.card + ' ' + styles.materialsCard}>
-                <CardHeading title="Tài liệu lớp học" icon={Folder}>
-                  <button className={styles.textLink} type="button" onClick={() => selectTab('materials', true)}>Xem tất cả <ArrowRight className={styles.icon} aria-hidden="true" /></button>
+                <CardHeading title="Tài liệu trong lớp" icon={Folder}>
+                  <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>
+                    Xem theo buổi <ArrowRight className={styles.icon} aria-hidden="true" />
+                  </button>
                 </CardHeading>
-                {documentList}
+                {documentList()}
               </article>
               <aside className={styles.card + ' ' + styles.activityCard}>
                 <CardHeading title="Hoạt động gần đây" icon={Activity} />
@@ -224,28 +300,87 @@ export function StudentDashboardPage() {
                 </ol>
               </aside>
             </div>
+          ) : id === 'members' ? (
+            <StudentClassMembers />
           ) : (
-            <div className={styles.card + ' ' + styles.detailCard}>
-              <CardHeading title={{ homework: 'Bài tập trong lớp', materials: 'Tài liệu lớp học', attendance: 'Lịch sử chuyên cần', members: 'Thành viên lớp', sessions: 'Buổi học' }[id]} icon={icon} />
-              {id === 'homework' && homeworkList}
-              {id === 'materials' && documentList}
-              {id === 'sessions' && (
-                <ul className={styles.detailList}>
-                  <li><div><strong>Tuần 17 · {lesson.title}</strong><p>{lesson.date} · {lesson.time} · {lesson.room}</p></div><Link className={styles.primary} href="/student-schedule"><ArrowLeftRight className={styles.icon} aria-hidden="true" />Đổi lịch</Link></li>
-                  {pastLessons.slice(0, 2).map(item => <li key={item.title}><div><strong>{item.title}</strong><p>{item.date} · {lesson.time} · {lesson.room}</p></div><span className={styles.pill + ' ' + styles.green}>Đã học</span></li>)}
-                </ul>
-              )}
-              {id === 'attendance' && (
-                <ul className={styles.detailList}>
-                  {pastLessons.map((item, index) => <li key={item.title}><div><strong>{item.title}</strong><p>{item.date} · {classroom.name}</p></div><span className={styles.pill + ' ' + styles[(['green', 'amber', 'red'] as const)[index]]}>{item.attendance}</span></li>)}
-                </ul>
-              )}
-              {id === 'members' && (
-                <ul className={styles.detailList}>
-                  <li><strong>{classroom.teacher}</strong><span className={styles.pill + ' ' + styles.blue}>Giáo viên</span></li>
-                  <li><strong>Cố Định</strong><span className={styles.pill + ' ' + styles.neutral}>Học sinh</span></li>
-                </ul>
-              )}
+            <div className={styles.sessionsPanel}>
+              <CardHeading title="Buổi học" icon={icon}>
+                <Link className={styles.textLink} href="/student-schedule">
+                  Xem lịch lớp <ArrowRight className={styles.icon} aria-hidden="true" />
+                </Link>
+              </CardHeading>
+              <div className={styles.sessionList}>
+                {classWeeks.map(week => {
+                  const sessions = classSessions.filter(item => item.week === week)
+                  const singleSession = sessions.length === 1 ? sessions[0] : undefined
+                  const [day, month] = singleSession?.date.split('/') ?? []
+                  const sessionsWithDocuments = sessions.filter(item => documents.some(document => document.sessionId === item.id))
+                  const homeworkCount = homework.filter(item => item.week === week).length
+                  const resources = [
+                    ...(sessionsWithDocuments.length > 0 ? sessionsWithDocuments.map(item => ({
+                      panelId: `week-documents-${item.id}`,
+                      title: singleSession ? 'Tài liệu' : `Tài liệu · ${item.title}`,
+                      type: 'documents' as const,
+                      content: documentList(item.id),
+                    })) : [{
+                      panelId: `week-${week}-documents`,
+                      title: 'Tài liệu',
+                      type: 'documents' as const,
+                      content: <p className={styles.resourceEmpty}>Chưa có tài liệu.</p>,
+                    }]),
+                    {
+                      panelId: `week-${week}-homework`,
+                      title: `Bài tập (${homeworkCount})`,
+                      type: 'homework' as const,
+                      content: homeworkCount > 0 ? homeworkList(week) : <p className={styles.resourceEmpty}>Chưa có bài tập.</p>,
+                    },
+                  ]
+                  return (
+                    <section key={week} aria-labelledby={`week-${week}`} data-upcoming={week === upcomingClassSession.week || undefined}>
+                      <h3 id={`week-${week}`} aria-label={singleSession ? `${day} tháng ${Number(month)}, Tuần ${week}` : undefined} className={styles.weekTitle}>
+                        {singleSession ? (
+                          <span className={styles.weekDate}>
+                            <strong>{day}</strong><span>Tháng {Number(month)}</span>
+                          </span>
+                        ) : `Tuần ${week}`}
+                      </h3>
+                      {sessions.length > 0 && (
+                        <div className={styles.weekSessions}>
+                          {sessions.map(item => (
+                            <article key={item.id} className={styles.weekSession} aria-labelledby={`sessions/${item.id}`}>
+                              <div>
+                                <h4 id={`sessions/${item.id}`} tabIndex={-1}>{item.title}</h4>
+                                <div className={styles.lessonMeta}>
+                                  <span>{singleSession ? `Tuần ${week}` : item.date}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{item.time}</span>
+                                </div>
+                              </div>
+                              {!singleSession && <SessionStatus upcoming={item.id === upcomingClassSession.id} />}
+                            </article>
+                          ))}
+                        </div>
+                      )}
+                      <div className={styles.weekResources}>
+                        {resources.map(resource => {
+                          const { panelId, title, type } = resource
+                          return (
+                            <SessionResourceButton key={panelId} panelId={panelId} title={title} type={type}
+                              expanded={openResources.has(panelId)} onToggle={() => toggleResource(panelId)}
+                            />
+                          )
+                        })}
+                      </div>
+                      {singleSession && <SessionStatus upcoming={singleSession.id === upcomingClassSession.id} />}
+                      {resources.map(({ panelId, content }) => (
+                        <div key={panelId} id={panelId} data-week-resource-panel className={styles.weekResourcePanel} hidden={!openResources.has(panelId)}>
+                          {content}
+                        </div>
+                      ))}
+                    </section>
+                  )
+                })}
+              </div>
             </div>
           ))}
         </section>

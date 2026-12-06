@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { Bell, Menu, Search } from 'lucide-react'
 import { useId, useState } from 'react'
-import { classroomSearch } from '../../../features/student/dashboard/mock/studentClassroomMock'
+import { classroomSearch, homework, weeklyHomeworkPanel } from '../../../features/student/dashboard/mock/studentClassroomMock'
 import { searchText } from '../../../lib/text'
 import { StudentProfileDropdown } from './StudentProfileDropdown'
 import type { UserProfile } from './layoutTypes'
@@ -65,7 +65,7 @@ export function StudentHeader({ user, dashboard, menuOpen, onOpenMobileMenu }: {
           {dashboard ? (
             <>
               <p>Hạn nộp Bài tập Chương 1 vào 24/11.</p>
-              <a href="#homework" className="text-sm font-semibold text-[#075dc6]">Xem bài tập</a>
+              <a href={'#' + weeklyHomeworkPanel(homework[0].week)} className="text-sm font-semibold text-[#075dc6]">Xem bài tập</a>
             </>
           ) : <p>Chưa có thông báo mới.</p>}
         </div>
