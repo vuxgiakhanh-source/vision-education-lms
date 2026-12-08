@@ -437,6 +437,31 @@
     border-radius: 12px;
     container: exam-table / inline-size;
 }
+
+@media (min-width: 96rem) and (min-height: 54rem) {
+    [data-teacher-content]:has(> #exam-overview) {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        block-size: 100dvh;
+    }
+
+    #exam-overview.room-overview {
+        grid-template-rows: auto auto minmax(0, 1fr);
+    }
+
+    #exam-overview :is(.room-panel, .room-draft-panel) {
+        display: flex;
+        flex-direction: column;
+        min-block-size: 0;
+    }
+
+    #exam-overview :is(.room-table-wrap, .room-draft-list) {
+        min-block-size: 0;
+    }
+
+    #exam-overview .room-draft-list { contain: none; }
+    #exam-overview .room-draft-link { min-block-size: 3.55rem; }
+}
 #exam-overview .room-table {
     width: 100%;
     min-width: 43rem;
