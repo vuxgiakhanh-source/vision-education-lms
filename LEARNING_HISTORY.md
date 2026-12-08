@@ -9,6 +9,15 @@
 
 ## Ý chờ ghi vào sổ tay
 
+- **Phản biện ngày 09/12/2026 về tải phần cứng của Tự luyện · 7/10.** Codex nói cách nhờ AI ngoài gần như không tốn tài nguyên VPS; người dùng chỉ ra rằng đọc đề vẫn tốn. Đúng: đọc đề chạy trên VPS. Còn thiếu bước so độ lớn với tải sẵn có. Đo trên laptop: một lần kiểm mật khẩu bcrypt cost 12 mất 0,27 giây CPU, đọc một đề Word 0,03–0,33 giây, đọc một đề PDF 0,45–0,83 giây. Như vậy đọc một đề tốn tương đương 1–3 lần đăng nhập. **Cần luyện** ước lượng tải bằng cách quy về một đơn vị đã đo. Tự kiểm: tính CPU khi 30 em tải đề trong cùng một phút, so với 500 lượt đăng nhập dồn trong 5 giây.
+
+- **Phản biện ngày 09/12/2026 về kiểm quyền theo lớp trong Điểm danh · 9/10.** Khi review, Codex nêu việc thiếu kiểm quyền theo lớp. Người dùng nhắc lại rằng trung tâm chỉ có một giáo viên, điều đã chốt từ 24/11/2026. Bác bỏ đúng bằng nghiệp vụ đã ghi, nên điểm đó không phải lỗi hiện hành. Ca biên duy nhất là tài khoản giáo viên thứ hai được tạo về sau. Tự kiểm bằng cách đếm số tài khoản có role teacher trong DB.
+
+- **Phản biện ngày 09/12/2026 về lối vào thêm học sinh · 9/10.** Người dùng chỉ ra rằng cô vẫn thực hiện cùng một việc là thêm học sinh vào buổi đang xem. Trạng thái chốt làm đổi điều kiện xử lý ở backend nhưng chưa tạo nhu cầu có nút riêng. Tự kiểm bằng cách mở ca đang dạy và ca đã chốt, cả hai cùng dùng nút Thêm học sinh.
+
+- **Phản biện ngày 09/12/2026 về nút Thêm học sinh trong Điểm danh · 9/10.** Người dùng sửa giả định rằng cô đang đặt chỗ trước. Trong luồng này, cô thao tác vì đã thấy em có mặt, nên chuyển ca và ghi Có mặt có thể lưu cùng lần xác nhận. Tự kiểm bằng cách mở cả ca gốc lẫn ca đích sau một lần lưu và đối chiếu hai kết quả.
+  - **Quyết định sau cùng (09/12/2026).** Tình huống sử dụng vẫn là học sinh đến lớp báo cô. Người dùng chọn hai thao tác riêng để xác nhận vào ca và ghi Có mặt. Ca kiểm là thêm xong thấy Chưa điểm danh, tick sau đó mới thấy Có mặt.
+
 - **Phản biện ngày 05/12/2026 về điểm dừng của Phòng thi ảo · 8/10.** Người dùng chỉ ra đề Word thực tế vẫn bị đọc sai, nên kiểm bộ đọc trên một nhóm tệp chưa đủ để nghiệm thu. Còn thiếu tên tệp, số câu và sai khác cụ thể. **Cần luyện** định vị lỗi nhập đề: lấy một câu sai, đối chiếu Word gốc, phản hồi API đọc DOCX và khung Duyệt đề để tìm chỗ sai đầu tiên.
 
 - **Phản biện ngày 03/12/2026 · 8/10.** Người dùng bỏ mã học sinh khỏi bảng điểm dành cho giáo viên, chọn họ tên, lớp, ngày sinh và điểm, rồi bổ sung xuất theo bộ lọc. Các cột bám mục đích đọc bảng. Ca cần kiểm là hai em trùng họ tên trong cùng lớp và bảng sau khi vừa đổi lớp lọc hoặc từ khóa.
@@ -72,6 +81,8 @@ Ba ý trên đã được gộp vào bài **Luồng mở Phòng thi ảo từ si
 - [x] **30/11/2026 · Cơ chế băm một chiều của bcrypt, salt và cost.** Lộ hash vẫn không dịch ngược được ra mật khẩu vì thông tin gốc đã bị trộn và cắt gọn; cả server lẫn hacker chỉ băm xuôi để đối chiếu. `cost` và `salt` nằm công khai trong chuỗi DB; `cost` làm chậm tốc độ đoán mò hàng trăm nghìn lần so với hàm băm nhanh, còn `salt` riêng buộc hacker dò từng tài khoản một. Mật khẩu quá yếu vẫn dễ bị đoán trúng theo chiều xuôi. Đã ghi ngay vào bài **Cách bcrypt bảo vệ mật khẩu: băm một chiều, salt và cost** và đồng bộ bản sổ tay cài trên máy ngày 30/11/2026.
 
 ## 06/12/2026 · Lưu điểm danh theo từng lần tick
+
+- **08/12/2026 · Ca học sinh không đổi buổi và không đi học · 8/10.** Người dùng chỉ ra cần có kết quả cho học sinh vẫn thuộc ca đã xếp nhưng không tới. Ca này buộc tách Chưa điểm danh khỏi Vắng và xác định thời điểm chốt. Tự kiểm bằng hai học sinh đều không đến: một em giữ ca A, một em đã đổi A → B. Báo cáo phải tính vắng cho mỗi em ở đúng một ca tương ứng.
 
 - **Phản biện · 6/10.** Người dùng hỏi lưu ngay mỗi lần tick có gây nghẽn không. Câu hỏi đúng chỗ: cách lưu này đổi một request lưu cả danh sách thành nhiều request nhỏ. Kết luận về nghẽn chưa có ước lượng tải. Một buổi tối đa 85 em, cô tick khoảng 1–2 lần mỗi giây, mỗi request ghi một dòng theo khóa chính. Pool DB hiện có 10 + 5 connection, và Phòng thi ảo đã chạy thử 500 em. Rủi ro thật nằm ở thứ tự request khi tick rồi bỏ tick liên tiếp, request lỗi khi mạng lớp yếu, và tranh chấp với lúc học sinh đang đổi ca. **Cần luyện** ước lượng tải trước khi kết luận nghẽn. Tự kiểm: tính số request mỗi giây ở giờ cao điểm (số buổi diễn ra cùng lúc × tốc độ tick), so với tải đã đo của Phòng thi ảo. Sau đó bật throttle Slow 3G trong DevTools, tick rồi bỏ tick thật nhanh và xem trạng thái cuối trong DB.
 
@@ -198,6 +209,8 @@ Ba ý trên đã được gộp vào bài **Luồng mở Phòng thi ảo từ si
 
 ## 26/11/2026 · Phạm vi mốc 19/12
 
+- **08/12/2026 · Phản biện đánh giá tiến độ toàn dự án · 7/10.** Người dùng bác nhận định ngụ ý LMS gần xong. Phản biện đúng phạm vi: tình trạng của luồng thi và việc đã triển khai VPS chỉ là hai phần trong roadmap. Chưa có tiêu chí hoặc trọng số để quy ra tiến độ chung. Tự kiểm bằng cách liệt kê đầu ra phải nghiệm thu của từng phân hệ và đối chiếu với các luồng đang chạy bằng dữ liệu thật.
+
 - **Phản biện lộ trình · 5/10.** Người dùng bác phần "sau 19/12" trong lộ trình đề xuất và muốn 19/12 xong hết, đã triển khai cho học sinh. Mục tiêu rõ và đúng ưu tiên sản phẩm, nhưng chưa đặt cạnh quỹ thời gian (khoảng 23 giờ tự code) và bỏ sót điều kiện chặn: chưa có cách tạo tài khoản, lớp và danh sách lớp cho 500 em. **Cần luyện** ước lượng phạm vi theo năng lực: liệt kê việc còn lại, ước giờ từng việc, so với quỹ giờ rồi mới chốt mốc. Tự kiểm: lần ngược từ sáng 19/12 xem một học sinh thật cần những gì để đăng nhập và vào được phòng thi, đánh dấu bước nào repo chưa có.
 
 - **Phản biện độ phủ phía học sinh · 7/10.** Người dùng chỉ ra các trao đổi gần đây chỉ tập trung vài phần nhỏ cho học sinh. Nhận xét đúng: phân tích đã nghiêng về luồng giáo viên, hạ tầng thi và nhập xuất Excel, trong khi sidebar học sinh có 7 mục mà chỉ 2 mục có route. Còn thiếu việc chỉ ra luồng học sinh cụ thể nào bị bỏ sót. Tự kiểm: đi lần lượt từng mục sidebar học sinh, với mỗi mục ghi "em làm được gì, API nào, đã có chưa".
@@ -264,6 +277,8 @@ Ba ý trên đã được gộp vào bài **Luồng mở Phòng thi ảo từ si
 - **Phản biện về trạng thái Lịch tuần · 9/10.** Người dùng nhận ra bước tính khoảng tuần đã thuộc luồng Student hoàn thành. `WeeklyScheduleService.get_weekly_sessions` xác nhận điều này. Câu hỏi giúp sửa nhầm lẫn giữa bài luyện viết lại và phần còn thiếu trong dự án.
 - **Đối chiếu phạm vi bản cất · 10/10.** Người dùng đưa đường dẫn hai ZIP và danh sách phần Phòng thi ảo đã rút, rồi chỉ ra danh sách không có nghiệp vụ lịch. So sánh xác nhận cả 94 file lịch, đổi ca và test liên quan khớp với repo chính trong cả hai bản ZIP, bỏ qua kiểu xuống dòng.
 - **Phản biện về phạm vi Lịch dạy · 9/10.** Người dùng xác định Chi tiết buổi dạy thuộc `sessions`. Đường gọi frontend và router backend xác nhận Lịch dạy chỉ mở luồng chi tiết dùng chung. Phản biện giúp đặt các thao tác chỉnh nội dung, thêm tài liệu và cho nghỉ vào đúng nghiệp vụ khi đánh giá tiến độ.
+  - **08/12/2026 · Đề xuất gom Buổi dạy vào Lớp học · 8/10.** Buổi dạy thuộc lớp qua `ClassSession.class_id`, nên đưa package vào `classes` hợp với phạm vi sở hữu dữ liệu. Cần tính bên dùng chung là Lịch dạy. Tự kiểm bằng cách lần import từ Weekly và Upcoming, rồi chạy lại các API xem lịch, chi tiết, dời và hoán đổi buổi sau khi chuyển package.
+  - **08/12/2026 · Phản biện về tầng `teacher/` trong `classes` · 9/10.** Người dùng chỉ ra Lớp học hiện là page phía giáo viên, còn học sinh tự điểm danh từ Dashboard. Tầng `teacher/` trong `classes` chưa tạo ranh giới cần thiết. Tự kiểm bằng cách rà import và gọi lại API để xác nhận cấu trúc phẳng hơn vẫn kiểm quyền giáo viên.
 
 ## 24/11/2026 · Hạn token trong ca thi
 
