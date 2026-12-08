@@ -19,6 +19,24 @@ class ScheduleWeekProgress(NamedTuple):
     completed_week: int
 
 
+def enrollment_covers_session():
+    return and_(
+        ClassEnrollment.class_id == ClassSession.class_id,
+        or_(ClassEnrollment.starts_at <= ClassSession.starts_at, ClassEnrollment.entry_session_id == ClassSession.id),
+        or_(ClassEnrollment.completed_through_teaching_week.is_(None),
+            ClassSession.teaching_week > ClassEnrollment.completed_through_teaching_week),
+        or_(
+            ClassEnrollment.ends_at.is_(None),
+            ClassEnrollment.ends_at >= ClassSession.ends_at,
+            exists().where(
+                SessionAttendance.student_id == ClassEnrollment.student_id,
+                SessionAttendance.session_id == ClassSession.id,
+                ClassSession.starts_at < ClassEnrollment.ends_at,
+            ).correlate(ClassSession, ClassEnrollment),
+        ),
+    )
+
+
 class ScheduleRepository:
     def __init__(self, db: Session):
         self.db = db
@@ -137,31 +155,14 @@ class ScheduleRepository:
     def _session_matches_enrollment(self, student_id: int, progress: ScheduleWeekProgress | None):
         conditions = [
             ClassEnrollment.student_id == student_id,
-            ClassEnrollment.class_id == ClassSession.class_id,
-            or_(
-                ClassEnrollment.starts_at <= ClassSession.starts_at,
-                ClassEnrollment.entry_session_id == ClassSession.id,
-            ),
-            or_(
-                ClassEnrollment.completed_through_teaching_week.is_(None),
-                ClassSession.teaching_week > ClassEnrollment.completed_through_teaching_week,
-            ),
-            or_(
-                ClassEnrollment.ends_at.is_(None),
-                ClassEnrollment.ends_at >= ClassSession.ends_at,
-                exists().where(
-                    SessionAttendance.student_id == student_id,
-                    SessionAttendance.session_id == ClassSession.id,
-                    ClassSession.starts_at < ClassEnrollment.ends_at,
-                ).correlate(ClassSession, ClassEnrollment),
-            ),
+            enrollment_covers_session(),
         ]
         if progress is not None:
             conditions.append(self._above_current_progress(progress))
         return and_(*conditions)
 
     def get_first_unfinished_assignment(
-        self, *, student_id: int, grade: int, now: datetime
+        self, *, student_id: int, grade: int, now: datetime, end_exclusive: bool = False
     ) -> SessionAssignment | None:
         current_session = aliased(ClassSession)
         replacement = aliased(ClassSession)
@@ -203,7 +204,7 @@ class ScheduleRepository:
                 Class.grade == grade,
                 ~has_attended_teaching_week,
                 current_session.status == "scheduled",
-                current_session.ends_at >= now,
+                current_session.ends_at > now if end_exclusive else current_session.ends_at >= now,
                 ClassEnrollment.starts_at <= now,
                 or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > now),
             )

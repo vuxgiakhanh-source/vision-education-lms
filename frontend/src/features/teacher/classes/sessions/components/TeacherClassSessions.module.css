@@ -25,6 +25,9 @@
 .sessionActions input { inline-size: 9.75rem; max-inline-size: 100%; }
 .sessionActions button { flex: none; white-space: nowrap; }
 .sessionList { display: grid; gap: .4rem; max-block-size: 32rem; overflow: auto; }
+@media (min-width: 75rem) and (min-height: 56rem) {
+    .sessionList { max-block-size: none; overflow: visible; }
+}
 
 .sessionRow {
     display: grid;

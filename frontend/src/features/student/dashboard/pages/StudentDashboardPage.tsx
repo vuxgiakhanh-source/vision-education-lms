@@ -11,7 +11,10 @@ import {
 import { StudentDashboardLayout } from '../../../../components/layout/student/StudentDashboardLayout'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
 import { StudentClassMembers } from '../components/StudentClassMembers'
+import { StudentSelfAttendance } from '../components/StudentSelfAttendance'
+import { useStudentAttendance } from '../components/useStudentAttendance'
 import { classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
+import { CENTER_TIME_ZONE, formatLocalTimeRange, getSessionShift, parseCenterDateTime } from '../../../../lib/date'
 import styles from './StudentDashboardPage.module.css'
 
 const tabs = [
@@ -36,6 +39,9 @@ const terms = [
   { present: 23, excused: 1, absent: 1 },
   { present: 16, excused: 1, absent: 1 },
 ]
+
+const lessonWeekday = new Intl.DateTimeFormat('vi-VN', { weekday: 'short', timeZone: CENTER_TIME_ZONE })
+const shiftLabels = { morning: 'Ca sáng', afternoon: 'Ca chiều', evening: 'Ca tối' }
 
 function CardHeading({ title, icon: Icon, children }: { title: string; icon: typeof House; children?: ReactNode }) {
   return <div className={styles.cardHead}><h2 className={styles.sectionTitle}><Icon className={styles.icon} aria-hidden="true" />{title}</h2>{children}</div>
@@ -81,10 +87,10 @@ function revealTab(button?: HTMLButtonElement) {
 }
 
 export function StudentDashboardPreview() {
-  return <StudentDashboardLayout user={{ name: 'Cố Định' }} dashboard><StudentDashboardPage /></StudentDashboardLayout>
+  return <StudentDashboardLayout user={{ name: 'Cố Định' }} dashboard><StudentDashboardPage preview /></StudentDashboardLayout>
 }
 
-export function StudentDashboardPage() {
+export function StudentDashboardPage({ preview = false }: { preview?: boolean }) {
   const [tab, setTab] = useState<Tab>('overview')
   const [term, setTerm] = useState(0)
   const [detail, setDetail] = useState<Detail>()
@@ -94,6 +100,13 @@ export function StudentDashboardPage() {
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement>>>({})
   const attendance = terms[term]
   const percentage = Math.round(100 * attendance.present / (attendance.present + attendance.excused + attendance.absent))
+  const { current, loadFailed, message, saving, checkIn, retry } = useStudentAttendance(!preview)
+  const lesson = current?.lesson
+  const lessonDate = lesson ? lesson.starts_at.slice(0, 10).split('-').slice(1).reverse() : []
+  const lessonTime = lesson ? formatLocalTimeRange(lesson.starts_at, lesson.ends_at) : ''
+  const checkInActions = lesson ? <StudentSelfAttendance lesson={lesson} saving={saving} onCheckIn={() => void checkIn()} /> : null
+  const lessonLoadStatus = loadFailed ? <p role="status">Không tải được buổi học. <button type="button" className={styles.textLink} onClick={retry}>Thử lại</button></p>
+    : current ? <p>Chưa có buổi học sắp tới.</p> : <p role="status">Đang tải buổi học…</p>
 
   useEffect(() => {
     function selectLinkedTab() {
@@ -240,7 +253,7 @@ export function StudentDashboardPage() {
                     Xem buổi học <ArrowRight className={styles.icon} aria-hidden="true" />
                   </button>
                 </CardHeading>
-                <div className={styles.lesson}>
+                {preview ? <div className={styles.lesson}>
                   <div className={styles.dateTile}><span>{upcomingClassSession.day}</span><strong>{upcomingClassSession.date}</strong></div>
                   <div className={styles.lessonBody}>
                     <h3>{upcomingClassSession.title}</h3>
@@ -250,7 +263,22 @@ export function StudentDashboardPage() {
                     </div>
                   </div>
                   <Link className={styles.primary + ' ' + styles.change} href="/student-schedule"><ArrowLeftRight className={styles.icon} aria-hidden="true" />Đổi lịch</Link>
-                </div>
+                </div> : <>
+                  <div className={styles.lesson}>
+                    {lesson ? <>
+                      <div className={styles.dateTile}><span>{lessonWeekday.format(parseCenterDateTime(lesson.starts_at))}</span><strong>{lessonDate.join('/')}</strong></div>
+                      <div className={styles.lessonBody}>
+                        <h3>{lesson.topic}</h3>
+                        <div className={styles.lessonMeta}>
+                          <span><Clock className={styles.icon} aria-hidden="true" />{lessonTime}</span>
+                          <span className={styles.pill + ' ' + styles.blue}>{shiftLabels[getSessionShift(lesson.starts_at)]}</span>
+                        </div>
+                      </div>
+                      <div className={styles.lessonActions}>{checkInActions}</div>
+                    </> : lessonLoadStatus}
+                  </div>
+                  {message && <p className={styles.checkInMessage} role="alert">{message}</p>}
+                </>}
               </article>
 
               <article className={styles.card + ' ' + styles.attendanceCard}>
@@ -309,7 +337,26 @@ export function StudentDashboardPage() {
                   Xem lịch lớp <ArrowRight className={styles.icon} aria-hidden="true" />
                 </Link>
               </CardHeading>
+              {!preview && message && <p className={styles.checkInMessage} role="alert">{message}</p>}
+              {!preview && loadFailed && lessonLoadStatus}
               <div className={styles.sessionList}>
+                {lesson && <section className={styles.liveLessonRow} aria-labelledby="student-assigned-lesson" data-upcoming>
+                  <div className={styles.weekTitle}>
+                    <span className={styles.weekDate}><strong>{lessonDate[0]}</strong><span>Tháng {Number(lessonDate[1])}</span></span>
+                  </div>
+                  <div className={styles.weekSessions}>
+                    <article className={styles.weekSession}>
+                      <div>
+                        <h4 id="student-assigned-lesson">{lesson.topic}</h4>
+                        <div className={styles.lessonMeta}>
+                          {lesson.teaching_week !== null && <span>Tuần {lesson.teaching_week}</span>}
+                          <span>{lessonTime}</span>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                  <div className={styles.weekStatus + ' ' + styles.liveLessonActions}>{checkInActions}</div>
+                </section>}
                 {classWeeks.map(week => {
                   const sessions = classSessions.filter(item => item.week === week)
                   const singleSession = sessions.length === 1 ? sessions[0] : undefined
@@ -336,7 +383,7 @@ export function StudentDashboardPage() {
                     },
                   ]
                   return (
-                    <section key={week} aria-labelledby={`week-${week}`} data-upcoming={week === upcomingClassSession.week || undefined}>
+                    <section key={week} aria-labelledby={`week-${week}`} data-upcoming={(preview && week === upcomingClassSession.week) || undefined}>
                       <h3 id={`week-${week}`} aria-label={singleSession ? `${day} tháng ${Number(month)}, Tuần ${week}` : undefined} className={styles.weekTitle}>
                         {singleSession ? (
                           <span className={styles.weekDate}>
@@ -356,7 +403,7 @@ export function StudentDashboardPage() {
                                   <span>{item.time}</span>
                                 </div>
                               </div>
-                              {!singleSession && <SessionStatus upcoming={item.id === upcomingClassSession.id} />}
+                              {!singleSession && <SessionStatus upcoming={preview && item.id === upcomingClassSession.id} />}
                             </article>
                           ))}
                         </div>
@@ -371,7 +418,7 @@ export function StudentDashboardPage() {
                           )
                         })}
                       </div>
-                      {singleSession && <SessionStatus upcoming={singleSession.id === upcomingClassSession.id} />}
+                      {singleSession && <SessionStatus upcoming={preview && singleSession.id === upcomingClassSession.id} />}
                       {resources.map(({ panelId, content }) => (
                         <div key={panelId} id={panelId} data-week-resource-panel className={styles.weekResourcePanel} hidden={!openResources.has(panelId)}>
                           {content}

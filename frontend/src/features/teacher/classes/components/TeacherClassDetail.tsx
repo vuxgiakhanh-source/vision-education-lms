@@ -3,6 +3,8 @@
 import { CalendarDays, ChartNoAxesColumn, ClipboardCheck, Folder, Users } from 'lucide-react'
 import { useState } from 'react'
 import { TeacherClassAttendance } from '../attendance/components/TeacherClassAttendance'
+import { TeacherClassAttendanceSchedule } from '../attendance/components/TeacherClassAttendanceSchedule'
+import { TeacherLiveClassAttendance } from '../attendance/components/TeacherLiveClassAttendance'
 import type { AttendanceCandidate, AttendancePreview } from '../attendance/types/attendancePreview'
 import { classAttendancePreview } from '../attendance/mock/teacherClassAttendance.mock'
 import type { ClassSessionPreview } from '../sessions/types/classSessionPreview'
@@ -36,14 +38,16 @@ type Props = {
     createdSessions: ClassSessionPreview[]
     classSchedule?: ClassSessionPreview[]
     initialAttendance?: TeacherSessionRecord
+    attendanceClassId?: number
     liveOnly?: boolean
     attendanceCandidates: AttendanceCandidate[]
     available: string[]
     onAdd: (names: string[]) => void
 }
 
-export function TeacherClassDetail({ classId, title, grade, total, capacity, added, createdSessions, classSchedule, initialAttendance, liveOnly = false, attendanceCandidates, available, onAdd }: Props) {
-    const [active, setActive] = useState<typeof tabs[number]['id']>(initialAttendance ? 'attendance' : 'sessions')
+export function TeacherClassDetail({ classId, title, grade, total, capacity, added, createdSessions, classSchedule, initialAttendance, attendanceClassId, liveOnly = false, attendanceCandidates, available, onAdd }: Props) {
+    const [active, setActive] = useState<typeof tabs[number]['id']>(initialAttendance || attendanceClassId ? 'attendance' : 'sessions')
+    const [attendanceOpening, setAttendanceOpening] = useState<{ at: number }>()
     const students = classStudentPreview[classId] ?? []
     const addedProfiles: StudentPreview[] = added.map(name => ({
         name, present: 'Chưa có dữ liệu', percent: 0, score: '—', meta: `Lớp ${title}`, alert: false, other: '0 buổi', guardian: 'Chưa cập nhật', note: 'Chưa có nhận xét.', records: [],
@@ -53,6 +57,7 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
         initial: String(initialSession.id),
         sessions: Object.fromEntries(classSchedule.map(session => [session.id, {
             name: session.week, title: `${session.week} · ${formatLessonDate(session.date)}`, time: session.timeRange, rows: [],
+            startsAt: session.startsAt, endsAt: session.endsAt,
         }])),
     } : undefined
     const roster = [...students, ...addedProfiles]
@@ -66,6 +71,7 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
                 name: selectedWeek,
                 title: `${selectedWeek} · ${formatLessonDate(initialAttendance.date)}`,
                 time: `${initialAttendance.timeRange} · ${initialAttendance.topic}`,
+                startsAt: initialAttendance.startsAt, endsAt: initialAttendance.endsAt,
                 rows: liveOnly ? [] : roster.map(student => ({ name: student.name, from: '', status: 'pending' as const })),
             },
         },
@@ -77,6 +83,11 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
         owner: classId, week: selectedWeek,
         state: now < initialAttendance.startsAt ? 'upcoming' : now < initialAttendance.endsAt ? 'live' : 'past',
     } : undefined
+
+    function selectTab(tab: typeof tabs[number]['id'], selectedAt: number) {
+        if (tab === 'attendance' && !liveOnly) setAttendanceOpening({ at: selectedAt })
+        setActive(tab)
+    }
 
     return (
         <>
@@ -91,18 +102,19 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
                     default: return
                 }
                 event.preventDefault()
-                setActive(tabs[next].id)
+                selectTab(tabs[next].id, Date.now())
                 event.currentTarget.querySelectorAll('button')[next]?.focus()
             }}>
                 {tabs.map(({ id, label, icon: Icon }) => (
-                    <button key={id} type="button" id={`class-tab-${id}`} role="tab" aria-selected={active === id} tabIndex={active === id ? 0 : -1} onClick={() => setActive(id)}>
+                    <button key={id} type="button" id={`class-tab-${id}`} role="tab" aria-selected={active === id} tabIndex={active === id ? 0 : -1} onClick={() => selectTab(id, Date.now())}>
                         <Icon size={16} aria-hidden="true" />{label}
                     </button>
                 ))}
             </div>
             <section id="class-panel-sessions" role="tabpanel" aria-labelledby="class-tab-sessions" hidden={active !== 'sessions'}>
-                <TeacherClassSessions classId={classId} readOnly={liveOnly}
-                    createdSessions={shortcutSession ? [...(liveOnly ? [] : createdSessions), shortcutSession] : createdSessions} />
+                {attendanceClassId ? <p className="class-card class-empty">Lịch của lớp hiện có trong tab Điểm danh.</p> :
+                    <TeacherClassSessions classId={classId} readOnly={liveOnly}
+                        createdSessions={shortcutSession ? [...(liveOnly ? [] : createdSessions), shortcutSession] : createdSessions} />}
             </section>
             <section id="class-panel-students" role="tabpanel" aria-labelledby="class-tab-students" hidden={active !== 'students'}>
                 {liveOnly ? <p className="class-card class-empty">Danh sách học sinh của lớp này chưa được kết nối.</p> :
@@ -110,15 +122,17 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
                         students={roster} available={available} onAdd={onAdd} />}
             </section>
             <section id="class-panel-attendance" role="tabpanel" aria-labelledby="class-tab-attendance" hidden={active !== 'attendance'}>
-                <TeacherClassAttendance classId={classId} added={added} candidates={attendanceCandidates}
-                    previewSource={attendance} rosterAvailable={!liveOnly} />
+                {liveOnly && initialAttendance ? <TeacherLiveClassAttendance session={initialAttendance} active={active === 'attendance'} /> :
+                    attendanceClassId ? (active === 'attendance' && <TeacherClassAttendanceSchedule classId={attendanceClassId} />) :
+                        <TeacherClassAttendance classId={classId} added={added} candidates={attendanceCandidates} previewSource={attendance}
+                            opening={attendanceOpening} requestedSessionId={attendanceKey} />}
             </section>
             <section id="class-panel-files" role="tabpanel" aria-labelledby="class-tab-files" hidden={active !== 'files'}>
                 {liveOnly || grade === undefined ? <p className="class-card class-empty">Kho tài liệu của lớp này chưa được kết nối.</p> :
                     <TeacherClassFiles grade={grade} active={active === 'files'} />}
             </section>
             <section id="class-panel-grades" role="tabpanel" aria-labelledby="class-tab-grades" tabIndex={0} hidden={active !== 'grades'} className="class-card">
-                <TeacherClassGrades />
+                {attendanceClassId ? <p className="class-empty">Điểm của lớp này chưa được kết nối.</p> : <TeacherClassGrades />}
             </section>
         </>
     )

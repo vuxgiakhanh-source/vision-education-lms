@@ -1,9 +1,11 @@
 import './TeacherClassAttendance.css'
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, UserRound, Users } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
+import { parseCenterDateTime } from '../../../../../lib/date'
 import { classAttendancePreview } from '../mock/teacherClassAttendance.mock'
+import { additional12aPreviewStudents } from '../../students/mock/teacherClassStudents.mock'
 import { TeacherAddAttendanceStudents } from './TeacherAddAttendanceStudents'
-import type { AttendanceCandidate, AttendancePreview, AttendanceRow, AttendanceStatus } from '../types/attendancePreview'
+import type { AttendanceCandidate, AttendancePreview, AttendanceRow, AttendanceSession, AttendanceStatus } from '../types/attendancePreview'
 
 const statuses = [
     ['present', 'Có mặt', '#39a978'],
@@ -11,27 +13,62 @@ const statuses = [
     ['pending', 'Chưa điểm danh', '#c5cee0'],
 ] as const
 
-export function TeacherClassAttendance({ classId, added, candidates, previewSource, rosterAvailable = true }: {
+function getSessionTimes(session: AttendanceSession) {
+    if (session.startsAt && session.endsAt) return [parseCenterDateTime(session.startsAt), parseCenterDateTime(session.endsAt)]
+    const date = session.title.slice(-10).split('/').reverse().join('-')
+    const [start, end] = session.time.match(/\d{2}:\d{2}/g) ?? []
+    return [parseCenterDateTime(`${date}T${start}`), parseCenterDateTime(`${date}T${end}`)]
+}
+
+export function TeacherClassAttendance({ classId, added, candidates, previewSource, rosterAvailable = true, opening, requestedSessionId }: {
     classId: string
     added: string[]
     candidates: AttendanceCandidate[]
     previewSource?: AttendancePreview
     rosterAvailable?: boolean
+    opening?: { at: number }
+    requestedSessionId?: string
 }) {
     const source = previewSource ?? classAttendancePreview[classId]
-    const [sessionId, setSessionId] = useState(source?.initial ?? '')
+    const [selection, setSelection] = useState<{ id: string; opening?: { at: number } }>()
     const [filter, setFilter] = useState('')
     const [notes, setNotes] = useState<Record<string, string>>({})
     const [changes, setChanges] = useState<Record<string, Partial<AttendanceRow>>>({})
     const [manuallyAdded, setManuallyAdded] = useState<Record<string, AttendanceCandidate[]>>({})
-    const session = source?.sessions[sessionId]
-    if (!source || !session) return <p className="class-card class-empty">Chưa có buổi để xem điểm danh.</p>
+    if (!source) return <p className="class-card class-empty">Chưa có buổi để xem điểm danh.</p>
 
-    const sessionDate = (id: string) => source.sessions[id].title.slice(-10).split('/').reverse().join('-')
-    const ids = Object.keys(source.sessions).sort((left, right) => sessionDate(left).localeCompare(sessionDate(right)))
+    const ordered = Object.entries(source.sessions).map(([id, entry]) => {
+        const [start, end] = getSessionTimes(entry)
+        return { id, start, end }
+    }).sort((left, right) => left.start - right.start)
+    const ids = ordered.map(entry => entry.id)
+    let defaultId = requestedSessionId ?? source.initial
+    if (opening && !requestedSessionId) {
+        const { at: openedAt } = opening
+        const ongoing = ordered.findLast(entry => entry.start <= openedAt && openedAt < entry.end)
+        const latestEnded = ordered.filter(entry => entry.end <= openedAt).sort((left, right) => right.end - left.end)[0]
+        const next = ordered.find(entry => entry.start > openedAt)
+        defaultId = (ongoing ?? latestEnded ?? next)?.id ?? defaultId
+    }
+    const sessionId = selection && selection.opening === opening ? selection.id : defaultId
+    const session = source.sessions[sessionId]
+    if (!session) return <p className="class-card class-empty">Chưa có buổi để xem điểm danh.</p>
+
+    function setSessionId(id: string) {
+        setSelection({ id, opening })
+    }
+
     const active = ids.indexOf(sessionId)
     const baseline: AttendanceRow[] = [...session.rows]
     const baseNames = new Set(baseline.map(row => row.name))
+    if (classId === '12a') {
+        for (const student of additional12aPreviewStudents) {
+            if (!baseNames.has(student.name)) {
+                baseline.push({ name: student.name, from: '', status: 'pending' })
+                baseNames.add(student.name)
+            }
+        }
+    }
     if (active >= ids.indexOf(source.initial)) {
         for (const name of added) {
             if (!baseNames.has(name)) {

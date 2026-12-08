@@ -1,0 +1,2 @@
+class StudentCheckInConflict(Exception):
+    pass

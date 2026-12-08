@@ -1,11 +1,11 @@
 import { ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import styles from './TeacherClassOverview.module.css'
 
 export function TeacherClassGroup({ grade, count, children }: { grade: number; count: number; children: ReactNode }) {
-    const scrollable = count >= 4
     const track = useRef<HTMLUListElement>(null)
-    const [edges, setEdges] = useState({ start: true, end: false })
+    const [edges, setEdges] = useState({ start: true, end: true })
+    const overflowing = !(edges.start && edges.end)
     const headingId = `teacher-grade-${grade}`
     const trackId = `${headingId}-classes`
 
@@ -19,17 +19,18 @@ export function TeacherClassGroup({ grade, count, children }: { grade: number; c
 
     useEffect(() => {
         const list = track.current
-        if (!scrollable || !list) return
+        if (!list) return
         const observer = new ResizeObserver(updateEdges)
         observer.observe(list)
         return () => observer.disconnect()
-    }, [scrollable, count])
+    }, [count])
 
     function scrollClasses(direction: -1 | 1) {
         const list = track.current
         if (!list || (direction === -1 ? edges.start : edges.end)) return
         const first = list.children[0]
         const second = list.children[1]
+        if (!first || !second) return
         const step = second.getBoundingClientRect().left - first.getBoundingClientRect().left
         if (step <= 0) return
         const position = list.scrollLeft / step
@@ -45,7 +46,7 @@ export function TeacherClassGroup({ grade, count, children }: { grade: number; c
                     <span className={styles.gradeIcon}><GraduationCap size={19} aria-hidden="true" /></span>
                     Khối {grade} <small>· {count} lớp</small>
                 </h2>
-                {scrollable && (
+                {overflowing && (
                     <div className={styles.scrollControls}>
                         <button type="button" aria-label={`Xem lớp trước trong Khối ${grade}`} aria-controls={trackId}
                             aria-disabled={edges.start} onClick={() => scrollClasses(-1)}>
@@ -58,9 +59,10 @@ export function TeacherClassGroup({ grade, count, children }: { grade: number; c
                     </div>
                 )}
             </div>
-            <ul id={trackId} ref={track} className={`${styles.grid} ${scrollable ? styles.scrollingGrid : ''}`}
-                tabIndex={scrollable ? 0 : undefined} aria-labelledby={scrollable ? headingId : undefined}
-                onScroll={scrollable ? updateEdges : undefined}>
+            <ul id={trackId} ref={track} className={styles.grid}
+                style={{ '--class-count': Math.max(count, 1) } as CSSProperties}
+                tabIndex={overflowing ? 0 : undefined} aria-labelledby={overflowing ? headingId : undefined}
+                onScroll={updateEdges}>
                 {children}
             </ul>
         </section>

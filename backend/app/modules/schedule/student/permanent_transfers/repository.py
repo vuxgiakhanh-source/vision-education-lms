@@ -143,5 +143,6 @@ class PermanentTransferRepository:
             ClassSession.class_id.in_(class_ids),
             ClassSession.teaching_week > completed_through,
             ClassSession.status == "scheduled",
+            ClassSession.attendance_closed_at.is_(None),
             ClassSession.ends_at > now,
         )

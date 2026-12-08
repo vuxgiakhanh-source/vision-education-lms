@@ -76,6 +76,7 @@ class TemporaryTransferService:
                         session_id=target.id, starts_at=target.starts_at, ends_at=target.ends_at
                     ),
                 ))
+            self.repository.record_source_absence_if_ended(student_id, original_id, now)
             transfer.requires_confirmation = False
 
     def get_options(self, student_id: int) -> TemporaryTransferOptionsResponse:
@@ -102,6 +103,8 @@ class TemporaryTransferService:
             starts_at=current.starts_at,
             ends_at=current.ends_at,
         )
+        if current.attendance_closed_at is not None:
+            return TemporaryTransferOptionsResponse(source=source, options=[], blocked_reason="NO_ELIGIBLE_SESSIONS")
         if original.teaching_week is None:
             return TemporaryTransferOptionsResponse(
                 source=source, options=[], blocked_reason="MISSING_TEACHING_WEEK"
@@ -138,6 +141,9 @@ class TemporaryTransferService:
                 [original_session_id, current_session_id, request.target_session_id]
             )
             now = clock.center_local_now()
+
+            if self.repository.is_attendance_closed(current_session_id):
+                raise TemporaryTransferConflict(TemporaryTransferConflictDetail(code="SOURCE_CHANGED"))
 
             if self.schedule_repository.has_student_attended(student_id, current_session_id):
                 raise TemporaryTransferConflict(TemporaryTransferConflictDetail(code="ALREADY_PRESENT"))
@@ -179,6 +185,7 @@ class TemporaryTransferService:
                 )
 
             replacement_id = None if target.id == original.id else target.id
+            self.repository.record_source_absence_if_ended(student_id, current.id, now)
             self.repository.set_replacement(student_id, original.id, replacement_id)
             return ConfirmTemporaryTransferResponse(
                 original_session_id=original.id, current_session_id=target.id

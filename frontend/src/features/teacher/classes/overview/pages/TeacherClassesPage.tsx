@@ -1,8 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowRight, BookOpen, FileText, Plus, Settings, Users } from 'lucide-react'
+import { getTeacherAttendanceClasses, type TeacherAttendanceClass } from '../../attendance/services/teacherAttendanceService'
 import { TeacherClassDetail } from '../../components/TeacherClassDetail'
 import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
 import { TeacherCreateClassDialog } from '../../create/components/TeacherCreateClassDialog'
@@ -46,10 +47,34 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const { classes, setClasses } = useTeacherClassPreview()
     const createDialog = useRef<HTMLDialogElement>(null)
     const classHash = useSyncExternalStore(subscribeToClassHash, () => window.location.hash, () => '')
+    const [attendanceClasses, setAttendanceClasses] = useState<TeacherAttendanceClass[] | 'failed' | null>(null)
+    const [classListRetry, setClassListRetry] = useState(0)
+    const skipClassList = Boolean(attendanceTarget)
+
+    useEffect(() => {
+        if (skipClassList) return
+        const request = new AbortController()
+        void getTeacherAttendanceClasses(request.signal).then(result => {
+            if (!request.signal.aborted) setAttendanceClasses(result)
+        }, () => {
+            if (!request.signal.aborted) setAttendanceClasses('failed')
+        })
+        return () => request.abort()
+    }, [skipClassList, classListRetry])
+
     const targetSession = attendanceTarget?.session
+    const realClasses = Array.isArray(attendanceClasses) ? attendanceClasses : []
+    const realClass = !targetSession ? realClasses.find(entry => classHash === `#lop-hoc/db-${entry.id}`) : undefined
+    const realClassLink = !targetSession && classHash.startsWith('#lop-hoc/db-')
     const sampleClassId = attendanceTarget?.preview ? targetSession?.className.replace(/^Toán\s+/i, '').trim().toLowerCase() : undefined
     const storedClass = classes.find(entry => targetSession ? entry.id === sampleClassId : classHash === `#lop-hoc/${entry.id}`)
-    const selectedClass: (Omit<ClassPreview, 'grade'> & { grade?: number }) | undefined = storedClass ?? (targetSession && {
+    const selectedClass: (Omit<ClassPreview, 'grade'> & { grade?: number }) | undefined = (realClass && {
+        id: `db-${realClass.id}`,
+        title: realClass.name,
+        grade: realClass.grade,
+        students: 0,
+        lessons: 0,
+    }) ?? storedClass ?? (targetSession && {
         id: `attendance-${targetSession.id}`,
         title: targetSession.className,
         grade: targetSession.grade,
@@ -57,6 +82,12 @@ export function TeacherClassesPage({ attendanceTarget }: {
         lessons: 1,
     })
     const createdSessions = classes.flatMap(entry => entry.schedule ?? [])
+    const grades = [...new Set([...classGrades, ...realClasses.map(entry => entry.grade)])].sort((a, b) => a - b)
+
+    function retryClassList() {
+        setAttendanceClasses(null)
+        setClassListRetry(current => current + 1)
+    }
 
     function createClass({ title, grade, capacity, weeklySlots, firstDate, lastDate }: ClassSetup) {
         if (classes.some(entry => entry.grade === grade && searchText(entry.title) === searchText(title))) {
@@ -151,35 +182,60 @@ export function TeacherClassesPage({ attendanceTarget }: {
                 <TeacherClassDetail key={`${selectedClass.id}:${targetSession?.id ?? ''}`} classId={selectedClass.id} title={selectedClass.title} grade={selectedClass.grade}
                     total={selectedClass.students} capacity={selectedClass.capacity ?? 85} added={selectedClass.addedStudents ?? []}
                     createdSessions={createdSessions} classSchedule={selectedClass.schedule}
-                    initialAttendance={targetSession} liveOnly={attendanceTarget?.preview === false}
+                    initialAttendance={targetSession} attendanceClassId={realClass?.id} liveOnly={Boolean(realClass) || attendanceTarget?.preview === false}
                     attendanceCandidates={classes.filter(entry => entry.id !== selectedClass.id && entry.grade === selectedClass.grade).flatMap(entry => [
                         ...(classStudentPreview[entry.id] ?? []).map(student => student.name),
                         ...(entry.addedStudents ?? []),
                     ].map(name => ({ name, className: entry.title })))}
                     available={storedClass ? availableStudents(classes, storedClass.grade) : []} onAdd={names => addStudents(selectedClass.id, names)} />
-            ) : classGrades.map(grade => {
-                const entries = classes
-                    .filter(entry => entry.grade === grade)
-                    .sort((first, second) => Number(Boolean(second.live)) - Number(Boolean(first.live)))
-                return (
-                    <TeacherClassGroup key={grade} grade={grade} count={entries.length}>
-                        {entries.map(entry => (
-                            <li key={entry.id}>
-                                <a className={`${overview.tile} ${entry.live ? overview.liveTile : ''}`} href={`#lop-hoc/${entry.id}`} aria-label={entry.title}>
-                                    <div className={overview.tileHead}>
-                                        <div><h3>{entry.title}</h3>{entry.topic && <p>{entry.topic}</p>}</div>
-                                        {entry.live && <span className={overview.live}>Đang diễn ra</span>}
-                                    </div>
-                                    <div className={overview.tileFooter}>
-                                        <ClassStats entry={entry} />
-                                        <span className={overview.arrow}><ArrowRight size={15} aria-hidden="true" /></span>
-                                    </div>
-                                </a>
-                            </li>
-                        ))}
-                    </TeacherClassGroup>
-                )
-            })}
+            ) : (
+                <>
+                    {!attendanceClasses && <p className="class-card class-empty" role="status">Đang tải danh sách lớp…</p>}
+                    {attendanceClasses === 'failed' && (
+                        <div className="class-card">
+                            <p role="alert">Không tải được danh sách lớp từ hệ thống.</p>
+                            <button type="button" className="class-button" onClick={retryClassList}>Tải lại danh sách lớp</button>
+                        </div>
+                    )}
+                    {realClassLink && Array.isArray(attendanceClasses) && <p className="class-card class-empty" role="alert">Không tìm thấy lớp học.</p>}
+                    {!realClassLink && grades.map(grade => {
+                        const realEntries = realClasses.filter(entry => entry.grade === grade)
+                        const entries = classes
+                            .filter(entry => entry.grade === grade)
+                            .sort((first, second) => Number(Boolean(second.live)) - Number(Boolean(first.live)))
+                        return (
+                            <TeacherClassGroup key={grade} grade={grade} count={realEntries.length + entries.length}>
+                                {realEntries.map(entry => (
+                                    <li key={`db-${entry.id}`}>
+                                        <a className={overview.tile} href={`#lop-hoc/db-${entry.id}`}>
+                                            <div className={overview.tileHead}><h3>{entry.name}</h3></div>
+                                            <div className={overview.tileFooter}>
+                                                <span className={overview.stats}>Điểm danh</span>
+                                                <span className={overview.arrow}><ArrowRight size={15} aria-hidden="true" /></span>
+                                            </div>
+                                        </a>
+                                    </li>
+                                ))}
+                                {entries.map(entry => (
+                                    <li key={entry.id}>
+                                        <a className={`${overview.tile} ${entry.live ? overview.liveTile : ''}`} href={`#lop-hoc/${entry.id}`} aria-label={entry.title}>
+                                            <div className={overview.tileHead}>
+                                                <div><h3>{entry.title}</h3><p>Lớp mẫu{entry.topic ? ` · ${entry.topic}` : ''}</p></div>
+                                                {entry.live && <span className={overview.live}>Đang diễn ra</span>}
+                                            </div>
+                                            <div className={overview.tileFooter}>
+                                                <ClassStats entry={entry} />
+                                                <span className={overview.arrow}><ArrowRight size={15} aria-hidden="true" /></span>
+                                            </div>
+                                        </a>
+                                    </li>
+                                ))}
+                            </TeacherClassGroup>
+                        )
+                    })}
+                    {realClassLink && <a href="#lop-hoc" className="class-button">Về danh sách lớp</a>}
+                </>
+            )}
             <TeacherCreateClassDialog dialog={createDialog} onCreate={createClass} />
         </main>
     )

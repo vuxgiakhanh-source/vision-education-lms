@@ -1,11 +1,13 @@
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Literal
+from uuid import uuid4
 
 from sqlalchemy import Select, exists, or_, select
 from sqlalchemy.orm import Session, SessionTransaction, aliased
 
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfer
+from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
 
 from ..repository import ScheduleWeekProgress
 
@@ -26,10 +28,31 @@ class TemporaryTransferRepository:
         )
         self.db.scalars(statement).all()
 
+    def is_attendance_closed(self, session_id: int) -> bool:
+        return self.db.scalar(select(ClassSession.attendance_closed_at).where(ClassSession.id == session_id)) is not None
+
+    def record_source_absence_if_ended(self, student_id: int, session_id: int, now: datetime) -> None:
+        session = self.db.get(ClassSession, session_id)
+        if session is None or session.status != "scheduled" or session.ends_at > now or session.attendance_closed_at is not None:
+            return
+        key = (session_id, student_id)
+        if self.db.get(SessionAttendance, key) is None and self.db.get(SessionAbsence, key) is None:
+            self.db.add(SessionAbsence(session_id=session_id, student_id=student_id))
+
     def set_replacement(
-        self, student_id: int, original_session_id: int, replacement_session_id: int | None
+        self, student_id: int, original_session_id: int, replacement_session_id: int | None,
+        *, attendance_addition: Literal["open", "closed"] | None = None, previous_session_id: int | None = None,
     ) -> None:
         transfer = self.db.get(SessionsTransfer, (student_id, original_session_id))
+        previous = None
+        if attendance_addition and transfer is not None:
+            previous = {
+                "replacement_sessions_id": transfer.replacement_sessions_id,
+                "superseded_at": transfer.superseded_at.isoformat() if transfer.superseded_at else None,
+                "requires_confirmation": transfer.requires_confirmation,
+                "attendance_addition": transfer.attendance_addition,
+                "attendance_addition_undo": transfer.attendance_addition_undo,
+            }
         if transfer is None:
             transfer = SessionsTransfer(
                 student_id=student_id, original_session_id=original_session_id
@@ -38,6 +61,26 @@ class TemporaryTransferRepository:
         transfer.replacement_sessions_id = replacement_session_id
         transfer.superseded_at = None
         transfer.requires_confirmation = False
+        transfer.attendance_addition = attendance_addition
+        transfer.attendance_addition_undo = (
+            {"id": uuid4().hex, "session_id": previous_session_id, "previous": previous}
+            if attendance_addition else None
+        )
+
+    def lock_transfer(self, student_id: int, original_session_id: int) -> SessionsTransfer | None:
+        return self.db.get(SessionsTransfer, (student_id, original_session_id), with_for_update=True, populate_existing=True)
+
+    def restore_attendance_addition(self, transfer: SessionsTransfer) -> None:
+        previous = transfer.attendance_addition_undo["previous"]
+        if previous is None:
+            self.db.delete(transfer)
+            return
+        transfer.replacement_sessions_id = previous["replacement_sessions_id"]
+        superseded_at = previous["superseded_at"]
+        transfer.superseded_at = datetime.fromisoformat(superseded_at) if superseded_at else None
+        transfer.requires_confirmation = previous["requires_confirmation"]
+        transfer.attendance_addition = previous["attendance_addition"]
+        transfer.attendance_addition_undo = previous["attendance_addition_undo"]
 
     def list_pending_confirmations(
         self, student_id: int, grade: int, now: datetime, progress: ScheduleWeekProgress | None,
@@ -103,6 +146,8 @@ class TemporaryTransferRepository:
                 Class.grade == grade,
                 ClassSession.teaching_week == original.teaching_week,
                 ClassSession.status == "scheduled",
+                ClassSession.attendance_closed_at.is_(None),
+                or_(original.attendance_closed_at.is_(None), original.attendance_closed_at == original.ends_at),
                 ClassSession.ends_at >= now,
                 active_enrollment,
                 ~attended_week,
@@ -145,6 +190,7 @@ class TemporaryTransferRepository:
                 Class.grade == grade,
                 ClassSession.teaching_week == teaching_week,
                 ClassSession.status == "scheduled",
+                ClassSession.attendance_closed_at.is_(None),
                 ClassSession.ends_at >= now,
             )
         )

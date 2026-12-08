@@ -1,4 +1,7 @@
   #class-panel-attendance .attendance-workspace { display:grid; gap:1rem; }
+  #class-panel-attendance .attendance-session-picker { display:grid; gap:.35rem; justify-items:start; }
+  #class-panel-attendance .attendance-session-picker label { font-weight:750; }
+  #class-panel-attendance .attendance-session-picker select { min-block-size:3rem; font-size:1rem; }
   #class-panel-attendance .attendance-toolbar,
   #class-panel-attendance .attendance-heading,
   #class-panel-attendance .attendance-nav { display:flex; align-items:center; gap:.65rem; }
@@ -33,9 +36,32 @@
   #class-panel-attendance .attendance-name .class-row-icon { inline-size:2.05rem; block-size:2.05rem; border-radius:50%; }
   #class-panel-attendance .attendance-tag { color:#1a5095; background:#dceafb; padding:.17rem .5rem; border-radius:2rem; font-size:.71rem; white-space:nowrap; }
   #class-panel-attendance .attendance-tag[data-tone="warning"] { color:#8b4b00; background:#fcf0dc; }
-  #class-panel-attendance .attendance-status { min-block-size:2.25rem; max-inline-size:100%; padding:.3rem .4rem; border:1px solid transparent; border-radius:2rem; background:#e9eef7; color:#314a70; font:inherit; font-size:.79rem; font-weight:750; cursor:pointer; }
-  #class-panel-attendance .attendance-status[data-status="present"] { color:#146647; background:#def3e8; }
-  #class-panel-attendance .attendance-status[data-status="absent"] { color:#a42334; background:#fde2eb; }
+  #class-panel-attendance .attendance-tag[data-tone="present"] { color:#146647; background:#def3e8; }
+  #class-panel-attendance .attendance-live-status { display:grid; justify-items:start; gap:.25rem; }
+  #class-panel-attendance .attendance-live-choice { display:inline-flex; min-block-size:2rem; align-items:center; gap:.5rem; cursor:pointer; }
+  #class-panel-attendance .attendance-live-choice input { inline-size:1.1rem; block-size:1.1rem; accent-color:#146647; }
+  #class-panel-attendance .attendance-live-error { margin:0; color:#a42334; }
+  #class-panel-attendance .attendance-tag[data-tone="absent"] { color:#a42334; background:#fde2eb; }
+  #class-panel-attendance .attendance-live-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+  #class-panel-attendance .attendance-live-target { display:grid; gap:.5rem; }
+  @media (min-width:75rem) and (min-height:56rem) {
+    #class-panel-attendance .attendance-table-wrap { max-block-size:none; }
+  }
+  #class-panel-attendance .attendance-status { min-block-size:2.25rem; max-inline-size:100%; padding:.3rem .4rem; border:1px solid transparent; border-radius:2rem; font:inherit; font-size:.79rem; font-weight:750; cursor:pointer; }
+  #class-panel-attendance .attendance-status,
+  #class-panel-attendance .attendance-status option { color:#314a70; background:#e9eef7; }
+  #class-panel-attendance .attendance-status[data-status="present"],
+  #class-panel-attendance .attendance-status option[value="present"] { color:#146647; background:#def3e8; }
+  #class-panel-attendance .attendance-status[data-status="absent"],
+  #class-panel-attendance .attendance-status option[value="absent"] { color:#a42334; background:#fde2eb; }
+  @supports (appearance:base-select) and selector(::picker(select)) {
+    #class-panel-attendance .attendance-status,
+    #class-panel-attendance .attendance-status::picker(select) { appearance:base-select; }
+    #class-panel-attendance .attendance-status { inline-size:8.4rem; }
+    #class-panel-attendance .attendance-status::picker(select) { border:1px solid var(--teacher-card-border); border-radius:.6rem; font:inherit; }
+    #class-panel-attendance .attendance-status option { padding:.45rem .5rem; }
+    #class-panel-attendance .attendance-status option:is(:hover,:focus-visible) { outline:2px solid currentColor; outline-offset:-2px; }
+  }
   #class-panel-attendance :is(.attendance-note,.attendance-session-note) { min-inline-size:0; inline-size:100%; padding:.45rem .55rem; border:1px solid #ccd9ee; border-radius:.55rem; background:#fbfdff; color:#091a38; font:inherit; font-size:.83rem; }
   #class-panel-attendance :is(.attendance-note,.attendance-session-note)::placeholder { color:#526a8b; opacity:1; }
   #class-panel-attendance .attendance-overview { display:grid; align-content:start; gap:.95rem; }
@@ -72,5 +98,8 @@
   #class-panel-attendance .attendance-add-students { flex: none; margin-inline-start: auto; }
   #class-panel-attendance .attendance-student-dialog { inline-size: min(34rem, calc(100% - 24px)); }
   #class-panel-attendance .attendance-student-dialog .class-search { width: 100%; }
+  #class-panel-attendance .attendance-add-results { display:grid; gap:.35rem; max-block-size:min(20rem,45dvh); overflow:auto; padding:.15rem; }
+  #class-panel-attendance .attendance-add-option { display:grid; inline-size:100%; justify-items:start; text-align:start; gap:.2rem; }
+  #class-panel-attendance .attendance-add-option small { color:#526885; }
   #class-panel-attendance .attendance-candidate { display: grid; gap: .15rem; }
   #class-panel-attendance .attendance-candidate small { color: #526885; }

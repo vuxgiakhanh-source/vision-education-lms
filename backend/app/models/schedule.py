@@ -1,5 +1,5 @@
 from app.core.base import Base
-from sqlalchemy import CheckConstraint, String, Integer, Column, ForeignKey, DateTime, Boolean
+from sqlalchemy import CheckConstraint, String, Integer, Column, ForeignKey, DateTime, Boolean, JSON
 
 class ClassSession(Base):
     __tablename__ = "class_sessions"
@@ -21,6 +21,7 @@ class ClassSession(Base):
     starts_at = Column(DateTime, nullable=False)
     ends_at = Column(DateTime, nullable=False)
     status = Column(String(20), nullable=False, default="scheduled")
+    attendance_closed_at = Column(DateTime, nullable=True)
 
 
 class SessionAttendance(Base):
@@ -30,6 +31,16 @@ class SessionAttendance(Base):
     student_id = Column(Integer, ForeignKey("students.user_id"), primary_key=True, index=True)
 
 
+class SessionAbsence(Base):
+    __tablename__ = "session_absences"
+
+    session_id = Column(Integer, ForeignKey("class_sessions.id"), primary_key=True)
+    # A closed snapshot refers to the account without locking the Student row used by transfers.
+    student_id = Column(Integer, ForeignKey("users.id"), primary_key=True, index=True)
+    # Keep the closed roster row when a teacher clears an existing presence.
+    pending = Column(Boolean, nullable=False, server_default="0")
+
+
 class SessionsTransfer(Base):
     __tablename__ = "sessions_transfers"
     student_id = Column(Integer, ForeignKey("students.user_id"), primary_key=True)
@@ -37,3 +48,5 @@ class SessionsTransfer(Base):
     replacement_sessions_id = Column(Integer, ForeignKey("class_sessions.id"), nullable=True, default=None)
     superseded_at = Column(DateTime, nullable=True)
     requires_confirmation = Column(Boolean, nullable=False, server_default="0")
+    attendance_addition = Column(String(6), nullable=True)
+    attendance_addition_undo = Column(JSON(none_as_null=True), nullable=True)

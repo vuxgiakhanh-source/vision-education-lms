@@ -40,32 +40,28 @@
 .gradeIcon { inline-size: 2.35rem; border-radius: .72rem; background: #dce8ff; color: #1665ad; }
 
 .grid {
-    --columns: 3;
-    --column-gap: clamp(.65rem, 1.3vw, 1.25rem);
+    --columns: 1;
+    --visible-columns: min(var(--columns), var(--class-count));
+    --column-gap: clamp(.65rem, 1cqi, .85rem);
     display: grid;
-    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
     gap: var(--column-gap);
-}
-
-.grid li { min-inline-size: 0; }
-
-.scrollingGrid {
     min-inline-size: 0;
-    grid-template-columns: none;
     grid-auto-flow: column;
-    grid-auto-columns: calc((100% - (var(--columns) - 1) * var(--column-gap)) / var(--columns));
+    grid-auto-columns: calc((100% - (var(--visible-columns) - 1) * var(--column-gap)) / var(--visible-columns));
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
     padding-block-end: .5rem;
 }
 
+.grid li { min-inline-size: 0; }
+
 @supports not (scrollbar-width: none) {
-    .scrollingGrid::-webkit-scrollbar { display: none; }
+    .grid::-webkit-scrollbar { display: none; }
 }
 
-.scrollingGrid:focus-visible { outline: 2px solid #185da7; outline-offset: 2px; }
-.scrollingGrid .tile:focus-visible { outline-offset: -3px; }
+.grid:focus-visible { outline: 2px solid #185da7; outline-offset: 2px; }
+.grid .tile:focus-visible { outline-offset: -3px; }
 
 .tile {
     display: grid;
@@ -142,12 +138,16 @@
 
 .create:hover { background: #dcecff; border-color: #c2d9f7; }
 
-@container class-workspace (max-width: 56rem) {
+@container class-workspace (min-width: 34rem) {
     .grid { --columns: 2; }
 }
 
-@container class-workspace (max-width: 34rem) {
-    .grid { --columns: 1; }
+@container class-workspace (min-width: 47rem) {
+    .grid { --columns: 3; }
+}
+
+@container class-workspace (min-width: 52rem) {
+    .grid { --columns: 4; }
 }
 
 @media (max-width: 480px) {

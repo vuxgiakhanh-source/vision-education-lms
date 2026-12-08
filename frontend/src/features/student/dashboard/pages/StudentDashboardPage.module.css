@@ -67,6 +67,9 @@
 .primary:hover, .weekStatus .textLink:hover { background: #174f91; }
 .primary .icon { inline-size: calc(1.14 * var(--student-unit)); block-size: calc(1.14 * var(--student-unit)); }
 .change { margin-inline-start: auto; }
+.lessonActions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; margin-inline-start: auto; }
+.checkInMessage { margin-block: .45rem; color: var(--dashboard-red-ink); font-size: .85rem; }
+.lessonActions .primary:disabled, .liveLessonActions .primary:disabled { opacity: .65; }
 .pill { display: inline-flex; align-items: center; justify-content: center; min-block-size: calc(1.68 * var(--student-unit)); padding: calc(.25 * var(--student-unit)) calc(.78 * var(--student-unit)); border-radius: calc(50 * var(--student-unit)); white-space: nowrap; font-size: calc(.81 * var(--student-unit)); font-weight: 650; letter-spacing: -.025em; }
 .blue { color: var(--dashboard-blue-ink); background: var(--dashboard-blue-fill); }
 .red { color: var(--dashboard-red-ink); background: var(--dashboard-red-fill); }
@@ -171,6 +174,7 @@
 .weekResource:hover { text-decoration: underline; text-underline-offset: .18em; }
 .weekResource .icon { flex: none; inline-size: 1rem; block-size: 1rem; }
 .weekResourcePanel { grid-column: 2 / -1; min-inline-size: 0; max-inline-size: 57rem; }
+.sessionList > .liveLessonRow > .liveLessonActions { grid-column: 2 / -1; }
 .resourceSymbol { display: grid; place-items: center; flex: none; inline-size: 1.85rem; aspect-ratio: 1; border-radius: .55rem; background: #e1efff; color: #0755ad; }
 .weekResource[data-resource="homework"] .resourceSymbol { background: #ede0fc; color: #5926a1; }
 .weekResource[aria-expanded="true"] .resourceChevron { rotate: 180deg; }
@@ -182,6 +186,7 @@
   .weekSessions { grid-column: 2; padding-block: .3rem; }
   .weekResources { grid-column: 3; padding-block: .25rem; }
   .sessionList > section > .weekStatus { grid-column: 4; min-block-size: 3.25rem; }
+  .sessionList > .liveLessonRow > .liveLessonActions { grid-column: 3 / -1; justify-self: end; }
 }
 
 @container student-dashboard (max-width: 43rem) {
@@ -206,6 +211,18 @@
 .dialogAction { margin-block-start: calc(.55 * var(--student-unit)); }
 @media (width >= 112.5rem) {
   .hero, .tabs, .tabPanel { margin-inline: 0; }
+}
+
+@media (min-width: 96rem) and (min-height: 54rem) {
+  @container student-dashboard (width > 70rem) {
+    .overviewGrid {
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, .8fr);
+      min-block-size: clamp(30rem, 56dvh, 36rem);
+      grid-template-rows: minmax(min-content, 5fr) minmax(min-content, 6fr);
+    }
+    .overviewGrid > article { display: flex; flex-direction: column; }
+    .overviewGrid :is(.lesson, .attendanceBody, .itemList) { flex: 1; }
+  }
 }
 
 @container student-dashboard (max-width: 70em) {

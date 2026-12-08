@@ -1,0 +1,166 @@
+import asyncio
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
+
+from app.core.dependencies import require_teacher_access
+from app.core.http_errors import mapped_error_route
+from app.database.database import DbSession, get_session_factory
+from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
+
+from .exceptions import AttendanceClassNotFoundError, AttendanceConflictError, AttendanceSessionNotFoundError
+from .repository import TeacherAttendanceRepository
+from .schemas import (
+    AttendanceAdditionCandidate, AttendanceAdditionRequest, AttendanceClass, AttendanceTransferOptions, AttendanceTransferRequest, ClassAttendanceSchedule,
+    SessionAttendanceResponse,
+)
+from .service import TeacherAttendanceService
+
+stream_check_interval = 0.75
+stream_checks = 40
+
+
+teacher_attendance_router = APIRouter(
+    prefix="/teacher",
+    dependencies=[Depends(require_teacher_access)],
+    route_class=mapped_error_route({
+        AttendanceSessionNotFoundError: status.HTTP_404_NOT_FOUND,
+        AttendanceClassNotFoundError: status.HTTP_404_NOT_FOUND,
+        AttendanceConflictError: status.HTTP_409_CONFLICT,
+    }),
+)
+
+
+def get_teacher_attendance_service(db: DbSession) -> TeacherAttendanceService:
+    return TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db))
+
+
+@teacher_attendance_router.get("/classes/attendance")
+def get_attendance_classes(
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> list[AttendanceClass]:
+    return service.get_classes()
+
+
+@teacher_attendance_router.get("/classes/{class_id}/attendance/sessions")
+def get_class_attendance_schedule(
+    class_id: Annotated[int, Path(gt=0)],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> ClassAttendanceSchedule:
+    return service.get_class_schedule(class_id)
+
+
+@teacher_attendance_router.get("/sessions/{session_id}/attendance")
+def get_attendance(
+    session_id: Annotated[int, Path(gt=0)],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> SessionAttendanceResponse:
+    return service.get_attendance(session_id)
+
+
+@teacher_attendance_router.get("/sessions/{session_id}/attendance/stream")
+def stream_attendance(
+    session_id: Annotated[int, Path(gt=0)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> StreamingResponse:
+    def snapshot() -> str:
+        # Each read gets a fresh transaction, even when the last write used another worker.
+        with session_factory() as db:
+            return get_teacher_attendance_service(db).get_attendance(session_id).model_dump_json()
+
+    first = snapshot()
+
+    async def snapshots() -> AsyncIterator[str]:
+        previous = first
+        yield f"data: {first}\n\n"
+        for step in range(1, stream_checks + 1):
+            await asyncio.sleep(stream_check_interval)
+            try:
+                current = await run_in_threadpool(snapshot)
+            except AttendanceSessionNotFoundError:
+                return
+            if current != previous:
+                yield f"data: {current}\n\n"
+                previous = current
+            elif step % 12 == 0:
+                yield ": keep-alive\n\n"
+
+    return StreamingResponse(snapshots(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@teacher_attendance_router.get("/sessions/{session_id}/attendance/addition-candidates")
+def get_attendance_addition_candidates(
+    session_id: Annotated[int, Path(gt=0)],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> list[AttendanceAdditionCandidate]:
+    return service.get_addition_candidates(session_id)
+
+
+@teacher_attendance_router.put("/sessions/{session_id}/attendance/{student_id}/addition", status_code=204)
+def add_attendance_student(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    request: AttendanceAdditionRequest,
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.add_student(session_id, student_id, request)
+
+
+@teacher_attendance_router.delete("/sessions/{session_id}/attendance/{student_id}/addition/{removal_id}", status_code=204)
+def remove_added_attendance_student(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    removal_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.remove_added_student(session_id, student_id, removal_id)
+
+
+@teacher_attendance_router.put("/sessions/{session_id}/attendance/{student_id}/present", status_code=204)
+def mark_present(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.mark_present(session_id, student_id)
+
+
+@teacher_attendance_router.delete("/sessions/{session_id}/attendance/{student_id}/present", status_code=204)
+def unmark_present(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.unmark_present(session_id, student_id)
+
+
+@teacher_attendance_router.put("/sessions/{session_id}/attendance/close", status_code=204)
+def close_attendance(
+    session_id: Annotated[int, Path(gt=0)],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.close_attendance(session_id)
+
+
+@teacher_attendance_router.get("/sessions/{session_id}/attendance/{student_id}/transfer-options")
+def get_transfer_options(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> AttendanceTransferOptions:
+    return service.get_transfer_options(session_id, student_id)
+
+
+@teacher_attendance_router.put("/sessions/{session_id}/attendance/{student_id}/transfer", status_code=204)
+def transfer_student(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    request: AttendanceTransferRequest,
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.transfer_student(session_id, student_id, request)
