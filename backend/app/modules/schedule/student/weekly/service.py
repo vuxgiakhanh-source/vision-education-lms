@@ -31,13 +31,14 @@ class WeeklyScheduleService:
             )
 
         session_ids = [session.id for session in sessions]
-        progress = self.schedule_repository.get_current_schedule_progress(user_id, grade, clock.center_local_now())
+        now = clock.center_local_now()
+        progress = self.schedule_repository.get_current_schedule_progress(user_id, grade, now)
         enrolled_ids = self.schedule_repository.get_enrolled_session_ids(user_id, session_ids, progress)
         student_transfers = self.schedule_repository.get_student_transfers_for_sessions(user_id, session_ids, progress)
         original_ids = {transfer.original_session_id for transfer in student_transfers}
         replacement_ids = {transfer.replacement_sessions_id for transfer in student_transfers}
         teaching_weeks = {session.teaching_week for session in sessions if session.teaching_week is not None}
-        attendance = self.schedule_repository.get_relevant_attendances(user_id, grade, session_ids, teaching_weeks)
+        attendance = self.schedule_repository.get_relevant_attendances(user_id, grade, session_ids, teaching_weeks, now)
         attended_ids = {session_id for session_id, _ in attendance}
         attended_weeks = {week for _, week in attendance if week is not None}
         assigned_ids = enrolled_ids | replacement_ids

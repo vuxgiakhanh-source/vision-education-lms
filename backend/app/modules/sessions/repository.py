@@ -46,7 +46,7 @@ class TeachingSessionRepository:
         return self.db.execute(statement).one_or_none()
 
     def get_session(self, session_id: int) -> Row | None:
-        statement = self._scheduled_sessions().where(ClassSession.id == session_id)
+        statement = self._scheduled_sessions().add_columns(ClassSession.class_id).where(ClassSession.id == session_id)
         return self.db.execute(statement).one_or_none()
 
 

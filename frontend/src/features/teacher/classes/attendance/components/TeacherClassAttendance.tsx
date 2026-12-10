@@ -1,17 +1,13 @@
 import './TeacherClassAttendance.css'
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, UserRound, Users } from 'lucide-react'
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { parseCenterDateTime } from '../../../../../lib/date'
 import { classAttendancePreview } from '../mock/teacherClassAttendance.mock'
 import { additional12aPreviewStudents } from '../../students/mock/teacherClassStudents.mock'
 import { TeacherAddAttendanceStudents } from './TeacherAddAttendanceStudents'
-import type { AttendanceCandidate, AttendancePreview, AttendanceRow, AttendanceSession, AttendanceStatus } from '../types/attendancePreview'
-
-const statuses = [
-    ['present', 'Có mặt', '#39a978'],
-    ['absent', 'Vắng', '#ee6674'],
-    ['pending', 'Chưa điểm danh', '#c5cee0'],
-] as const
+import { attendanceStatuses, TeacherAttendanceSummary } from './TeacherAttendanceSummary'
+import { TeacherAttendanceStatusSelect } from './TeacherAttendanceStatusSelect'
+import type { AttendanceCandidate, AttendancePreview, AttendanceRow, AttendanceSession } from '../types/attendancePreview'
 
 function getSessionTimes(session: AttendanceSession) {
     if (session.startsAt && session.endsAt) return [parseCenterDateTime(session.startsAt), parseCenterDateTime(session.endsAt)]
@@ -88,7 +84,6 @@ export function TeacherClassAttendance({ classId, added, candidates, previewSour
     const shown = rows.filter(row => !filter || row.status === filter)
     const totals = { present: 0, absent: 0, pending: 0 }
     for (const row of rows) totals[row.status]++
-    const share = (count: number) => rows.length ? count * 100 / rows.length : 0
 
     function setStudent(name: string, change: Partial<AttendanceRow>) {
         const key = `${sessionId}:${name}`
@@ -120,7 +115,7 @@ export function TeacherClassAttendance({ classId, added, candidates, previewSour
                 </div>
                 {rosterAvailable && <select className="attendance-control" aria-label="Lọc học sinh theo trạng thái" value={filter} onChange={event => setFilter(event.target.value)}>
                     <option value="">Tất cả học sinh</option>
-                    {statuses.map(([value, title]) => <option value={value} key={value}>{title}</option>)}
+                    {attendanceStatuses.map(([value, title]) => <option value={value} key={value}>{title}</option>)}
                 </select>}
             </header>
             {rosterAvailable ? <div className="attendance-grid">
@@ -143,9 +138,7 @@ export function TeacherClassAttendance({ classId, added, candidates, previewSour
                                     <tr key={row.name}>
                                         <th scope="row"><div className="attendance-name"><span className="class-row-icon"><UserRound aria-hidden="true" /></span><strong>{row.name}</strong>{row.from && <span className="attendance-tag" data-tone={row.from === 'Cần chú ý' ? 'warning' : undefined}>{row.from}</span>}</div></th>
                                         <td><span className="attendance-mobile-label" aria-hidden="true">Trạng thái</span>
-                                            <select className="attendance-status" data-status={row.status} aria-label={`Trạng thái điểm danh của ${row.name}`} value={row.status} onChange={event => setStudent(row.name, { status: event.target.value as AttendanceStatus })}>
-                                                {statuses.map(([value, title]) => <option value={value} key={value}>{title}</option>)}
-                                            </select>
+                                            <TeacherAttendanceStatusSelect student={row.name} status={row.status} onChange={status => setStudent(row.name, { status })} />
                                         </td>
                                         <td><span className="attendance-mobile-label" aria-hidden="true">Ghi chú</span>
                                             <input className="attendance-note" aria-label={`Ghi chú cho ${row.name}`} placeholder="Nhập ghi chú…" value={row.note ?? ''} onChange={event => setStudent(row.name, { note: event.target.value })} />
@@ -157,19 +150,12 @@ export function TeacherClassAttendance({ classId, added, candidates, previewSour
                     </div>
                     {!shown.length && <p className="class-empty">{rows.length ? 'Không có học sinh ở trạng thái này.' : 'Chưa có học sinh tham gia buổi này.'}</p>}
                 </section>
-                <aside className="class-card attendance-overview" aria-labelledby="class-attendance-summary">
-                    <h2 id="class-attendance-summary">Tổng quan buổi học</h2>
-                    <div className="attendance-summary">
-                        <div className="attendance-ring" aria-hidden="true" style={{ '--attendance-present': `${share(totals.present)}%`, '--attendance-marked': `${share(totals.present + totals.absent)}%` } as CSSProperties}><span><strong>{rows.length}</strong><small>Học sinh</small></span></div>
-                        <dl className="attendance-legend" aria-live="polite">
-                            {statuses.map(([id, title, color]) => <div key={id} data-attendance-state={id} style={{ '--attendance-key': color } as CSSProperties}><dt>{title}</dt><dd>{totals[id]}</dd><dd>{Math.round(share(totals[id]))}%</dd></div>)}
-                        </dl>
-                    </div>
+                <TeacherAttendanceSummary totals={totals}>
                     <div className="attendance-notes">
                         <label htmlFor="class-attendance-note"><FileText aria-hidden="true" />Ghi chú buổi học</label>
                         <textarea id="class-attendance-note" className="attendance-session-note" rows={4} placeholder="Nhập ghi chú chung cho buổi học…" value={notes[sessionId] ?? ''} onChange={event => setNotes(current => ({ ...current, [sessionId]: event.target.value }))} />
                     </div>
-                </aside>
+                </TeacherAttendanceSummary>
             </div> : <p className="class-card class-empty">Danh sách điểm danh của buổi này chưa được kết nối.</p>}
         </div>
     )

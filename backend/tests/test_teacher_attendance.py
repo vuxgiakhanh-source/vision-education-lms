@@ -1,7 +1,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from threading import Event
 from uuid import uuid4
 
@@ -21,7 +21,9 @@ from app.models.student import Student
 from app.models.user import User
 from app.modules.classes.attendance.repository import TeacherAttendanceRepository
 from app.modules.classes.attendance import router as attendance_router
+from app.modules.classes.attendance.service import TeacherAttendanceService
 from app.modules.schedule.student.repository import ScheduleRepository
+from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
 
 
 START = datetime(2026, 12, 8, 7, 30)
@@ -149,7 +151,234 @@ def test_roster_shows_confirmed_transfer_on_both_sides_and_keeps_recorded_histor
         moved: ("transferred_out", False), pending: ("assigned", False),
         regular: ("assigned", False), historical: ("assigned", True),
     }
+    assert next(row for row in source["students"] if row["student_id"] == moved)["destination_session_id"] == target
     assert [(row["student_id"], row["assignment"]) for row in destination["students"]] == [(moved, "transferred_in")]
+    assert destination["students"][0]["destination_session_id"] is None
+
+
+def test_teacher_can_edit_a_transfer_from_the_destination_shown_in_the_origin_roster(attendance_world):
+    client, _, (teacher, moved, *_), (origin, target, future, _), _ = attendance_world
+    headers = auth(teacher)
+
+    def origin_row():
+        return next(row for row in client.get(attendance(origin), headers=headers).json()["students"]
+                    if row["student_id"] == moved)
+
+    def request_for(current_id, selected_id):
+        path = f"{attendance(current_id)}/{moved}"
+        result = client.get(f"{path}/transfer-options", headers=headers).json()
+        assert result["original_session_id"] == origin
+        choice = next(option for option in result["options"] if option["session_id"] == selected_id)
+        return f"{path}/transfer", {
+            "original_session_id": origin, "target_session_id": selected_id,
+            "expected_target_starts_at": choice["starts_at"], "expected_target_ends_at": choice["ends_at"],
+        }
+
+    path, request = request_for(origin_row()["destination_session_id"], future)
+    assert client.put(path, headers=headers, json=request).status_code == 204
+    assert origin_row()["destination_session_id"] == future
+    assert client.put(path, headers=headers, json=request).status_code == 409
+    path, request = request_for(origin_row()["destination_session_id"], origin)
+    assert client.put(path, headers=headers, json=request).status_code == 204
+    row = origin_row()
+    assert row["assignment"] == "assigned" and row["destination_session_id"] is None
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_edit_from_one_of_multiple_origins_preserves_the_shared_destination(attendance_world):
+    client, factory, (teacher, moved, *_), (origin, target, future, _), _ = attendance_world
+    with factory.begin() as db:
+        second = ClassSession(class_id=db.get(ClassSession, origin).class_id, teaching_week=1, topic="[TEST] second origin",
+                              starts_at=START + timedelta(days=2), ends_at=START + timedelta(days=2, hours=2))
+        db.add(second)
+        db.flush()
+        second_id = second.id
+        db.add(SessionsTransfer(student_id=moved, original_session_id=second_id, replacement_sessions_id=target))
+        db.add(SessionAttendance(student_id=moved, session_id=target))
+    headers = auth(teacher)
+    path = f"{attendance(target)}/{moved}"
+    assert client.get(f"{path}/transfer-options", headers=headers).status_code == 409
+    result = client.get(f"{path}/transfer-options", headers=headers,
+                        params={"original_session_id": origin, "allow_ended_sessions": True, "allow_present_correction": True}).json()
+    assert result["original_session_id"] == origin and not result["present_in_current_session"]
+    option = next(row for row in result["options"] if row["session_id"] == future)
+    request = {"original_session_id": origin, "target_session_id": future,
+               "expected_target_starts_at": option["starts_at"], "expected_target_ends_at": option["ends_at"],
+               "allow_ended_sessions": True}
+    assert client.put(f"{path}/transfer", headers=headers, json=request).status_code == 204
+    with factory() as db:
+        assert db.get(SessionAttendance, (target, moved)) is not None
+        assert db.get(SessionsTransfer, (moved, origin)).replacement_sessions_id == future
+        assert db.get(SessionsTransfer, (moved, second_id)).replacement_sessions_id == target
+
+
+def test_background_finalization_persists_only_unmarked_absences_and_counts(attendance_world, monkeypatch):
+    client, factory, (teacher, moved, pending, regular, late, historical), (origin, target, *_), _ = attendance_world
+    headers = auth(teacher)
+    student_headers = auth(regular)
+    totals = "/student/attendance/totals"
+    weekly_totals = "/teacher/classes/attendance/weekly-totals"
+
+    assert client.put(f"{attendance(origin)}/{regular}/status", headers=headers, json={"status": "pending"}).status_code == 204
+    assert client.get("/student/attendance/current", headers=student_headers).json()["lesson"]["state"] == "open"
+    assert client.get(totals, headers=student_headers).json() == {"present": 0, "absent": 0}
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=2))
+    roster = client.get(attendance(origin), headers=headers).json()["students"]
+    assert next(row for row in roster if row["student_id"] == regular)["absent"]
+    assert client.put(f"/student/attendance/{origin}/check-in", headers=student_headers).status_code == 409
+    assert client.get(totals, headers=student_headers).json() == {"present": 0, "absent": 1}
+    assert sum(row["absent"] for row in client.get(weekly_totals, headers=headers).json()) == 2
+    with factory() as db:
+        assert db.get(SessionAbsence, (origin, regular)).pending is True
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    with factory() as db:
+        service = TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db))
+        assert service.finalize_due_attendance() == 2
+        assert service.finalize_due_attendance() == 0
+        assert db.get(SessionAbsence, (origin, pending)).pending is False
+        assert db.get(SessionAbsence, (origin, regular)).pending is False
+        assert db.get(SessionAbsence, (origin, moved)) is None
+        assert db.get(SessionAbsence, (origin, late)) is None
+    weekly = client.get(weekly_totals, headers=headers).json()
+    assert sum(row["present"] for row in weekly) == 1 and sum(row["absent"] for row in weekly) == 3
+    assert client.get(totals, headers=auth(historical)).json() == {"present": 1, "absent": 0}
+    assert client.get(totals, headers=auth(pending)).json() == {"present": 0, "absent": 1}
+    assert client.get(totals, headers=student_headers).json() == {"present": 0, "absent": 1}
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_makeup_counts_once_by_study_week_and_closes_when_no_session_remains(attendance_world, monkeypatch):
+    client, factory, (teacher, _, missed, student, *_), (origin, target, future, _), _ = attendance_world
+    with factory.begin() as db:
+        db.get(ClassSession, future).teaching_week = 2
+    deadline = START + timedelta(hours=2)
+    target_deadline = deadline + timedelta(minutes=10)
+    teacher_headers, student_headers = auth(teacher), auth(student)
+    totals = "/student/attendance/totals"
+    transfers = "/schedule/temporary-transfers"
+    assert client.put(f"{attendance(origin)}/{missed}/status", headers=teacher_headers, json={"status": "absent"}).status_code == 204
+    assert client.get(totals, headers=student_headers).json() == {"present": 0, "absent": 0}
+    monkeypatch.setattr(clock, "center_local_now", lambda: deadline)
+    assert client.get(totals, headers=student_headers).json() == {"present": 0, "absent": 1}
+    weekly = client.get("/teacher/classes/attendance/weekly-totals", headers=teacher_headers).json()
+    assert sum(row["absent"] for row in weekly) == 2
+    with factory() as db:
+        assert db.get(SessionAbsence, (origin, student)) is None
+    with factory() as db:
+        TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db)).finalize_due_attendance()
+
+    def makeup_request(headers):
+        options = client.get(f"{transfers}/options?makeup=true", headers=headers).json()
+        source = options["source"]
+        assert source["makeup"] and [row["session_id"] for row in options["options"]] == [target]
+        return {
+            "makeup": True, "expected_enrollment_id": source["enrollment_id"],
+            "expected_current_session_id": source["current_session_id"], "target_session_id": target,
+            "expected_target_starts_at": (START + timedelta(minutes=10)).isoformat(),
+            "expected_target_ends_at": target_deadline.isoformat(),
+        }
+
+    stale_request = makeup_request(auth(missed))
+    assert client.put(f"{transfers}/{origin}", headers=student_headers, json=makeup_request(student_headers)).status_code == 200
+    assert client.put(f"/student/attendance/{target}/check-in", headers=student_headers).status_code == 200
+    assert client.get(totals, headers=student_headers).json() == {"present": 1, "absent": 0}
+    original = client.get(attendance(origin), headers=teacher_headers).json()["students"]
+    assert next(row for row in original if row["student_id"] == student)["absent"]
+    weekly = client.get("/teacher/classes/attendance/weekly-totals", headers=teacher_headers).json()
+    assert sum(row["present"] for row in weekly) == 2
+    assert sum(row["absent"] for row in weekly) == 1
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: target_deadline)
+    assert client.put(f"{transfers}/{origin}", headers=auth(missed), json=stale_request).status_code == 409
+    assert not client.get(f"{transfers}/options?makeup=true", headers=auth(missed)).json()["options"]
+    assert client.get(totals, headers=auth(missed)).json() == {"present": 0, "absent": 1}
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_future_presence_and_corrected_presence_do_not_skip_week_when_changing_classes(attendance_world):
+    client, factory, (teacher, _, _, regular, *_), (origin, target, future, _), _ = attendance_world
+    with factory.begin() as db:
+        origin_class = db.get(ClassSession, origin).class_id
+        target_class = db.get(ClassSession, target).class_id
+        future_lesson = db.get(ClassSession, future)
+        future_lesson.class_id = origin_class
+        future_lesson.teaching_week = 2
+        # Data recorded before the attendance endpoint started rejecting future sessions.
+        db.add(SessionAttendance(session_id=future, student_id=regular))
+        next_target = ClassSession(class_id=target_class, teaching_week=2, topic="[TEST] next in target class",
+                                   starts_at=START + timedelta(days=2), ends_at=START + timedelta(days=2, hours=2))
+        db.add(next_target)
+        db.flush()
+        next_target_id = next_target.id
+    student_headers, teacher_headers = auth(regular), auth(teacher)
+    permanent = "/schedule/permanent-transfers"
+
+    def options():
+        data = client.get(permanent + "/options", headers=student_headers).json()
+        return data, next(row["first_session"] for row in data["options"] if row["class_id"] == target_class)
+
+    assert options()[1]["session_id"] == target
+    old_status = f"{attendance(origin)}/{regular}/status"
+    assert client.put(old_status, headers=teacher_headers, json={"status": "present"}).status_code == 204
+    data, first = options()
+    assert first["session_id"] == next_target_id
+    confirmed = client.post(permanent, headers=student_headers, json={
+        "target_class_id": target_class, "expected_current_enrollment_id": data["current_enrollment_id"], "expected_first_session": first,
+    })
+    assert confirmed.status_code == 200, confirmed.text
+    assert client.put(old_status, headers=teacher_headers, json={"status": "pending"}).status_code == 204
+    with factory() as db:
+        enrollment = db.get(ClassEnrollment, confirmed.json()["enrollment_id"])
+        assert enrollment.completed_through_teaching_week == 0
+        assert enrollment.entry_session_id == target
+    assert client.get("/student/attendance/current", headers=student_headers).json()["lesson"]["id"] == target
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_teacher_can_correct_presence_and_transfer_together(attendance_world):
+    client, factory, (teacher, moved, *_), (origin, target, *_), _ = attendance_world
+    headers = auth(teacher)
+    current = f"{attendance(target)}/{moved}"
+    assert client.put(f"{current}/present", headers=headers).status_code == 204
+    assert client.get(f"{current}/transfer-options", headers=headers).status_code == 409
+    result = client.get(f"{current}/transfer-options?allow_present_correction=true", headers=headers).json()
+    assert result["present_in_current_session"] is True
+    choice = next(option for option in result["options"] if option["session_id"] == origin)
+    request = {"original_session_id": origin, "target_session_id": origin,
+               "expected_target_starts_at": choice["starts_at"], "expected_target_ends_at": choice["ends_at"]}
+    transfer = f"{current}/transfer"
+    assert client.put(transfer, headers=headers, json=request).status_code == 409
+    stale = {**request, "expected_target_ends_at": choice["starts_at"], "clear_current_presence": True}
+    assert client.put(transfer, headers=headers, json=stale).status_code == 409
+    with factory() as db:
+        assert db.get(SessionAttendance, (target, moved)) is not None
+        assert db.get(SessionsTransfer, (moved, origin)).replacement_sessions_id == target
+
+    assert client.put(transfer, headers=headers, json={**request, "clear_current_presence": True}).status_code == 204
+    with factory() as db:
+        assert db.get(SessionAttendance, (target, moved)) is None
+        assert db.get(SessionAttendance, (origin, moved)) is None
+        assert db.get(SessionsTransfer, (moved, origin)).replacement_sessions_id is None
+    assert client.put(f"/student/attendance/{target}/check-in", headers=auth(moved)).status_code == 409
+    assert client.put(f"/student/attendance/{origin}/check-in", headers=auth(moved)).status_code == 200
+
+    original = f"{attendance(origin)}/{moved}"
+    assert client.put(f"{original}/present", headers=headers).status_code == 204
+    assert client.get(f"{original}/transfer-options?allow_present_correction=true", headers=headers).status_code == 409
 
 
 def test_teacher_attendance_stream_sends_current_roster_and_checks_role(attendance_world, monkeypatch):
@@ -164,6 +393,65 @@ def test_teacher_attendance_stream_sends_current_roster_and_checks_role(attendan
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["x-accel-buffering"] == "no"
     assert json.loads(response.text.removeprefix("data: ")) == client.get(attendance(origin), headers=headers).json()
+
+
+def test_birth_dates_are_only_returned_for_duplicate_names_in_the_same_roster(attendance_world):
+    client, factory, (teacher, moved, pending, regular, _, historical), (origin, target, *_), _ = attendance_world
+    with factory.begin() as db:
+        db.get(Student, moved).date_of_birth = date(2008, 2, 1)
+        db.get(Student, regular).date_of_birth = date(2008, 4, 3)
+        db.get(Student, historical).date_of_birth = date(2008, 6, 5)
+        db.get(User, regular).full_name = "[TEST] Trùng  tên"
+        db.get(User, historical).full_name = "[TEST] Tên khác"
+
+    headers = auth(teacher)
+    origin_rows = client.get(attendance(origin), headers=headers).json()["students"]
+    assert {row["student_id"]: row["date_of_birth"] for row in origin_rows} == {
+        moved: "2008-02-01", pending: None, regular: "2008-04-03", historical: None,
+    }
+    target_rows = client.get(attendance(target), headers=headers).json()["students"]
+    assert [(row["student_id"], row["date_of_birth"]) for row in target_rows] == [(moved, None)]
+
+
+def test_attendance_note_persists_per_session_and_is_teacher_only(attendance_world, monkeypatch):
+    client, _, (teacher, student, *_), (origin, target, _, cancelled), _ = attendance_world
+    roster = attendance(origin)
+    teacher_headers = auth(teacher)
+    note = "[TEST] Ôn bài cũ\nNhắc làm bài 3."
+    assert client.put(f"{roster}/note", headers=auth(student), json={"note": note}).status_code == 403
+    assert client.put(f"{attendance(cancelled)}/note", headers=teacher_headers, json={"note": note}).status_code == 404
+    assert client.put(f"{roster}/note", headers=teacher_headers, json={"note": note}).status_code == 204
+    assert client.get(roster, headers=teacher_headers).json()["note"] == note
+    assert client.get(attendance(target), headers=teacher_headers).json()["note"] is None
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    assert client.put(f"{roster}/close", headers=teacher_headers).status_code == 204
+    assert client.put(f"{roster}/note", headers=teacher_headers, json={"note": ""}).status_code == 204
+    assert client.get(roster, headers=teacher_headers).json()["note"] is None
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_attendance_student_note_is_scoped_to_student_and_session(attendance_world):
+    client, _, (teacher, moved, pending, regular, late, _), (origin, target, *_), _ = attendance_world
+    headers = auth(teacher)
+    origin_path = attendance(origin)
+    note_path = f"{origin_path}/{moved}/note"
+    note = "[TEST] Mang vở bài tập buổi sau"
+    assert client.put(note_path, headers=auth(moved), json={"note": note}).status_code == 403
+    assert client.put(f"{origin_path}/{late}/note", headers=headers, json={"note": note}).status_code == 409
+    assert client.put(note_path, headers=headers, json={"note": note}).status_code == 204
+    assert client.put(f"{origin_path}/{regular}/status", headers=headers, json={"status": "present"}).status_code == 204
+    rows = {row["student_id"]: row for row in client.get(origin_path, headers=headers).json()["students"]}
+    assert rows[moved]["note"] == note
+    assert rows[pending]["note"] is None and rows[regular]["present"]
+    assert client.get(attendance(target), headers=headers).json()["students"][0]["note"] is None
+    updated_note = "[TEST] Đã nhắc trực tiếp"
+    assert client.put(note_path, headers=headers, json={"note": updated_note}).status_code == 204
+    assert next(row for row in client.get(origin_path, headers=headers).json()["students"] if row["student_id"] == moved)["note"] == updated_note
+    assert client.put(note_path, headers=headers, json={"note": ""}).status_code == 204
+    assert next(row for row in client.get(origin_path, headers=headers).json()["students"] if row["student_id"] == moved)["note"] is None
 
 
 def test_only_current_session_accepts_presence_and_retries_are_safe(attendance_world):
@@ -192,8 +480,8 @@ def test_teacher_can_unmark_transfer_and_only_assigned_students_become_absent(at
         assert client.delete(f"{source}/{regular}/present", headers=headers).status_code == 204
     assert next(row for row in client.get(source, headers=headers).json()["students"] if row["student_id"] == regular) == {
         "student_id": regular, "full_name": "[TEST] trùng tên", "assignment": "assigned", "present": False,
-        "absent": False, "destination": None,
-        "can_mark_after_close": False, "removal_id": None, "previous_session_label": None,
+        "absent": False, "destination": None, "destination_session_id": None,
+        "can_mark_after_close": False, "removal_id": None, "previous_session_label": None, "date_of_birth": None, "note": None,
     }
     options = client.get(f"{source}/{regular}/transfer-options", headers=headers).json()
     option = next(item for item in options["options"] if item["session_id"] == target)
@@ -224,7 +512,9 @@ def test_teacher_can_unmark_transfer_and_only_assigned_students_become_absent(at
     with factory() as db:
         assert set(db.execute(select(SessionAbsence.session_id, SessionAbsence.student_id).where(
             SessionAbsence.session_id.in_([origin, target]),
+            SessionAbsence.pending.is_(False),
         )).all()) == {(origin, pending), (target, moved)}
+        assert db.get(SessionAbsence, (origin, regular)).pending
 
 
 @pytest.mark.parametrize("attendance_world", [
@@ -326,7 +616,6 @@ def test_added_student_with_other_presence_requires_current_acknowledgment(atten
     options = {row["student_id"]: row for row in response.json()}
     assert [session["session_id"] for session in options[regular]["attended_sessions"]] == [origin]
     assert options[late]["origins"] == []
-    assert client.get(f"{attendance(future)}/addition-candidates", headers=headers).status_code == 409
     request = {"original_session_id": origin, "expected_current_session_id": origin, "acknowledged_session_ids": [future]}
     path = f"{destination}/{regular}/addition"
     assert client.put(path, headers=headers, json=request).json()["detail"]["code"] == "ATTENDED_WEEK"
@@ -428,6 +717,190 @@ def test_student_dashboard_reflects_teacher_mark_and_legacy_close(attendance_wor
     for student_id in (regular, pending):
         assert client.get(current, headers=auth(student_id)).json()["lesson"]["state"] == "closed"
         assert client.put(f"/student/attendance/{origin}/check-in", headers=auth(student_id)).status_code == 409
+
+
+def test_only_teacher_can_correct_an_explicit_absence(attendance_world, monkeypatch):
+    client, factory, (teacher, moved, _, regular, *_), (origin, target, *_), _ = attendance_world
+    teacher_headers, student_headers = auth(teacher), auth(regular)
+    roster = attendance(origin)
+    status = f"{roster}/{regular}/status"
+    check_in = f"/student/attendance/{origin}/check-in"
+    current = "/student/attendance/current"
+
+    assert client.put(status, headers=student_headers, json={"status": "absent"}).status_code == 403
+    assert client.put(f"{roster}/{moved}/status", headers=teacher_headers, json={"status": "absent"}).status_code == 409
+    assert client.put(check_in, headers=student_headers).status_code == 200
+    for _ in range(2):
+        assert client.put(status, headers=teacher_headers, json={"status": "absent"}).status_code == 204
+    row = next(row for row in client.get(roster, headers=teacher_headers).json()["students"] if row["student_id"] == regular)
+    assert row["absent"] and not row["present"]
+    assert client.get(current, headers=student_headers).json()["lesson"]["state"] == "absent"
+    response = client.put(check_in, headers=student_headers)
+    assert response.status_code == 409 and "Giáo viên đã ghi Vắng" in response.json()["detail"]
+    with factory() as db:
+        assert db.get(SessionAttendance, (origin, regular)) is None
+        assert not db.get(SessionAbsence, (origin, regular)).pending
+
+    assert client.put(status, headers=teacher_headers, json={"status": "pending"}).status_code == 204
+    assert client.get(current, headers=student_headers).json()["lesson"]["state"] == "open"
+    assert client.put(check_in, headers=student_headers).json()["lesson"]["state"] == "present"
+    assert client.put(status, headers=teacher_headers, json={"status": "present"}).status_code == 204
+    assert client.put(status, headers=teacher_headers, json={"status": "absent"}).status_code == 204
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    assert client.put(f"{roster}/close", headers=teacher_headers).status_code == 204
+    assert client.put(status, headers=teacher_headers, json={"status": "present"}).status_code == 204
+    assert client.put(status, headers=teacher_headers, json={"status": "pending"}).status_code == 204
+    with factory() as db:
+        assert db.get(SessionAttendance, (origin, regular)) is None
+        assert db.get(SessionAbsence, (origin, regular)).pending
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_teacher_can_correct_a_transfer_between_ended_sessions(attendance_world, monkeypatch):
+    client, factory, (teacher, moved, _, regular, *_), (origin, target, future, *_), _ = attendance_world
+    headers = auth(teacher)
+    assert client.put(f"{attendance(target)}/{moved}/present", headers=headers).status_code == 204
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    path = f"{attendance(target)}/{moved}"
+    assert client.get(f"{path}/transfer-options", headers=headers).status_code == 409
+    result = client.get(f"{path}/transfer-options?allow_present_correction=true&allow_ended_sessions=true", headers=headers).json()
+    choice = next(option for option in result["options"] if option["session_id"] == origin)
+    assert choice["closed"] and result["present_in_current_session"]
+    assert any(option["session_id"] == future and not option["closed"] for option in result["options"])
+    transfer = {"original_session_id": origin, "target_session_id": origin,
+                "expected_target_starts_at": choice["starts_at"], "expected_target_ends_at": choice["ends_at"],
+                "allow_ended_sessions": True, "clear_current_presence": True}
+    assert client.put(f"{path}/transfer", headers=headers, json=transfer).status_code == 204
+    rows = {row["student_id"]: row for row in client.get(attendance(origin), headers=headers).json()["students"]}
+    assert rows[moved]["can_mark_after_close"] and not rows[moved]["present"] and not rows[moved]["absent"]
+    assert rows[regular]["absent"]
+    assert client.put(f"/student/attendance/{origin}/check-in", headers=auth(moved)).status_code == 409
+    assert client.put(f"{attendance(origin)}/{moved}/status", headers=headers, json={"status": "present"}).status_code == 204
+    with factory() as db:
+        assert db.get(SessionAttendance, (target, moved)) is None
+        assert db.get(SessionAttendance, (origin, moved)) is not None
+        assert db.get(SessionAbsence, (origin, regular)) is not None
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_student_can_check_in_when_teacher_sets_pending_in_assigned_session(attendance_world, monkeypatch):
+    client, factory, (teacher, moved, *_), (_, target, *_), _ = attendance_world
+    teacher_headers, student_headers = auth(teacher), auth(moved)
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(minutes=10))
+    roster = attendance(target)
+    assert client.get(roster, headers=teacher_headers).json()["can_mark"]
+    assert client.put(f"{roster}/{moved}/status", headers=teacher_headers, json={"status": "pending"}).status_code == 204
+    monkeypatch.setattr(clock, "center_local_now", lambda: NOW)
+    assert client.get("/student/attendance/current", headers=student_headers).json()["lesson"]["state"] == "open"
+    for _ in range(2):
+        response = client.put(f"/student/attendance/{target}/check-in", headers=student_headers)
+        assert response.status_code == 200 and response.json()["lesson"]["state"] == "present"
+    row = next(item for item in client.get(roster, headers=teacher_headers).json()["students"] if item["student_id"] == moved)
+    assert row["present"] and not row["absent"]
+    with factory() as db:
+        assert db.get(SessionAttendance, (target, moved)) is not None
+        assert db.get(SessionAbsence, (target, moved)) is None
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+@pytest.mark.parametrize("move_from_origin", [False, True], ids=["transfer-into-session", "correct-wrong-presence"])
+def test_future_session_allows_transfers_but_no_attendance_or_notes(attendance_world, monkeypatch, move_from_origin):
+    client, factory, (teacher, _, _, student, *_), (origin, target, *_), _ = attendance_world
+    teacher_headers, student_headers = auth(teacher), auth(student)
+    destination = attendance(target)
+    status = f"{destination}/{student}/status"
+    start = START + timedelta(minutes=10)
+    end = start + timedelta(hours=2)
+    monkeypatch.setattr(clock, "center_local_now", lambda: start - timedelta(seconds=1))
+    note = {"note": "[TEST] Ghi sau giờ"}
+
+    if move_from_origin:
+        assert client.put(f"{attendance(origin)}/{student}/present", headers=teacher_headers).status_code == 204
+        assert client.put(f"{attendance(origin)}/{student}/transfer", headers=teacher_headers, json={
+            "original_session_id": origin, "target_session_id": target, "clear_current_presence": True,
+            "allow_ended_sessions": True, "expected_target_starts_at": start.isoformat(),
+            "expected_target_ends_at": end.isoformat(),
+        }).status_code == 204
+    else:
+        candidates = client.get(f"{destination}/addition-candidates", headers=teacher_headers).json()
+        assert next(item for item in candidates if item["student_id"] == student)["origins"][0]["original_session_id"] == origin
+        request = {"original_session_id": origin, "expected_current_session_id": origin, "acknowledged_session_ids": []}
+        for _ in range(2):
+            assert client.put(f"{destination}/{student}/addition", headers=teacher_headers, json=request).status_code == 204
+
+    roster = client.get(destination, headers=teacher_headers).json()
+    row = next(item for item in roster["students"] if item["student_id"] == student)
+    assert roster["can_add"] and not roster["can_mark"] and not roster["note"]
+    assert row["assignment"] == "transferred_in" and not row["present"] and not row["absent"] and not row["note"]
+    for value in ("present", "absent", "pending"):
+        response = client.put(status, headers=teacher_headers, json={"status": value})
+        assert response.status_code == 409 and response.json()["detail"]["code"] == "SESSION_NOT_STARTED"
+    for path in (f"{destination}/note", f"{destination}/{student}/note"):
+        response = client.put(path, headers=teacher_headers, json=note)
+        assert response.status_code == 409 and response.json()["detail"]["code"] == "SESSION_NOT_STARTED"
+    check_in = f"/student/attendance/{target}/check-in"
+    assert client.put(check_in, headers=student_headers).status_code == 409
+    with factory() as db:
+        assert db.get(SessionAttendance, (target, student)) is None
+        assert db.get(SessionAbsence, (target, student)) is None
+        assert db.get(SessionsTransfer, (student, origin)).attendance_addition is None
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: start)
+    assert client.get(destination, headers=teacher_headers).json()["can_mark"]
+    assert client.put(check_in, headers=student_headers).json()["lesson"]["state"] == "present"
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: end)
+    assert client.put(status, headers=teacher_headers, json={"status": "absent"}).status_code == 204
+    assert client.put(check_in, headers=student_headers).status_code == 409
+    assert client.put(f"{destination}/note", headers=teacher_headers, json=note).status_code == 204
+    assert client.put(f"{destination}/{student}/note", headers=teacher_headers, json=note).status_code == 204
+    final = client.get(destination, headers=teacher_headers).json()
+    row = next(item for item in final["students"] if item["student_id"] == student)
+    assert final["can_mark"] and final["closed_at"] and final["note"] == note["note"]
+    assert row["absent"] and not row["present"] and row["note"] == note["note"]
+
+
+def test_teacher_can_transfer_an_absent_student_and_keep_the_source_row(attendance_world):
+    client, _, (teacher, _, _, regular, *_), (origin, target, *_), _ = attendance_world
+    headers = auth(teacher)
+    source = attendance(origin)
+    target_path = attendance(target)
+    assert client.put(f"{source}/{regular}/status", headers=headers, json={"status": "absent"}).status_code == 204
+    options = client.get(f"{source}/{regular}/transfer-options", headers=headers).json()
+    option = next(row for row in options["options"] if row["session_id"] == target)
+    assert client.put(f"{source}/{regular}/transfer", headers=headers, json={
+        "original_session_id": origin, "target_session_id": target,
+        "expected_target_starts_at": option["starts_at"], "expected_target_ends_at": option["ends_at"],
+    }).status_code == 204
+    assert client.put(f"{target_path}/{regular}/status", headers=headers, json={"status": "present"}).status_code == 204
+    original_row = next(row for row in client.get(source, headers=headers).json()["students"] if row["student_id"] == regular)
+    target_row = next(row for row in client.get(target_path, headers=headers).json()["students"] if row["student_id"] == regular)
+    assert original_row["assignment"] == "transferred_out" and original_row["absent"] and original_row["destination"]
+    assert target_row["assignment"] == "transferred_in" and target_row["present"]
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_teacher_absence_wins_against_concurrent_student_check_in(attendance_world):
+    client, factory, (teacher, _, _, regular, *_), (origin, *_), _ = attendance_world
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        staff = pool.submit(client.put, f"{attendance(origin)}/{regular}/status", headers=auth(teacher), json={"status": "absent"})
+        student = pool.submit(client.put, f"/student/attendance/{origin}/check-in", headers=auth(regular))
+        assert staff.result().status_code == 204
+        assert student.result().status_code in (200, 409)
+    with factory() as db:
+        assert db.get(SessionAttendance, (origin, regular)) is None
+        assert not db.get(SessionAbsence, (origin, regular)).pending
 
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")

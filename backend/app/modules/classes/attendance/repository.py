@@ -1,14 +1,14 @@
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, literal, or_, select, tuple_, update
 from sqlalchemy.orm import Session, aliased
 
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
+from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionAttendanceNote, SessionsTransfer
 from app.models.student import Student
 from app.models.user import User
-from app.modules.schedule.student.repository import enrollment_covers_session
+from app.modules.schedule.student.repository import ScheduleRepository, enrollment_covers_session
 
 
 class TeacherAttendanceRepository:
@@ -31,6 +31,53 @@ class TeacherAttendanceRepository:
             .order_by(ClassSession.starts_at, ClassSession.id)
         ).all()
 
+    def get_ended_session_ids(self, now: datetime, limit: int) -> list[int]:
+        return list(self.db.scalars(select(ClassSession.id).where(
+            ClassSession.status == "scheduled", ClassSession.ends_at <= now, ClassSession.attendance_closed_at.is_(None),
+        ).order_by(ClassSession.ends_at, ClassSession.id).limit(limit)))
+
+    def _report_sessions(self, now: datetime, start: datetime | None):
+        query = select(ClassSession.id).join(Class).where(
+            ClassSession.status == "scheduled", ClassSession.starts_at <= now,
+        )
+        if start is not None:
+            weeks = select(Class.grade, ClassSession.teaching_week).join(ClassSession).where(
+                ClassSession.status == "scheduled", ClassSession.starts_at >= start,
+                ClassSession.starts_at <= now, ClassSession.teaching_week.is_not(None),
+            )
+            query = query.where(or_(ClassSession.starts_at >= start,
+                                    tuple_(Class.grade, ClassSession.teaching_week).in_(weeks)))
+        return query
+
+    def get_report_results(self, now: datetime, start: datetime | None, student_id: int | None):
+        sessions = self._report_sessions(now, start)
+        columns = (ClassSession.id, ClassSession.class_id, Class.grade, ClassSession.teaching_week, ClassSession.starts_at)
+        present = select(*columns, SessionAttendance.student_id, literal(True)).join(Class).join(SessionAttendance)
+        absent = select(*columns, SessionAbsence.student_id, literal(False)).join(Class).join(SessionAbsence).where(
+            SessionAbsence.pending.is_(False),
+        )
+        if student_id is not None:
+            present = present.where(SessionAttendance.student_id == student_id)
+            absent = absent.where(SessionAbsence.student_id == student_id)
+        return self.db.execute(present.where(ClassSession.id.in_(sessions)).union_all(
+            absent.where(ClassSession.id.in_(sessions)),
+        )).all()
+
+    def get_unclosed_report_sessions(self, now: datetime, start: datetime | None, student_id: int | None):
+        query = select(ClassSession, Class.grade).join(Class).where(
+            ClassSession.id.in_(self._report_sessions(now, start)),
+            ClassSession.attendance_closed_at.is_(None),
+            ClassSession.ends_at <= now,
+        )
+        if student_id is not None:
+            enrolled_classes = select(ClassEnrollment.class_id).where(ClassEnrollment.student_id == student_id)
+            transferred_sessions = select(SessionsTransfer.replacement_sessions_id).where(
+                SessionsTransfer.student_id == student_id, SessionsTransfer.superseded_at.is_(None),
+                SessionsTransfer.requires_confirmation.is_(False),
+            )
+            query = query.where(or_(ClassSession.class_id.in_(enrolled_classes), ClassSession.id.in_(transferred_sessions)))
+        return self.db.execute(query).all()
+
     def lock_student(self, student_id: int) -> bool:
         return self.db.scalar(select(Student.user_id).where(Student.user_id == student_id).with_for_update()) is not None
 
@@ -43,6 +90,29 @@ class TeacherAttendanceRepository:
             select(Student.user_id, User.full_name).join(User, User.id == Student.user_id)
             .where(Student.grade == grade).order_by(User.full_name, Student.user_id)
         ).all()
+
+    def get_birth_dates(self, student_ids: Sequence[int]) -> dict[int, date | None]:
+        rows = self.db.execute(
+            select(Student.user_id, Student.date_of_birth).where(Student.user_id.in_(student_ids))
+        )
+        return {student_id: birth_date for student_id, birth_date in rows}
+
+    def get_student_notes(self, session_id: int) -> dict[int, str]:
+        rows = self.db.execute(
+            select(SessionAttendanceNote.student_id, SessionAttendanceNote.note)
+            .where(SessionAttendanceNote.session_id == session_id)
+        )
+        return {student_id: note for student_id, note in rows}
+
+    def save_student_note(self, session_id: int, student_id: int, note: str) -> None:
+        entry = self.db.get(SessionAttendanceNote, (session_id, student_id))
+        if entry is None and note:
+            self.db.add(SessionAttendanceNote(session_id=session_id, student_id=student_id, note=note))
+        elif entry is not None:
+            if note:
+                entry.note = note
+            else:
+                self.db.delete(entry)
 
     def get_week_assignments(self, grade: int, week: int, *, student_id: int | None = None):
         replacement = aliased(ClassSession)
@@ -153,20 +223,25 @@ class TeacherAttendanceRepository:
             query = query.where(ClassEnrollment.student_id == student_id)
         return self.db.execute(query).all()
 
-    def get_recorded_students(self, session_id: int):
+    def get_recorded_students(self, session_id: int, *, student_id: int | None = None):
         query = (
             select(SessionAttendance.student_id, User.full_name)
             .join(User, User.id == SessionAttendance.student_id)
             .where(SessionAttendance.session_id == session_id)
         )
+        if student_id is not None:
+            query = query.where(SessionAttendance.student_id == student_id)
         return self.db.execute(query).all()
 
-    def get_closed_roster_entries(self, session_id: int):
-        return self.db.execute(
+    def get_closed_roster_entries(self, session_id: int, *, student_id: int | None = None):
+        query = (
             select(SessionAbsence.student_id, User.full_name, SessionAbsence.pending)
             .join(User, User.id == SessionAbsence.student_id)
             .where(SessionAbsence.session_id == session_id)
-        ).all()
+        )
+        if student_id is not None:
+            query = query.where(SessionAbsence.student_id == student_id)
+        return self.db.execute(query).all()
 
     def get_session_labels(self, session_ids):
         query = (
@@ -187,19 +262,35 @@ class TeacherAttendanceRepository:
             self.db.delete(entry)
         self.db.add(SessionAttendance(session_id=session_id, student_id=student_id))
 
-    def remove_presence(self, presence: SessionAttendance, *, closed: bool) -> None:
-        if closed:
-            entry = self.find_closed_roster_entry(presence.session_id, presence.student_id)
-            if entry is None:
-                self.db.add(SessionAbsence(session_id=presence.session_id, student_id=presence.student_id, pending=True))
-            else:
-                entry.pending = True
+    def set_absence_entry(self, session_id: int, student_id: int, entry: SessionAbsence | None, *, pending: bool) -> None:
+        if entry is None:
+            self.db.add(SessionAbsence(session_id=session_id, student_id=student_id, pending=pending))
+        else:
+            entry.pending = pending
+
+    def clear_absence_entry(self, entry: SessionAbsence) -> None:
+        self.db.delete(entry)
+
+    def remove_presence(self, presence: SessionAttendance, now: datetime) -> None:
         self.db.delete(presence)
+        ScheduleRepository(self.db).rewind_transfer_progress(presence.student_id, now)
 
     def record_absences(self, session_id: int, student_ids: list[int]) -> None:
         self.db.add_all(SessionAbsence(session_id=session_id, student_id=student_id) for student_id in student_ids)
 
-    def remove_addition_attendance(self, session_id: int, student_id: int) -> None:
-        for entry in (self.find_presence(session_id, student_id), self.find_closed_roster_entry(session_id, student_id)):
-            if entry is not None:
-                self.db.delete(entry)
+    def finalize_pending_absences(self, session_id: int, student_ids: list[int]) -> None:
+        if not student_ids:
+            return
+        self.db.execute(update(SessionAbsence).where(
+            SessionAbsence.session_id == session_id,
+            SessionAbsence.student_id.in_(student_ids),
+            SessionAbsence.pending.is_(True),
+        ).values(pending=False))
+
+    def remove_addition_attendance(self, session_id: int, student_id: int, now: datetime) -> None:
+        presence = self.find_presence(session_id, student_id)
+        if presence is not None:
+            self.remove_presence(presence, now)
+        entry = self.find_closed_roster_entry(session_id, student_id)
+        if entry is not None:
+            self.db.delete(entry)

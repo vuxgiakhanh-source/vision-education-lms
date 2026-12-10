@@ -15,6 +15,10 @@ class TeachingSessionResponse(BaseModel):
     ends_at: datetime
 
 
+class TeachingSessionDetailResponse(TeachingSessionResponse):
+    class_id: int
+
+
 class SessionTime(BaseModel):
     starts_at: NaiveDatetime
     ends_at: NaiveDatetime

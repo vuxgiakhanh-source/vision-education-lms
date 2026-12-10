@@ -12,6 +12,7 @@ class TemporaryTransferSource(BaseModel):
     topic: str
     starts_at: datetime
     ends_at: datetime
+    makeup: bool = False
 
 
 class TemporaryTransferOption(BaseModel):
@@ -34,6 +35,7 @@ class ConfirmTemporaryTransferRequest(BaseModel):
     target_session_id: PositiveInt
     expected_target_starts_at: NaiveDatetime
     expected_target_ends_at: NaiveDatetime
+    makeup: bool = False
 
 
 class ConfirmChangedTransferRequest(BaseModel):

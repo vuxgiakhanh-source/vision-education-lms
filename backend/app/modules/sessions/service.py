@@ -5,18 +5,18 @@ from app.models.schedule import ClassSession
 
 from .exceptions import ScheduleChangeConflictError, SessionNotFoundError, SessionTimeChangedError
 from .repository import ScheduleAdjustmentRepository, TeachingSessionRepository
-from .schemas import SessionTime, TeachingSessionResponse
+from .schemas import SessionTime, TeachingSessionDetailResponse
 
 
 class TeachingSessionService:
     def __init__(self, repository: TeachingSessionRepository):
         self.repository = repository
 
-    def get_session_detail(self, session_id: int) -> TeachingSessionResponse:
+    def get_session_detail(self, session_id: int) -> TeachingSessionDetailResponse:
         session = self.repository.get_session(session_id)
         if session is None:
             raise SessionNotFoundError("Không tìm thấy buổi dạy")
-        return TeachingSessionResponse.model_validate(session)
+        return TeachingSessionDetailResponse.model_validate(session)
 
 
 def scheduled_session(sessions: dict[int, ClassSession], session_id: int) -> ClassSession:

@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.schedule import ClassSession, SessionAttendance
+from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance
 
 
 class StudentAttendanceRepository:
@@ -27,5 +27,10 @@ class StudentAttendanceRepository:
     def lock_lesson(self, session_id: int) -> ClassSession | None:
         return self.db.scalar(select(ClassSession).where(ClassSession.id == session_id).with_for_update())
 
-    def record_presence(self, session_id: int, student_id: int) -> None:
+    def get_roster_entry(self, session_id: int, student_id: int) -> SessionAbsence | None:
+        return self.db.get(SessionAbsence, (session_id, student_id))
+
+    def record_presence(self, session_id: int, student_id: int, pending_entry: SessionAbsence | None) -> None:
+        if pending_entry is not None:
+            self.db.delete(pending_entry)
         self.db.add(SessionAttendance(session_id=session_id, student_id=student_id))

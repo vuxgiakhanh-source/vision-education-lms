@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 
-AttendanceState = Literal["upcoming", "open", "present", "closed"]
+AttendanceState = Literal["upcoming", "open", "present", "absent", "closed"]
 
 
 class StudentAttendanceLesson(BaseModel):
@@ -18,3 +18,8 @@ class StudentAttendanceLesson(BaseModel):
 class StudentAttendanceResponse(BaseModel):
     server_now: str
     lesson: StudentAttendanceLesson | None
+
+
+class StudentAttendanceTotals(BaseModel):
+    present: int
+    absent: int

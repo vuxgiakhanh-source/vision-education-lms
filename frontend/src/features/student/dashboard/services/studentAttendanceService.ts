@@ -6,12 +6,19 @@ export type StudentAttendanceLesson = {
     teaching_week: number | null
     starts_at: string
     ends_at: string
-    state: 'upcoming' | 'open' | 'present' | 'closed'
+    state: 'upcoming' | 'open' | 'present' | 'absent' | 'teacher_controlled' | 'closed'
 }
 
 export type StudentAttendanceResponse = {
     server_now: string
     lesson: StudentAttendanceLesson | null
+}
+
+export type StudentAttendanceTotals = { present: number; absent: number }
+
+export async function getStudentAttendanceTotals(signal: AbortSignal) {
+    const { data } = await authenticatedApi.get<StudentAttendanceTotals>('/student/attendance/totals', { signal })
+    return data
 }
 
 export async function getStudentAttendance(signal: AbortSignal) {

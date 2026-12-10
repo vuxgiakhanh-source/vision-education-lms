@@ -51,7 +51,7 @@ class PermanentTransferService:
 
         now = clock.center_local_now()
         current = self.repository.get_current_enrollment(student_id, now)
-        completed_through = self.schedule_repository.get_completed_through_week(student_id, grade)
+        completed_through = self.schedule_repository.get_completed_through_week(student_id, grade, now)
         if current is None:
             return PermanentTransferOptionsResponse(
                 current_class=None,
@@ -60,8 +60,6 @@ class PermanentTransferService:
                 options=[],
             )
 
-        if current.completed_through_teaching_week is not None:
-            completed_through = max(current.completed_through_teaching_week, completed_through or 0)
         current_class = self.repository.get_class(current.class_id)
         classroom_options = self.repository.list_target_classes(current.class_id, grade, now)
         class_ids = [classroom.id for classroom in classroom_options]
@@ -106,10 +104,7 @@ class PermanentTransferService:
             ):
                 raise PermanentTransferConflict(PermanentTransferConflictDetail(code="TARGET_UNAVAILABLE"))
 
-            completed_through = max(
-                current.completed_through_teaching_week or 0,
-                self.schedule_repository.get_completed_through_week(student_id, grade) or 0,
-            )
+            completed_through = self.schedule_repository.get_completed_through_week(student_id, grade, now) or 0
             while True:
                 candidate = self.repository.lock_first_session(target.id, completed_through, now)
                 now = clock.center_local_now().replace(microsecond=0)

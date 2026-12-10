@@ -1,4 +1,5 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
+import type { AttendanceStatus } from '../types/attendancePreview'
 import { toTeacherSessionRecord, type TeachingSessionResponse } from '../../../sessions/services/teacherSessionService'
 
 export type TeacherAttendanceClass = { id: number; name: string; grade: number }
@@ -19,10 +20,13 @@ export async function getTeacherClassAttendanceSchedule(classId: number, signal:
 export type AttendanceStudent = {
     student_id: number
     full_name: string
+    date_of_birth: string | null
+    note: string | null
     assignment: 'assigned' | 'transferred_in' | 'transferred_out'
     present: boolean
     absent: boolean
     destination: string | null
+    destination_session_id: number | null
     can_mark_after_close: boolean
     removal_id: string | null
     previous_session_label: string | null
@@ -34,10 +38,11 @@ export type SessionAttendance = {
     can_add: boolean
     students: AttendanceStudent[]
     closed_at: string | null
+    note: string | null
 }
 
-export type AttendanceTransferOption = { session_id: number; label: string; starts_at: string; ends_at: string }
-export type AttendanceTransferOptions = { original_session_id: number; options: AttendanceTransferOption[] }
+export type AttendanceTransferOption = { session_id: number; label: string; starts_at: string; ends_at: string; closed: boolean }
+export type AttendanceTransferOptions = { original_session_id: number; options: AttendanceTransferOption[]; present_in_current_session: boolean }
 
 export type AttendanceAdditionCandidate = {
     student_id: number
@@ -79,6 +84,14 @@ export async function getTeacherAttendance(sessionId: number, signal: AbortSigna
     return data
 }
 
+export async function saveTeacherAttendanceNote(sessionId: number, note: string) {
+    await authenticatedApi.put(attendancePath(sessionId) + '/note', { note })
+}
+
+export async function saveTeacherAttendanceStudentNote(sessionId: number, studentId: number, note: string) {
+    await authenticatedApi.put(`${attendancePath(sessionId)}/${studentId}/note`, { note })
+}
+
 export async function streamTeacherAttendance(
     sessionId: number, signal: AbortSignal, onSnapshot: (snapshot: SessionAttendance) => void,
 ) {
@@ -109,22 +122,25 @@ export async function streamTeacherAttendance(
     }
 }
 
-export async function setTeacherAttendancePresent(sessionId: number, studentId: number, present: boolean) {
-    const path = attendancePath(sessionId) + '/' + studentId + '/present'
-    if (present) await authenticatedApi.put(path)
-    else await authenticatedApi.delete(path)
+export async function setTeacherAttendanceStatus(sessionId: number, studentId: number, status: AttendanceStatus) {
+    await authenticatedApi.put(attendancePath(sessionId) + '/' + studentId + '/status', { status })
 }
 
-export async function getTeacherTransferOptions(sessionId: number, studentId: number, signal: AbortSignal) {
-    const { data } = await authenticatedApi.get<AttendanceTransferOptions>(attendancePath(sessionId) + '/' + studentId + '/transfer-options', { signal })
+export async function getTeacherTransferOptions(sessionId: number, studentId: number, signal: AbortSignal, originalSessionId?: number) {
+    const { data } = await authenticatedApi.get<AttendanceTransferOptions>(attendancePath(sessionId) + '/' + studentId + '/transfer-options', {
+        signal,
+        params: { allow_present_correction: true, allow_ended_sessions: true, original_session_id: originalSessionId },
+    })
     return data
 }
 
-export async function transferTeacherAttendanceStudent(sessionId: number, studentId: number, originalId: number, target: AttendanceTransferOption) {
+export async function transferTeacherAttendanceStudent(sessionId: number, studentId: number, originalId: number, target: AttendanceTransferOption, clearCurrentPresence: boolean) {
     await authenticatedApi.put(attendancePath(sessionId) + '/' + studentId + '/transfer', {
         original_session_id: originalId,
         target_session_id: target.session_id,
         expected_target_starts_at: target.starts_at,
         expected_target_ends_at: target.ends_at,
+        clear_current_presence: clearCurrentPresence,
+        allow_ended_sessions: true,
     })
 }

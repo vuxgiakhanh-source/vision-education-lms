@@ -132,6 +132,7 @@ class TemporaryTransferRepository:
                 SessionAttendance.student_id == student_id,
                 attended_class.grade == grade,
                 attended.teaching_week == original.teaching_week,
+                attended.starts_at <= now,
             )
             .exists()
         )
@@ -148,7 +149,7 @@ class TemporaryTransferRepository:
                 ClassSession.status == "scheduled",
                 ClassSession.attendance_closed_at.is_(None),
                 or_(original.attendance_closed_at.is_(None), original.attendance_closed_at == original.ends_at),
-                ClassSession.ends_at >= now,
+                ClassSession.ends_at > now,
                 active_enrollment,
                 ~attended_week,
             )
@@ -161,36 +162,38 @@ class TemporaryTransferRepository:
         teaching_week: int | None,
         now: datetime,
         excluded_session_ids: Sequence[int],
+        include_ended: bool = False,
     ) -> Sequence[ClassSession]:
         if teaching_week is None:
             return []
 
         statement = (
-            self._replacement_sessions(grade, teaching_week, now)
+            self._replacement_sessions(grade, teaching_week, now, include_ended=include_ended)
             .where(ClassSession.id.not_in(excluded_session_ids))
             .order_by(ClassSession.starts_at, ClassSession.id)
         )
         return self.db.scalars(statement).all()
 
     def get_replacement_session(
-        self, *, session_id: int, grade: int, teaching_week: int, now: datetime
+        self, *, session_id: int, grade: int, teaching_week: int, now: datetime, include_ended: bool = False
     ) -> ClassSession | None:
-        statement = self._replacement_sessions(grade, teaching_week, now).where(
+        statement = self._replacement_sessions(grade, teaching_week, now, include_ended=include_ended).where(
             ClassSession.id == session_id
         )
         return self.db.scalars(statement).one_or_none()
 
     def _replacement_sessions(
-        self, grade: int, teaching_week: int, now: datetime
+        self, grade: int, teaching_week: int, now: datetime, *, include_ended: bool
     ) -> Select[tuple[ClassSession]]:
-        return (
+        statement = (
             select(ClassSession)
             .join(Class, ClassSession.class_id == Class.id)
             .where(
                 Class.grade == grade,
                 ClassSession.teaching_week == teaching_week,
                 ClassSession.status == "scheduled",
-                ClassSession.attendance_closed_at.is_(None),
-                ClassSession.ends_at >= now,
             )
         )
+        if not include_ended:
+            statement = statement.where(ClassSession.attendance_closed_at.is_(None), ClassSession.ends_at > now)
+        return statement

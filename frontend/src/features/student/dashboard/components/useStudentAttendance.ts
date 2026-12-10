@@ -4,6 +4,7 @@ import { parseCenterDateTime } from '../../../../lib/date'
 import { checkInStudent, getStudentAttendance, type StudentAttendanceResponse } from '../services/studentAttendanceService'
 
 const refreshInterval = 30_000
+const absentRefreshInterval = 5_000
 
 function untilCenterTime(value: string, serverNow: string) {
     return parseCenterDateTime(value) - parseCenterDateTime(serverNow)
@@ -12,8 +13,9 @@ function untilCenterTime(value: string, serverNow: string) {
 export function useStudentAttendance(enabled: boolean) {
     const [current, setCurrent] = useState<StudentAttendanceResponse | null>(null)
     const [loadFailed, setLoadFailed] = useState(false)
-    const [message, setMessage] = useState('')
+    const [feedback, setFeedback] = useState<{ lessonId: number; message: string }>()
     const [saving, setSaving] = useState(false)
+    const [refreshing, setRefreshing] = useState(false)
     const [reload, setReload] = useState(0)
     const revision = useRef(0)
     const endsOnClient = useRef(0)
@@ -37,6 +39,9 @@ export function useStudentAttendance(enabled: boolean) {
                 const result = await getStudentAttendance(controller.signal)
                 if (controller.signal.aborted || revision.current !== requestRevision || submitting.current) return
                 setLoadFailed(false)
+                if (result.lesson?.state === 'present') {
+                    setFeedback(message => message?.lessonId === result.lesson?.id ? undefined : message)
+                }
                 let visibleResult: StudentAttendanceResponse | null = result
                 if (result.lesson) {
                     const now = performance.now()
@@ -44,6 +49,7 @@ export function useStudentAttendance(enabled: boolean) {
                     if (result.lesson.state === 'upcoming') {
                         wait = Math.min(wait, Math.max(untilCenterTime(result.lesson.starts_at, result.server_now), 50))
                     } else {
+                        if (result.lesson.state === 'absent') wait = absentRefreshInterval
                         const remaining = endsOnClient.current - now
                         if (remaining <= 0) visibleResult = null
                         if (remaining < wait) {
@@ -60,10 +66,13 @@ export function useStudentAttendance(enabled: boolean) {
                 }
             } finally {
                 loading = false
-                if (!controller.signal.aborted) timer = window.setTimeout(() => {
-                    if (expires && revision.current === requestRevision && !submitting.current) setCurrent(null)
-                    void refresh()
-                }, wait)
+                if (!controller.signal.aborted) {
+                    setRefreshing(false)
+                    timer = window.setTimeout(() => {
+                        if (expires && revision.current === requestRevision && !submitting.current) setCurrent(null)
+                        void refresh()
+                    }, wait)
+                }
             }
         }
 
@@ -80,6 +89,7 @@ export function useStudentAttendance(enabled: boolean) {
 
     function retry() {
         setLoadFailed(false)
+        setRefreshing(true)
         setReload(value => value + 1)
     }
 
@@ -88,20 +98,20 @@ export function useStudentAttendance(enabled: boolean) {
         if (!lesson || lesson.state !== 'open' || submitting.current) return
         if (performance.now() >= endsOnClient.current) {
             setCurrent(null)
-            setMessage('Buổi học đã hết giờ điểm danh.')
+            setFeedback({ lessonId: lesson.id, message: 'Buổi học đã hết giờ điểm danh.' })
             retry()
             return
         }
         submitting.current = true
         revision.current += 1
         setSaving(true)
-        setMessage('')
+        setFeedback(undefined)
         try {
             setCurrent(await checkInStudent(lesson.id))
         } catch (error) {
             const detail = isAxiosError<{ detail?: string }>(error) ? error.response?.data.detail : undefined
             setCurrent(null)
-            setMessage(typeof detail === 'string' ? detail : 'Chưa xác nhận được điểm danh. Đang tải lại buổi học.')
+            setFeedback({ lessonId: lesson.id, message: typeof detail === 'string' ? detail : 'Chưa xác nhận được điểm danh. Đang tải lại buổi học.' })
         } finally {
             submitting.current = false
             setSaving(false)
@@ -109,5 +119,5 @@ export function useStudentAttendance(enabled: boolean) {
         }
     }
 
-    return { current, loadFailed, message, saving, checkIn, retry }
+    return { current, loadFailed, message: feedback?.message ?? '', saving, refreshing, checkIn, retry }
 }

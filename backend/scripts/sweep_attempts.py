@@ -14,8 +14,11 @@ import time
 
 from app.core.logger import logger
 from app.database.database import get_session_factory
+from app.modules.classes.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.attendance.service import TeacherAttendanceService
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
+from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
 
 
 def sweep_once() -> int:
@@ -23,21 +26,33 @@ def sweep_once() -> int:
         return AttemptService(AttemptRepository(db)).sweep()
 
 
+def finalize_attendance_once() -> int:
+    with get_session_factory()() as db:
+        return TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db)).finalize_due_attendance()
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Chốt các lượt thi đã quá hạn.")
+    parser = argparse.ArgumentParser(description="Chốt lượt thi quá hạn và điểm danh buổi đã kết thúc.")
     parser.add_argument("--loop", type=int, default=0, help="chạy lặp, nghỉ N giây giữa hai lần (0 = chạy một lần)")
     args = parser.parse_args()
     while True:
+        failed = False
         try:
             finalized = sweep_once()
             if finalized:
                 logger.info("Đã tự chốt {} lượt thi quá hạn.", finalized)
         except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
             logger.error("Quét chốt lượt thi lỗi: {}: {}", type(exc).__name__, exc)
-            if not args.loop:
-                return 1
+            failed = True
+        try:
+            closed = finalize_attendance_once()
+            if closed:
+                logger.info("Đã chốt điểm danh {} buổi học.", closed)
+        except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
+            logger.error("Quét chốt điểm danh lỗi: {}: {}", type(exc).__name__, exc)
+            failed = True
         if not args.loop:
-            return 0
+            return int(failed)
         time.sleep(args.loop)
 
 

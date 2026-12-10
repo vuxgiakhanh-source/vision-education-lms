@@ -22,6 +22,7 @@ export type TransferSource = {
     topic: string
     starts_at: string
     ends_at: string
+    makeup: boolean
 }
 
 export type TransferOptions = {
@@ -39,8 +40,8 @@ const endpoint = '/schedule/temporary-transfers'
 const timeout = 15000
 
 export const temporaryTransferService = {
-    async getOptions(signal: AbortSignal) {
-        const { data } = await authenticatedApi.get<TransferOptions>(`${endpoint}/options`, { signal, timeout })
+    async getOptions(signal: AbortSignal, makeup: boolean) {
+        const { data } = await authenticatedApi.get<TransferOptions>(`${endpoint}/options`, { signal, timeout, params: { makeup } })
         return data
     },
 
@@ -51,6 +52,7 @@ export const temporaryTransferService = {
             target_session_id: option.session_id,
             expected_target_starts_at: option.starts_at,
             expected_target_ends_at: option.ends_at,
+            makeup: source.makeup,
         }, { timeout })
     },
 

@@ -5,8 +5,9 @@ import {
     addAttendanceStudent, getAttendanceAdditionCandidates, type AttendanceAdditionCandidate, type AttendanceAdditionOrigin,
 } from '../services/teacherAttendanceService'
 
-export function TeacherAttendanceAddStudent({ sessionId, onClose, onAdded }: {
+export function TeacherAttendanceAddStudent({ sessionId, upcoming, onClose, onAdded }: {
     sessionId: number
+    upcoming: boolean
     onClose: () => void
     onAdded: () => void
 }) {
@@ -86,7 +87,7 @@ export function TeacherAttendanceAddStudent({ sessionId, onClose, onAdded }: {
     return (
         <dialog ref={dialog} className="lesson-dialog attendance-student-dialog" aria-labelledby={titleId}
             onClose={onClose} onCancel={event => { if (submitting.current) event.preventDefault() }}>
-            <header className="dialog-head"><h2 id={titleId}>Thêm học sinh</h2></header>
+            <header className="dialog-head"><h2 id={titleId}>{upcoming ? 'Chuyển học sinh vào' : 'Thêm học sinh'}</h2></header>
             <div className="dialog-body">
                 <label className="attendance-live-target">
                     Tìm học sinh cùng khối
@@ -121,14 +122,14 @@ export function TeacherAttendanceAddStudent({ sessionId, onClose, onAdded }: {
                     </select>
                 </label>}
                 {selected && hasWarning && <p role="status"><strong>{selected.full_name}</strong> đã được ghi Có mặt ở {selected.attended_sessions.map(session => session.label).join(', ')}.
-                    Cô vẫn muốn thêm em vào buổi đang xem?</p>}
-                {busy && <p role="status">Đang thêm học sinh…</p>}
+                    {upcoming ? ' Cô vẫn muốn chuyển em vào buổi đang xem?' : ' Cô vẫn muốn thêm em vào buổi đang xem?'}</p>}
+                {busy && <p role="status">{upcoming ? 'Đang chuyển học sinh…' : 'Đang thêm học sinh…'}</p>}
             </div>
             <footer className="dialog-footer">
                 {selected ? <>
                     <button ref={confirming} type="button" className="class-button" disabled={busy} onClick={backToSearch}>Chọn lại</button>
                     <button type="button" className="class-button class-primary" disabled={busy || !origin}
-                        onClick={() => { if (origin) void add(selected, origin, hasWarning) }}>{hasWarning ? 'Vẫn thêm' : 'Thêm vào buổi'}</button>
+                        onClick={() => { if (origin) void add(selected, origin, hasWarning) }}>{upcoming ? 'Chuyển vào buổi' : hasWarning ? 'Vẫn thêm' : 'Thêm vào buổi'}</button>
                 </> : <button type="button" className="class-button" disabled={busy} onClick={() => dialog.current?.close()}>Đóng</button>}
             </footer>
         </dialog>

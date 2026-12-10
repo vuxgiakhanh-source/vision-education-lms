@@ -79,14 +79,14 @@ class TemporaryTransferService:
             self.repository.record_source_absence_if_ended(student_id, original_id, now)
             transfer.requires_confirmation = False
 
-    def get_options(self, student_id: int) -> TemporaryTransferOptionsResponse:
+    def get_options(self, student_id: int, *, makeup: bool = False) -> TemporaryTransferOptionsResponse:
         grade = self.schedule_repository.get_student_grade(student_id)
         if grade is None:
             raise StudentGradeNotFoundException()
 
         now = clock.center_local_now()
         assignment = self.schedule_repository.get_first_unfinished_assignment(
-            student_id=student_id, grade=grade, now=now
+            student_id=student_id, grade=grade, now=now, end_exclusive=True, makeup=makeup,
         )
         if assignment is None:
             return TemporaryTransferOptionsResponse(
@@ -102,8 +102,9 @@ class TemporaryTransferService:
             topic=current.topic,
             starts_at=current.starts_at,
             ends_at=current.ends_at,
+            makeup=makeup,
         )
-        if current.attendance_closed_at is not None:
+        if not makeup and current.attendance_closed_at is not None:
             return TemporaryTransferOptionsResponse(source=source, options=[], blocked_reason="NO_ELIGIBLE_SESSIONS")
         if original.teaching_week is None:
             return TemporaryTransferOptionsResponse(
@@ -142,14 +143,14 @@ class TemporaryTransferService:
             )
             now = clock.center_local_now()
 
-            if self.repository.is_attendance_closed(current_session_id):
+            if not request.makeup and self.repository.is_attendance_closed(current_session_id):
                 raise TemporaryTransferConflict(TemporaryTransferConflictDetail(code="SOURCE_CHANGED"))
 
             if self.schedule_repository.has_student_attended(student_id, current_session_id):
                 raise TemporaryTransferConflict(TemporaryTransferConflictDetail(code="ALREADY_PRESENT"))
 
             assignment = self.schedule_repository.get_first_unfinished_assignment(
-                student_id=student_id, grade=grade, now=now
+                student_id=student_id, grade=grade, now=now, end_exclusive=True, makeup=request.makeup,
             )
             if (
                 assignment is None

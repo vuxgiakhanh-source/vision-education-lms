@@ -87,10 +87,10 @@ def schedule_api(sqlite_engine):
         engine.dispose()
 
 
-def read_options(client, now):
+def read_options(client, now, *, makeup=False):
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(clock, "center_local_now", lambda: now)
-        response = client.get(OPTIONS_URL)
+        response = client.get(OPTIONS_URL, params={"makeup": makeup})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -103,11 +103,10 @@ def read_upcoming(client, now):
     return response.json()
 
 
-@pytest.mark.parametrize("now", [CURRENT_START + timedelta(hours=1), CURRENT_END])
-def test_keeps_transferred_session_while_it_is_ongoing_after_original_ended(schedule_api, now):
+def test_keeps_transferred_session_while_it_is_ongoing_after_original_ended(schedule_api):
     client, engine = schedule_api
 
-    response = read_options(client, now)
+    response = read_options(client, CURRENT_START + timedelta(hours=1))
 
     assert response["source"] == {
         "enrollment_id": 1,
@@ -117,6 +116,7 @@ def test_keeps_transferred_session_while_it_is_ongoing_after_original_ended(sche
         "topic": "Nội dung tuần 17",
         "starts_at": CURRENT_START.isoformat(),
         "ends_at": CURRENT_END.isoformat(),
+        "makeup": False,
     }
     assert [option["session_id"] for option in response["options"]] == [10, 3]
     assert response["blocked_reason"] is None
@@ -135,7 +135,7 @@ def test_moves_to_next_assigned_lesson_after_current_session_ends(schedule_api):
     assert [option["session_id"] for option in response["options"]] == [5]
 
 
-def test_does_not_revive_original_when_earlier_replacement_has_finished(schedule_api):
+def test_offers_future_original_as_makeup_after_earlier_replacement_has_finished(schedule_api):
     client, engine = schedule_api
     with Session(engine) as db:
         original = db.get(ClassSession, 1)
@@ -146,9 +146,13 @@ def test_does_not_revive_original_when_earlier_replacement_has_finished(schedule
         next_session.ends_at = next_session.starts_at + timedelta(hours=3)
         db.commit()
 
-    response = read_options(client, CURRENT_END + timedelta(seconds=1))
+    response = read_options(client, CURRENT_END + timedelta(seconds=1), makeup=True)
 
-    assert response["source"]["original_session_id"] == 4
+    assert response["source"]["original_session_id"] == 1
+    assert response["source"]["current_session_id"] == 2
+    assert response["source"]["makeup"]
+    assert [option["session_id"] for option in response["options"]] == [1, 3]
+    assert read_options(client, CURRENT_END + timedelta(seconds=1))["source"]["original_session_id"] == 4
 
 
 def test_offers_original_if_it_is_still_eligible(schedule_api):
@@ -369,8 +373,8 @@ def test_unavailable_target_leaves_existing_transfer_intact(schedule_api, target
         assert db.get(SessionsTransfer, (1, 1)).replacement_sessions_id == 2
 
 
-@pytest.mark.parametrize("seconds_after_end, expected_status", [(0, 200), (1, 409)])
-def test_confirmation_at_and_after_end(schedule_api, seconds_after_end, expected_status):
+@pytest.mark.parametrize("seconds_after_end", [0, 1])
+def test_stale_transfer_is_rejected_at_and_after_end(schedule_api, seconds_after_end):
     client, _ = schedule_api
     response = confirm_transfer(
         client,
@@ -379,4 +383,4 @@ def test_confirmation_at_and_after_end(schedule_api, seconds_after_end, expected
         target_start=CURRENT_START,
     )
 
-    assert response.status_code == expected_status, response.text
+    assert response.status_code == 409, response.text

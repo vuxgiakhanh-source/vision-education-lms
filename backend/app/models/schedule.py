@@ -1,5 +1,5 @@
 from app.core.base import Base
-from sqlalchemy import CheckConstraint, String, Integer, Column, ForeignKey, DateTime, Boolean, JSON
+from sqlalchemy import CheckConstraint, String, Integer, Column, ForeignKey, DateTime, Boolean, JSON, Text
 
 class ClassSession(Base):
     __tablename__ = "class_sessions"
@@ -22,6 +22,7 @@ class ClassSession(Base):
     ends_at = Column(DateTime, nullable=False)
     status = Column(String(20), nullable=False, default="scheduled")
     attendance_closed_at = Column(DateTime, nullable=True)
+    attendance_note = Column(Text, nullable=True)
 
 
 class SessionAttendance(Base):
@@ -39,6 +40,14 @@ class SessionAbsence(Base):
     student_id = Column(Integer, ForeignKey("users.id"), primary_key=True, index=True)
     # Keep the closed roster row when a teacher clears an existing presence.
     pending = Column(Boolean, nullable=False, server_default="0")
+
+
+class SessionAttendanceNote(Base):
+    __tablename__ = "session_attendance_notes"
+
+    session_id = Column(Integer, ForeignKey("class_sessions.id", ondelete="CASCADE"), primary_key=True)
+    student_id = Column(Integer, ForeignKey("students.user_id", ondelete="CASCADE"), primary_key=True, index=True)
+    note = Column(Text, nullable=False)
 
 
 class SessionsTransfer(Base):

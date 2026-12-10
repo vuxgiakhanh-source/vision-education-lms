@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { formatLocalDateTimeRange } from '../../../../lib/date'
+import { formatLocalDateTimeRange, parseCenterDateTime } from '../../../../lib/date'
 import { getTransferConflict, temporaryTransferService } from './temporaryTransferService'
 import type { TransferOptions } from './temporaryTransferService'
 
@@ -32,6 +32,7 @@ const conflictMessages = {
 export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSuccess, onSubmittingChange }: Props) {
     const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' })
     const [loadVersion, setLoadVersion] = useState(0)
+    const [makeup, setMakeup] = useState(false)
     const [selectedId, setSelectedId] = useState<number | null>(null)
     const [notice, setNotice] = useState<string | null>(null)
     const [updatedOptionId, setUpdatedOptionId] = useState<number | null>(null)
@@ -46,7 +47,7 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
 
         async function loadOptions() {
             try {
-                const data = await temporaryTransferService.getOptions(controller.signal)
+                const data = await temporaryTransferService.getOptions(controller.signal, makeup)
                 if (!controller.signal.aborted) setLoadState({ status: 'ready', data })
             } catch {
                 if (!controller.signal.aborted) setLoadState({ status: 'failed' })
@@ -55,7 +56,7 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
 
         void loadOptions()
         return () => controller.abort()
-    }, [loadVersion])
+    }, [loadVersion, makeup])
 
     useEffect(() => {
         if (notice) noticeRef.current?.focus()
@@ -71,6 +72,18 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
     const data = loadState.status === 'ready' ? loadState.data : null
     const source = data?.source
     const selectedOption = data?.options.find(option => option.session_id === selectedId)
+
+    useEffect(() => {
+        if (!data?.options.length || submitting) return
+        const deadline = Math.min(...data.options.map(option => parseCenterDateTime(option.ends_at)))
+        const wait = Math.max(500, Math.min(deadline - Date.now(), 2_147_483_647))
+        const timer = window.setTimeout(() => {
+            setLoadState({ status: 'loading' })
+            setSelectedId(null)
+            setLoadVersion(version => version + 1)
+        }, wait)
+        return () => window.clearTimeout(timer)
+    }, [data, submitting])
 
     async function confirm(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -114,13 +127,22 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
 
     return (
         <form onSubmit={confirm} className="mt-3 space-y-4">
+            <div className="flex gap-2" role="group" aria-label="Mục đích đổi lịch">
+                {([false, true] as const).map(mode => (
+                    <button key={String(mode)} type="button" aria-pressed={mode === makeup} disabled={submitting}
+                        className="min-h-10 rounded-lg px-3 text-sm font-semibold text-brand-primary aria-pressed:bg-brand-light"
+                        onClick={() => { if (mode !== makeup) { setMakeup(mode); setNotice(null); reloadOptions() } }}>
+                        {mode ? 'Học bù ca đã vắng' : 'Đổi ca sắp học'}
+                    </button>
+                ))}
+            </div>
             {source && (
                 <div className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
                     <p className="font-semibold">
                         {source.teaching_week !== null ? `Tuần ${source.teaching_week} · ` : ''}
                         {source.topic.trim() || 'Buổi học'}
                     </p>
-                    <p className="mt-1">Ca hiện tại: {formatLocalDateTimeRange(source.starts_at, source.ends_at)}</p>
+                    <p className="mt-1">{source.makeup ? 'Ca đã vắng' : 'Ca hiện tại'}: {formatLocalDateTimeRange(source.starts_at, source.ends_at)}</p>
                 </div>
             )}
 
@@ -134,10 +156,12 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
                     </button>
                 </div>
             )}
-            {data?.blocked_reason && <p className="text-sm text-slate-700">{blockedMessages[data.blocked_reason]}</p>}
+            {data?.blocked_reason && <p className="text-sm text-slate-700">{makeup
+                ? 'Không có ca đã vắng nào còn ca học bù cùng tuần.'
+                : blockedMessages[data.blocked_reason]}</p>}
             {data && data.options.length > 0 && (
                 <fieldset disabled={submitting} className="space-y-2">
-                    <legend className="mb-2 text-sm font-semibold text-slate-800">Chọn ca thay thế</legend>
+                    <legend className="mb-2 text-sm font-semibold text-slate-800">{source?.makeup ? 'Chọn ca học bù cùng tuần' : 'Chọn ca thay thế'}</legend>
                     {data.options.map(option => (
                         <label
                             key={option.session_id}

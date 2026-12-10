@@ -3,14 +3,23 @@ import { ArrowLeftRight, ClipboardCheck } from 'lucide-react'
 import type { StudentAttendanceLesson } from '../services/studentAttendanceService'
 import styles from '../pages/StudentDashboardPage.module.css'
 
-export function StudentSelfAttendance({ lesson, saving, onCheckIn }: {
+export function StudentSelfAttendance({ lesson, saving, refreshing, onCheckIn, onRefresh }: {
     lesson: StudentAttendanceLesson
     saving: boolean
+    refreshing: boolean
     onCheckIn: () => void
+    onRefresh: () => void
 }) {
     if (lesson.state === 'present') {
         return <span className={styles.pill + ' ' + styles.green} role="status">Đã điểm danh</span>
     }
+    if (lesson.state === 'absent') return <>
+        <span role="status">Giáo viên đã ghi Vắng. Em hãy nhờ giáo viên chỉnh lại điểm danh.</span>
+        <button type="button" className={styles.textLink} disabled={refreshing} onClick={onRefresh}>
+            {refreshing ? 'Đang cập nhật…' : 'Cập nhật điểm danh'}
+        </button>
+    </>
+    if (lesson.state === 'teacher_controlled') return <span role="status">Giáo viên đã chỉnh điểm danh. Em hãy nhờ giáo viên kiểm tra lại.</span>
     if (lesson.state === 'closed') return <span className={styles.pill + ' ' + styles.neutral}>Đã chốt điểm danh</span>
     return <>
         {lesson.state === 'open' && <button type="button" className={styles.primary} disabled={saving} onClick={onCheckIn}>

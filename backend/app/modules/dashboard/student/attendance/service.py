@@ -2,17 +2,24 @@ from datetime import datetime
 
 from app.core import clock
 from app.models.schedule import ClassSession
+from app.modules.classes.attendance.service import TeacherAttendanceService
 from app.modules.schedule.student.repository import ScheduleRepository
 
 from .exceptions import StudentCheckInConflict
 from .repository import StudentAttendanceRepository
-from .schemas import AttendanceState, StudentAttendanceLesson, StudentAttendanceResponse
+from .schemas import AttendanceState, StudentAttendanceLesson, StudentAttendanceResponse, StudentAttendanceTotals
 
 
 class StudentAttendanceService:
-    def __init__(self, repository: StudentAttendanceRepository, schedule: ScheduleRepository):
+    def __init__(self, repository: StudentAttendanceRepository, schedule: ScheduleRepository,
+                 attendance: TeacherAttendanceService):
         self.repository = repository
         self.schedule = schedule
+        self.attendance = attendance
+
+    def get_totals(self, student_id: int) -> StudentAttendanceTotals:
+        present, absent = self.attendance.get_student_totals(student_id)
+        return StudentAttendanceTotals(present=present, absent=absent)
 
     @staticmethod
     def _response(now: datetime, session: ClassSession | None = None, *, state: AttendanceState = "upcoming"):
@@ -36,6 +43,9 @@ class StudentAttendanceService:
         if assignment is None:
             return self._response(now)
         current = assignment.current
+        entry = self.repository.get_roster_entry(current.id, student_id)
+        if entry is not None and not entry.pending:
+            return self._response(now, current, state="absent")
         if current.attendance_closed_at is not None:
             return self._response(now, current, state="closed")
         if current.starts_at <= now:
@@ -63,5 +73,8 @@ class StudentAttendanceService:
             assignment = self.schedule.get_first_unfinished_assignment(student_id=student_id, grade=grade, now=now, end_exclusive=True)
             if assignment is None or assignment.current.id != session_id:
                 raise StudentCheckInConflict("Đây không còn là ca đang được xếp cho em.")
-            self.repository.record_presence(session_id, student_id)
+            entry = self.repository.get_roster_entry(session_id, student_id)
+            if entry is not None and not entry.pending:
+                raise StudentCheckInConflict("Giáo viên đã ghi Vắng. Em hãy nhờ giáo viên chỉnh lại điểm danh.")
+            self.repository.record_presence(session_id, student_id, entry)
             return self._response(now, lesson, state="present")

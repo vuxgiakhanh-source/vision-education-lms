@@ -46,6 +46,7 @@ type Props = {
 }
 
 export function TeacherClassDetail({ classId, title, grade, total, capacity, added, createdSessions, classSchedule, initialAttendance, attendanceClassId, liveOnly = false, attendanceCandidates, available, onAdd }: Props) {
+    const liveAttendanceClassId = attendanceClassId ?? (liveOnly ? initialAttendance?.classId : undefined)
     const [active, setActive] = useState<typeof tabs[number]['id']>(initialAttendance || attendanceClassId ? 'attendance' : 'sessions')
     const [attendanceOpening, setAttendanceOpening] = useState<{ at: number }>()
     const students = classStudentPreview[classId] ?? []
@@ -122,8 +123,9 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
                         students={roster} available={available} onAdd={onAdd} />}
             </section>
             <section id="class-panel-attendance" role="tabpanel" aria-labelledby="class-tab-attendance" hidden={active !== 'attendance'}>
-                {liveOnly && initialAttendance ? <TeacherLiveClassAttendance session={initialAttendance} active={active === 'attendance'} /> :
-                    attendanceClassId ? (active === 'attendance' && <TeacherClassAttendanceSchedule classId={attendanceClassId} />) :
+                {liveAttendanceClassId !== undefined ? (active === 'attendance' &&
+                    <TeacherClassAttendanceSchedule classId={liveAttendanceClassId} initialSession={initialAttendance} />) :
+                    liveOnly && initialAttendance ? <TeacherLiveClassAttendance session={initialAttendance} active={active === 'attendance'} /> :
                         <TeacherClassAttendance classId={classId} added={added} candidates={attendanceCandidates} previewSource={attendance}
                             opening={attendanceOpening} requestedSessionId={attendanceKey} />}
             </section>

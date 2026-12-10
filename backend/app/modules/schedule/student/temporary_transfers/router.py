@@ -65,9 +65,10 @@ def reconfirm_temporary_transfer(
 def get_temporary_transfer_options(
     student_id: Annotated[int, Depends(require_student_access)],
     service: Annotated[TemporaryTransferService, Depends(get_temporary_transfer_service)],
+    makeup: bool = False,
 ) -> TemporaryTransferOptionsResponse:
     try:
-        return service.get_options(student_id)
+        return service.get_options(student_id, makeup=makeup)
     except StudentGradeNotFoundException as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

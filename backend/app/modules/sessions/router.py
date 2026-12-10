@@ -9,7 +9,7 @@ from app.database.database import DbSession
 from .exceptions import SessionNotFoundError
 from .move_session.router import move_session_router
 from .repository import TeachingSessionRepository
-from .schemas import TeachingSessionResponse
+from .schemas import TeachingSessionDetailResponse
 from .service import TeachingSessionService
 from .swap_sessions.router import swap_sessions_router
 
@@ -33,5 +33,5 @@ def get_teaching_session_service(db: DbSession) -> TeachingSessionService:
 def get_session(
     session_id: Annotated[int, Path(gt=0)],
     service: Annotated[TeachingSessionService, Depends(get_teaching_session_service)],
-) -> TeachingSessionResponse:
+) -> TeachingSessionDetailResponse:
     return service.get_session_detail(session_id)

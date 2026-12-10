@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
@@ -16,7 +16,7 @@ from .exceptions import AttendanceClassNotFoundError, AttendanceConflictError, A
 from .repository import TeacherAttendanceRepository
 from .schemas import (
     AttendanceAdditionCandidate, AttendanceAdditionRequest, AttendanceClass, AttendanceTransferOptions, AttendanceTransferRequest, ClassAttendanceSchedule,
-    SessionAttendanceResponse,
+    AttendanceClassTotals, AttendanceNoteRequest, AttendanceStatusRequest, SessionAttendanceResponse,
 )
 from .service import TeacherAttendanceService
 
@@ -46,6 +46,13 @@ def get_attendance_classes(
     return service.get_classes()
 
 
+@teacher_attendance_router.get("/classes/attendance/weekly-totals")
+def get_weekly_attendance_totals(
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> list[AttendanceClassTotals]:
+    return service.get_weekly_totals()
+
+
 @teacher_attendance_router.get("/classes/{class_id}/attendance/sessions")
 def get_class_attendance_schedule(
     class_id: Annotated[int, Path(gt=0)],
@@ -60,6 +67,25 @@ def get_attendance(
     service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
 ) -> SessionAttendanceResponse:
     return service.get_attendance(session_id)
+
+
+@teacher_attendance_router.put("/sessions/{session_id}/attendance/note", status_code=204)
+def save_attendance_note(
+    session_id: Annotated[int, Path(gt=0)],
+    request: AttendanceNoteRequest,
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.save_note(session_id, request.note)
+
+
+@teacher_attendance_router.put("/sessions/{session_id}/attendance/{student_id}/note", status_code=204)
+def save_attendance_student_note(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    request: AttendanceNoteRequest,
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.save_student_note(session_id, student_id, request.note)
 
 
 @teacher_attendance_router.get("/sessions/{session_id}/attendance/stream")
@@ -130,6 +156,16 @@ def mark_present(
     service.mark_present(session_id, student_id)
 
 
+@teacher_attendance_router.put("/sessions/{session_id}/attendance/{student_id}/status", status_code=204)
+def set_attendance_status(
+    session_id: Annotated[int, Path(gt=0)],
+    student_id: Annotated[int, Path(gt=0)],
+    request: AttendanceStatusRequest,
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> None:
+    service.set_status(session_id, student_id, request.status)
+
+
 @teacher_attendance_router.delete("/sessions/{session_id}/attendance/{student_id}/present", status_code=204)
 def unmark_present(
     session_id: Annotated[int, Path(gt=0)],
@@ -152,8 +188,13 @@ def get_transfer_options(
     session_id: Annotated[int, Path(gt=0)],
     student_id: Annotated[int, Path(gt=0)],
     service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+    allow_present_correction: bool = False,
+    allow_ended_sessions: bool = False,
+    original_session_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> AttendanceTransferOptions:
-    return service.get_transfer_options(session_id, student_id)
+    return service.get_transfer_options(session_id, student_id,
+                                        allow_present_correction=allow_present_correction, allow_ended_sessions=allow_ended_sessions,
+                                        original_session_id=original_session_id)
 
 
 @teacher_attendance_router.put("/sessions/{session_id}/attendance/{student_id}/transfer", status_code=204)

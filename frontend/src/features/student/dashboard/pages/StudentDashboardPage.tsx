@@ -13,6 +13,7 @@ import { StudentPageBanner } from '../../../../components/layout/student/Student
 import { StudentClassMembers } from '../components/StudentClassMembers'
 import { StudentSelfAttendance } from '../components/StudentSelfAttendance'
 import { useStudentAttendance } from '../components/useStudentAttendance'
+import { getStudentAttendanceTotals, type StudentAttendanceTotals } from '../services/studentAttendanceService'
 import { classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
 import { CENTER_TIME_ZONE, formatLocalTimeRange, getSessionShift, parseCenterDateTime } from '../../../../lib/date'
 import styles from './StudentDashboardPage.module.css'
@@ -28,6 +29,7 @@ type Detail = { title: string; copy: string; note?: string }
 const homeworkDetails = homework.map(item => ({ title: item.title, copy: item.subtitle + ' · Hạn làm ' + item.due + '.' }))
 const documentDetails = documents.map(item => ({ title: item.title, copy: item.note, note: item.note }))
 const classWeeks = [...new Set([...classSessions, ...homework].map(item => item.week))].sort((a, b) => b - a)
+const attendanceTotalsInterval = 30_000
 
 const activity = [
   { icon: FileText, title: 'GV đăng tài liệu mới', text: documents[2].title, time: 'Hôm qua, 20:14', detail: documentDetails[2] },
@@ -98,15 +100,31 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
   const dialog = useRef<HTMLDialogElement>(null)
   const linkedResourceTarget = useRef<HTMLElement>(null)
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement>>>({})
-  const attendance = terms[term]
-  const percentage = Math.round(100 * attendance.present / (attendance.present + attendance.excused + attendance.absent))
-  const { current, loadFailed, message, saving, checkIn, retry } = useStudentAttendance(!preview)
+  const { current, loadFailed, message, saving, refreshing, checkIn, retry } = useStudentAttendance(!preview)
+  const [attendanceTotals, setAttendanceTotals] = useState<StudentAttendanceTotals | 'failed'>()
+  const attendance = preview ? terms[term] : attendanceTotals
+  const recorded = attendance && attendance !== 'failed' ? attendance.present + attendance.absent + (preview ? terms[term].excused : 0) : 0
+  const percentage = attendance && attendance !== 'failed' && recorded ? Math.round(100 * attendance.present / recorded) : 0
+  const attendanceWindow = current ? Math.floor(parseCenterDateTime(current.server_now) / attendanceTotalsInterval) : null
   const lesson = current?.lesson
   const lessonDate = lesson ? lesson.starts_at.slice(0, 10).split('-').slice(1).reverse() : []
   const lessonTime = lesson ? formatLocalTimeRange(lesson.starts_at, lesson.ends_at) : ''
-  const checkInActions = lesson ? <StudentSelfAttendance lesson={lesson} saving={saving} onCheckIn={() => void checkIn()} /> : null
+  const checkInActions = lesson ? (
+    <StudentSelfAttendance lesson={lesson} saving={saving} refreshing={refreshing} onCheckIn={() => void checkIn()} onRefresh={retry} />
+  ) : null
   const lessonLoadStatus = loadFailed ? <p role="status">Không tải được buổi học. <button type="button" className={styles.textLink} onClick={retry}>Thử lại</button></p>
     : current ? <p>Chưa có buổi học sắp tới.</p> : <p role="status">Đang tải buổi học…</p>
+
+  useEffect(() => {
+    if (preview) return
+    const controller = new AbortController()
+    void getStudentAttendanceTotals(controller.signal).then(totals => {
+      if (!controller.signal.aborted) setAttendanceTotals(totals)
+    }, () => {
+      if (!controller.signal.aborted) setAttendanceTotals('failed')
+    })
+    return () => controller.abort()
+  }, [preview, attendanceWindow, lesson?.id, lesson?.state])
 
   useEffect(() => {
     function selectLinkedTab() {
@@ -283,23 +301,25 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
 
               <article className={styles.card + ' ' + styles.attendanceCard}>
                 <CardHeading title="Chuyên cần" icon={ChartNoAxesColumnIncreasing}>
-                  <label className={styles.selectWrap}>
+                  {preview && <label className={styles.selectWrap}>
                     <select aria-label="Chọn học kỳ" value={term} onChange={event => setTerm(Number(event.target.value))}>
                       <option value={0}>Học kỳ 1</option><option value={1}>Học kỳ 2</option>
                     </select>
                     <ChevronDown className={styles.icon} aria-hidden="true" />
-                  </label>
+                  </label>}
                 </CardHeading>
-                <div className={styles.attendanceBody}>
+                {!attendance ? <p role="status">Đang tải chuyên cần…</p>
+                  : attendance === 'failed' ? <p role="status">Không tải được chuyên cần.</p>
+                  : !recorded ? <p>Chưa có kết quả điểm danh.</p> : <div className={styles.attendanceBody}>
                   <div className={styles.ring} role="img" aria-label={percentage + '% có mặt'} style={{ '--part': percentage + '%' } as CSSProperties}>
                     <div className={styles.ringCopy}><strong>{percentage}%</strong><span>Có mặt</span></div>
                   </div>
                   <ul className={styles.legend}>
                     <li><i className={styles.marker + ' ' + styles.present} />Có mặt: <span>{attendance.present} buổi</span></li>
-                    <li><i className={styles.marker + ' ' + styles.excused} />Xin phép: <span>{attendance.excused} buổi</span></li>
+                    {preview && <li><i className={styles.marker + ' ' + styles.excused} />Xin phép: <span>{terms[term].excused} buổi</span></li>}
                     <li><i className={styles.marker + ' ' + styles.absent} />Vắng: <span>{attendance.absent} buổi</span></li>
                   </ul>
-                </div>
+                </div>}
               </article>
 
               <article className={styles.card + ' ' + styles.homeworkCard}>
