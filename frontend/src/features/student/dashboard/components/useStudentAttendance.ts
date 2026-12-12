@@ -78,11 +78,13 @@ export function useStudentAttendance(enabled: boolean) {
 
         void refresh()
         window.addEventListener('focus', refresh)
+        window.addEventListener('online', refresh)
         document.addEventListener('visibilitychange', refresh)
         return () => {
             controller.abort()
             window.clearTimeout(timer)
             window.removeEventListener('focus', refresh)
+            window.removeEventListener('online', refresh)
             document.removeEventListener('visibilitychange', refresh)
         }
     }, [enabled, reload])
@@ -111,7 +113,7 @@ export function useStudentAttendance(enabled: boolean) {
         } catch (error) {
             const detail = isAxiosError<{ detail?: string }>(error) ? error.response?.data.detail : undefined
             setCurrent(null)
-            setFeedback({ lessonId: lesson.id, message: typeof detail === 'string' ? detail : 'Chưa xác nhận được điểm danh. Đang tải lại buổi học.' })
+            setFeedback({ lessonId: lesson.id, message: typeof detail === 'string' ? detail : 'Chưa xác nhận được điểm danh. Khi nút Điểm danh hiện lại, em có thể bấm lại.' })
         } finally {
             submitting.current = false
             setSaving(false)

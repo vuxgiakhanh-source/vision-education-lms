@@ -3,6 +3,7 @@ import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 export type StudentAttendanceLesson = {
     id: number
     topic: string
+    class_name: string | null
     teaching_week: number | null
     starts_at: string
     ends_at: string

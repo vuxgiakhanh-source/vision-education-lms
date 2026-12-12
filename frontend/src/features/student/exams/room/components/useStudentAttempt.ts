@@ -270,8 +270,14 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             setScore(result)
             setReceivedLate(result.late)
         } catch (reason) {
-            const code = isAxiosError(reason) ? reason.response?.status : undefined
-            if (code === 401 || code === 403) {
+            const response = isAxiosError<{ detail?: { code?: string } }>(reason) ? reason.response : undefined
+            const code = response?.status
+            if (code === 409 && response?.data?.detail?.code === 'epoch_mismatch') {
+                auth.current.epoch = null
+                setLocked(true)
+                setStatus('Bài trên thiết bị này chưa được gửi.')
+                setError('Lượt thi đã chuyển sang thiết bị khác. Hãy tiếp tục trên thiết bị đang giữ quyền làm bài.')
+            } else if (code === 401 || code === 403) {
                 // Token lượt thi hết hạn (quá 60 phút sau giờ nộp) hoặc không còn hợp lệ: gửi lại cũng bị từ chối.
                 auth.current.epoch = null
                 setLocked(true)

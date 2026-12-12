@@ -81,16 +81,19 @@ class MonitorResponse(_CenterTime):
     students: list[StudentRow]
 
 
-class ExamResultRow(_CenterTime):
+class ExamResultExportRow(_CenterTime):
+    full_name: str
+    class_name: str | None
+    date_of_birth: date | None
+    score: Decimal | None
+
+
+class ExamResultRow(ExamResultExportRow):
     is_current: bool
     attempt_id: int
     attempt_no: int
     student_id: int
-    full_name: str
-    class_name: str | None
-    date_of_birth: date | None
     submitted_at: datetime | None
-    score: Decimal | None
     max_score: Decimal | None
 
 

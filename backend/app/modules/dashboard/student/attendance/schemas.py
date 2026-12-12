@@ -9,6 +9,7 @@ AttendanceState = Literal["upcoming", "open", "present", "absent", "closed"]
 class StudentAttendanceLesson(BaseModel):
     id: int
     topic: str
+    class_name: str | None
     teaching_week: int | None
     starts_at: str
     ends_at: str

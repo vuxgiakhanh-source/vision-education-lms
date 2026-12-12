@@ -150,6 +150,12 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
     const savedNote = attendance && attendance !== 'failed' ? attendance.note ?? '' : ''
     const note = noteDraft ?? savedNote
 
+    function switchSession(sessionId: number) {
+        if (sessionId === session.id) return
+        if (note !== savedNote && !window.confirm('Ghi chú buổi học chưa lưu. Chuyển buổi và bỏ thay đổi?')) return
+        navigation?.onSelect(sessionId)
+    }
+
     async function saveNote() {
         if (!canMark || note === savedNote || noteSave === 'saving') return
         revision.current += 1
@@ -247,15 +253,15 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                 </div>
                 {navigation && sessionIndex >= 0 && <div className="attendance-nav" role="group" aria-label="Chuyển buổi điểm danh">
                     <button type="button" aria-label="Buổi trước" disabled={writing || sessionIndex === 0}
-                        onClick={() => navigation.onSelect(navigation.sessions[sessionIndex - 1].id)}><ChevronLeft aria-hidden="true" /></button>
+                        onClick={() => switchSession(navigation.sessions[sessionIndex - 1].id)}><ChevronLeft aria-hidden="true" /></button>
                     <select className="attendance-control" aria-label="Chọn buổi điểm danh" value={session.id} disabled={writing}
-                        onChange={event => navigation.onSelect(Number(event.target.value))}>
+                        onChange={event => switchSession(Number(event.target.value))}>
                         {navigation.sessions.map(entry => <option key={entry.id} value={entry.id}>
                             {entry.teachingWeek ? `Tuần ${entry.teachingWeek} · ` : ''}{formatLessonDate(entry.date)} · {entry.timeRange}
                         </option>)}
                     </select>
                     <button type="button" aria-label="Buổi sau" disabled={writing || sessionIndex === navigation.sessions.length - 1}
-                        onClick={() => navigation.onSelect(navigation.sessions[sessionIndex + 1].id)}><ChevronRight aria-hidden="true" /></button>
+                        onClick={() => switchSession(navigation.sessions[sessionIndex + 1].id)}><ChevronRight aria-hidden="true" /></button>
                 </div>}
                 <select className="attendance-control" aria-label="Lọc học sinh theo trạng thái" value={filter}
                     disabled={!attendance || attendance === 'failed'} onChange={event => setFilter(event.target.value)}>

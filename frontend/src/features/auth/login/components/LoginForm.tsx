@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { isAxiosError } from 'axios'
@@ -13,8 +13,13 @@ import { setAccessToken } from '../../session/accessToken'
 import { dashboardPath } from '../../session/dashboardPath'
 import { AuthFormCard, authFormStyles } from '../../AuthFormCard'
 
+const subscribeToHydration = () => () => {}
+const clientReady = () => true
+const serverReady = () => false
+
 export function LoginForm() {
     const [showPassword, setShowPassword] = useState(false)
+    const ready = useSyncExternalStore(subscribeToHydration, clientReady, serverReady)
 
     const router = useRouter()
 
@@ -57,7 +62,7 @@ export function LoginForm() {
             </p>
 
             {/* Form */}
-            <form className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
+            <form method="post" className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
                 {/* Input Số điện thoại */}
                 <div className="space-y-1.5">
                     <label htmlFor="login-phone" className={authFormStyles.label}>
@@ -141,7 +146,7 @@ export function LoginForm() {
                 {/* Nút Đăng nhập Gradient xanh tím */}
                 <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={!ready || isSubmitting}
                     className={authFormStyles.submit}
                 >
                     {isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}

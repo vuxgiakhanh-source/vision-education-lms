@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { BarChart3, Download, ExternalLink, List, Search, TrendingDown, TrendingUp } from 'lucide-react'
 import { searchText } from '../../../../../lib/text'
+import { formatDayMonthYear } from '../../../../../lib/date'
 import type { ExamMonitorInfo } from '../../overview/publishedExamService'
-import { getTeacherExamResults, type TeacherExamResult } from './teacherExamResultsService'
+import { getTeacherExamResultExport, getTeacherExamResults, type TeacherExamResult, type TeacherExamResultExportRow } from './teacherExamResultsService'
 import { TeacherExamResultReview } from './TeacherExamResultReview'
 import { examScoreNumber } from '../teacherExamStatus'
 import detailStyles from '../TeacherExamDetails.module.css'
@@ -16,7 +17,11 @@ const metrics = [
 
 const missingClassLabel = 'Chưa xác định lớp'
 
-export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pick<ExamMonitorInfo, 'title' | 'opens_at'> }) {
+export function TeacherExamResults({ examId, exam, hasParticipants }: {
+    examId: number
+    exam: Pick<ExamMonitorInfo, 'title' | 'opens_at'>
+    hasParticipants: boolean
+}) {
     const [results, setResults] = useState<TeacherExamResult[] | null>(null)
     const [failed, setFailed] = useState(false)
     const [revision, setRevision] = useState(0)
@@ -24,7 +29,7 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
     const [selectedClass, setSelectedClass] = useState('')
     const [query, setQuery] = useState('')
     const [exporting, setExporting] = useState(false)
-    const [exportError, setExportError] = useState(false)
+    const [exportError, setExportError] = useState('')
     const [selected, setSelected] = useState<TeacherExamResult | null>(null)
     const dialog = useRef<HTMLDialogElement>(null)
 
@@ -62,6 +67,19 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
 
     const currentRows = results?.filter(row => row.is_current !== false) ?? []
     const rows = showHistory ? results ?? [] : currentRows
+    const studentIdsByName = new Map<string, Set<number>>()
+    for (const row of rows) {
+        const key = searchText(row.full_name.trim())
+        const ids = studentIdsByName.get(key) ?? new Set<number>()
+        ids.add(row.student_id)
+        studentIdsByName.set(key, ids)
+    }
+    function studentIdentity(row: TeacherExamResult) {
+        const ids = studentIdsByName.get(searchText(row.full_name.trim()))
+        if (!ids || ids.size < 2) return row.full_name
+        const birthDate = row.date_of_birth ? ` · ${formatDayMonthYear(row.date_of_birth)}` : ''
+        return `${row.full_name}${birthDate} · Mã HS ${row.student_id}`
+    }
     const scored = currentRows.flatMap(row => {
         const score = Number(row.score)
         const scale = Number(row.max_score)
@@ -76,24 +94,30 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
     const statistics = [highest, lowest, scores.reduce((total, value) => total + value, 0) / scores.length]
     const classes = [...new Set(rows.map(row => row.class_name ?? missingClassLabel))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
     const term = searchText(query.trim())
-    const visible = rows.filter(row =>
-        (!selectedClass || (row.class_name ?? missingClassLabel) === selectedClass) && searchText(row.full_name).includes(term),
-    )
+    const matchesFilters = (row: TeacherExamResultExportRow) =>
+        (!selectedClass || (row.class_name ?? missingClassLabel) === selectedClass) && searchText(row.full_name).includes(term)
+    const visible = rows.filter(matchesFilters)
+    const canExport = showHistory ? visible.length > 0 : hasParticipants
 
     async function exportWorkbook() {
-        if (exporting || !visible.length) return
+        if (exporting || !canExport) return
         setExporting(true)
-        setExportError(false)
+        setExportError('')
         try {
+            const exportRows = showHistory ? visible : (await getTeacherExamResultExport(examId)).filter(matchesFilters)
+            if (!exportRows.length) {
+                setExportError('Không có học sinh phù hợp để xuất bảng điểm.')
+                return
+            }
             const { downloadExamResultsWorkbook } = await import('./downloadExamResultsWorkbook')
-            await downloadExamResultsWorkbook(visible, {
+            await downloadExamResultsWorkbook(exportRows, {
                 title: exam.title,
                 opensAt: exam.opens_at,
                 selectedClass,
                 filteredByName: Boolean(term),
             })
         } catch {
-            setExportError(true)
+            setExportError('Chưa xuất được bảng điểm. Vui lòng thử lại.')
         } finally {
             setExporting(false)
         }
@@ -121,7 +145,7 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
                                 Lịch sử lượt thi
                             </button>
                         )}
-                        <button className={styles.exportButton} type="button" onClick={() => void exportWorkbook()} disabled={exporting || !visible.length}>
+                        <button className={styles.exportButton} type="button" onClick={() => void exportWorkbook()} disabled={exporting || !canExport}>
                             <Download size={17} aria-hidden="true" />{exporting ? 'Đang xuất…' : 'Xuất bảng điểm'}
                         </button>
                         <select aria-label="Lọc học sinh theo lớp" value={selectedClass} onChange={event => setSelectedClass(event.target.value)}>
@@ -138,7 +162,7 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
                     {results ? 'Chưa cập nhật được bảng điểm.' : 'Chưa tải được bảng điểm.'}{' '}
                     <button type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
                 </p>}
-                {exportError && <p className={detailStyles.notice} role="alert">Chưa xuất được bảng điểm. Vui lòng thử lại.</p>}
+                {exportError && <p className={detailStyles.notice} role="alert">{exportError}</p>}
                 {!results && !failed && <p className={detailStyles.notice} role="status">Đang tải bảng điểm…</p>}
                 {results && !visible.length && <p className={detailStyles.notice} role="status">
                     {rows.length ? 'Không tìm thấy học sinh phù hợp.' : 'Chưa có bài đã nộp.'}
@@ -154,13 +178,14 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
                         ))}</tr></thead>
                         <tbody>
                             {visible.map(row => {
+                                const identity = studentIdentity(row)
                                 const value = values.get(row.attempt_id)
                                 const mark = highest > lowest && value === highest ? 'high' : highest > lowest && value === lowest ? 'low' : undefined
                                 return (
                                     <tr key={row.attempt_id}>
                                         <th scope="row"><span className={detailStyles.studentName}>
                                             <span className={detailStyles.avatar} aria-hidden="true">{row.full_name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi')}</span>
-                                            {row.full_name}
+                                            {identity}
                                         </span></th>
                                         <td>{row.class_name ?? missingClassLabel}</td>
                                         <td>Lượt {row.attempt_no}{row.is_current === false ? ' · Lượt cũ' : ''}</td>
@@ -171,7 +196,7 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
                                                 {mark && <span>{mark === 'high' ? 'Cao nhất' : 'Thấp nhất'}</span>}
                                             </strong>
                                         )}</td>
-                                        <td><button type="button" className={styles.reviewButton} aria-label={`Xem bài của ${row.full_name}, lượt ${row.attempt_no}`}
+                                        <td><button type="button" className={styles.reviewButton} aria-label={`Xem bài của ${identity}, lượt ${row.attempt_no}`}
                                             onClick={() => setSelected(row)}>
                                             <ExternalLink size={16} aria-hidden="true" />Xem bài
                                         </button></td>
@@ -184,7 +209,7 @@ export function TeacherExamResults({ examId, exam }: { examId: number; exam: Pic
             </section>
             <dialog ref={dialog} className={styles.resultDialog} aria-labelledby="teacher-exam-review-title" onClose={() => setSelected(null)}>
                 <header>
-                    <h2 id="teacher-exam-review-title">Bài làm của {selected?.full_name}</h2>
+                    <h2 id="teacher-exam-review-title">Bài làm của {selected && studentIdentity(selected)}</h2>
                     <form method="dialog"><button className={styles.exportButton}>Đóng</button></form>
                 </header>
                 {selected && <TeacherExamResultReview key={selected.attempt_id} examId={examId} attemptId={selected.attempt_id} />}

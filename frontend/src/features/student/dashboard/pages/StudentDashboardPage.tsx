@@ -243,11 +243,11 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
 
   return (
     <div className={styles.classroom}>
-      <StudentPageBanner className={styles.hero} title={classroom.name} icon={<Calculator />}>
-        <div className={styles.heroMeta}><span>GV: {classroom.teacher}</span><span className={styles.heroSeparator} /><span><Users className={styles.icon} aria-hidden="true" />{classroom.studentCount} học sinh</span></div>
+      <StudentPageBanner className={styles.hero} title={preview ? classroom.name : 'Trang chủ học sinh'} icon={<Calculator />}>
+        {preview && <div className={styles.heroMeta}><span>GV: {classroom.teacher}</span><span className={styles.heroSeparator} /><span><Users className={styles.icon} aria-hidden="true" />{classroom.studentCount} học sinh</span></div>}
       </StudentPageBanner>
 
-      <div className={styles.tabs} role="tablist" aria-label={'Mục trong lớp ' + classroom.name}>
+      <div className={styles.tabs} role="tablist" aria-label={preview ? 'Mục trong lớp ' + classroom.name : 'Mục trên trang chủ học sinh'}>
         {tabs.map(({ id, label, icon: Icon }, index) => (
           <button
             key={id} type="button" role="tab" id={'tab-' + id} aria-controls={'panel-' + id}
@@ -288,6 +288,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                       <div className={styles.lessonBody}>
                         <h3>{lesson.topic}</h3>
                         <div className={styles.lessonMeta}>
+                          {lesson.class_name && <span>{lesson.class_name}</span>}
                           <span><Clock className={styles.icon} aria-hidden="true" />{lessonTime}</span>
                           <span className={styles.pill + ' ' + styles.blue}>{shiftLabels[getSessionShift(lesson.starts_at)]}</span>
                         </div>
@@ -369,6 +370,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                       <div>
                         <h4 id="student-assigned-lesson">{lesson.topic}</h4>
                         <div className={styles.lessonMeta}>
+                          {lesson.class_name && <span>{lesson.class_name}</span>}
                           {lesson.teaching_week !== null && <span>Tuần {lesson.teaching_week}</span>}
                           <span>{lessonTime}</span>
                         </div>

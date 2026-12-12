@@ -96,11 +96,18 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                 )}
             </header>
             {attempt.error && <p className={styles.error} role="alert">{attempt.error}</p>}
+            {!attemptEnded && locked && (
+                <button type="button" className={styles.secondary} onClick={onBack}>Về danh sách kỳ thi</button>
+            )}
             {!attemptEnded && canWrite && <StudentExamIntegrityBanner {...attempt.integrity} />}
             {!attemptEnded && !canWrite && started.takeover_required && (
                 <div className={styles.deviceNotice}>
                     <span>Lượt thi đang mở trên thiết bị khác.</span>
-                    <button type="button" className={styles.secondary} disabled={working} onClick={() => void attempt.changeDevice()}>Tiếp tục trên thiết bị này</button>
+                    <button type="button" className={styles.secondary} disabled={working} onClick={() => {
+                        if (window.confirm('Thiết bị này sẽ tiếp tục từ đáp án đã đồng bộ. Đáp án chưa đồng bộ trên máy cũ sẽ không chuyển sang. Bạn muốn đổi thiết bị?')) {
+                            void attempt.changeDevice()
+                        }
+                    }}>Tiếp tục trên thiết bị này</button>
                 </div>
             )}
             {attemptEnded ? (
@@ -134,7 +141,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                                 </div>
                             )}
                             {(started.paper.kind === 'pdf' || showPages) && started.paper.has_file &&
-                                <div className={styles.pdf}><ExamPdf loadPdf={attempt.loadPdf} allowExternal={false}
+                                <div className={styles.pdf}><ExamPdf loadPdf={attempt.loadPdf} allowExternal={false} allowZoom
                                     onFailed={started.paper.kind === 'pdf' ? undefined : () => {
                                         setShowPages(false)
                                         setPagesFailed(true)

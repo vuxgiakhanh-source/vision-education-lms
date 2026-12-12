@@ -25,6 +25,7 @@ from .schemas import (
     AddableStudent,
     AddExamStudentRequest,
     AddExamStudentResult,
+    ExamResultExportRow,
     ExamResultReview,
     ExamResultRow,
     ExtraAttemptRequest,
@@ -126,6 +127,12 @@ def _csv_text(value: str) -> str:
 def list_exam_results(exam_id: ExamId, teacher_id: TeacherId, service: Monitor, response: Response) -> list[ExamResultRow]:
     response.headers["Cache-Control"] = "private, no-store"
     return service.results(exam_id, teacher_id)
+
+
+@exam_monitor_router.get("/{exam_id}/results/export")
+def get_result_export(exam_id: ExamId, teacher_id: TeacherId, service: Monitor, response: Response) -> list[ExamResultExportRow]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.result_export_rows(exam_id, teacher_id)
 
 
 @exam_monitor_router.get("/{exam_id}/attempts/{attempt_id}/review")

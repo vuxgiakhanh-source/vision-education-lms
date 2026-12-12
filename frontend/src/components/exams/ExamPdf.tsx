@@ -9,15 +9,17 @@ const pageButton = 'grid size-10 cursor-pointer place-items-center rounded-lg bo
 type PdfState = { url: string; document: PDFDocumentProxy | null } | 'loading' | 'failed'
 
 // onFailed: không tải hoặc không mở được tệp, để nơi gọi chuyển sang cách xem khác (ví dụ xem từng câu).
-export function ExamPdf({ loadPdf, allowExternal = true, onFailed }: {
+export function ExamPdf({ loadPdf, allowExternal = true, allowZoom = false, onFailed }: {
     loadPdf: (signal: AbortSignal) => Promise<Blob>
     allowExternal?: boolean
+    allowZoom?: boolean
     onFailed?: () => void
 }) {
     const [pdf, setPdf] = useState<PdfState>('loading')
     const reportFailed = useEffectEvent(() => onFailed?.())
     const [revision, setRevision] = useState(0)
     const [pageNumber, setPageNumber] = useState(1)
+    const [zoomed, setZoomed] = useState(false)
 
     useEffect(() => {
         const controller = new AbortController()
@@ -83,18 +85,25 @@ export function ExamPdf({ loadPdf, allowExternal = true, onFailed }: {
                             onClick={() => setPageNumber(number => number + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
                     </div>
                 )}
+                {allowZoom && pdf.document && <button type="button" aria-pressed={zoomed}
+                    className="min-h-10 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-700"
+                    onClick={() => setZoomed(value => !value)}>
+                    {zoomed ? 'Vừa khung' : 'Phóng trang'}
+                </button>}
                 {allowExternal && <a href={pdf.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50">
                     <ExternalLink size={16} aria-hidden="true" />Mở PDF trong tab mới
                 </a>}
             </div>
             {pdf.document
-                ? <ExamPdfPage key={pageNumber} document={pdf.document} number={pageNumber} allowExternal={allowExternal} />
+                ? <ExamPdfPage key={pageNumber} document={pdf.document} number={pageNumber} allowExternal={allowExternal} zoomed={allowZoom && zoomed} />
                 : <p role="status" className="p-5 text-sm text-slate-600">PDF đã tải. Dùng nút mở trong tab mới để xem đề.</p>}
         </>
     )
 }
 
-function ExamPdfPage({ document, number, allowExternal }: { document: PDFDocumentProxy; number: number; allowExternal: boolean }) {
+function ExamPdfPage({ document, number, allowExternal, zoomed }: {
+    document: PDFDocumentProxy; number: number; allowExternal: boolean; zoomed: boolean
+}) {
     const canvas = useRef<HTMLCanvasElement>(null)
     const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
 
@@ -124,10 +133,12 @@ function ExamPdfPage({ document, number, allowExternal }: { document: PDFDocumen
     }, [document, number])
 
     return (
-        <div className="bg-slate-100 p-2 sm:p-5">
+        <div className="overflow-x-auto bg-slate-100 p-2 sm:p-5" tabIndex={zoomed ? 0 : undefined}
+            role={zoomed ? 'region' : undefined} aria-label={zoomed ? 'Trang đề đã phóng to, có thể cuộn ngang' : undefined}>
             {state === 'loading' && <p role="status" className="py-8 text-center text-sm text-slate-600">Đang hiển thị trang {number}…</p>}
             {state === 'failed' && <p role="alert" className="p-4 text-sm text-rose-700">Chưa hiển thị được trang này.{allowExternal && ' Bạn có thể mở PDF trong tab mới.'}</p>}
-            <canvas ref={canvas} hidden={state !== 'ready'} role="img" aria-label={`Trang ${number} của đề thi`} className="mx-auto h-auto w-full max-w-3xl bg-white shadow-sm" />
+            <canvas ref={canvas} hidden={state !== 'ready'} role="img" aria-label={`Trang ${number} của đề thi`}
+                className={`mx-auto h-auto bg-white shadow-sm ${zoomed ? 'w-[175%] max-w-none' : 'w-full max-w-3xl'}`} />
         </div>
     )
 }

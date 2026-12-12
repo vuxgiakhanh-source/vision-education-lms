@@ -21,10 +21,10 @@ class StudentAttendanceService:
         present, absent = self.attendance.get_student_totals(student_id)
         return StudentAttendanceTotals(present=present, absent=absent)
 
-    @staticmethod
-    def _response(now: datetime, session: ClassSession | None = None, *, state: AttendanceState = "upcoming"):
+    def _response(self, now: datetime, session: ClassSession | None = None, *, state: AttendanceState = "upcoming"):
         lesson = None if session is None else StudentAttendanceLesson(
             id=session.id, topic=session.topic, teaching_week=session.teaching_week,
+            class_name=self.repository.get_class_name(session.class_id),
             starts_at=clock.to_center_iso(session.starts_at), ends_at=clock.to_center_iso(session.ends_at), state=state,
         )
         return StudentAttendanceResponse(server_now=clock.to_center_iso(now), lesson=lesson)

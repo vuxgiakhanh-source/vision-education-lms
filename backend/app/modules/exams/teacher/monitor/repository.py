@@ -15,7 +15,7 @@ from datetime import datetime
 
 from sqlalchemy import and_, case, exists, func, or_, select, text, update
 from sqlalchemy.engine import Row
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
 from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
@@ -96,13 +96,7 @@ class MonitorRepository:
             return {}
         return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(ids))).tuples().all())
 
-    def list_submitted_results(self, exam_id: int) -> list[Row]:
-        newer = aliased(ExamAttempt)
-        has_newer = exists().where(
-            newer.exam_id == ExamAttempt.exam_id,
-            newer.student_id == ExamAttempt.student_id,
-            newer.attempt_no > ExamAttempt.attempt_no,
-        )
+    def _result_class_name(self, student_id: InstrumentedAttribute[int]):
         enrolled_class = aliased(Class)
         # Đề giao theo tài khoản có thể thiếu lớp đã chốt. Chỉ suy ra từ ghi danh nếu có đúng một lớp.
         single_class_at_open = (
@@ -110,19 +104,28 @@ class MonitorRepository:
             .select_from(ClassEnrollment)
             .join(enrolled_class, enrolled_class.id == ClassEnrollment.class_id)
             .where(
-                ClassEnrollment.student_id == ExamAttempt.student_id, ClassEnrollment.starts_at <= Exam.opens_at,
+                ClassEnrollment.student_id == student_id, ClassEnrollment.starts_at <= Exam.opens_at,
                 or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > Exam.opens_at),
                 enrolled_class.starts_at <= Exam.opens_at,
                 or_(enrolled_class.ends_at.is_(None), enrolled_class.ends_at > Exam.opens_at),
             )
             .having(func.count(func.distinct(enrolled_class.id)) == 1)
-            .correlate(ExamAttempt, Exam)
+            .correlate(ExamAttempt, ExamParticipant, Exam)
             .scalar_subquery()
+        )
+        return func.coalesce(Class.name, single_class_at_open).label("class_name")
+
+    def list_submitted_results(self, exam_id: int) -> list[Row]:
+        newer = aliased(ExamAttempt)
+        has_newer = exists().where(
+            newer.exam_id == ExamAttempt.exam_id,
+            newer.student_id == ExamAttempt.student_id,
+            newer.attempt_no > ExamAttempt.attempt_no,
         )
         return list(self.db.execute(
             select(
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.attempt_no, ExamAttempt.student_id, User.full_name,
-                func.coalesce(Class.name, single_class_at_open).label("class_name"), Student.date_of_birth,
+                self._result_class_name(ExamAttempt.student_id), Student.date_of_birth,
                 ExamAttempt.submitted_at, ExamAttempt.score, ExamAttempt.max_score,
                 (~has_newer).label("is_current"),
             )
@@ -136,6 +139,33 @@ class MonitorRepository:
             .outerjoin(Class, Class.id == ExamParticipant.class_id)
             .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status.in_(("submitted", "auto_submitted")))
             .order_by(ExamAttempt.submitted_at, ExamAttempt.id)
+        ).all())
+
+    def list_result_export_rows(self, exam_id: int) -> list[Row]:
+        latest = aliased(ExamAttempt)
+        latest_attempt_no = (
+            select(func.max(latest.attempt_no))
+            .where(latest.exam_id == ExamParticipant.exam_id, latest.student_id == ExamParticipant.student_id)
+            .correlate(ExamParticipant)
+            .scalar_subquery()
+        )
+        return list(self.db.execute(
+            select(
+                User.full_name, self._result_class_name(ExamParticipant.student_id), Student.date_of_birth,
+                case((ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.score)).label("score"),
+            )
+            .select_from(ExamParticipant)
+            .join(Exam, Exam.id == ExamParticipant.exam_id)
+            .join(User, User.id == ExamParticipant.student_id)
+            .outerjoin(Student, Student.user_id == ExamParticipant.student_id)
+            .outerjoin(Class, Class.id == ExamParticipant.class_id)
+            .outerjoin(ExamAttempt, and_(
+                ExamAttempt.exam_id == ExamParticipant.exam_id,
+                ExamAttempt.student_id == ExamParticipant.student_id,
+                ExamAttempt.attempt_no == latest_attempt_no,
+            ))
+            .where(ExamParticipant.exam_id == exam_id)
+            .order_by(User.full_name, ExamParticipant.student_id)
         ).all())
 
     def get_submitted_attempt(self, exam_id: int, attempt_id: int, teacher_id: int) -> Row | None:

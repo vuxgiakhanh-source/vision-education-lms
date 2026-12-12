@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.classroom import Class
 from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance
 
 
@@ -12,6 +13,9 @@ class StudentAttendanceRepository:
 
     def transaction(self):
         return self.db.begin()
+
+    def get_class_name(self, class_id: int) -> str | None:
+        return self.db.scalar(select(Class.name).where(Class.id == class_id))
 
     def get_present_lesson(self, student_id: int, now: datetime) -> ClassSession | None:
         query = (

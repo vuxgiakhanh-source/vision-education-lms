@@ -151,7 +151,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                     <TeacherExamParticipants key={studentFilter} examId={examId} students={students} initialFilter={studentFilter}
                         serverNow={data?.server_now ?? ''} canExtend={exam.state !== 'cancelled'} />
                 ) : view === 'results' ? (
-                    <TeacherExamResults examId={examId} exam={exam} />
+                    <TeacherExamResults key={examId} examId={examId} exam={exam} hasParticipants={students.length > 0} />
                 ) : view === 'overview' ? (
                     <TeacherExamProgress examId={examId} students={students} description={exam.description} />
                 ) : (

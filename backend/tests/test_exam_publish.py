@@ -3,7 +3,7 @@
 import os
 import threading
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +18,7 @@ from app.database.database import get_session_factory
 from app.main import app
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
+from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
@@ -97,6 +98,46 @@ def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_
     assert details["exam"]["state"] == "upcoming"
     assert [(row["student_id"], row["class_name"]) for row in details["students"]] == [(10, "12A"), (13, None)]
     assert client.get("/teacher/exams/drafts", headers=authorization()).json() == []  # không còn là nháp
+
+
+def test_result_export_includes_each_participant_and_uses_the_latest_attempt(publish_api):
+    client, session_factory = publish_api
+    exam_id, version = ready_draft(client, audience={"student_ids": [10, 12, 13]})
+    url = f"/teacher/exams/{exam_id}/results/export"
+    assert client.get(url, headers=authorization()).status_code == 404
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version}).status_code == 200
+
+    with session_factory.begin() as db:
+        db.get(User, 10).full_name = "[TEST] Nguyễn An"
+        db.get(Student, 10).date_of_birth = date(2009, 3, 14)
+        db.get(Student, 12).date_of_birth = date(2009, 5, 22)
+        exam = db.get(Exam, exam_id)
+        for student_id, attempt_no, status, score in (
+            (10, 1, "submitted", 8), (10, 2, "auto_submitted", 0),
+            (13, 1, "submitted", 7), (13, 2, "in_progress", None),
+        ):
+            db.add(ExamAttempt(
+                exam_id=exam_id, student_id=student_id, attempt_no=attempt_no, status=status,
+                started_at=exam.opens_at, deadline_at=exam.closes_at, answers={},
+                submitted_at=exam.opens_at if status != "in_progress" else None,
+                score=score, max_score=10 if score is not None else None,
+            ))
+
+    response = client.get(url, headers=authorization())
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert {row["full_name"]: row for row in response.json()} == {
+        "[TEST] Nguyễn An": {"full_name": "[TEST] Nguyễn An", "class_name": "12A", "date_of_birth": "2009-03-14", "score": "0.00"},
+        "U12": {"full_name": "U12", "class_name": None, "date_of_birth": "2009-05-22", "score": None},
+        "U13": {"full_name": "U13", "class_name": None, "date_of_birth": None, "score": None},
+    }
+    assert len(response.json()) == 3
+    assert client.get(url, headers=authorization(2)).status_code == 404
+    assert client.get(url, headers=authorization(10)).status_code == 403
+    assert client.get(url).status_code == 401
+
+    history = client.get(f"/teacher/exams/{exam_id}/results", headers=authorization()).json()
+    assert [(row["attempt_no"], row["class_name"]) for row in history if row["student_id"] == 10] == [(1, "12A"), (2, "12A")]
 
 
 def test_published_paper_answers_change_keeps_the_old_key_and_stays_complete(publish_api):

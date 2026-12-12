@@ -19,6 +19,12 @@ export type TeacherExamResultReview = ExamReviewData & {
     source_file_id: number | null
 }
 
+export type TeacherExamResultExportRow = Pick<TeacherExamResult, 'full_name' | 'class_name' | 'date_of_birth' | 'score'>
+
+export async function getTeacherExamResultExport(examId: number) {
+    return (await authenticatedApi.get<TeacherExamResultExportRow[]>(`/teacher/exams/${examId}/results/export`)).data
+}
+
 export async function getTeacherExamResults(examId: number, signal: AbortSignal) {
     return (await authenticatedApi.get<TeacherExamResult[]>(`/teacher/exams/${examId}/results`, { signal })).data
 }

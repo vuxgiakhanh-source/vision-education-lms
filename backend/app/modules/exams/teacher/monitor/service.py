@@ -35,6 +35,7 @@ from .schemas import (
     AddableStudent,
     AddExamStudentResult,
     ExamMonitorInfo,
+    ExamResultExportRow,
     ExamResultReview,
     ExamResultRow,
     ExamState,
@@ -182,6 +183,14 @@ class MonitorService:
         if exam is None or exam.status == "draft":
             raise ExamNotFound("Không tìm thấy kỳ thi.")
         rows = [ExamResultRow(**row._mapping) for row in self.repo.list_submitted_results(exam_id)]
+        self.repo.db.rollback()
+        return rows
+
+    def result_export_rows(self, exam_id: int, teacher_id: int) -> list[ExamResultExportRow]:
+        exam = self.repo.get_owned_exam(exam_id, teacher_id)
+        if exam is None or exam.status == "draft":
+            raise ExamNotFound("Không tìm thấy kỳ thi.")
+        rows = [ExamResultExportRow(**row._mapping) for row in self.repo.list_result_export_rows(exam_id)]
         self.repo.db.rollback()
         return rows
 
