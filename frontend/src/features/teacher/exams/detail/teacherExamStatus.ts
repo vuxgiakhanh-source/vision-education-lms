@@ -1,5 +1,5 @@
 import { scoreFormat } from '../../../../lib/score'
-import type { ExamMonitorStudent } from '../overview/publishedExamService'
+import type { ExamMonitorStudent } from '../overview/services/publishedExamService'
 
 export const examProgressGroups = [
     { value: 'submitted', label: 'Đã nộp' },

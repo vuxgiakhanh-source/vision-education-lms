@@ -1,9 +1,4 @@
-export const teacherMetrics = [
-    { key: 'classes', label: 'Lớp đang quản lý', value: '8', tone: 'violet' },
-    { key: 'sessions', label: 'Buổi dạy hôm nay', tone: 'sky' },
-    { key: 'students', label: 'Học sinh cần chú ý', value: '5', tone: 'amber' },
-    { key: 'attendance', label: 'Tỷ lệ chuyên cần', value: '95%', tone: 'green' },
-] as const
+export const previewClassCount = 8
 
 export const studentsToWatch = [
     { name: 'Nguyễn Minh An', group: 'Toán 12A', reason: 'Vắng 2 buổi liên tiếp' },

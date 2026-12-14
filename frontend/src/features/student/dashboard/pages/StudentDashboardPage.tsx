@@ -14,9 +14,9 @@ import { StudentClassMembers } from '../components/StudentClassMembers'
 import { StudentSelfAttendance } from '../components/StudentSelfAttendance'
 import { useStudentAttendance } from '../components/useStudentAttendance'
 import { getStudentAttendanceTotals, type StudentAttendanceTotals } from '../services/studentAttendanceService'
-import { classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
+import { dashboardHeader, classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
 import { CENTER_TIME_ZONE, formatLocalTimeRange, getSessionShift, parseCenterDateTime } from '../../../../lib/date'
-import styles from './StudentDashboardPage.module.css'
+import styles from '../StudentDashboard.module.css'
 
 const tabs = [
   { id: 'overview', label: 'Tổng quan', icon: House },
@@ -89,7 +89,7 @@ function revealTab(button?: HTMLButtonElement) {
 }
 
 export function StudentDashboardPreview() {
-  return <StudentDashboardLayout user={{ name: 'Cố Định' }} dashboard><StudentDashboardPage preview /></StudentDashboardLayout>
+  return <StudentDashboardLayout headerData={dashboardHeader} user={{ name: 'Cố Định' }} dashboard><StudentDashboardPage preview /></StudentDashboardLayout>
 }
 
 export function StudentDashboardPage({ preview = false }: { preview?: boolean }) {

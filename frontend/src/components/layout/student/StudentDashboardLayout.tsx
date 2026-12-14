@@ -7,14 +7,16 @@ import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { getShortName } from '../../../lib/getShortName'
 import { StudentHeader } from './StudentHeader'
 import { StudentSidebar } from './StudentSidebar'
-import type { UserProfile } from './layoutTypes'
+import type { StudentHeaderData, UserProfile } from './layoutTypes'
 import styles from './StudentLayout.module.css'
 
 export function StudentDashboardLayout({
+  headerData,
   user,
   children,
   dashboard,
 }: {
+  headerData?: StudentHeaderData
   user?: UserProfile
   children: ReactNode
   dashboard?: boolean
@@ -29,7 +31,7 @@ export function StudentDashboardLayout({
     <div className={styles.layout}>
       <StudentSidebar isOpen={menuOpen} onClose={() => setMenuOpen(false)} dashboard={isDashboard} />
       <div className={styles.viewport}>
-        <StudentHeader user={displayUser} dashboard={isDashboard} menuOpen={menuOpen} onOpenMobileMenu={() => setMenuOpen(true)} />
+        <StudentHeader data={headerData} user={displayUser} dashboard={isDashboard} menuOpen={menuOpen} onOpenMobileMenu={() => setMenuOpen(true)} />
         <main className={isDashboard ? styles.dashboardContent : styles.scheduleContent}>
           {children}
         </main>

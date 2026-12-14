@@ -1,5 +1,5 @@
-import { TeacherExamOverview } from '../../../features/teacher/exams/overview/TeacherExamOverview'
-import '../../../features/teacher/exams/overview/TeacherExamOverview.css'
+import { TeacherExamOverview } from '../../../features/teacher/exams/overview/pages/TeacherExamOverview'
+import '../../../features/teacher/exams/overview/pages/TeacherExamOverview.css'
 
 export default async function TeacherExamsPage({
     searchParams,

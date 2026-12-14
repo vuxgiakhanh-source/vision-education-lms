@@ -1,6 +1,6 @@
 import { ArrowLeftRight, FileText, Layers } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { listExamBankChoices, type ExamBankChoice } from '../../exam_bank/examBankService'
+import { listExamBankChoices, type ExamBankChoice } from '../../exam_bank/services/examBankService'
 
 /** Nguồn đề "Chọn từ Kho đề & câu hỏi": đề đang gắn và hộp chọn đề trong kho. */
 export function TeacherExamPaperPicker({ paperId, attachedTitle, invalidMessage, confirmDiscardReview, onPick }: {

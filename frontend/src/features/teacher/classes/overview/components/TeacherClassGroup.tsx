@@ -40,7 +40,7 @@ export function TeacherClassGroup({ grade, count, children }: { grade: number; c
     }
 
     return (
-        <section className={styles.grade} aria-labelledby={headingId}>
+        <section className={styles.grade} data-grade={grade} aria-labelledby={headingId}>
             <div className={styles.gradeHeader}>
                 <h2 id={headingId}>
                     <span className={styles.gradeIcon}><GraduationCap size={19} aria-hidden="true" /></span>

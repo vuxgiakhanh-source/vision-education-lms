@@ -6,11 +6,12 @@ import { ArrowRight, BookOpen, FileText, Plus, Settings, Users } from 'lucide-re
 import { getTeacherAttendanceClasses, type TeacherAttendanceClass } from '../../attendance/services/teacherAttendanceService'
 import { TeacherClassDetail } from '../../components/TeacherClassDetail'
 import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
+import { useTeacherStudentPreview } from '../../../students/components/TeacherStudentPreviewProvider'
 import { TeacherCreateClassDialog } from '../../create/components/TeacherCreateClassDialog'
 import { classGrades, classWeekdays, type ClassSetup } from '../../create/types/classSetup'
 import { classSessionRecords } from '../../sessions/mock/teacherClassSessions.mock'
 import type { ClassSessionPreview } from '../../sessions/types/classSessionPreview'
-import { classStudentPreview, studentsWithoutClass } from '../../students/mock/teacherClassStudents.mock'
+import { classStudentPreview, studentsWithoutClass } from '../../../students/mock/teacherClassStudents.mock'
 import type { ClassPreview } from '../../types/classPreview'
 import { teacherWeeklyPreview } from '../../../schedule/weekly/mock/teacherWeeklyPreview'
 import { formatLessonDate } from '../../../sessions/components/TeacherSessionDialog'
@@ -44,7 +45,10 @@ function ClassStats({ entry }: { entry: ClassPreview }) {
 export function TeacherClassesPage({ attendanceTarget }: {
     attendanceTarget?: { session: TeacherSessionRecord; preview: boolean }
 } = {}) {
-    const { classes, setClasses } = useTeacherClassPreview()
+    const { classes: storedClasses, setClasses } = useTeacherClassPreview()
+    const { newStudents } = useTeacherStudentPreview()
+    const newCount = (id: string) => newStudents.filter(student => student.classId === id).length
+    const classes = storedClasses.map(entry => ({ ...entry, students: entry.students + newCount(entry.id) }))
     const createDialog = useRef<HTMLDialogElement>(null)
     const classHash = useSyncExternalStore(subscribeToClassHash, () => window.location.hash, () => '')
     const [attendanceClasses, setAttendanceClasses] = useState<TeacherAttendanceClass[] | 'failed' | null>(null)
@@ -126,7 +130,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
             topic: slots.map(({ weekday, shift, hours }) => `${classWeekdays[weekday]} · ${teachingShifts[shift].label} · ${hours.join(' – ')}`).join(' / '),
             live: schedule.some(session => session.state === 'live'),
         }])
-        window.location.hash = `lop-hoc/${id}`
+        window.location.assign(`#lop-hoc/${id}`)
         return undefined
     }
 
@@ -134,7 +138,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
         setClasses(current => {
             const target = current.find(entry => entry.id === classId)
             const names = [...new Set(selection)]
-            if (!target || !names.length || target.students + names.length > (target.capacity ?? 85)) return current
+            if (!target || !names.length || target.students + newCount(classId) + names.length > (target.capacity ?? 85)) return current
             const eligible = availableStudents(current, target.grade)
             if (names.some(name => !eligible.includes(name))) return current
             return current.map(entry => entry.id === target.id ? {

@@ -1,8 +1,10 @@
+import { TeacherStudentProfile } from '../../../students/components/TeacherStudentProfile'
 import './TeacherClassStudents.css'
-import { ChevronRight, CalendarDays, ChartNoAxesColumn, BookOpen, FileText, MessageSquare, Phone, Plus, Search, TriangleAlert, UserPlus, UserRound, Users, X } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { previewStatus, TeacherStudentStatus } from '../../../students/components/TeacherStudentStatus'
+import { ChevronRight, Plus, Search, UserPlus, UserRound, Users } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
 import { searchText } from '../../../../../lib/text'
-import type { StudentPreview } from '../types/studentPreview'
+import type { StudentPreview } from '../../../students/types/studentPreview'
 
 const sortOptions = [
     ['name-asc', 'Tên A–Z'], ['name-desc', 'Tên Z–A'],
@@ -25,11 +27,8 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
     const [query, setQuery] = useState('')
     const [sort, setSort] = useState('')
     const [profile, setProfile] = useState<StudentPreview>()
-    const [profileTab, setProfileTab] = useState<'history' | 'notes'>('history')
-    const [expanded, setExpanded] = useState(false)
     const [selection, setSelection] = useState<string[]>([])
     const add = useRef<HTMLDialogElement>(null)
-    const profileDialog = useRef<HTMLDialogElement>(null)
     const selected = available.filter(name => selection.includes(name))
     const seats = Math.max(capacity - total, 0)
     const listed = students.filter(student => searchText(student.name).includes(searchText(query)))
@@ -48,10 +47,6 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
             return direction * (a - b)
         })
     }
-
-    useEffect(() => {
-        if (profile) profileDialog.current?.showModal()
-    }, [profile])
 
     function addStudent(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -77,18 +72,15 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                     <button className="class-button class-primary" type="button" onClick={() => add.current?.showModal()}><Plus aria-hidden="true" />Thêm học sinh</button>
                 </div>
             </div>
-            <div className="roster-columns" aria-hidden="true"><span>Học sinh</span><span>Chuyên cần</span><span>Điểm TB</span><span /></div>
+            <div className="roster-columns" aria-hidden="true"><span>Học sinh</span><span>Chuyên cần</span><span>Điểm TB</span><span>Tình trạng</span><span /></div>
             <ul className="roster-list">
                 {listed.map(student => (
-                    <li key={student.name}>
-                        <button className="roster-item roster-summary" type="button" data-gender={student.gender} aria-haspopup="dialog" onClick={() => {
-                            setProfileTab('history')
-                            setExpanded(false)
-                            setProfile(student)
-                        }}>
+                    <li key={student.phone ?? student.name}>
+                        <button className="roster-item roster-summary" type="button" data-gender={student.gender} aria-haspopup="dialog" onClick={() => setProfile(student)}>
                             <span className="roster-name"><span className="class-row-icon"><UserRound aria-hidden="true" /></span><strong>{student.name}</strong></span>
                             <span className="roster-meter"><strong>{student.present}</strong>{student.present.includes('/') && <span className="roster-meter-line"><progress aria-label="Chuyên cần" max={100} value={student.percent} /><span>{student.percent}%</span></span>}</span>
                             <span className="roster-score" title="Điểm trung bình mẫu">{student.score}</span>
+                            <span className="roster-status"><TeacherStudentStatus status={previewStatus(student)} /></span>
                             <span className="roster-chevron"><ChevronRight aria-hidden="true" /></span>
                         </button>
                     </li>
@@ -125,49 +117,7 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                     </footer>
                 </form>
             </dialog>
-            <dialog ref={profileDialog} className="lesson-dialog" id="teacher-class-student-profile" closedby="any" aria-labelledby="class-profile-title" onClose={() => setProfile(undefined)}>
-                {profile && <>
-                    <header className="dialog-head">
-                        <span className="dialog-avatar"><UserRound aria-hidden="true" /></span>
-                        <div><h2 id="class-profile-title">{profile.name}</h2><p className="profile-meta">{profile.meta}{profile.alert && <span className="profile-alert"><TriangleAlert aria-hidden="true" />Cần chú ý</span>}</p></div>
-                        <form method="dialog"><button type="submit" className="dialog-close" aria-label="Đóng hồ sơ" autoFocus><X aria-hidden="true" /></button></form>
-                    </header>
-                    <div className="dialog-body">
-                        <dl className="profile-facts">
-                            <div><dt><CalendarDays aria-hidden="true" />Chuyên cần</dt><dd>{profile.present.includes('/') ? `${profile.percent}%` : '—'}</dd></div>
-                            <div><dt><ChartNoAxesColumn aria-hidden="true" />Điểm TB</dt><dd>{profile.score}</dd></div>
-                            <div><dt><BookOpen aria-hidden="true" />Học bù</dt><dd>{profile.other}</dd></div>
-                        </dl>
-                        <div className="profile-contact">
-                            <p><Phone aria-hidden="true" /><span><strong>Phụ huynh:</strong> {profile.guardian}</span></p>
-                            <p><FileText aria-hidden="true" /><span><strong>Ghi chú:</strong> {profile.note}</span></p>
-                        </div>
-                        <div className="profile-tabs" role="tablist" aria-label="Thông tin học sinh" onKeyDown={event => {
-                            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                            event.preventDefault()
-                            const next = event.key === 'Home' ? 'history' : event.key === 'End' ? 'notes' : profileTab === 'history' ? 'notes' : 'history'
-                            setProfileTab(next)
-                            event.currentTarget.querySelector<HTMLButtonElement>(`#class-profile-${next}`)?.focus()
-                        }}>
-                            <button id="class-profile-history" type="button" role="tab" aria-selected={profileTab === 'history'} tabIndex={profileTab === 'history' ? 0 : -1} onClick={() => setProfileTab('history')}><CalendarDays aria-hidden="true" />Lịch sử học</button>
-                            <button id="class-profile-notes" type="button" role="tab" aria-selected={profileTab === 'notes'} tabIndex={profileTab === 'notes' ? 0 : -1} onClick={() => setProfileTab('notes')}><MessageSquare aria-hidden="true" />Nhận xét</button>
-                        </div>
-                        <div role="tabpanel" aria-labelledby={`class-profile-${profileTab}`} tabIndex={0}>
-                            {profileTab === 'history' ? <>
-                                <ul className="roster-records profile-records">
-                                    {profile.records.slice(0, expanded ? undefined : 3).map(([title, grade, status], index) => <li key={index}>
-                                        <span className="profile-record-label">{title}</span>
-                                        <span className="profile-record-score" data-empty={grade === '—' ? '' : undefined}>{grade}</span>
-                                        <span className="roster-record-state" data-status={status === 'Có mặt' ? 'present' : status === 'Vắng' ? 'absent' : 'pending'}>{status}</span>
-                                    </li>)}
-                                    {!profile.records.length && <li className="class-empty">Chưa có lịch sử điểm danh mẫu.</li>}
-                                </ul>
-                                {profile.records.length > 3 && <button className="profile-more" type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Thu gọn lịch sử' : 'Xem đầy đủ lịch sử'}<ChevronRight aria-hidden="true" /></button>}
-                            </> : <p className="profile-panel-copy">{profile.note === 'Chưa có ghi chú' ? 'Chưa có nhận xét.' : profile.note}</p>}
-                        </div>
-                    </div>
-                </>}
-            </dialog>
+            {profile && <TeacherStudentProfile profile={profile} onClose={() => setProfile(undefined)} />}
         </div>
     )
 }

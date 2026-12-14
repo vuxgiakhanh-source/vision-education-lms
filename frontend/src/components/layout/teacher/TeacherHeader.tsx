@@ -1,20 +1,13 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Bell, ChevronDown, Menu, Search } from 'lucide-react'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { clearPendingExamDrafts, readPendingDrafts } from '../../../features/teacher/exams/drafts/pendingDrafts'
 import { signOut } from '../../../features/auth/session/accessToken'
+import { TeacherSearchResults } from './TeacherSearchResults'
 import { searchText } from '../../../lib/text'
-
-const dashboardSections = [
-    { label: 'Lịch dạy hôm nay', href: '#lich-day-hom-nay' },
-    { label: 'Học sinh cần chú ý', href: '#hoc-sinh-can-chu-y' },
-    { label: 'Việc cần làm', href: '#viec-can-lam' },
-    { label: 'Chuyên cần tuần này', href: '#chuyen-can-tuan-nay' },
-]
 
 export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onOpenMenu: () => void }) {
     const profile = useAuthProfile()
@@ -25,9 +18,8 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
     const teacherName = profile?.full_name || 'Giáo viên'
     const initials = teacherName.trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()
     const isExamPage = pathname === '/teacher-exams' || pathname.startsWith('/teacher-exams/')
-    const placeholder = isExamPage ? 'Tìm theo tên kỳ thi…' : 'Tìm kiếm lớp học, học sinh, bài tập, tài liệu...'
+    const placeholder = isExamPage ? 'Tìm theo tên kỳ thi…' : 'Tìm lớp học, học sinh, tài liệu...'
     const query = searchText(search)
-    const results = query ? dashboardSections.filter(section => searchText(section.label).includes(query)) : []
 
     async function logout() {
         if (profile) {
@@ -64,11 +56,7 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
                 <input type="search" aria-label="Tìm kiếm" value={search} onChange={event => { setSearch(event.target.value); setSearchOpen(true) }} onFocus={() => setSearchOpen(true)} onKeyDown={event => { if (event.key === 'Escape') setSearchOpen(false) }} className="min-w-0 flex-1 bg-transparent py-2 text-[15.5px] tracking-[-.04em] outline-none placeholder:text-[#526a8b] max-[480px]:text-[13px]" placeholder={placeholder} />
             </form>
             {!isExamPage && searchOpen && query && (
-                <ul className="absolute inset-x-0 top-[calc(100%+0.5rem)] z-20 rounded-2xl border border-[#e6edf7] bg-white p-2 text-sm shadow-lg">
-                    {results.length ? results.map(result => (
-                        <li key={result.href}><Link href={`/teacher-dashboard${result.href}`} onClick={() => setSearchOpen(false)} className="block rounded-md px-3 py-2 hover:bg-[#eaf2fd]">{result.label}</Link></li>
-                    )) : <li className="px-3 py-2 text-[#536b8d]">Không tìm thấy mục phù hợp.</li>}
-                </ul>
+                <TeacherSearchResults query={query} close={() => { setSearchOpen(false); setSearch('') }} />
             )}
         </div>
         <div data-teacher-header-actions className="flex shrink-0 items-center gap-6 max-lg:gap-2 max-[480px]:gap-1.5">

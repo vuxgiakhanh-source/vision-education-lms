@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { formatLocalDateTimeRange, parseCenterDateTime } from '../../../../lib/date'
-import { getTransferConflict, temporaryTransferService } from './temporaryTransferService'
-import type { TransferOptions } from './temporaryTransferService'
+import { getTransferConflict, temporaryTransferService } from './services/temporaryTransferService'
+import type { TransferOptions } from './services/temporaryTransferService'
 
 type Props = {
     onBack: () => void

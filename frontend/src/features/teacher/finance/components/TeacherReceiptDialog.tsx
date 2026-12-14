@@ -1,0 +1,160 @@
+import { useEffect, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import { methods, type Receipt } from '../types/receipt'
+import { money, period, showDate, type Balance } from '../finance'
+import s from '../TeacherFinance.module.css'
+
+export type Selection = { student: Balance; receipt?: Receipt }
+
+export function TeacherReceiptDialog({
+    selection,
+    month,
+    today,
+    onClose,
+    onSave,
+}: {
+    selection: Selection
+    month: string
+    today: string
+    onClose: () => void
+    onSave: (entry: Receipt) => void
+}) {
+    const ref = useRef<HTMLDialogElement>(null)
+    const { student, receipt } = selection
+    const [cancelling, setCancelling] = useState(false)
+    const [amount, setAmount] = useState(String(student.due))
+    const value = Number(amount)
+    const valid = /^\d+$/.test(amount) && value > 0 && value <= student.due
+    useEffect(() => {
+        ref.current?.showModal()
+    }, [])
+    return (
+        <dialog className={s.dialog} ref={ref} onClose={onClose} aria-labelledby="receipt-title">
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault()
+                    const data = new FormData(e.currentTarget)
+                    const note = String(data.get('note') ?? '').trim()
+                    if (receipt) {
+                        if (!cancelling || receipt.cancellation || !note) return
+                        onSave({ ...receipt, cancellation: { reason: note, date: today } })
+                    } else {
+                        if (!valid) return
+                        onSave({
+                            id: 0,
+                            studentId: student.id,
+                            amount: value,
+                            date: String(data.get('date')),
+                            month,
+                            method: data.get('method') === methods[1] ? methods[1] : methods[0],
+                            note,
+                        })
+                    }
+                }}
+            >
+                <header>
+                    <h2 id="receipt-title">
+                        {receipt
+                            ? (cancelling ? 'Hủy phiếu thu #' : 'Phiếu thu #') + receipt.id
+                            : 'Xác nhận thu học phí'}
+                    </h2>
+                    <button type="button" aria-label="Đóng" onClick={onClose}>
+                        <X size={20} />
+                    </button>
+                </header>
+                <div className={s.identity}>
+                    <strong>{student.name}</strong>
+                    <p>
+                        {student.id} · Lớp {student.group} · Học phí tháng {period(month)}
+                    </p>
+                </div>
+                {receipt && !cancelling ? (
+                    <>
+                        <div className={s.details}>
+                            <strong>{money(receipt.amount)}</strong>
+                            <p>
+                                {showDate(receipt.date)} · {receipt.method}
+                            </p>
+                            <p>Ghi chú: {receipt.note || 'Không có'}</p>
+                            {receipt.cancellation && (
+                                <p>
+                                    Đã hủy ngày {showDate(receipt.cancellation.date)} · {receipt.cancellation.reason}
+                                </p>
+                            )}
+                        </div>
+                        <footer>
+                            {!receipt.cancellation && (
+                                <button className={s.cancel} type="button" onClick={() => setCancelling(true)}>
+                                    Hủy phiếu
+                                </button>
+                            )}
+                            <button className={s.primary} type="button" onClick={onClose}>
+                                Đóng
+                            </button>
+                        </footer>
+                    </>
+                ) : (
+                    <>
+                        {receipt ? (
+                            <p>
+                                Hủy khoản {money(receipt.amount)} thu ngày {showDate(receipt.date)}. Số tiền còn thiếu
+                                sẽ tăng lên {money(student.due + receipt.amount)}. Phiếu gốc vẫn nằm trong lịch sử.
+                            </p>
+                        ) : (
+                            <>
+                                <label>
+                                    Số tiền thu (đồng)
+                                    <input
+                                        name="amount"
+                                        type="number"
+                                        min={1}
+                                        max={student.due}
+                                        required
+                                        value={amount}
+                                        onChange={(e) => setAmount(e.target.value)}
+                                    />
+                                </label>
+                                <p aria-live="polite">
+                                    {valid
+                                        ? 'Còn thiếu sau khi thu ' + money(student.due - value)
+                                        : 'Nhập từ 1 đến ' + money(student.due)}
+                                </p>
+                                <div className={s.pair}>
+                                    <label>
+                                        Ngày thu
+                                        <input name="date" type="date" required defaultValue={today} max={today} />
+                                    </label>
+                                    <label>
+                                        Hình thức
+                                        <select name="method">
+                                            {methods.map((m) => (
+                                                <option key={m}>{m}</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                </div>
+                            </>
+                        )}
+                        <label>
+                            {receipt ? 'Lý do hủy' : 'Ghi chú (tùy chọn)'}
+                            <input
+                                name="note"
+                                maxLength={240}
+                                required={!!receipt}
+                                pattern={receipt ? '.*\\S.*' : undefined}
+                            />
+                        </label>
+                        <footer>
+                            <button type="button" onClick={() => (cancelling ? setCancelling(false) : onClose())}>
+                                Quay lại
+                            </button>
+                            <button className={s.primary} disabled={!receipt && !valid}>
+                                {receipt ? 'Xác nhận hủy' : 'Xác nhận thu'}
+                            </button>
+                        </footer>
+                    </>
+                )}
+            </form>
+        </dialog>
+    )
+}

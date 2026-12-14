@@ -3,19 +3,17 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Calculator, CalendarDays, ChartNoAxesColumn, FileText, House, MonitorCheck, Settings, Users } from 'lucide-react'
+import { Calculator, CalendarDays, Wallet, FileText, House, MonitorCheck, Users } from 'lucide-react'
 import logo from '../../../assets/images/logo.webp'
-import learning from '../../../assets/images/teacher-sidebar-learning.png'
 
 const teacherNavigation = [
     { label: 'Trang chủ', icon: House, href: '/teacher-dashboard' },
     { label: 'Lịch dạy', icon: CalendarDays, href: '/teacher-schedule' },
     { label: 'Lớp học', icon: Calculator, href: '/teacher-classes' },
-    { label: 'Học sinh', icon: Users },
+    { label: 'Học sinh', icon: Users, href: '/teacher-students' },
     { label: 'Phòng thi ảo', icon: MonitorCheck, href: '/teacher-exams' },
-    { label: 'Tài liệu', icon: FileText },
-    { label: 'Báo cáo', icon: ChartNoAxesColumn },
-    { label: 'Cài đặt', icon: Settings },
+    { label: 'Tài liệu', icon: FileText, href: '/teacher-materials' },
+    { label: 'Tài chính', icon: Wallet, href: '/teacher-finance' },
 ]
 
 export function TeacherSidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -47,9 +45,6 @@ export function TeacherSidebar({ onNavigate }: { onNavigate?: () => void }) {
                     )
                 })}
             </nav>
-            <div className="mt-auto pt-4 pb-[26px] pl-2.5 opacity-90">
-                <Image src={learning} alt="" width={64} height={88} unoptimized className="h-auto w-16 [clip-path:inset(55%_29%_0_0)] [filter:hue-rotate(-27deg)]" />
-            </div>
         </aside>
     )
 }

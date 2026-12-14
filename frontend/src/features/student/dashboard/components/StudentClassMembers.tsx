@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, ChevronsUpDown, GraduationCap, Search, Users } 
 import { useRef, useState } from 'react'
 import { searchText } from '../../../../lib/text'
 import { classroom, studentNames } from '../mock/studentClassroomMock'
-import dashboardStyles from '../pages/StudentDashboardPage.module.css'
+import dashboardStyles from '../StudentDashboard.module.css'
 import styles from './StudentClassMembers.module.css'
 
 const vietnameseNames = new Intl.Collator('vi')

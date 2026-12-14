@@ -1,7 +1,7 @@
 // Chuyển đổi thuần giữa kết quả đọc Word, đáp án nháp của cô và đề đã lưu. Không gọi API.
-import type { PaperAnswer, SavedReviewPaper } from '../reviewPaperService'
+import type { PaperAnswer, SavedReviewPaper } from '../services/reviewPaperService'
 import { reviewPartScore, type ReviewPartScore } from '../reviewScoring'
-import type { DocxReviewQuestion, DocxReviewResult, PdfQuestionKind } from '../../sourceFileService'
+import type { DocxReviewQuestion, DocxReviewResult, PdfQuestionKind } from '../../services/sourceFileService'
 
 export type DocxQuestionKind = Exclude<PdfQuestionKind, 'unknown'>
 export type DocxDraft = {

@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { TeacherExamDetails } from '../../../../features/teacher/exams/detail/TeacherExamDetails'
+import { TeacherExamDetails } from '../../../../features/teacher/exams/detail/pages/TeacherExamDetails'
 import { parseExamStudentFilter } from '../../../../features/teacher/exams/detail/teacherExamStatus'
 
 export default async function TeacherExamDetailsPage({ params, searchParams }: {

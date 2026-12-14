@@ -3,7 +3,7 @@ import { meService } from '../../../auth/me/services/meService'
 import {
     draftErrorStatus, draftValidationMessage, emptyExamDraft, getExamDraft, getExamDraftByKey, isPaperUnavailable,
     publishExam, publishFailureProblems, toDraftFields, type ExamDraft, type ExamDraftFields, type PublishExamResult,
-} from './draftService'
+} from './services/draftService'
 import { getAccessToken, tokenUserId } from '../../../auth/session/accessToken'
 import { mergeDraftEdits, replayDraftEdits, sameDraftFields } from './mergeDraftEdits'
 import {
@@ -235,14 +235,7 @@ export function useExamDraft(teacherId: number, examId: number | null, draftKey:
                         saved = await getExamDraftByKey(draftKey, controller.signal)
                     } catch (error) {
                         if (!start || draftErrorStatus(error) !== 404) throw error
-                        const fields = emptyExamDraft
-                        const entry = { key: draftKey, examId: null, fields, base: fields, version: null, writer: writer.current }
-                        own.current = entry
-                        writePendingDraft(teacherId, entry)
-                        display(fields)
-                        setHasDraft(true)
-                        void flush()
-                        return
+                        // A start link without a saved draft opens the idle editor below.
                     }
                 }
                 if (controller.signal.aborted) return
@@ -305,6 +298,23 @@ export function useExamDraft(teacherId: number, examId: number | null, draftKey:
         const current = identity.current
         if (current.key && isLocalDraftDeleted(teacherId, current.key)) {
             setStatus('gone')
+            return
+        }
+        // Only undo this tab's local edits before the first request. Never discard a recovered or remote draft.
+        if (!current.examId && !server.current && !creationRequested.current && !recovered.current.length &&
+            !rejected.current && !conflict.current && sameDraftFields({
+                ...next, title: next.title?.trim() || null, description: next.description?.trim() || null,
+            }, emptyExamDraft)) {
+            cancelTimer()
+            if (own.current) clearPendingDraft(teacherId, own.current)
+            own.current = null
+            if (current.key && !draftKey) {
+                current.key = null
+                window.history.replaceState(null, '', '/teacher-exams/new')
+            }
+            display(next)
+            setHasDraft(false)
+            setStatus('idle')
             return
         }
         if (!current.key) {

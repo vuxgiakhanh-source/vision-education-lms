@@ -46,6 +46,13 @@
   #class-panel-attendance .attendance-live-status { display:grid; grid-template-columns:minmax(0,1fr); justify-items:start; gap:.25rem; }
   #class-panel-attendance .attendance-live-error { margin:0; color:#a42334; }
   #class-panel-attendance .attendance-tag[data-tone="absent"] { color:#a42334; background:#fde2eb; }
+  #class-panel-attendance .attendance-heading .attendance-reconnecting {
+    display: flex;
+    align-items: center;
+    gap: .375rem;
+    font-weight: 600;
+    color: #a45507;
+  }
   #class-panel-attendance .attendance-live-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
   #class-panel-attendance .attendance-row-actions { display:flex; align-items:center; gap:.35rem; }
   #class-panel-attendance .attendance-row-actions .class-button { min-inline-size:0; overflow-wrap:anywhere; }

@@ -1,4 +1,4 @@
-import { createExamDraft, draftErrorStatus, getExamDraft, toDraftFields, updateExamDraft, type ExamDraft, type ExamDraftFields } from './draftService'
+import { createExamDraft, draftErrorStatus, getExamDraft, toDraftFields, updateExamDraft, type ExamDraft, type ExamDraftFields } from './services/draftService'
 import { mergeDraftEdits, sameDraftFields } from './mergeDraftEdits'
 import type { PendingExamDraft } from './pendingDrafts'
 

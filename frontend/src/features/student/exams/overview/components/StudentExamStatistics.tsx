@@ -1,18 +1,10 @@
 import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
+import { getExamScores, type ExamScore } from '../services/studentExamStatisticsService'
 import { EmptyState } from '../../../../../components/EmptyState'
 import { formatCenterDate, formatDayMonth } from '../../../../../lib/date'
 import layout from './StudentExamOverview.module.css'
 import styles from './StudentExamStatistics.module.css'
-
-type ExamScore = {
-    attempt_id: number
-    title: string
-    submitted_at: string
-    score: number | string | null
-    max_score: number | string | null
-}
 
 type Topic = { name: string; correct: number; total: number }
 export type StatisticsPreview = { scores: ExamScore[] }
@@ -56,7 +48,7 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
     useEffect(() => {
         if (preview) return
         const controller = new AbortController()
-        void authenticatedApi.get<ExamScore[]>('/student/exams/scores', { signal: controller.signal }).then(
+        void getExamScores(controller.signal).then(
             ({ data }) => { if (!controller.signal.aborted) setLoaded(data) },
             () => { if (!controller.signal.aborted) setLoaded('failed') },
         )

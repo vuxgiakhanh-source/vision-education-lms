@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatLocalDateTimeRange } from '../../../../lib/date'
-import { getTransferConflict, temporaryTransferService, type PendingTemporaryTransfer } from './temporaryTransferService'
+import { getTransferConflict, temporaryTransferService, type PendingTemporaryTransfer } from './services/temporaryTransferService'
 
 type Props = {
     scheduleRevision: number

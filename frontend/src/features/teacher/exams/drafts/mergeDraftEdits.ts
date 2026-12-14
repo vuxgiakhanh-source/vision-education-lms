@@ -1,4 +1,4 @@
-import { joinSchedule, splitSchedule, toDraftFields, type ExamDraftAudience, type ExamDraftFields } from './draftService'
+import { joinSchedule, splitSchedule, toDraftFields, type ExamDraftAudience, type ExamDraftFields } from './services/draftService'
 
 const fieldLabels = {
     title: 'Tên kỳ thi',

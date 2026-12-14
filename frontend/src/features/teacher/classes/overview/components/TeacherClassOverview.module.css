@@ -2,7 +2,9 @@
 
 .grade h2 { display: flex; align-items: center; flex-wrap: wrap; }
 
-.grade { display: grid; gap: .7rem; }
+.grade { display: grid; gap: .7rem; --grade-tint: #e5efff; --grade-ink: #1558c3; }
+.grade[data-grade='10'] { --grade-tint: #efeaff; --grade-ink: #7144b8; }
+.grade[data-grade='11'] { --grade-tint: #e3f7f0; --grade-ink: #118457; }
 
 .gradeHeader, .scrollControls {
     display: flex;
@@ -37,7 +39,7 @@
 }
 
 .grade h2 small { color: #4b638e; font-size: .8em; font-weight: 600; }
-.gradeIcon { inline-size: 2.35rem; border-radius: .72rem; background: #dce8ff; color: #1665ad; }
+.gradeIcon { inline-size: 2.35rem; border-radius: .72rem; background: var(--grade-tint); color: var(--grade-ink); }
 
 .grid {
     --columns: 1;
@@ -72,11 +74,11 @@
     padding: clamp(.82rem, 1.25vw, 1.2rem);
     border: 1px solid var(--card-border);
     border-radius: 1.35rem;
-    background: var(--card-fill);
+    background: linear-gradient(120deg, var(--grade-tint), white 115%);
     box-shadow: var(--card-shadow);
 }
 
-.tile:hover { border-color: #88a7d4; box-shadow: 0 7px 15px #18397822; }
+.tile:hover { border-color: var(--grade-ink); box-shadow: 0 7px 15px #18397822; }
 .liveTile { background: #edf6f0; border-color: #c4dccc; }
 .liveTile .tileHead { border-inline-start-color: #20734a; }
 
@@ -86,7 +88,7 @@
     align-items: flex-start;
     flex-wrap: wrap;
     gap: .35rem .65rem;
-    border-inline-start: 4px solid #18346f;
+    border-inline-start: 4px solid var(--grade-ink);
     border-radius: 3px;
     padding-inline-start: .7rem;
     overflow-wrap: anywhere;
@@ -124,7 +126,7 @@
     margin-inline-start: auto;
     border: 1px solid var(--card-border);
     border-radius: .65rem;
-    color: #185da7;
+    color: var(--grade-ink);
 }
 
 .create {

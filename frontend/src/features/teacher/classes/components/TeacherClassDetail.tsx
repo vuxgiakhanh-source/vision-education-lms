@@ -15,8 +15,9 @@ import { TeacherClassFiles } from '../files/components/TeacherClassFiles'
 import { TeacherClassGrades } from '../grades/components/TeacherClassGrades'
 import { TeacherClassStudents } from '../students/components/TeacherClassStudents'
 import { TeacherClassSessions } from '../sessions/components/TeacherClassSessions'
-import { classStudentPreview } from '../students/mock/teacherClassStudents.mock'
-import type { StudentPreview } from '../students/types/studentPreview'
+import { classStudentPreview } from '../../students/mock/teacherClassStudents.mock'
+import type { StudentPreview } from '../../students/types/studentPreview'
+import { useTeacherStudentPreview } from '../../students/components/TeacherStudentPreviewProvider'
 import styles from './TeacherClassesPage.module.css'
 import './TeacherClassPanels.css'
 
@@ -49,6 +50,7 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
     const liveAttendanceClassId = attendanceClassId ?? (liveOnly ? initialAttendance?.classId : undefined)
     const [active, setActive] = useState<typeof tabs[number]['id']>(initialAttendance || attendanceClassId ? 'attendance' : 'sessions')
     const [attendanceOpening, setAttendanceOpening] = useState<{ at: number }>()
+    const { newStudents } = useTeacherStudentPreview()
     const students = classStudentPreview[classId] ?? []
     const addedProfiles: StudentPreview[] = added.map(name => ({
         name, present: 'Chưa có dữ liệu', percent: 0, score: '—', meta: `Lớp ${title}`, alert: false, other: '0 buổi', guardian: 'Chưa cập nhật', note: 'Chưa có nhận xét.', records: [],
@@ -61,7 +63,7 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
             startsAt: session.startsAt, endsAt: session.endsAt,
         }])),
     } : undefined
-    const roster = [...students, ...addedProfiles]
+    const roster = [...newStudents.filter(student => student.classId === classId), ...students, ...addedProfiles]
     const selectedWeek = initialAttendance?.teachingWeek === undefined ? 'Buổi học' : `Buổi ${initialAttendance.teachingWeek}`
     const attendanceKey = initialAttendance && `dashboard-${initialAttendance.id}`
     const attendance = initialAttendance && attendanceKey ? {

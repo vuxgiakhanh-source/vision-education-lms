@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, FileText, UserRound, Users } f
 import { useState } from 'react'
 import { parseCenterDateTime } from '../../../../../lib/date'
 import { classAttendancePreview } from '../mock/teacherClassAttendance.mock'
-import { additional12aPreviewStudents } from '../../students/mock/teacherClassStudents.mock'
+import { additional12aPreviewStudents } from '../../../students/mock/teacherClassStudents.mock'
 import { TeacherAddAttendanceStudents } from './TeacherAddAttendanceStudents'
 import { attendanceStatuses, TeacherAttendanceSummary } from './TeacherAttendanceSummary'
 import { TeacherAttendanceStatusSelect } from './TeacherAttendanceStatusSelect'

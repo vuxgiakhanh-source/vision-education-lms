@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, Info } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { formatLocalDateTimeRange } from '../../../../lib/date'
-import type { UpcomingSession } from '../upcoming/upcomingScheduleService'
+import type { UpcomingSession } from '../upcoming/services/upcomingScheduleService'
 import {
     confirmPermanentTransfer,
     getPermanentTransferConflict,
@@ -9,7 +9,7 @@ import {
     type PermanentTransferOptions,
     type PermanentTransferResult,
     type TransferFirstSession,
-} from './permanentTransferService'
+} from './services/permanentTransferService'
 
 type Props = {
     upcoming?: UpcomingSession | null

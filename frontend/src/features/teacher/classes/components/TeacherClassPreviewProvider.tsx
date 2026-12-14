@@ -2,16 +2,12 @@
 
 import { createContext, useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
-import { createGradeFilePreview } from '../files/mock/teacherClassFiles.mock'
-import type { GradeFilePreview } from '../files/types/gradeFilePreview'
 import { teacherClassesPreview } from '../overview/mock/teacherClassesPreview'
 import type { ClassPreview } from '../types/classPreview'
 
 const TeacherClassPreviewContext = createContext<{
     classes: ClassPreview[]
     setClasses: Dispatch<SetStateAction<ClassPreview[]>>
-    gradeFiles: Partial<Record<number, GradeFilePreview[]>>
-    updateGradeFiles: (grade: number, update: (files: GradeFilePreview[]) => GradeFilePreview[]) => void
 } | null>(null)
 
 export function TeacherClassPreviewProvider({ children }: { children: ReactNode }) {
@@ -29,11 +25,6 @@ export function TeacherClassPreviewProvider({ children }: { children: ReactNode 
             return teacherClassesPreview
         }
     })
-    const [gradeFiles, setGradeFiles] = useState(createGradeFilePreview)
-
-    function updateGradeFiles(grade: number, update: (files: GradeFilePreview[]) => GradeFilePreview[]) {
-        setGradeFiles(current => ({ ...current, [grade]: update(current[grade] ?? []) }))
-    }
 
     useEffect(() => {
         if (!storageKey || classes === teacherClassesPreview) return
@@ -44,7 +35,7 @@ export function TeacherClassPreviewProvider({ children }: { children: ReactNode 
         }
     }, [classes, storageKey])
 
-    return <TeacherClassPreviewContext.Provider value={{ classes, setClasses, gradeFiles, updateGradeFiles }}>
+    return <TeacherClassPreviewContext.Provider value={{ classes, setClasses }}>
         {children}
     </TeacherClassPreviewContext.Provider>
 }

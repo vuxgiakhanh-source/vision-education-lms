@@ -1,7 +1,7 @@
 // Gắn bộ theo dõi thuần (integrityTracker.ts) vào sự kiện trình duyệt, lưu tạm vào sessionStorage và gửi nhật ký
 // sự kiện lên máy chủ. Không phụ thuộc React; hook useExamIntegrity chỉ tạo và đăng ký lắng nghe lớp này.
 import { FLUSH_INTERVAL_MS, MAX_EVENTS_PER_REQUEST, RETRY_BASE_MS, RETRY_MAX_MS } from './integrityConfig'
-import { integrityEventsService, type SendOutcome } from './integrityEventsService'
+import { integrityEventsService, type SendOutcome } from './services/integrityEventsService'
 import { FULLSCREEN_CHANGE_EVENTS, isFullscreen, isFullscreenSupported } from './fullscreen'
 import {
     acknowledge,

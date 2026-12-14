@@ -1,33 +1,17 @@
+import { TeacherFileBadge } from '../../../materials/components/TeacherFileBadge'
 import './TeacherClassFiles.css'
 import { ArrowDown, ArrowUp, Bookmark, CalendarDays, ChevronDown, ChevronRight, Download, Ellipsis, Eye, FileText, Folder, FolderOpen, Layers, Pencil, Plus, Search, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { searchText } from '../../../../../lib/text'
-import { CENTER_TIME_ZONE } from '../../../../../lib/date'
+import { kinds, download, fileSize, updatedDate, updatedTime } from '../../../materials/gradeFiles'
 import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
+import { useTeacherMaterialPreview } from '../../../materials/components/TeacherMaterialPreviewProvider'
 import { classSessionRecords } from '../../sessions/mock/teacherClassSessions.mock'
-import type { GradeFilePreview } from '../types/gradeFilePreview'
-
-const kinds: Record<string, string> = { lesson: 'Bài giảng', exercise: 'Bài tập', review: 'Đề ôn tập', summary: 'Tóm tắt', other: 'Tài liệu khác' }
-const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 })
-const updatedDate = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: CENTER_TIME_ZONE })
-const updatedTime = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: CENTER_TIME_ZONE })
-
-function fileSize(size: number) {
-    return size >= 1e6 ? `${number.format(size / 1e6)} MB` : size >= 1e3 ? `${number.format(size / 1e3)} KB` : `${size} B`
-}
-
-function download(doc: GradeFilePreview) {
-    const blob = doc.file ?? new Blob([`${doc.name}\n${doc.description}\nLoại: ${kinds[doc.kind]}`], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = doc.file ? doc.name : `${doc.name.replace(/\.[^.]+$/, '')} - mô tả mẫu.txt`
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
-}
+import type { GradeFilePreview } from '../../../materials/types/gradeFilePreview'
 
 export function TeacherClassFiles({ grade, active }: { grade: number; active: boolean }) {
-    const { classes, gradeFiles, updateGradeFiles } = useTeacherClassPreview()
+    const { classes } = useTeacherClassPreview()
+    const { gradeFiles, updateGradeFiles } = useTeacherMaterialPreview()
     const files = gradeFiles[grade] ?? []
     const [folder, setFolder] = useState(grade === 12 ? 'week:17' : 'all')
     const [query, setQuery] = useState('')
@@ -157,10 +141,9 @@ export function TeacherClassFiles({ grade, active }: { grade: number; active: bo
                                 <th scope="col" aria-label="Thao tác" />
                             </tr></thead>
                             <tbody>{visible.map(doc => {
-                                const ext = doc.name.match(/\.([a-z\d]{1,5})$/i)?.[1].toUpperCase() ?? 'TỆP'
                                 return <tr key={doc.id} data-selected={checked.includes(doc.id) ? '' : undefined}>
                                     <td><input type="checkbox" aria-label={`Chọn ${doc.name}`} checked={checked.includes(doc.id)} onChange={event => setChecked(current => event.target.checked ? [...current, doc.id] : current.filter(id => id !== doc.id))} /></td>
-                                    <th scope="row"><div className="files-document"><span className="files-badge" data-ext={ext} aria-hidden="true"><span>{ext}</span></span><div><button type="button" data-file-action="preview" onClick={() => setPreview(doc)}>{doc.name}</button><p>{doc.description}</p></div></div></th>
+                                    <th scope="row"><div className="files-document"><TeacherFileBadge name={doc.name} /><div><button type="button" data-file-action="preview" onClick={() => setPreview(doc)}>{doc.name}</button><p>{doc.description}</p></div></div></th>
                                     <td className="files-kind-cell"><span className="files-kind" data-kind={doc.kind}>{kinds[doc.kind]}</span></td>
                                     <td className="files-number files-size-cell">{fileSize(doc.size)}</td><td className="files-number files-date-cell">{updatedDate.format(doc.updatedAt)} · {updatedTime.format(doc.updatedAt)}</td>
                                     <td className="files-actions-cell"><div className="files-actions">

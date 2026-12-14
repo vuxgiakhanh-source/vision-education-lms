@@ -10,7 +10,7 @@ import { TeacherSessionDialog } from '../../sessions/components/TeacherSessionDi
 import { toScheduledTeacherSession } from '../services/teacherScheduleSession'
 import type { TeacherSession } from '../types/teacherScheduleTypes'
 import { TeacherUpcomingSessionCard } from '../upcoming/components/TeacherUpcomingSessionCard'
-import { getTeacherUpcomingSession } from '../upcoming/teacherUpcomingSessionService'
+import { getTeacherUpcomingSession } from '../upcoming/services/teacherUpcomingSessionService'
 import { TeacherWeeklyGrid } from '../weekly/components/TeacherWeeklyGrid'
 import { getTeacherWeeklySchedule, type TeacherWeeklySchedule } from '../weekly/services/teacherWeeklyScheduleService'
 import styles from '../components/TeacherSchedule.module.css'

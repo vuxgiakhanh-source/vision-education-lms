@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { loadPdfReview, type PdfQuestionKind, type PdfReviewResult } from '../../sourceFileService'
-import type { PdfQuestionDraft } from './TeacherPdfQuestionCard'
+import { loadPdfReview, type PdfQuestionKind, type PdfReviewResult } from '../../services/sourceFileService'
+import type { PdfQuestionDraft } from './components/TeacherPdfQuestionCard'
 import { withMissingQuestions, type WorksheetPart } from './pdfWorksheetParts'
 
 export type ReviewablePdfKind = Exclude<PdfQuestionKind, 'unknown'>

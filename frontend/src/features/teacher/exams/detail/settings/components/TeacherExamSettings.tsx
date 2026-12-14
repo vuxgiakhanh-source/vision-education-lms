@@ -1,0 +1,120 @@
+import { useState, type ReactNode } from 'react'
+import Link from 'next/link'
+import { Ban, BarChart3, CalendarDays, Clock, Eye, FileText, Pencil, RotateCcw, UserPlus, Users } from 'lucide-react'
+import { formatDayMonthYear, formatLocalDateTimeRange } from '../../../../../../lib/date'
+import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
+import { TeacherAddExamStudentDialog } from './TeacherAddExamStudentDialog'
+import { TeacherExamSettingsDialog } from './TeacherExamSettingsDialog'
+import { TeacherExtraExamAttemptDialog } from './TeacherExtraExamAttemptDialog'
+import type { ExamSettingAction } from '../services/teacherExamSettingsService'
+import styles from './TeacherExamSettings.module.css'
+import detailStyles from '../../TeacherExamDetails.module.css'
+
+function SettingsIcon({ children }: { children: ReactNode }) {
+    return <span className={styles.icon} aria-hidden="true">{children}</span>
+}
+
+export function TeacherExamSettings({ examId, exam, students, serverNow, onRefresh, initialStudent }: {
+    examId: number
+    exam: ExamMonitorInfo
+    students: ExamMonitorStudent[]
+    serverNow: string
+    onRefresh: () => void
+    initialStudent?: number
+}) {
+    const doing = students.filter(student => student.attempt_id != null &&
+        (student.state === 'in_progress' || student.state === 'disconnected'))
+    const [active, setActive] = useState<ExamSettingAction | 'add-student' | 'extra-attempt' | null>(() =>
+        exam.state !== 'cancelled' && doing.some(student => student.student_id === initialStudent &&
+            Date.parse(student.deadline_at ?? '') > Date.parse(serverNow)) ? 'student' : null,
+    )
+    const [message, setMessage] = useState('')
+    const canExtendStudent = exam.state !== 'cancelled' && doing.some(student =>
+        Date.parse(student.deadline_at ?? '') > Date.parse(serverNow),
+    )
+    const canControl = exam.state === 'open' || exam.state === 'ended'
+    const finished = students.filter(student => student.attempt_id != null &&
+        (student.state === 'submitted' || student.state === 'auto_submitted'))
+    const schedule = formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
+    const closesAt = `${exam.closes_at.slice(11, 16)} · ${formatDayMonthYear(exam.closes_at.slice(0, 10))}`
+
+    function complete(text: string) {
+        setActive(null)
+        setMessage(text)
+        onRefresh()
+    }
+
+    return (
+        <div className={styles.layout}>
+            <section className={`${detailStyles.panel} ${styles.time}`} aria-labelledby="exam-settings-time">
+                <h2 id="exam-settings-time"><SettingsIcon><CalendarDays /></SettingsIcon>Thời gian thi</h2>
+                <div className={styles.row}>
+                    <SettingsIcon><CalendarDays /></SettingsIcon>
+                    <div><h3>Lịch thi</h3><p>{schedule} · {exam.duration_minutes} phút/em</p></div>
+                    <button type="button" className={styles.action} disabled title="Chưa hỗ trợ chỉnh lịch sau khi phát hành">
+                        <Pencil size={17} aria-hidden="true" />Chỉnh lịch thi
+                    </button>
+                </div>
+                <div className={styles.row}>
+                    <SettingsIcon><Clock /></SettingsIcon>
+                    <div><h3>Gia hạn cả phòng</h3><p>Giờ đóng hiện tại {closesAt}</p></div>
+                    <button type="button" className={styles.action} disabled={exam.state !== 'open'} onClick={() => setActive('room')}>Gia hạn phòng</button>
+                </div>
+                <div className={styles.row}>
+                    <SettingsIcon><Users /></SettingsIcon>
+                    <div><h3>Gia hạn riêng</h3><p>Cộng phút cho lượt đang làm</p></div>
+                    <button type="button" className={styles.action} disabled={!canExtendStudent} onClick={() => setActive('student')}>Chọn học sinh</button>
+                </div>
+            </section>
+            <div className={styles.right}>
+                <section className={detailStyles.panel} aria-labelledby="exam-settings-answers">
+                    <h2 id="exam-settings-answers"><SettingsIcon><FileText /></SettingsIcon>Điểm và đáp án</h2>
+                    <div className={styles.row}>
+                        <BarChart3 className={styles.rowIcon} aria-hidden="true" />
+                        <h3>Hiện điểm</h3><span className={styles.value}>Sau khi nộp bài</span>
+                    </div>
+                    <div className={styles.row}>
+                        <Eye className={styles.rowIcon} aria-hidden="true" />
+                        <div><h3>Cho xem đáp án</h3><p id="exam-answer-visibility-hint">Khi mọi em đã nộp hoặc phòng đã đóng và mọi lượt đã chốt.</p></div>
+                        <button type="button" role="switch" aria-checked={exam.show_correct_answers} aria-label="Cho học sinh xem đáp án"
+                            aria-describedby="exam-answer-visibility-hint" className={styles.switch} disabled
+                            title="Quyền xem đáp án được đặt khi tạo kỳ thi" />
+                    </div>
+                </section>
+                <section className={`${detailStyles.panel} ${styles.operation}`} aria-labelledby="exam-settings-edit-answers">
+                    <SettingsIcon><Pencil /></SettingsIcon>
+                    <div><h2 id="exam-settings-edit-answers">Sửa đáp án</h2><p>Mở lại đề đã chốt cho kỳ thi này.</p></div>
+                    <Link className={styles.action} href={`/teacher-exams/${examId}?tab=settings&edit=answers`}>Sửa</Link>
+                </section>
+            </div>
+            <section className={detailStyles.panel} aria-labelledby="exam-settings-participants">
+                <h2 id="exam-settings-participants"><SettingsIcon><Users /></SettingsIcon>Học sinh dự thi</h2>
+                <div className={styles.row}>
+                    <UserPlus className={styles.rowIcon} aria-hidden="true" />
+                    <div><h3>Bổ sung vào phòng</h3><p>Giao kỳ thi cho tài khoản học sinh có sẵn.</p></div>
+                    <button type="button" className={styles.action} disabled={!canControl}
+                        onClick={() => setActive('add-student')}>Bổ sung học sinh dự thi</button>
+                </div>
+                <div className={styles.row}>
+                    <RotateCcw className={styles.rowIcon} aria-hidden="true" />
+                    <div><h3>Cho làm lại</h3><p>Cấp một lượt mới cho học sinh đã kết thúc lượt trước.</p></div>
+                    <button type="button" className={styles.action} disabled={!canControl || !finished.length}
+                        onClick={() => setActive('extra-attempt')}>Thêm lượt thi</button>
+                </div>
+            </section>
+            <section className={`${detailStyles.panel} ${styles.operation} ${styles.cancelPanel}`} aria-labelledby="exam-settings-cancel">
+                <SettingsIcon><Ban /></SettingsIcon>
+                <div><h2 id="exam-settings-cancel">Trạng thái kỳ thi</h2><p>Hủy kỳ thi sẽ ngừng nhận bài.</p></div>
+                <button type="button" className={styles.danger} disabled={exam.state === 'cancelled' || exam.state === 'ended'}
+                    onClick={() => setActive('cancel')}>Hủy kỳ thi</button>
+            </section>
+            {message && <p className={styles.feedback} role="status">{message}</p>}
+            {active === 'add-student' ? <TeacherAddExamStudentDialog examId={examId} key={exam.state} roomOpen={canControl} afterClose={exam.state === 'ended'} defaultMinutes={exam.duration_minutes}
+                onClose={() => setActive(null)} onComplete={complete} />
+                : active === 'extra-attempt' ? <TeacherExtraExamAttemptDialog examId={examId} exam={exam}
+                    students={finished} onClose={() => setActive(null)} onComplete={complete} />
+                : active && <TeacherExamSettingsDialog action={active} examId={examId} exam={exam} doing={doing}
+                    serverNow={serverNow} initialStudent={initialStudent} onClose={() => setActive(null)} onComplete={complete} />}
+        </div>
+    )
+}

@@ -1,6 +1,6 @@
 import { Settings } from 'lucide-react'
 import type { ChangeEvent } from 'react'
-import type { ExamDraftFields } from '../../drafts/draftService'
+import type { ExamDraftFields } from '../../drafts/services/draftService'
 
 type ConfigField = 'early_entry' | 'show_correct_answers' | 'save_to_bank'
 

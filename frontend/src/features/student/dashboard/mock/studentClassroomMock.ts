@@ -73,3 +73,11 @@ export const classroomSearch = [
   ...homework.map(item => ({ title: item.title, panel: weeklyHomeworkPanel(item.week) })),
   ...documents.map(item => ({ title: item.title, panel: 'sessions/' + item.sessionId + '/tai-lieu' })),
 ]
+
+export const dashboardHeader = {
+  items: classroomSearch,
+  notice: homework.length ? {
+    text: 'Hạn nộp Bài tập Chương 1 vào 24/11.',
+    panel: weeklyHomeworkPanel(homework[0].week),
+  } : undefined,
+}

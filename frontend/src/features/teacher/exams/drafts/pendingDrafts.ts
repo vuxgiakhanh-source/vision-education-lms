@@ -5,7 +5,7 @@ import {
     draftErrorStatus,
     emptyExamDraft,
     type ExamDraftFields,
-} from './draftService'
+} from './services/draftService'
 
 export type PendingExamDraft = {
     key: string

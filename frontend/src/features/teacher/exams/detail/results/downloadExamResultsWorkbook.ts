@@ -1,5 +1,5 @@
 import writeExcelFile from 'write-excel-file/browser'
-import type { TeacherExamResultExportRow } from './teacherExamResultsService'
+import type { TeacherExamResultExportRow } from './services/teacherExamResultsService'
 
 function fileNamePart(value: string, maxLength: number) {
     const cleaned = Array.from(value.replace(/[<>:"/\\|?*]/g, ' '))

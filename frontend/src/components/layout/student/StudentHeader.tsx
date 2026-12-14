@@ -3,15 +3,13 @@
 import Link from 'next/link'
 import { Bell, Menu, Search } from 'lucide-react'
 import { useId, useState } from 'react'
-import { classroomSearch, homework, weeklyHomeworkPanel } from '../../../features/student/dashboard/mock/studentClassroomMock'
 import { searchText } from '../../../lib/text'
 import { StudentProfileDropdown } from './StudentProfileDropdown'
-import type { UserProfile } from './layoutTypes'
+import type { StudentHeaderData, UserProfile } from './layoutTypes'
 import styles from './StudentLayout.module.css'
 
-const searchable = classroomSearch.map(item => ({ ...item, searchableTitle: searchText(item.title) }))
-
-export function StudentHeader({ user, dashboard, menuOpen, onOpenMobileMenu }: {
+export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMenu }: {
+  data?: StudentHeaderData
   user: UserProfile
   dashboard: boolean
   menuOpen: boolean
@@ -23,7 +21,7 @@ export function StudentHeader({ user, dashboard, menuOpen, onOpenMobileMenu }: {
   const [showResults, setShowResults] = useState(false)
   const normalized = searchText(query)
   const results = dashboard
-    ? searchable.filter(item => item.searchableTitle.includes(normalized)).slice(0, 6)
+    ? (data?.items ?? []).filter(item => searchText(item.title).includes(normalized)).slice(0, 6)
     : [{ title: 'Lịch học', panel: 'schedule' }].filter(item => searchText(item.title).includes(normalized))
   const resultsOpen = showResults && Boolean(normalized)
 
@@ -58,14 +56,14 @@ export function StudentHeader({ user, dashboard, menuOpen, onOpenMobileMenu }: {
       <div className={styles.headerActions}>
         <button type="button" aria-label="Thông báo" popoverTarget={noticesId} className={styles.iconButton + ' ' + styles.noticeTrigger}>
           <Bell className={styles.icon} aria-hidden="true" />
-          {dashboard && <span className={styles.redDot} />}
+          {dashboard && data?.notice && <span className={styles.redDot} />}
         </button>
         <div id={noticesId} className={styles.headerPopover} popover="auto">
           <h2>Thông báo</h2>
-          {dashboard ? (
+          {dashboard && data?.notice ? (
             <>
-              <p>Hạn nộp Bài tập Chương 1 vào 24/11.</p>
-              <a href={'#' + weeklyHomeworkPanel(homework[0].week)} className="text-sm font-semibold text-[#075dc6]">Xem bài tập</a>
+              <p>{data.notice.text}</p>
+              <a href={'#' + data.notice.panel} className="text-sm font-semibold text-[#075dc6]">Xem bài tập</a>
             </>
           ) : <p>Chưa có thông báo mới.</p>}
         </div>

@@ -73,6 +73,7 @@
 
 .column {
     min-inline-size: 0;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
 }
 
@@ -116,6 +117,7 @@
     gap: calc(17 * var(--unit));
     min-height: calc(94 * var(--unit));
     padding-block: 0;
+    background: linear-gradient(120deg, var(--tone-bg), white 115%);
     color: #10274d;
 }
 
@@ -133,10 +135,10 @@
     background: var(--tone-bg);
 }
 
-.dashboard [data-tone='violet'] { --tone-ink: #5b48e6; --tone-bg: #e8e5ff; --session-ink: #4535a4; --session-bg: #ebe6ff; --session-accent: #8358ed; }
-.dashboard [data-tone='sky'] { --tone-ink: #116abd; --tone-bg: #ddecfc; --session-ink: #194679; --session-bg: #ddecfc; --session-accent: #2484df; }
-.dashboard [data-tone='amber'] { --tone-ink: #a76600; --tone-bg: #faf0dc; --session-ink: #815300; --session-bg: #fbefda; --session-accent: #ffb337; }
-.dashboard [data-tone='green'] { --tone-ink: #148755; --tone-bg: #dff3e8; }
+.dashboard [data-tone='violet'] { --tone-ink: #7144b8; --tone-bg: #efeaff; --session-ink: #4535a4; --session-bg: #ebe6ff; --session-accent: #8358ed; }
+.dashboard [data-tone='sky'] { --tone-ink: #1558c3; --tone-bg: #e5efff; --session-ink: #194679; --session-bg: #ddecfc; --session-accent: #2484df; }
+.dashboard [data-tone='amber'] { --tone-ink: #b67700; --tone-bg: #fff4dc; --session-ink: #815300; --session-bg: #fbefda; --session-accent: #ffb337; }
+.dashboard [data-tone='green'] { --tone-ink: #118457; --tone-bg: #e3f7f0; }
 
 .metric p {
     font-size: .89rem;
@@ -181,6 +183,7 @@
     padding: calc(3 * var(--unit)) 0 calc(3 * var(--unit)) calc(21 * var(--unit));
 }
 
+.session strong { overflow-wrap: anywhere; }
 .sessionRow { display: flex; align-items: center; gap: .5rem; }
 .sessionRow + .sessionRow, .student + .student { border-top: 1px solid #e2eaf7; }
 .session:hover { background-color: #edf4fc; }
@@ -310,14 +313,26 @@
     white-space: nowrap;
 }
 
+.tasks {
+    display: grid;
+    gap: .55rem;
+    padding-block: .25rem .5rem;
+}
+
 .task {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    border-inline-start: 4px solid;
+    border-radius: 15px;
+    padding: .55rem .85rem;
+    background: white;
     align-items: center;
     gap: calc(13 * var(--unit));
     min-height: calc(49 * var(--unit));
     cursor: pointer;
 }
+
+.task:hover { background: #f6f9ff; }
 
 .attendance {
     display: grid;
@@ -400,6 +415,9 @@
     .studentName p { font-size: .74rem; }
     .reminder { padding-inline: .55rem; font-size: .75rem; }
     .task { gap: .45rem; }
+}
+
+@media (max-width: 480px), (981px <= width <= 1280px) {
     .sessionRow:has(.attendanceLink) { flex-wrap: wrap; gap: 0; padding-block-end: .4rem; }
     .sessionRow:has(.attendanceLink) .session { flex-basis: 100%; }
     .attendanceLink { margin-inline-start: auto; }

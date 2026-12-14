@@ -10,18 +10,36 @@ import {
 } from 'lucide-react'
 import dashboardBanner from '../assets/dashboard-banner.webp'
 import { formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
-import type { TeacherSession } from '../../schedule/types/teacherScheduleTypes'
 import { dashboardPreviewSessions } from '../../schedule/weekly/mock/teacherWeeklyPreview'
 import { getTeacherWeeklySchedule } from '../../schedule/weekly/services/teacherWeeklyScheduleService'
 import { getWeeklyAttendanceTotals, type WeeklyAttendanceClass } from '../services/teacherDashboardAttendanceService'
 import {
-    attendanceByClass, studentsToWatch, teacherMetrics, teacherTasks,
+    attendanceByClass, studentsToWatch, previewClassCount, teacherTasks,
 } from '../mock/teacherDashboardMock'
 import styles from './TeacherDashboardPage.module.css'
 
 const metricIcons = { violet: Users, sky: CalendarDays, amber: TriangleAlert, green: ChartPie }
 const sessionStatusLabels = { ended: 'Đã kết thúc', ongoing: 'Đang diễn ra', upcoming: 'Sắp tới' }
 const sessionTones = { morning: 'sky', afternoon: 'amber', evening: 'violet' }
+
+type AttendanceCounts = { present: number; absent: number; excused: number }
+
+function sumAttendance(rows: WeeklyAttendanceClass[]): AttendanceCounts {
+    return rows.reduce((sum, row) => ({
+        present: sum.present + row.present,
+        absent: sum.absent + row.absent,
+        excused: 0,
+    }), { present: 0, absent: 0, excused: 0 })
+}
+
+function attendanceCount(counts: AttendanceCounts) {
+    return counts.present + counts.absent + counts.excused
+}
+
+function attendanceRate(counts?: AttendanceCounts) {
+    const total = counts && attendanceCount(counts)
+    return counts && total ? Math.round(100 * counts.present / total) : null
+}
 
 function DashboardPanel({ id, title, icon: Icon, action, children }: {
     id: string
@@ -44,17 +62,62 @@ function DashboardPanel({ id, title, icon: Icon, action, children }: {
     )
 }
 
+async function loadTodaySessions(today: string, signal: AbortSignal) {
+    const week = await getTeacherWeeklySchedule(today, signal)
+    return week.sessions.filter(session => session.date === today)
+}
+
+function loadAttendance(_today: string, signal: AbortSignal) {
+    return getWeeklyAttendanceTotals(signal)
+}
+
+function useDashboardData<T>(
+    preview: boolean, today: string, load: (date: string, signal: AbortSignal) => Promise<T>, refreshKey = 0,
+) {
+    const [result, setResult] = useState<{ date: string; data: T | 'failed' }>()
+    useEffect(() => {
+        if (preview) return
+        const controller = new AbortController()
+        let loading = false
+        async function refresh() {
+            if (document.hidden || loading) return
+            loading = true
+            try {
+                const data = await load(today, controller.signal)
+                if (!controller.signal.aborted) setResult({ date: today, data })
+            } catch {
+                if (!controller.signal.aborted) setResult({ date: today, data: 'failed' })
+            } finally {
+                loading = false
+            }
+        }
+        void refresh()
+        const timer = window.setInterval(refresh, 30_000)
+        window.addEventListener('focus', refresh)
+        window.addEventListener('online', refresh)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+            controller.abort()
+            window.clearInterval(timer)
+            window.removeEventListener('focus', refresh)
+            window.removeEventListener('online', refresh)
+            document.removeEventListener('visibilitychange', refresh)
+        }
+    }, [preview, today, load, refreshKey])
+    return result?.date === today ? result.data : undefined
+}
+
 export function TeacherDashboardPage({ preview }: { preview: boolean }) {
     const [attendanceClass, setAttendanceClass] = useState('all')
-    const [weeklyAttendance, setWeeklyAttendance] = useState<WeeklyAttendanceClass[] | 'failed'>()
     const [now, setNow] = useState(Date.now)
     const today = formatCenterDate(new Date(now))
-    const [todaySessions, setTodaySessions] = useState<TeacherSession[] | 'failed'>()
+    const todaySessions = useDashboardData(preview, today, loadTodaySessions)
     const latestEnd = Array.isArray(todaySessions)
         ? todaySessions.reduce((latest, session) => {
             const end = parseCenterDateTime(session.endsAt)
             return end <= now ? Math.max(latest, end) : latest
         }, 0) : 0
+    const weeklyAttendance = useDashboardData(preview, today, loadAttendance, latestEnd)
 
     useEffect(() => {
         if (preview) return
@@ -67,43 +130,6 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
         }
     }, [preview])
 
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        getTeacherWeeklySchedule(today, controller.signal)
-            .then(week => {
-                if (!controller.signal.aborted) setTodaySessions(week.sessions.filter(session => session.date === today))
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setTodaySessions('failed')
-            })
-        return () => controller.abort()
-    }, [preview, today])
-
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        async function loadAttendance() {
-            if (document.hidden) return
-            try {
-                const counts = await getWeeklyAttendanceTotals(controller.signal)
-                if (!controller.signal.aborted) setWeeklyAttendance(counts)
-            } catch {
-                if (!controller.signal.aborted) setWeeklyAttendance('failed')
-            }
-        }
-        void loadAttendance()
-        const timer = window.setInterval(loadAttendance, 30_000)
-        window.addEventListener('focus', loadAttendance)
-        document.addEventListener('visibilitychange', loadAttendance)
-        return () => {
-            controller.abort()
-            window.clearInterval(timer)
-            window.removeEventListener('focus', loadAttendance)
-            document.removeEventListener('visibilitychange', loadAttendance)
-        }
-    }, [preview, today, latestEnd])
-
     const sessions = preview ? dashboardPreviewSessions : Array.isArray(todaySessions) ? todaySessions.map(session => ({
         ...session,
         status: now < parseCenterDateTime(session.startsAt) ? 'upcoming' as const
@@ -114,14 +140,21 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
         ? Object.keys(attendanceByClass).filter(id => id !== 'all').map(id => ({ id, name: `Toán ${id}` }))
         : Array.isArray(weeklyAttendance) ? weeklyAttendance.map(row => ({ id: String(row.class_id), name: row.class_name })) : []
     const selectedClass = attendanceClasses.some(row => row.id === attendanceClass) ? attendanceClass : 'all'
-    const attendance = preview ? attendanceByClass[selectedClass as keyof typeof attendanceByClass]
-        : Array.isArray(weeklyAttendance) ? weeklyAttendance
-            .filter(row => selectedClass === 'all' || String(row.class_id) === selectedClass)
-            .reduce((sum, row) => ({ present: sum.present + row.present, absent: sum.absent + row.absent, excused: 0 }),
-                { present: 0, absent: 0, excused: 0 }) : weeklyAttendance
-    const recorded = attendance && attendance !== 'failed' ? attendance : undefined
-    const total = recorded ? recorded.present + recorded.excused + recorded.absent : 0
-    const rate = recorded && total ? Math.round(100 * recorded.present / total) : 0
+    const overall = preview ? attendanceByClass.all
+        : Array.isArray(weeklyAttendance) ? sumAttendance(weeklyAttendance) : undefined
+    const recorded = selectedClass === 'all' ? overall
+        : preview ? attendanceByClass[selectedClass as keyof typeof attendanceByClass]
+        : Array.isArray(weeklyAttendance) ? sumAttendance(weeklyAttendance.filter(row => String(row.class_id) === selectedClass))
+        : undefined
+    const total = recorded ? attendanceCount(recorded) : 0
+    const rate = attendanceRate(recorded)
+    const overallRate = attendanceRate(overall)
+    const teacherMetrics = [
+        { key: 'classes', label: 'Lớp đang quản lý', value: preview ? previewClassCount : Array.isArray(weeklyAttendance) ? weeklyAttendance.length : '—', tone: 'violet' },
+        { key: 'sessions', label: 'Buổi dạy hôm nay', value: sessions?.length ?? '—', tone: 'sky' },
+        { key: 'students', label: 'Học sinh cần chú ý', value: preview ? studentsToWatch.length : '—', tone: 'amber' },
+        { key: 'attendance', label: 'Chuyên cần tuần này', value: overallRate === null ? '—' : `${overallRate}%`, tone: 'green' },
+    ] as const
     const attendanceRows = [
         { label: 'Có mặt:', value: recorded?.present ?? 0, color: '#32ab77' },
         { label: 'Vắng:', value: recorded?.absent ?? 0, color: '#fa5f76' },
@@ -146,7 +179,6 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                 <section aria-label="Tổng quan" className={styles.metrics}>
                     {teacherMetrics.map(metric => {
                         const Icon = metricIcons[metric.tone]
-                        const value = metric.key === 'sessions' ? sessions?.length ?? '—' : metric.value
                         return (
                             <div key={metric.key} className={`${styles.panel} ${styles.metric}`} data-tone={metric.tone}>
                                 <span className={styles.metricIcon}>
@@ -154,9 +186,8 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                                 </span>
                                 <div className="min-w-0">
                                     <p>{metric.label}</p>
-                                    <strong>{value}</strong>
+                                    <strong>{metric.value}</strong>
                                 </div>
-                                <ChevronRight size={13} aria-hidden="true" className="ml-auto shrink-0 text-[#263e65] max-[570px]:hidden" />
                             </div>
                         )
                     })}
@@ -198,19 +229,19 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                         </p>}
                     </DashboardPanel>
 
-                    <DashboardPanel id="viec-can-lam" title="Việc cần làm" icon={SquareCheck} action={
+                    <DashboardPanel id="viec-can-lam" title="Việc cần làm" icon={SquareCheck} action={preview && (
                         <button type="button" disabled className={linkStyle}>Xem tất cả <ChevronRight size={13} aria-hidden="true" /></button>
-                    }>
-                        <div className={`${styles.tasks} divide-y divide-[#e8edf8] border-t border-[#e8edf8]`}>
+                    )}>
+                        {preview ? <div className={styles.tasks}>
                             {teacherTasks.map(task => (
-                                <label key={task.id} className={styles.task}>
-                                    <span aria-hidden="true" className="h-[77%] w-1 rounded-full" style={{ backgroundColor: task.color }} />
+                                <label key={task.id} className={styles.task}
+                                    style={{ borderInlineStartColor: task.color }}>
                                     <input type="checkbox" className="peer size-[14px] accent-[#2068b2]" />
-                                    <span className="text-[.89rem] leading-tight font-extrabold tracking-[-.05em] peer-checked:text-[#536b8d] peer-checked:line-through">{task.title}</span>
+                                    <span className="text-[.89rem] leading-snug font-semibold peer-checked:text-[#536b8d] peer-checked:line-through">{task.title}</span>
                                     {task.badge && <span className={`${styles.alertBadge} whitespace-nowrap`}>{task.badge}</span>}
                                 </label>
                             ))}
-                        </div>
+                        </div> : <p className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">Chưa có dữ liệu công việc.</p>}
                     </DashboardPanel>
                 </div>
 
@@ -218,16 +249,18 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                     <DashboardPanel id="chuyen-can-tuan-nay" title="Chuyên cần tuần này" icon={ChartNoAxesColumnIncreasing} action={
                         <label className="relative inline-flex shrink-0 items-center">
                             <span className="sr-only">Lọc chuyên cần theo lớp</span>
-                            <select value={selectedClass} onChange={event => setAttendanceClass(event.target.value)} className="max-w-36 cursor-pointer appearance-none pr-5 text-[.93rem] font-semibold text-[#183556]">
+                            <select value={selectedClass} onChange={event => setAttendanceClass(event.target.value)}
+                                title={attendanceClasses.find(row => row.id === selectedClass)?.name ?? 'Tất cả lớp'}
+                                className="max-w-36 truncate cursor-pointer appearance-none pr-5 text-[.93rem] font-semibold text-[#183556]">
                                 <option value="all">Tất cả lớp</option>
                                 {attendanceClasses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
                             </select>
                             <ChevronDown size={13} aria-hidden="true" className="pointer-events-none absolute right-0" />
                         </label>
                     }>
-                        {!attendance ? <p role="status">Đang tải chuyên cần…</p>
-                            : attendance === 'failed' ? <p role="status">Không tải được chuyên cần.</p>
-                            : !total ? <p>Tuần này chưa có kết quả điểm danh.</p> : <div className={styles.attendance} aria-live="polite">
+                        {!preview && weeklyAttendance === undefined ? <p role="status">Đang tải chuyên cần…</p>
+                            : !preview && weeklyAttendance === 'failed' ? <p role="status">Không tải được chuyên cần.</p>
+                            : rate === null ? <p>Tuần này chưa có kết quả điểm danh.</p> : <div className={styles.attendance} aria-live="polite">
                             <div className={styles.dial} style={{ '--dial-fill': `${rate * .695}%` } as CSSProperties}>
                                 <strong>{rate}%</strong><span>Chuyên cần</span>
                             </div>
@@ -242,10 +275,10 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                         </div>}
                     </DashboardPanel>
 
-                    <DashboardPanel id="hoc-sinh-can-chu-y" title="Học sinh cần chú ý" icon={Users} action={
+                    <DashboardPanel id="hoc-sinh-can-chu-y" title="Học sinh cần chú ý" icon={Users} action={preview && (
                         <button type="button" disabled className={linkStyle}>Xem chi tiết <ArrowRight size={13} aria-hidden="true" /></button>
-                    }>
-                        <ul className="border-t border-[#e2eaf7]">
+                    )}>
+                        {preview ? <ul className="border-t border-[#e2eaf7]">
                             {studentsToWatch.map(student => (
                                 <li key={student.name} className={styles.student}>
                                     <span aria-hidden="true" className={styles.studentAvatar}>
@@ -260,7 +293,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                                     </button>
                                 </li>
                             ))}
-                        </ul>
+                        </ul> : <p className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">Chưa có dữ liệu cảnh báo học sinh.</p>}
                     </DashboardPanel>
                 </div>
             </div>

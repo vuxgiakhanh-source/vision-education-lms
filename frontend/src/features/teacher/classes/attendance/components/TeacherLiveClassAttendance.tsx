@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, UserRound, Users } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, UserRound, Users, WifiOff } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { formatLessonDate } from '../../../sessions/components/TeacherSessionDialog'
@@ -20,6 +20,7 @@ type AttendanceAction = { kind: 'remove'; student: AttendanceStudent }
     | { kind: 'transfer'; student: AttendanceStudent; fromSessionId: number }
 type AttendanceNavigation = { sessions: TeacherSessionRecord[]; onSelect: (sessionId: number) => void }
 const reconnectDelay = 5_000
+const warningDelay = 10_000
 const assignmentOrder: Record<AttendanceStudent['assignment'], number> = {
     assigned: 0,
     transferred_in: 1,
@@ -41,6 +42,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
     navigation?: AttendanceNavigation
 }) {
     const [attendance, setAttendance] = useState<SessionAttendance | 'failed' | null>(null)
+    const [reconnecting, setReconnecting] = useState(false)
     const [reload, setReload] = useState(0)
     const [rowSaves, setRowSaves] = useState<Partial<Record<number, RowSave>>>({})
     const [action, setAction] = useState<AttendanceAction | null>(null)
@@ -63,19 +65,34 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
         if (!active || writing) return
         let connection: AbortController | undefined
         let timer: number | undefined
+        let warningTimer: number | undefined
+        function waitForData() {
+            // Keep the original deadline across retries, including the fallback GET.
+            if (warningTimer !== undefined || document.hidden) return
+            warningTimer = window.setTimeout(() => setReconnecting(true), warningDelay)
+        }
+        function clearWarningTimer() {
+            window.clearTimeout(warningTimer)
+            warningTimer = undefined
+        }
         async function connect() {
             if (connection || document.hidden) return
+            waitForData()
             const request = new AbortController()
             connection = request
             const requestRevision = revision.current
             function update(result: SessionAttendance) {
-                if (!request.signal.aborted && requestRevision === revision.current) setAttendance(result)
+                if (request.signal.aborted || requestRevision !== revision.current) return
+                clearWarningTimer()
+                setReconnecting(false)
+                setAttendance(result)
             }
             let delay = 0
             try {
                 await streamTeacherAttendance(session.id, request.signal, update)
             } catch {
                 if (request.signal.aborted) return
+                waitForData()
                 delay = reconnectDelay
                 try {
                     update(await getTeacherAttendance(session.id, request.signal))
@@ -92,6 +109,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
             }
         }
         function disconnect() {
+            clearWarningTimer()
             connection?.abort()
             connection = undefined
             window.clearTimeout(timer)
@@ -103,10 +121,21 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                 void connect()
             }
         }
+        function reconnectNow() {
+            if (document.hidden) return
+            connection?.abort()
+            connection = undefined
+            window.clearTimeout(timer)
+            void connect()
+        }
         syncVisibility()
+        window.addEventListener('offline', waitForData)
+        window.addEventListener('online', reconnectNow)
         document.addEventListener('visibilitychange', syncVisibility)
         return () => {
             disconnect()
+            window.removeEventListener('offline', waitForData)
+            window.removeEventListener('online', reconnectNow)
             document.removeEventListener('visibilitychange', syncVisibility)
         }
     }, [session.id, active, writing, reload])
@@ -276,7 +305,11 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                             <span className="class-row-icon"><Users aria-hidden="true" /></span>
                             <div>
                                 <h2>Học sinh tham gia buổi này{attendance && attendance !== 'failed' ? ` (${participants.length})` : ''}</h2>
-                                <p>Gồm học sinh của lớp, học sinh chuyển ca và học sinh cô thêm vào buổi.</p>
+                                {reconnecting ? (
+                                    <p role="status" className="attendance-reconnecting">
+                                        <WifiOff size={15} aria-hidden="true" /> Đang kết nối lại…
+                                    </p>
+                                ) : <p>Gồm học sinh của lớp, học sinh chuyển ca và học sinh cô thêm vào buổi.</p>}
                             </div>
                         </div>
                         <div className="attendance-live-actions">

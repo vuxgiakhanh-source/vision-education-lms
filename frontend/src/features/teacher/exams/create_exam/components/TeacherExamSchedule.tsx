@@ -1,7 +1,7 @@
 import { CalendarDays, Clock } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { minutesBetweenCenterTimes } from '../../../../../lib/date'
-import { joinSchedule, splitSchedule, type ScheduleField } from '../../drafts/draftService'
+import { joinSchedule, splitSchedule, type ScheduleField } from '../../drafts/services/draftService'
 import type { useExamDraft } from '../../drafts/useExamDraft'
 
 const minutes = Array.from({ length: 60 }, (_, number) => String(number).padStart(2, '0'))

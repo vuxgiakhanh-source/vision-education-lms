@@ -197,3 +197,60 @@
         padding-inline: var(--lms-wide-gutter);
     }
 }
+
+/* Keep native form semantics and the platform picker on older browsers. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+    [data-teacher-shell] select:not([multiple], [size], .attendance-status),
+    [data-teacher-shell] select:not([multiple], [size], .attendance-status)::picker(select) {
+        appearance: base-select;
+    }
+
+    [data-teacher-shell] select:not([multiple], [size], .attendance-status) {
+        align-items: center;
+        min-inline-size: 0;
+        cursor: pointer;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    [data-teacher-shell] select:disabled { cursor: not-allowed; }
+    [data-teacher-shell] select::picker-icon {
+        color: #3d567d;
+        align-self: center;
+        transition: transform .15s ease;
+    }
+    [data-teacher-shell] select:open::picker-icon { transform: rotate(180deg); }
+    [data-teacher-shell] select::picker(select) {
+        padding: .375rem;
+        margin-block: .3rem;
+        max-block-size: min(20rem, 44dvh);
+        max-inline-size: min(28rem, 92vw);
+        background: #fff;
+        border: 1px solid #d6e2f6;
+        border-radius: .85rem;
+        box-shadow: 0 10px 32px #16387124;
+        scrollbar-width: thin;
+        scrollbar-color: #bdcde7 transparent;
+        font: 500 .875rem/1.45 'Teacher Jakarta', 'Segoe UI', sans-serif;
+        letter-spacing: normal;
+        color: #18365f;
+    }
+    [data-teacher-shell] select:not([multiple], [size], .attendance-status) option {
+        min-block-size: 2.5rem;
+        padding: .5rem .65rem;
+        gap: .6rem;
+        border-radius: .55rem;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: start;
+        cursor: pointer;
+    }
+    [data-teacher-shell] select:not([multiple], [size], .attendance-status) option:checked {
+        color: #094bc7;
+        font-weight: 650;
+        background: #e8f1ff;
+    }
+    [data-teacher-shell] select option::checkmark { order: 1; margin-inline-start: auto; }
+    [data-teacher-shell] select:not([multiple], [size], .attendance-status) option:enabled:hover { background: #edf4ff; }
+    [data-teacher-shell] select option:focus-visible { outline: 2px solid #739ae1; outline-offset: -2px; }
+    [data-teacher-shell] select option:disabled { color: #77859a; cursor: not-allowed; }
+}

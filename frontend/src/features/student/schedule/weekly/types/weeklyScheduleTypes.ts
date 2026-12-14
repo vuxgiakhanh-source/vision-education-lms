@@ -1,4 +1,4 @@
-import type { UpcomingSession } from '../../upcoming/upcomingScheduleService'
+import type { UpcomingSession } from '../../upcoming/services/upcomingScheduleService'
 
 export type WeeklySessionResponse = {
     id: number
