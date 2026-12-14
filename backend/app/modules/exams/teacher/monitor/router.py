@@ -194,13 +194,7 @@ def open_extra_attempt(
 
 @exam_monitor_router.get("/{exam_id}/late-submissions")
 def list_late_submissions(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> list[LateSubmissionItem]:
-    return [
-        LateSubmissionItem(
-            late_id=row.id, attempt_id=row.attempt_id, student_id=row.student_id, received_at=row.received_at,
-            reason=row.reason, decision=row.decision, receipt_code=row.receipt_code,
-        )
-        for row in service.late_submissions(exam_id, teacher_id)
-    ]
+    return service.late_submissions(exam_id, teacher_id)
 
 
 @exam_monitor_router.post("/{exam_id}/late-submissions/{late_id}/decision")
@@ -209,7 +203,8 @@ def decide_late_submission(
     service: Control,
 ) -> ActionResult:
     result = service.decide_late_submission(
-        exam_id, late_id, accept=request.accept, teacher_id=teacher_id, reason=request.reason
+        exam_id, late_id, accept=request.accept, teacher_id=teacher_id, reason=request.reason,
+        official_digest=request.official_digest,
     )
     return ActionResult(
         attempt_id=result.attempt_id if result else None, receipt_code=result.receipt_code if result else None,

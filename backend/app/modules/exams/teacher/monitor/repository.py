@@ -193,6 +193,8 @@ class MonitorRepository:
             select(
                 ExamLateSubmission.id, ExamLateSubmission.attempt_id, ExamLateSubmission.received_at,
                 ExamLateSubmission.reason, ExamLateSubmission.decision, ExamAttempt.student_id,
+                ExamAttempt.attempt_no, ExamAttempt.status, ExamAttempt.answers.label("official"),
+                ExamLateSubmission.answers.label("late"),
                 ExamAttempt.receipt_code,
             )
             .join(ExamAttempt, ExamAttempt.id == ExamLateSubmission.attempt_id)

@@ -67,6 +67,8 @@ RE_SECTION_INSTRUCTION = re.compile(r"^\s*(?:(?:học sinh|thí sinh|học viên
 RE_COVER_TABLE = re.compile(r"\b(?:họ\s+và\s+tên|số\s+báo\s+danh|năm\s+học|thời\s+gian\s+làm\s+bài)\b", re.IGNORECASE)
 # "Câu 6Một ..." hoặc "Câu 6<tab>Một ..." (thiếu dấu sau số) vẫn là câu mới nếu chữ hoặc tab đứng ngay sau số; "Câu 6 bạn nào..." thì không.
 RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)(?:\s*[.:)]|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
+# Ý đúng/sai "a) ..." hoặc dòng phương án "A. ... B. ...". Một mình "A. TRẮC NGHIỆM" là tiêu đề, không tính.
+RE_ORPHAN_ITEM = re.compile(r"^\s*(?:[a-d]\)\s*\S|A\.\s*\S.*\bB\.)")
 # "Lời giải", "Lời giải chi tiết", "Hướng dẫn giải", "Giải chi tiết"; chữ "Giải" chỉ nhận khi đứng riêng một dòng
 # (đề thật 6802 câu 4 phần III), để câu "Giải phương trình ..." không bị coi là lời giải.
 RE_SOLUTION = re.compile(
@@ -628,6 +630,15 @@ class _Builder:
                 declared = RE_DECLARED.search(heading)
                 if declared:
                     section.declared_first, section.declared_last = map(int, declared.groups())
+            if section is not None and RE_ORPHAN_ITEM.match(heading) and not any(
+                f.code == "unlabeled_question" for f in section.flags
+            ):
+                # Có ý a)–d) hoặc phương án A–D mà chưa có "Câu n": đề thiếu nhãn câu, nội dung này không vào câu nào.
+                section.add_flag(
+                    "unlabeled_question",
+                    f"Có phương án hoặc ý nằm trước câu đầu tiên của phần, không thuộc câu nào (\"{heading[:60]}\"). "
+                    "Đề có thể thiếu nhãn \"Câu n\"; cô sửa tệp gốc rồi tải lại.",
+                )
             return
 
         sol = RE_SOLUTION.match(text)
@@ -822,7 +833,7 @@ class _Builder:
 
     def note_table(self) -> None:
         self.tables_skipped += 1
-        if self.q is not None:
+        if self.q is not None and self.mode != "solution":  # bảng trong lời giải không hiện cho học sinh
             self.q.add_flag("table_skipped", "Có bảng trong câu này mà bộ đọc chưa đọc (phương án hoặc dữ kiện có thể nằm trong bảng).")
 
     # ----- chốt câu -----

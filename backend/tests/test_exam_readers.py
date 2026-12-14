@@ -378,6 +378,31 @@ def test_merged_table_inside_question_is_flagged():
     assert any(f.code == "table_skipped" and f.severity == "error" for f in q.flags)
 
 
+def test_table_inside_solution_is_not_flagged_on_question():
+    """Đề thật Đ1 câu 3: bảng nằm trong "Lời giải" không hiện cho học sinh, không cần cảnh báo ở câu."""
+    doc = read(p(run("Câu 1. Tính.")), opts(a="H"), p(run("Lời giải")), table())
+    q = only_question(doc)
+    assert not any(f.code == "table_skipped" for f in q.flags)
+    assert any(f.code == "tables_skipped" for f in doc.flags)
+
+
+def test_items_before_first_question_of_section_are_flagged():
+    """Đề thật mã 101: câu đúng/sai đầu tiên thiếu "Câu 1." nên các ý a)–d) không thuộc câu nào."""
+    doc = read(
+        p(run("PHẦN II. Đúng sai. Thí sinh trả lời từ câu 1 đến câu 2.")),
+        p(run("Bảng sau mô tả kết quả điều tra.")), p(run("a) Ý thứ nhất.")), p(run("b) Ý thứ hai.")),
+        p(run("Câu 1. Một cơ sở sản xuất.")), p(run("a) Ý một.")), p(run("b) Ý hai.")),
+    )
+    flags = [f for f in doc.sections[0].flags if f.code == "unlabeled_question"]
+    assert len(flags) == 1 and flags[0].severity == "error"
+    assert "a) Ý thứ nhất." in flags[0].message
+
+
+def test_part_title_with_letter_is_not_an_unlabeled_question():
+    doc = read(p(run("PHẦN I. Trắc nghiệm")), p(run("A. TRẮC NGHIỆM KHÁCH QUAN")), p(run("Câu 1. x")), opts(a="H"))
+    assert not any(f.code == "unlabeled_question" for f in doc.sections[0].flags)
+
+
 def test_cover_code_and_range_in_paragraph_after_heading():
     cover = table().replace(">x<", ">Mã đề 0102<")
     doc = read(cover, p(run("PHẦN I. Trắc nghiệm")), p(run("Học sinh trả lời từ câu 1 đến câu 3.")),

@@ -39,6 +39,7 @@ from .schemas import (
     ExamResultReview,
     ExamResultRow,
     ExamState,
+    LateSubmissionItem,
     TeacherExamItem,
 )
 
@@ -214,12 +215,21 @@ class MonitorService:
         self.repo.db.rollback()
         return result
 
-    def late_submissions(self, exam_id: int, teacher_id: int) -> list:
+    def late_submissions(self, exam_id: int, teacher_id: int) -> list[LateSubmissionItem]:
         if self.repo.get_owned_exam(exam_id, teacher_id) is None:
             raise ExamNotFound("Không tìm thấy kỳ thi.")
         rows = self.repo.list_late_submissions(exam_id)
         self.repo.db.rollback()
-        return rows
+        return [
+            LateSubmissionItem(
+                late_id=row.id, attempt_id=row.attempt_id, student_id=row.student_id, received_at=row.received_at,
+                reason=row.reason, decision=row.decision, receipt_code=row.receipt_code, attempt_no=row.attempt_no,
+                in_progress=row.status == "in_progress", official_count=answered_count(row.official),
+                late_count=answered_count(row.late), official_digest=content_digest(row.official),
+                changed_count=sum(row.official.get(k) != row.late.get(k) for k in row.official.keys() | row.late.keys()),
+            )
+            for row in rows
+        ]
 
 
 class TeacherControlService:
@@ -358,11 +368,23 @@ class TeacherControlService:
         return len(ids)
 
     # ----- buộc nộp, mở lại, mở lượt mới -----
+    def _lock_published_exam(self, exam_id: int, teacher_id: int) -> None:
+        # Cùng thứ tự với cấp lượt mới: khóa lượt trước, rồi đọc trạng thái kỳ thi mới nhất.
+        exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+        if exam is None or exam.status != "published":
+            self.db.rollback()
+            raise InvalidTeacherAction("Kỳ thi không còn mở.")
+
     def force_submit(
         self, attempt_id: int, *, teacher_id: int, reason: str, exam_id: int | None = None
     ) -> SubmitResult:
         reason = self._need_reason(reason)
         self._require_owned_attempt(attempt_id, teacher_id, exam_id)
+        attempt = self.attempts.repo.lock_attempt(attempt_id)
+        if attempt is None:
+            self.db.rollback()
+            raise ExamNotFound("Không tìm thấy lượt thi.")
+        self._lock_published_exam(attempt.exam_id, teacher_id)
         return self.attempts.force_submit(
             attempt_id,
             reason="teacher_force",
@@ -380,12 +402,17 @@ class TeacherControlService:
         """
         reason, minutes = self._need_reason(reason), self._need_minutes(minutes)
         self._require_owned_attempt(attempt_id, teacher_id, exam_id)
-        now = self.now_fn()
-        attempt = self.attempts.repo.lock_attempt(attempt_id)
-        if attempt is None:
+        target = self.attempts.repo.get_attempt(attempt_id)
+        if target is None:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
-        self._require_published_exam(attempt.exam_id)
+        attempts = self.monitor.lock_student_attempts(target.exam_id, target.student_id)
+        if not attempts or attempts[-1].id != attempt_id:
+            self.db.rollback()
+            raise InvalidTeacherAction("Học sinh đã có lượt mới. Hãy tải lại danh sách.")
+        attempt = attempts[-1]
+        self._lock_published_exam(attempt.exam_id, teacher_id)
+        now = self.now_fn()
         if attempt.status == "submitted":
             self.db.rollback()
             raise InvalidTeacherAction('Em đã tự nộp bài; dùng "mở lượt mới" nếu muốn cho làm lại.')
@@ -408,7 +435,8 @@ class TeacherControlService:
         return new_deadline
 
     def decide_late_submission(
-        self, exam_id: int, late_id: int, *, accept: bool, teacher_id: int, reason: str
+        self, exam_id: int, late_id: int, *, accept: bool, teacher_id: int, reason: str,
+        official_digest: str | None = None,
     ) -> SubmitResult | None:
         """Cô quyết định bản nộp muộn. Chấp nhận thì bản đó thành bài chính thức và được chấm lại (giữ mã biên nhận,
         thêm dòng lịch sử chấm). Từ chối thì bài chính thức giữ nguyên.
@@ -429,6 +457,9 @@ class TeacherControlService:
             late = self.monitor.lock_late_submission(late_id, exam_id)
             if attempt is None or late is None:
                 raise ExamNotFound("Không tìm thấy bài nộp muộn.")
+            self._lock_published_exam(exam_id, teacher_id)
+            if official_digest is not None and content_digest(attempt.answers) != official_digest:
+                raise InvalidTeacherAction("Bài chính thức đã thay đổi. Hãy kiểm tra lại trước khi duyệt.")
             if late.decision != "pending":
                 raise InvalidTeacherAction("Bài nộp muộn này đã được quyết định.")
             if attempt.status == "in_progress":

@@ -144,6 +144,12 @@ class ExtraAttemptRequest(BaseModel):
 
 
 class LateSubmissionItem(_CenterTime):
+    attempt_no: int
+    in_progress: bool
+    official_count: int
+    late_count: int
+    changed_count: int
+    official_digest: str
     late_id: int
     attempt_id: int
     student_id: int
@@ -154,6 +160,7 @@ class LateSubmissionItem(_CenterTime):
 
 
 class LateDecisionRequest(BaseModel):
+    official_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     accept: bool
     reason: Reason
 

@@ -256,6 +256,23 @@ def test_reopen_is_refused_for_self_submitted_and_for_running_attempts(engine, w
 
 
 # ----- mở lượt mới -----
+def test_cannot_reopen_an_older_attempt_or_force_submit_after_cancel(engine, world):
+    clock = Clock(OPENS + timedelta(minutes=10))
+    view = start_attempt(engine, world, clock, index=18)
+    with Session(engine) as db:
+        svc = teacher_service(db, clock)
+        args = {"teacher_id": world["teacher"], "reason": TEACHER_REASON}
+        svc.force_submit(view.id, **args)
+        current = svc.open_extra_attempt(world["exam"], world["students"][18], **args)
+        with pytest.raises(InvalidTeacherAction):
+            svc.reopen_attempt(view.id, minutes=5, **args)
+        svc.cancel_exam(world["exam"], **args)
+        with pytest.raises(InvalidTeacherAction):
+            svc.force_submit(current, **args)
+    assert fetch(engine, view.id).status == "auto_submitted"
+    assert fetch(engine, current).status == "in_progress"
+
+
 def test_extra_attempt_requires_the_current_one_to_be_finished(engine, world):
     clock = Clock(OPENS + timedelta(minutes=5))
     sid = world["students"][21]

@@ -823,8 +823,15 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
     assert late.status_code == 200 and late.json()["late"] and late.json()["receipt_code"] == receipt
     pending = client.get(f"/teacher/exams/{exam_id}/late-submissions", headers=teacher).json()
     assert [(p["attempt_id"], p["decision"]) for p in pending] == [(attempt_id, "pending")]
+    item = pending[0]
+    assert (item["official_count"], item["late_count"], item["changed_count"]) == (1, 3, 2)
+    assert not item["in_progress"] and item["attempt_no"] == 1
+    stale = client.post(f"/teacher/exams/{exam_id}/late-submissions/{item['late_id']}/decision",
+                        headers=teacher, json={"accept": True, "reason": "Bản cũ", "official_digest": "0" * 64})
+    assert stale.status_code == 409
     decided = client.post(f"/teacher/exams/{exam_id}/late-submissions/{pending[0]['late_id']}/decision",
-                          headers=teacher, json={"accept": True, "reason": "Mất mạng lúc nộp, có xác nhận của lớp"})
+                          headers=teacher, json={"accept": True, "official_digest": item["official_digest"],
+                                                 "reason": "Mất mạng lúc nộp, có xác nhận của lớp"})
     assert decided.status_code == 200 and decided.json()["receipt_code"] == receipt
     again = client.post(f"/teacher/exams/{exam_id}/late-submissions/{pending[0]['late_id']}/decision",
                         headers=teacher, json={"accept": False, "reason": "bấm lại"})
