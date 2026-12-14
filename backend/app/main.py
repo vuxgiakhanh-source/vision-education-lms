@@ -19,6 +19,7 @@ from app.modules.schedule.student.temporary_transfers.router import temporary_tr
 from app.modules.schedule.student.weekly.router import weekly_schedule_router
 from app.modules.schedule.teacher.router import teacher_schedule_router
 from app.modules.sessions.router import teaching_session_router
+from app.modules.students.teacher.imports.router import router as student_import_router
 from app.core.config import settings
 from app.core.error_middleware import UnhandledErrorMiddleware
 
@@ -27,6 +28,7 @@ docs_urls = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settin
 app = FastAPI(**docs_urls)
 
 app.include_router(health_router)
+app.include_router(student_import_router)
 app.include_router(login_router)
 app.include_router(session_router)
 app.include_router(change_password_router)

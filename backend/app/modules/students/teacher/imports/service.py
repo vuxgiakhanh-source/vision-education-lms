@@ -1,0 +1,172 @@
+import hashlib
+import re
+import secrets
+from collections import Counter, defaultdict
+from io import BytesIO
+from zipfile import ZipFile
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, PatternFill
+from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.workbook.defined_name import DefinedName
+from sqlalchemy.exc import IntegrityError
+
+from app.core.clock import center_local_now
+from app.core.security import hash_password
+from .exceptions import ImportProblem
+from .repository import ImportRepository
+from .schemas import ImportResult, StudentLine
+
+HEADERS = ["Họ và tên", "SĐT học sinh", "SĐT phụ huynh", "Trường", "Khối", "Lớp"]
+LIMIT = 500
+
+
+def build_template(classes, schools):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Học sinh"
+    sheet.freeze_panes = "A2"
+    sheet.append(HEADERS)
+    sheet.row_dimensions[1].height = 25
+    for cell, width in zip(sheet[1], [32, 21, 22, 38, 12, 32], strict=True):
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="174E96")
+        sheet.column_dimensions[cell.column_letter].width = width
+    for index in range(2, LIMIT + 2):
+        for column in (2, 3):
+            sheet.cell(index, column).number_format = "@"
+    options = book.create_sheet("Lop")
+    options.sheet_state = "hidden"
+    for col, (key, values) in enumerate([*classes.items(), ("Truong", schools)], 1):
+        for index, name in enumerate(values, 1):
+            options.cell(index, col, name).data_type = "s"
+        letter = chr(64 + col)
+        address = f"'Lop'!${letter}$1:${letter}${max(1, len(values))}"
+        book.defined_names.add(DefinedName(key, attr_text=address))
+    for column, source in [("D", "Truong"), ("E", '"10,11,12"'), ("F", 'INDIRECT("Khoi"&$E2)')]:
+        rule = DataValidation(type="list", formula1=source, allow_blank=column == "F", showErrorMessage=False)
+        if column == "F":
+            rule.showInputMessage = True
+            rule.prompt = "Chọn khối trước. Để trống nếu chưa xếp lớp."
+        sheet.add_data_validation(rule)
+        rule.add(f"{column}2:{column}{LIMIT + 1}")
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def read_rows(data: bytes):
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            if len(archive.infolist()) > 100 or sum(f.file_size for f in archive.infolist()) > 12_000_000:
+                raise ImportProblem("File quá lớn. Hãy dùng biểu mẫu gốc.")
+        book = load_workbook(BytesIO(data), read_only=True, keep_links=False)
+        try:
+            sheet = book.worksheets[0]
+            sheet.reset_dimensions()
+            lines = sheet.iter_rows()
+            if [cell.value for cell in next(lines)] != HEADERS:
+                raise ImportProblem("Hãy giữ nguyên 6 cột của biểu mẫu.")
+            rows = []
+            for number, cells in enumerate(lines, 2):
+                if number > LIMIT + 1:
+                    raise ImportProblem("Chỉ nhập tối đa 500 học sinh ở dòng 2–501.")
+                if any(cell.data_type in ("f", "e") for cell in cells):
+                    raise ImportProblem(f"Dòng {number} có công thức hoặc lỗi Excel. Hãy dán giá trị.")
+                values = [str(c.value).strip() if c.value is not None else "" for c in cells]
+                if not any(values):
+                    continue
+                if any(values[6:]):
+                    raise ImportProblem(f"Dòng {number} vượt quá 6 cột.")
+                name, phone, parent, school, grade, group = (values + [""] * 6)[:6]
+                rows.append(StudentLine(line=number, name=name, phone=phone, parent=parent,
+                                        school=school, grade=grade, classroom=group))
+            if not rows:
+                raise ImportProblem("File chưa có học sinh. Hãy điền dữ liệu từ dòng 2.")
+            return rows
+        finally:
+            book.close()
+    except ImportProblem:
+        raise
+    except Exception as exc:
+        raise ImportProblem("Không đọc được file Excel. Hãy dùng file .xlsx theo mẫu.") from exc
+
+
+class ImportService:
+    def __init__(self, repo: ImportRepository):
+        self.repo = repo
+
+    def template(self):
+        with self.repo.transaction():
+            groups = self.repo.classes(center_local_now())
+            names = {f"Khoi{grade}": sorted({c.name for c in groups if c.grade == grade})
+                     for grade in (10, 11, 12)}
+            schools = self.repo.schools()
+        return build_template(names, schools)
+
+    def validate(self, rows, now, lock=False):
+        groups = defaultdict(list)
+        for group in self.repo.classes(now, lock):
+            groups[group.name.strip().casefold()].append(group)
+        phones = Counter(r.phone for r in rows)
+        existing = self.repo.existing(list(phones))
+        assigned = defaultdict(list)
+        for r in rows:
+            r.errors.clear()
+            r.class_id = None
+            for value, label in [(r.name, "Họ tên"), (r.school, "Trường")]:
+                if not value or len(value) > 255:
+                    r.errors.append(f"{label} cần từ 1 đến 255 ký tự")
+            if not re.fullmatch("0[0-9]{9}", r.phone):
+                r.errors.append("SĐT học sinh cần 10 số, bắt đầu bằng 0")
+            elif r.phone in existing:
+                r.errors.append("SĐT đã có tài khoản")
+            elif phones[r.phone] > 1:
+                r.errors.append("SĐT trùng trong file")
+            if r.parent and not re.fullmatch("0[0-9]{9}", r.parent):
+                r.errors.append("SĐT phụ huynh cần 10 số, bắt đầu bằng 0")
+            if r.grade not in ("10", "11", "12"):
+                r.errors.append("Chọn khối 10, 11 hoặc 12")
+            if not r.classroom:
+                continue
+            choices = groups[r.classroom.casefold()]
+            matched = [c for c in choices if str(c.grade) == r.grade]
+            if not choices:
+                r.errors.append("Không tìm thấy lớp đang hoạt động")
+            elif not matched:
+                r.errors.append("Lớp không thuộc khối đã chọn")
+            elif len(matched) > 1:
+                r.errors.append("Có nhiều lớp cùng tên và khối")
+            else:
+                r.class_id = matched[0].id
+                assigned[r.class_id].append((r, matched[0].default_capacity))
+        counts = self.repo.counts(list(assigned), now)
+        for class_id, members in assigned.items():
+            free = max(0, members[0][1] - counts.get(class_id, 0))
+            if len(members) > free:
+                for member, _ in members:
+                    member.errors.append(f"Lớp còn {free} chỗ, file có {len(members)} em")
+        return hashlib.sha256(repr([r.model_dump() for r in rows]).encode()).hexdigest()
+
+    def process(self, data: bytes, fingerprint: str | None):
+        rows = read_rows(data)
+        with self.repo.transaction():
+            digest = self.validate(rows, center_local_now())
+        result = ImportResult(rows=rows, fingerprint=digest)
+        if fingerprint is None:
+            return result
+        if fingerprint != digest or any(r.errors for r in rows):
+            raise ImportProblem("Dữ liệu đã thay đổi hoặc có lỗi. Hãy kiểm tra lại file.")
+        # Băm trước khi khóa lớp để không giữ connection trong lúc chạy bcrypt.
+        passwords = [secrets.token_urlsafe(12) for _ in rows]
+        hashes = [hash_password(password) for password in passwords]
+        try:
+            with self.repo.transaction():
+                now = center_local_now()
+                if self.validate(rows, now, lock=True) != digest:
+                    raise ImportProblem("Sĩ số, lớp hoặc tài khoản đã thay đổi. Hãy kiểm tra lại.")
+                self.repo.insert(rows, hashes, now)
+        except IntegrityError as exc:
+            raise ImportProblem("Không thể lưu danh sách. Hãy kiểm tra lại số điện thoại trùng.") from exc
+        result.passwords = passwords
+        return result
