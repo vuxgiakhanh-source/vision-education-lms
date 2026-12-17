@@ -3,7 +3,8 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import { StudentPageBanner } from '../../../../../components/layout/student/StudentPageBanner'
 import { formatCenterDate } from '../../../../../lib/date'
 import { StudentExamScores, type StudentScoreSummary } from '../components/StudentExamScores'
-import { schoolTerm, StudentExamStatistics, type StatisticsPreview } from '../components/StudentExamStatistics'
+import { schoolTerm } from '../components/useTermScores'
+import { StudentExamStatistics, type StatisticsPreview } from '../components/StudentExamStatistics'
 import { StudentExamLeaderboard } from '../../leaderboard/StudentExamLeaderboard'
 import { StudentExamList, type StudentExamListProps } from '../components/StudentExamList'
 import styles from '../components/StudentExamOverview.module.css'
@@ -56,9 +57,7 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
     return (
         <div className={styles.overview} data-student-exam-overview>
             <div>
-                <StudentPageBanner title="Phòng thi ảo" icon={<Trophy />}>
-                    <p>Tham gia các kỳ thi và theo dõi kết quả của bạn.</p>
-                </StudentPageBanner>
+                <StudentPageBanner compact title="Phòng thi ảo" icon={<Trophy />} />
 
                 <div className={styles.tabHeader}>
                     <div role="tablist" aria-label="Mục trong Phòng thi ảo" className={styles.tabs} onKeyDown={handleTabKeyDown}>
@@ -87,7 +86,7 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
                     <StudentExamList exams={exams} starting={starting} startError={startError}
                         onEnter={onEnter} onReview={onReview} onReload={onReload} view={view}
                         filter={filter} kindFilter={kindFilter} onFilterChange={setFilter} onKindFilterChange={setKindFilter} />
-                    {view === 'history' && <StudentExamScores firstTerm={previewScores} />}
+                    {view === 'history' && <StudentExamScores firstTerm={previewScores} term={term} onTermChange={setTerm} />}
                 </>}
             </div>
         </div>

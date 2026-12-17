@@ -88,10 +88,10 @@ export function StudentWeeklySessionCard({ session }: { session: WeeklySession }
             observer.disconnect()
             document.fonts.removeEventListener('loadingdone', fitText)
         }
-    }, [className, label, status, topic, topicFlags])
+    }, [className, label, session.time, status, topic, topicFlags])
 
     return (
-        <article className={`@container flex min-w-0 flex-[1_0_4rem] flex-col overflow-hidden rounded-[15px] border border-l-4 px-1.5 py-2 text-left sm:px-2.5 ${colors.card}`}>
+        <article className={`@container flex min-w-0 flex-[1_0_7.25rem] flex-col overflow-hidden rounded-[15px] border border-l-4 px-1.5 py-2 text-left sm:px-2.5 ${colors.card}`}>
             <div ref={viewportRef} role="group" aria-label="Nội dung buổi học" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
                 <div ref={textRef} className="flex min-w-0 shrink-0 flex-col items-start gap-[0.45em] text-xs leading-tight supports-[font-size:1cqi]:text-[clamp(0.75rem,10cqi,0.875rem)]">
                     <header className="flex max-w-full items-center gap-[0.4em]">
@@ -101,6 +101,7 @@ export function StudentWeeklySessionCard({ session }: { session: WeeklySession }
                         {label && <p className="text-[0.85em] font-semibold text-slate-700">{label}</p>}
                     </header>
                     {className && <h2 className="max-w-full text-[1.12em] leading-snug font-extrabold wrap-anywhere text-[#091831]">{className}</h2>}
+                    {session.time && <time className="text-[.9em] font-semibold tabular-nums text-[#30537d]">{session.time}</time>}
                     {topic && (
                         <p className="max-w-full leading-[1.4] font-medium wrap-anywhere text-[#385574]">
                             {topic}

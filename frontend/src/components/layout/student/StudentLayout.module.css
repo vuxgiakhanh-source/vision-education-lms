@@ -165,7 +165,8 @@
   white-space: nowrap;
 }
 .navItem svg { flex: none; width: calc(19 * var(--student-pixel)); height: calc(19 * var(--student-pixel)); color: #4b6c92; stroke-width: 1.8; }
-.navItem:hover { background: #e8f0fb; }
+.navItem:disabled { opacity: .5; cursor: not-allowed; }
+.navItem:not(:disabled):hover { background: #e8f0fb; }
 .navItem[aria-current] { background: #e0ecfc; color: #17477f; box-shadow: inset calc(3 * var(--student-pixel)) 0 #3972b7; font-weight: 600; }
 .navItem[aria-current] svg { color: #17477f; stroke-width: 2.2; }
 .drawer {

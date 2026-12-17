@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronDown, ChevronRight, Clock3, FileText, GraduationCap, Play, SquareCheck, type LucideIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { EmptyState } from '../../../../../components/EmptyState'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import type { StudentExam } from '../../room/types/studentExamRoomTypes'
@@ -114,9 +114,17 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
     const openDay = opensOn === formatCenterDate(new Date()) ? 'Hôm nay' : formatDayMonth(opensOn)
     const closeLabel = `${formatDayMonth(exam.closes_at.slice(0, 10))} · ${exam.closes_at.slice(11, 16)}`
     const detailId = `student-exam-detail-${exam.exam_id}`
+    const rowId = `exam-${exam.exam_id}`
+    useEffect(() => {
+        // Danh sách tải sau khi trình duyệt đã xử lý liên kết từ Trang chủ.
+        if (window.location.hash !== '#' + rowId) return
+        const row = document.getElementById(rowId)
+        row?.focus({ preventScroll: true })
+        row?.scrollIntoView({ block: 'nearest' })
+    }, [rowId])
 
     return (
-        <li className={styles.examRow} data-state={exam.state} data-active={canEnter || undefined}>
+        <li id={rowId} tabIndex={-1} className={styles.examRow} data-state={exam.state} data-active={canEnter || undefined}>
             <span className={`${styles.fileIcon} ${styles.statusIcon}`} data-color={state.color}><StateIcon aria-hidden="true" /></span>
             <div className={styles.examCopy}>
                 <div className={styles.examHeading}>

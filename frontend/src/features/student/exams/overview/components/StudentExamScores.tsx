@@ -1,6 +1,7 @@
 import { BarChart3, ChevronDown, Target, Trophy } from 'lucide-react'
-import { useId, useState, type CSSProperties } from 'react'
+import { useId, type CSSProperties } from 'react'
 import { EmptyState } from '../../../../../components/EmptyState'
+import { useTermScores } from './useTermScores'
 import styles from './StudentExamOverview.module.css'
 
 export type StudentScoreSummary = {
@@ -10,41 +11,54 @@ export type StudentScoreSummary = {
     trend: number[]
 }
 
-export function StudentExamScores({ firstTerm }: { firstTerm?: StudentScoreSummary }) {
-    const [term, setTerm] = useState('1')
-    const scores = term === '1' ? firstTerm : undefined
+const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+export function StudentExamScores({ firstTerm, term, onTermChange }: {
+    firstTerm?: StudentScoreSummary
+    term: string
+    onTermChange: (term: string) => void
+}) {
+    const { rows, graded, average, best, retry } = useTermScores(term, firstTerm ? [] : undefined)
+    const preview = term === '1' ? firstTerm : undefined
+    const mean = preview?.average ?? average
+    const trend = preview?.trend ?? graded.slice(-5).map(item => item.value)
 
     return (
         <aside className={styles.panel} aria-labelledby="student-exam-score-title">
             <div className={styles.panelHeader}>
                 <h2 id="student-exam-score-title" className={styles.heading}><BarChart3 aria-hidden="true" />Thống kê điểm thi</h2>
                 <span className={styles.selectWrap}>
-                    <select aria-label="Học kỳ thống kê" value={term} onChange={event => setTerm(event.target.value)}>
+                    <select aria-label="Học kỳ thống kê" value={term} onChange={event => onTermChange(event.target.value)}>
                         <option value="1">Học kỳ 1</option>
                         <option value="2">Học kỳ 2</option>
                     </select>
                     <ChevronDown aria-hidden="true" />
                 </span>
             </div>
-            {scores ? (
+            {rows === null ? <p role="status" className="py-4">Đang tải điểm thi…</p> : rows === 'failed' ? (
+                <div role="alert" className="py-4">
+                    Chưa tải được điểm thi.
+                    <button type="button" className={styles.enter} onClick={retry}>Thử lại</button>
+                </div>
+            ) : mean !== null ? (
                 <>
                     <div className={styles.progress}>
-                        <div className={styles.ring} style={{ '--score-angle': `${scores.average * 29.4}deg` } as CSSProperties}>
-                            <strong>{scores.average.toFixed(1)}</strong>
-                            <span>Điểm TB</span>
+                        <div className={styles.ring} style={{ '--score-angle': `${mean * 29.4}deg` } as CSSProperties}>
+                            <strong>{number.format(mean)}</strong>
+                            <span>Điểm TB / 10</span>
                         </div>
                         <dl className={styles.metrics}>
                             <div className={styles.metric}>
-                                <dt><Trophy className={styles.rankIcon} aria-hidden="true" /><span>Xếp hạng cao nhất</span></dt>
-                                <dd>{scores.bestRank}</dd>
+                                <dt><Trophy className={styles.rankIcon} aria-hidden="true" /><span>{preview ? 'Xếp hạng cao nhất' : 'Điểm cao nhất'}</span></dt>
+                                <dd>{preview ? preview.bestRank : best === null ? '—' : number.format(best) + ' / 10'}</dd>
                             </div>
                             <div className={styles.metric}>
-                                <dt><Target className={styles.accuracyIcon} aria-hidden="true" /><span>Tỉ lệ đúng trung bình</span></dt>
-                                <dd>{scores.accuracy}%</dd>
+                                <dt><Target className={styles.accuracyIcon} aria-hidden="true" /><span>{preview ? 'Tỉ lệ đúng trung bình' : 'Lượt đã chấm'}</span></dt>
+                                <dd>{preview ? preview.accuracy + '%' : graded.length}</dd>
                             </div>
                         </dl>
                     </div>
-                    {scores.trend.length > 0 && <ScoreChart scores={scores.trend} />}
+                    {trend.length > 0 && <ScoreChart scores={trend} offset={Math.max(0, graded.length - trend.length)} />}
                 </>
             ) : (
                 <EmptyState icon={BarChart3} title="Chưa có điểm thi trong học kỳ này." className={styles.scoreEmpty}>
@@ -55,10 +69,10 @@ export function StudentExamScores({ firstTerm }: { firstTerm?: StudentScoreSumma
     )
 }
 
-function ScoreChart({ scores }: { scores: number[] }) {
+function ScoreChart({ scores, offset }: { scores: number[]; offset: number }) {
     const id = useId()
     const points = scores.map((score, index) => ({
-        x: 34 + index * 352 / Math.max(1, scores.length - 1),
+        x: scores.length === 1 ? 200 : 34 + index * 352 / Math.max(1, scores.length - 1),
         y: 150 - score * 15,
     }))
     const first = points[0]
@@ -98,11 +112,11 @@ function ScoreChart({ scores }: { scores: number[] }) {
                     </svg>
                 )}
             </div>
-            <div className={styles.chartLabels} aria-hidden="true">
-                {points.map((point, index) => <span key={point.x}>K{index + 1}</span>)}
+            <div className={styles.chartLabels} style={scores.length === 1 ? { justifyContent: 'center', padding: 0 } : undefined} aria-hidden="true">
+                {points.map((point, index) => <span key={point.x}>K{offset + index + 1}</span>)}
             </div>
             <figcaption className="sr-only">
-                {scores.map((score, index) => `Kỳ ${index + 1}, ${score} điểm`).join('. ')}
+                {scores.map((score, index) => `Lượt ${offset + index + 1}, ${number.format(score)} điểm`).join('. ')}
             </figcaption>
         </figure>
     )

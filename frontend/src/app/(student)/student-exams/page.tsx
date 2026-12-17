@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { StudentExamRoomPage } from '../../../features/student/exams/room/pages/StudentExamRoomPage'
 
 export default async function StudentExamsRoute({
@@ -5,14 +6,12 @@ export default async function StudentExamsRoute({
 }: {
     searchParams: Promise<{ preview?: string | string[] }>
 }) {
-    if (process.env.NODE_ENV === 'development') {
-        if ((await searchParams).preview === '1') {
-            const { StudentExamPreview } = await import('../../../features/student/exams/overview/mock/StudentExamPreview')
-            return <StudentExamPreview />
-        }
-        const { getStudentExamHomeworkMock } = await import('../../../features/student/exams/overview/mock/studentExamHomeworkMock')
-        return <StudentExamRoomPage previewHomework={getStudentExamHomeworkMock()} />
+    if (process.env.NODE_ENV === 'development' && (await searchParams).preview === '1') {
+        const { StudentExamPreview } = await import('../../../features/student/exams/overview/mock/StudentExamPreview')
+        return <StudentExamPreview />
     }
 
-    return <StudentExamRoomPage />
+    return <Suspense fallback={<p role="status">Đang tải phòng thi…</p>}>
+        <StudentExamRoomPage />
+    </Suspense>
 }

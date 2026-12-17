@@ -55,7 +55,7 @@ export function StudentExamLeaderboard() {
                         <span className={styles.avatar} aria-hidden="true">{initials(entry.name)}</span>
                         <span className={styles.identity}>
                             <strong>{entry.name}</strong>
-                            {entry.isSelf && <span className={styles.selfBadge}>Bạn</span>}
+                            {entry.isSelf && <span className={styles.selfBadge}>Bạn (mẫu)</span>}
                         </span>
                         <strong className={styles.points}>{points.format(entry.score)}</strong>
                     </li>
@@ -80,7 +80,7 @@ export function StudentExamLeaderboard() {
                                 <th scope="row">
                                     <span className={styles.identity}>
                                         <span>{entry.name}</span>
-                                        {entry.isSelf && <span className={styles.selfBadge}>Bạn</span>}
+                                        {entry.isSelf && <span className={styles.selfBadge}>Bạn (mẫu)</span>}
                                     </span>
                                 </th>
                                 <td className={styles.points}>{points.format(entry.score)}</td>

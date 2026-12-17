@@ -1,8 +1,9 @@
 import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { getExamScores, type ExamScore } from '../services/studentExamStatisticsService'
+import { useTermScores } from './useTermScores'
+import type { ExamScore } from '../services/studentExamStatisticsService'
 import { EmptyState } from '../../../../../components/EmptyState'
-import { formatCenterDate, formatDayMonth } from '../../../../../lib/date'
+import { formatDayMonth } from '../../../../../lib/date'
 import layout from './StudentExamOverview.module.css'
 import styles from './StudentExamStatistics.module.css'
 
@@ -26,47 +27,9 @@ const sampleTopics: Topic[] = [
 
 const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export function schoolTerm(date: string) {
-    const year = Number(date.slice(0, 4))
-    const month = Number(date.slice(5, 7))
-    const startYear = month >= 9 ? year : year - 1
-    return { year: startYear, term: month >= 9 || month === 1 ? '1' : '2' }
-}
-
-function normalizedScore(item: ExamScore) {
-    return item.score !== null && item.max_score !== null && Number(item.max_score) > 0
-        ? Math.max(0, Math.min(10, 10 * Number(item.score) / Number(item.max_score)))
-        : null
-}
-
 export function StudentExamStatistics({ preview, term }: { preview?: StatisticsPreview; term: string }) {
-    const current = schoolTerm(formatCenterDate(new Date()))
-    const [loaded, setLoaded] = useState<ExamScore[] | 'failed' | null>(null)
-    const [reload, setReload] = useState(0)
     const [expandedTerm, setExpandedTerm] = useState<string | null>(null)
-
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        void getExamScores(controller.signal).then(
-            ({ data }) => { if (!controller.signal.aborted) setLoaded(data) },
-            () => { if (!controller.signal.aborted) setLoaded('failed') },
-        )
-        return () => controller.abort()
-    }, [preview, reload])
-
-    const rows = preview?.scores ?? loaded
-    const attempts = !Array.isArray(rows) ? [] : rows.filter(item => {
-        const submitted = schoolTerm(item.submitted_at)
-        return preview ? term === '1' : submitted.year === current.year && submitted.term === term
-    })
-    const graded = attempts.flatMap(item => {
-        const value = normalizedScore(item)
-        return value === null ? [] : [{ ...item, value }]
-    })
-    const scoreValues = graded.map(item => item.value)
-    const average = scoreValues.length ? scoreValues.reduce((sum, value) => sum + value, 0) / scoreValues.length : null
-    const best = scoreValues.length ? Math.max(...scoreValues) : null
+    const { rows, attempts, graded, average, best, retry } = useTermScores(term, preview?.scores)
     const allTopics = expandedTerm === term
     const displayedTopics = allTopics ? sampleTopics : sampleTopics.slice(0, 6)
     const tiles = [
@@ -80,7 +43,7 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
             {rows === null && <p role="status" className={styles.empty}>Đang tải điểm thi…</p>}
             {rows === 'failed' && <div role="alert" className={styles.empty}>
                 Chưa tải được điểm thi.
-                <button type="button" className={styles.action} onClick={() => { setLoaded(null); setReload(reload + 1) }}>Thử lại</button>
+                <button type="button" className={styles.action} onClick={retry}>Thử lại</button>
             </div>}
             <dl className={styles.tiles}>
                 {tiles.map(({ label, value, icon: Icon, color }) => (
@@ -96,7 +59,7 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                         <h2 id="exam-trend-title" className={layout.heading}><TrendingUp aria-hidden="true" />Điểm theo lần thi</h2>
                         {graded.length > 0 && <span className={styles.scale}>Thang điểm 10</span>}
                     </div>
-                    {graded.length > 0 ? <ScoreTrend scores={graded.slice(-12)} /> :
+                    {graded.length > 0 ? <ScoreTrend scores={graded.slice(-12)} /> : Array.isArray(rows) &&
                         <EmptyState icon={TrendingUp} title="Chưa có điểm thi trong học kỳ này.">
                             Mỗi lần thi được chấm sẽ thêm một điểm vào biểu đồ.
                         </EmptyState>}

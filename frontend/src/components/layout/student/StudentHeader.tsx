@@ -20,9 +20,16 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
   const [query, setQuery] = useState('')
   const [showResults, setShowResults] = useState(false)
   const normalized = searchText(query)
-  const results = dashboard
-    ? (data?.items ?? []).filter(item => searchText(item.title).includes(normalized)).slice(0, 6)
-    : [{ title: 'Lịch học', panel: 'schedule' }].filter(item => searchText(item.title).includes(normalized))
+  const results = dashboard && data
+    ? data.items.filter(item => searchText(item.title).includes(normalized)).slice(0, 6)
+    : [
+        { title: 'Phòng thi ảo', panel: '/student-exams' },
+        { title: 'Tự luyện', panel: '/student-practice' },
+        { title: 'Lịch học', panel: '/student-schedule' },
+        { title: 'Kho tài liệu', panel: '/student-materials' },
+        { title: 'Buổi học', panel: dashboard ? '#sessions' : '/student-dashboard#sessions' },
+        { title: 'Thành viên', panel: dashboard ? '#members' : '/student-dashboard#members' },
+      ].filter(item => searchText(item.title).includes(normalized))
   const resultsOpen = showResults && Boolean(normalized)
 
   return (
@@ -40,16 +47,16 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
           <Search className={styles.icon} aria-hidden="true" />
           <input
             type="search" aria-label="Tìm kiếm trong lớp" aria-controls={resultsId}
-            placeholder="Tìm kiếm bài học, tài liệu, lớp học…" autoComplete="off"
+            placeholder="Tìm kiếm…" autoComplete="off"
             value={query} onFocus={() => setShowResults(true)}
             onChange={event => { setQuery(event.target.value); setShowResults(true) }}
           />
         </form>
         <div className={styles.searchResults} id={resultsId} hidden={!resultsOpen}>
-          {results.length === 0 ? <p>Không tìm thấy kết quả.</p> : results.map(item => dashboard ? (
-            <a key={item.title} href={'#' + item.panel} onClick={() => setShowResults(false)}>{item.title}</a>
+          {results.length === 0 ? <p>Không tìm thấy kết quả.</p> : results.map(item => dashboard && (data || item.panel.startsWith('#')) ? (
+            <a key={item.title} href={data ? '#' + item.panel : item.panel} onClick={() => setShowResults(false)}>{item.title}</a>
           ) : (
-            <Link key={item.title} href="/student-schedule" onClick={() => setShowResults(false)}>{item.title}</Link>
+            <Link key={item.title} href={item.panel} onClick={() => setShowResults(false)}>{item.title}</Link>
           ))}
         </div>
       </div>
@@ -65,7 +72,7 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
               <p>{data.notice.text}</p>
               <a href={'#' + data.notice.panel} className="text-sm font-semibold text-[#075dc6]">Xem bài tập</a>
             </>
-          ) : <p>Chưa có thông báo mới.</p>}
+          ) : <p>{data ? 'Chưa có thông báo mới.' : 'Tính năng thông báo chưa được bật.'}</p>}
         </div>
         <StudentProfileDropdown user={user} />
       </div>

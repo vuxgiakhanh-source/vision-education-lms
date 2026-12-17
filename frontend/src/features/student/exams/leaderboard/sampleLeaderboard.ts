@@ -13,7 +13,7 @@ export const sampleClasses = [
 
 const students = {
     '12a': [
-        'Nguyễn Minh An', 'Trần Linh Chi', 'Lê Hương Giang', 'Phạm Tuấn Hải', 'Đỗ Ngọc Mai', 'Test User',
+        'Nguyễn Minh An', 'Trần Linh Chi', 'Lê Hương Giang', 'Phạm Tuấn Hải', 'Đỗ Ngọc Mai', 'Hà Minh Khang',
         'Ngô Bảo Ngọc', 'Lý Thanh Tùng', 'Võ Hà Anh', 'Phan Minh Quân', 'Đặng Thu Hằng', 'Lê Đức Anh',
         'Trịnh Phương Thảo', 'Hoàng Anh Duy', 'Lâm Tiến Đạt', 'Bùi Diệu Linh', 'Vũ Quốc Bảo', 'Mai Thảo Vy',
     ],

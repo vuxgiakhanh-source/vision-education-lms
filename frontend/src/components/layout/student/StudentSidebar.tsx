@@ -45,7 +45,9 @@ function SidebarNavigation({ activePath, onClose }: { activePath: string; onClos
           return href ? (
             <Link key={label} href={href} className={styles.navItem} aria-current={activePath === href ? 'page' : activeLocation ? 'location' : undefined} onClick={onClose}>{content}</Link>
           ) : (
-            <button key={label} type="button" className={styles.navItem} disabled>{content}</button>
+            <button key={label} type="button" className={styles.navItem} disabled>
+              {content}<small className="ms-auto">Chưa mở</small>
+            </button>
           )
         })}
       </nav>

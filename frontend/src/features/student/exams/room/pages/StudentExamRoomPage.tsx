@@ -1,9 +1,9 @@
 'use client'
 
 import { isAxiosError } from 'axios'
+import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
-import type { StudentExamListItem } from '../../overview/components/StudentExamList'
 import { StudentExamOverview } from '../../overview/pages/StudentExamOverview'
 import { StudentExamAttempt } from '../components/StudentExamAttempt'
 import { StudentExamLobby } from '../components/StudentExamLobby'
@@ -28,8 +28,17 @@ function startErrorMessage(error: unknown): string {
     return 'Không vào được phòng thi. Vui lòng thử lại.'
 }
 
-export function StudentExamRoomPage({ previewHomework }: { previewHomework?: StudentExamListItem[] }) {
+function openReview(examId: number, attemptId: number, includeAnswers: boolean) {
+    const query = new URLSearchParams({ exam: String(examId), review: String(attemptId) })
+    if (!includeAnswers) query.set('receipt', '1')
+    window.history.pushState(null, '', '?' + query)
+}
+
+export function StudentExamRoomPage() {
     const profile = useAuthProfile()
+    const query = useSearchParams()
+    const examId = Number(query.get('exam'))
+    const attemptId = Number(query.get('review'))
     const [exams, setExams] = useState<ExamList>('loading')
     const [revision, setRevision] = useState(0)
     const [starting, setStarting] = useState<number | null>(null)
@@ -37,8 +46,9 @@ export function StudentExamRoomPage({ previewHomework }: { previewHomework?: Stu
     const [started, setStarted] = useState<(StartedExam & {
         examId: number; draftKey: string; restoredDraft: StudentAttemptDraft | null
     }) | null>(null)
-    const [review, setReview] = useState<{ examId: number; attemptId: number; includeAnswers: boolean } | null>(null)
     const [lobby, setLobby] = useState<{ exam: StudentExam; opensAt: number } | null>(null)
+    const review = !started && !lobby && Number.isSafeInteger(examId) && examId > 0
+        && Number.isSafeInteger(attemptId) && attemptId > 0
     const showingExamList = !started && !review && !lobby
     const entryRequest = useRef<AbortController | null>(null)
     const enteredFullscreen = useRef(false)
@@ -83,10 +93,6 @@ export function StudentExamRoomPage({ previewHomework }: { previewHomework?: Stu
     }, [leaveFullscreen])
 
     async function enter(examId: number) {
-        if (previewHomework?.some(exam => exam.exam_id === examId)) {
-            setStartError('Đây là bài tập mẫu để xem giao diện.')
-            return
-        }
         if (entryRequest.current || !profile) return
         const controller = new AbortController()
         entryRequest.current = controller
@@ -144,10 +150,11 @@ export function StudentExamRoomPage({ previewHomework }: { previewHomework?: Stu
     }
 
     if (review) {
-        return <StudentExamReview {...review} onBack={() => {
-            setReview(null)
-            reloadExams()
-        }} />
+        return <StudentExamReview key={attemptId} examId={examId} attemptId={attemptId}
+            includeAnswers={query.get('receipt') !== '1'} onBack={() => {
+                window.history.replaceState(null, '', '/student-exams')
+                reloadExams()
+            }} />
     }
 
     if (lobby) {
@@ -166,7 +173,7 @@ export function StudentExamRoomPage({ previewHomework }: { previewHomework?: Stu
             <StudentExamAttempt key={started.attempt_id} started={started} examId={started.examId}
                 draftKey={started.draftKey} restoredDraft={started.restoredDraft} onReview={() => {
                 leaveFullscreen()
-                setReview({ examId: started.examId, attemptId: started.attempt_id, includeAnswers: false })
+                openReview(started.examId, started.attempt_id, false)
                 setStarted(null)
             }} onResumeFullscreen={async () => {
                 const full = await requestFullscreen()
@@ -180,7 +187,6 @@ export function StudentExamRoomPage({ previewHomework }: { previewHomework?: Stu
         )
     }
 
-    const listedExams = Array.isArray(exams) && previewHomework ? [...exams, ...previewHomework] : exams
-    return <StudentExamOverview exams={listedExams} starting={starting} startError={startError} onEnter={enter}
-        onReview={(examId, attemptId) => setReview({ examId, attemptId, includeAnswers: true })} onReload={reloadExams} />
+    return <StudentExamOverview exams={exams} starting={starting} startError={startError} onEnter={enter}
+        onReview={(id, attempt) => openReview(id, attempt, true)} onReload={reloadExams} />
 }

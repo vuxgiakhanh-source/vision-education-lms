@@ -144,6 +144,10 @@
   border-radius: .75rem;
   background: #fbfcfe;
 }
+.examRow:target, .examRow:focus {
+  outline: 2px solid var(--dashboard-action-ink);
+  outline-offset: 2px;
+}
 .examRow[data-active], .columns[data-view='exams'] .examRow[data-active] {
   border-color: #d6e5fb;
   background: var(--dashboard-highlight-fill);

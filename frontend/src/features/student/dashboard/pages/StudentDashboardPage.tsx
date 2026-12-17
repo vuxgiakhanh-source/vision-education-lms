@@ -11,9 +11,11 @@ import {
 import { StudentDashboardLayout } from '../../../../components/layout/student/StudentDashboardLayout'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
 import { StudentClassMembers } from '../components/StudentClassMembers'
+import { StudentDashboardResources } from '../components/StudentDashboardResources'
 import { StudentSelfAttendance } from '../components/StudentSelfAttendance'
 import { useStudentAttendance } from '../components/useStudentAttendance'
 import { getStudentAttendanceTotals, type StudentAttendanceTotals } from '../services/studentAttendanceService'
+import { StudentScoreForms } from '../components/StudentScoreForms'
 import { dashboardHeader, classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
 import { CENTER_TIME_ZONE, formatLocalTimeRange, getSessionShift, parseCenterDateTime } from '../../../../lib/date'
 import styles from '../StudentDashboard.module.css'
@@ -107,6 +109,8 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
   const percentage = attendance && attendance !== 'failed' && recorded ? Math.round(100 * attendance.present / recorded) : 0
   const attendanceWindow = current ? Math.floor(parseCenterDateTime(current.server_now) / attendanceTotalsInterval) : null
   const lesson = current?.lesson
+  const ongoing = lesson && current && parseCenterDateTime(lesson.starts_at) <= parseCenterDateTime(current.server_now)
+    && parseCenterDateTime(current.server_now) < parseCenterDateTime(lesson.ends_at)
   const lessonDate = lesson ? lesson.starts_at.slice(0, 10).split('-').slice(1).reverse() : []
   const lessonTime = lesson ? formatLocalTimeRange(lesson.starts_at, lesson.ends_at) : ''
   const checkInActions = lesson ? (
@@ -243,7 +247,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
 
   return (
     <div className={styles.classroom}>
-      <StudentPageBanner className={styles.hero} title={preview ? classroom.name : 'Trang chủ học sinh'} icon={<Calculator />}>
+      <StudentPageBanner compact={!preview} className={styles.hero} title={preview ? classroom.name : 'Trang chủ học sinh'} icon={preview ? <Calculator /> : <House />}>
         {preview && <div className={styles.heroMeta}><span>GV: {classroom.teacher}</span><span className={styles.heroSeparator} /><span><Users className={styles.icon} aria-hidden="true" />{classroom.studentCount} học sinh</span></div>}
       </StudentPageBanner>
 
@@ -264,11 +268,11 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
           hidden={tab !== id} tabIndex={tab === id ? 0 : -1}
         >
           {tab === id && (id === 'overview' ? (
-            <div className={styles.overviewGrid}>
+            <div className={styles.overviewGrid} data-live={!preview || undefined}>
               <article className={styles.card + ' ' + styles.lessonCard}>
-                <CardHeading title="Buổi học sắp tới" icon={CalendarDays}>
+                <CardHeading title={ongoing ? 'Đang học' : 'Buổi học sắp tới'} icon={CalendarDays}>
                   <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>
-                    Xem buổi học <ArrowRight className={styles.icon} aria-hidden="true" />
+                    {preview ? 'Xem buổi học' : 'Chi tiết'} <ArrowRight className={styles.icon} aria-hidden="true" />
                   </button>
                 </CardHeading>
                 {preview ? <div className={styles.lesson}>
@@ -323,21 +327,21 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                 </div>}
               </article>
 
-              <article className={styles.card + ' ' + styles.homeworkCard}>
+              {preview && <article className={styles.card + ' ' + styles.homeworkCard}>
                 <CardHeading title="Bài tập trong lớp" icon={ClipboardList}>
                   <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>Xem theo tuần <ArrowRight className={styles.icon} aria-hidden="true" /></button>
                 </CardHeading>
                 {homeworkList()}
-              </article>
-              <article className={styles.card + ' ' + styles.materialsCard}>
+              </article>}
+              {preview ? <article className={styles.card + ' ' + styles.materialsCard}>
                 <CardHeading title="Tài liệu trong lớp" icon={Folder}>
                   <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>
                     Xem theo buổi <ArrowRight className={styles.icon} aria-hidden="true" />
                   </button>
                 </CardHeading>
                 {documentList()}
-              </article>
-              <aside className={styles.card + ' ' + styles.activityCard}>
+              </article> : <StudentDashboardResources />}
+              {preview && <aside className={styles.card + ' ' + styles.activityCard}>
                 <CardHeading title="Hoạt động gần đây" icon={Activity} />
                 <ol className={styles.activityList}>
                   {activity.map(({ icon: Icon, title, text, time, detail: item, warning }) => (
@@ -347,10 +351,10 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                     </li>
                   ))}
                 </ol>
-              </aside>
+              </aside>}
             </div>
           ) : id === 'members' ? (
-            <StudentClassMembers />
+            <StudentClassMembers active={tab === 'members'} preview={preview} />
           ) : (
             <div className={styles.sessionsPanel}>
               <CardHeading title="Buổi học" icon={icon}>
@@ -358,8 +362,12 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                   Xem lịch lớp <ArrowRight className={styles.icon} aria-hidden="true" />
                 </Link>
               </CardHeading>
+              {!preview && <Link className={styles.textLink} href="/student-materials">
+                Mở kho tài liệu <ArrowRight className={styles.icon} aria-hidden="true" />
+              </Link>}
+              {!preview && <StudentScoreForms refreshKey={`${attendanceWindow}:${lesson?.id}:${lesson?.state}`} />}
               {!preview && message && <p className={styles.checkInMessage} role="alert">{message}</p>}
-              {!preview && loadFailed && lessonLoadStatus}
+              {!preview && !lesson && lessonLoadStatus}
               <div className={styles.sessionList}>
                 {lesson && <section className={styles.liveLessonRow} aria-labelledby="student-assigned-lesson" data-upcoming>
                   <div className={styles.weekTitle}>
@@ -379,14 +387,14 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                   </div>
                   <div className={styles.weekStatus + ' ' + styles.liveLessonActions}>{checkInActions}</div>
                 </section>}
-                {classWeeks.map(week => {
+                {preview && classWeeks.map(week => {
                   const sessions = classSessions.filter(item => item.week === week)
                   const singleSession = sessions.length === 1 ? sessions[0] : undefined
                   const [day, month] = singleSession?.date.split('/') ?? []
                   const sessionsWithDocuments = sessions.filter(item => documents.some(document => document.sessionId === item.id))
                   const homeworkCount = homework.filter(item => item.week === week).length
                   const resources = [
-                    ...(sessionsWithDocuments.length > 0 ? sessionsWithDocuments.map(item => ({
+                    ...(preview ? (sessionsWithDocuments.length > 0 ? sessionsWithDocuments.map(item => ({
                       panelId: `week-documents-${item.id}`,
                       title: singleSession ? 'Tài liệu' : `Tài liệu · ${item.title}`,
                       type: 'documents' as const,
@@ -396,7 +404,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                       title: 'Tài liệu',
                       type: 'documents' as const,
                       content: <p className={styles.resourceEmpty}>Chưa có tài liệu.</p>,
-                    }]),
+                    }]) : []),
                     {
                       panelId: `week-${week}-homework`,
                       title: `Bài tập (${homeworkCount})`,

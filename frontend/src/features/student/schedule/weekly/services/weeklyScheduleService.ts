@@ -1,5 +1,5 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
-import { getSessionShift } from '../../../../../lib/date'
+import { formatLocalTimeRange, getSessionShift } from '../../../../../lib/date'
 import type { WeeklySchedule, WeeklyScheduleResponse } from '../types/weeklyScheduleTypes'
 
 export const weeklyScheduleService = {
@@ -16,6 +16,7 @@ export const weeklyScheduleService = {
             sessions: data.sessions.map(session => ({
                 id: session.id,
                 date: session.starts_at.slice(0, 10),
+                time: formatLocalTimeRange(session.starts_at, session.ends_at).replace(' – ', '–'),
                 shift: getSessionShift(session.starts_at),
                 label: session.teaching_week == null ? undefined : `Tuần ${session.teaching_week}`,
                 className: session.class_name,

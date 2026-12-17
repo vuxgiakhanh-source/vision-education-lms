@@ -20,6 +20,7 @@ export type WeeklySession = {
     id: string | number
     date: string
     shift: 'morning' | 'afternoon' | 'evening'
+    time?: string
     label?: string
     className?: string
     topic: string

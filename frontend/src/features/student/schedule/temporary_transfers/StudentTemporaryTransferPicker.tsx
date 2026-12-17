@@ -106,7 +106,7 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
                     data: {
                         ...data,
                         options: data.options
-                            .map(option => option.session_id === updatedOption.session_id ? updatedOption : option)
+                            .map(option => option.session_id === updatedOption.session_id ? { ...option, ...updatedOption } : option)
                             .sort((left, right) => left.starts_at.localeCompare(right.starts_at) || left.session_id - right.session_id),
                     },
                 })
@@ -180,7 +180,14 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
                                 }}
                                 className="size-4 shrink-0 accent-brand-primary"
                             />
-                            <span>
+                            <span className="min-w-0 wrap-anywhere">
+                                <strong className="block">
+                                    {option.class_name} · {option.topic}
+                                    {data.options.some(other => other.session_id !== option.session_id &&
+                                        other.class_name === option.class_name && other.topic === option.topic &&
+                                        other.starts_at === option.starts_at && other.ends_at === option.ends_at) &&
+                                        ` · Buổi #${option.session_id}`}
+                                </strong>
                                 {formatLocalDateTimeRange(option.starts_at, option.ends_at)}
                                 {option.session_id === source?.original_session_id && (
                                     <span className="block text-xs text-slate-600">Quay về ca gốc</span>

@@ -6,7 +6,7 @@ import { StudentPageBanner } from '../../../components/layout/student/StudentPag
 export default function StudentPracticeRoute() {
   return (
     <>
-      <StudentPageBanner title="Tự luyện" icon={<ClipboardCheck aria-hidden="true" />} />
+      <StudentPageBanner compact title="Tự luyện" icon={<ClipboardCheck aria-hidden="true" />} />
 
       <div className="mt-4 grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section aria-labelledby="practice-list-title" className="min-w-0 rounded-2xl border border-[var(--dashboard-card-line)] bg-(image:--dashboard-card-fill) p-4 shadow-(--dashboard-card-shadow) sm:p-5">

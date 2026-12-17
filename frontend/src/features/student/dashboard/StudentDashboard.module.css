@@ -261,3 +261,48 @@
   .itemSummary p { font-size: calc(.74 * var(--student-unit)); }
   .fileType { inline-size: calc(2.58 * var(--student-unit)); border-radius: calc(.65 * var(--student-unit)); }
 }
+
+.overviewGrid[data-live] {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-areas: "lesson attendance" "materials exams";
+  grid-template-rows: auto auto;
+  min-block-size: 0;
+}
+@container student-dashboard (max-width: 45em) {
+  .overviewGrid[data-live] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "lesson" "exams" "attendance" "materials"; }
+}
+@media (max-width: 480px) {
+  .hero.hero h1 { font-size: clamp(1.12rem, 5.6vw, 1.5rem); text-wrap: balance; }
+  .tabs button { flex: 1; justify-content: center; padding-inline: .15rem; gap: .3rem; font-size: .83rem; }
+}
+@media (max-width: 359px) {
+  .tabs button .icon { display: none; }
+}
+
+.examCard { grid-area: exams; }
+.overviewGrid[data-live] .sectionTitle { letter-spacing: -.025em; }
+.overviewGrid[data-live] .lessonMeta > span:first-child { white-space: normal; overflow-wrap: anywhere; }
+.resources { display: grid; gap: .5rem; }
+.resource {
+  display: flex; align-items: center; gap: .75rem; width: 100%; min-width: 0;
+  padding: .75rem; text-align: left; background: #f2f7ff; border: 1px solid #e2ecfb;
+  border-radius: .85rem; color: #173662; cursor: pointer;
+}
+.resource:hover { background: #eaf2ff; border-color: #c2dafb; }
+.resource > svg { flex: none; color: #2363ae; width: 1.15rem; }
+.resource > span { flex: 1; min-width: 0; }
+.resource strong { display: block; font-size: .95rem; line-height: 1.4; overflow-wrap: anywhere; }
+.resource small, .resourceMessage { display: block; color: #50698b; font-size: .84rem; line-height: 1.5; }
+.resource small { margin-top: .2rem; }
+.resource:disabled { opacity: .65; cursor: wait; }
+.liveLessonRow .weekDate { padding: .35rem; }
+.sessionList > .liveLessonRow:only-child::after { display: none; }
+.sessionList > .liveLessonRow:only-child { padding: .75rem; --date-column: 4.5rem; }
+.liveLessonRow .weekTitle { padding-inline-start: 0; }
+.liveLessonRow .lessonMeta span { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .overviewGrid[data-live] .cardHead { margin-bottom: .55rem; }
+  .overviewGrid[data-live] .card { padding: .9rem; }
+  .sessionList > .liveLessonRow:only-child { padding: .6rem; --date-column: 3.75rem; }
+  .liveLessonRow .weekDate > span { font-size: .64rem; }
+}

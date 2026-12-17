@@ -1,9 +1,11 @@
 .members {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
+
+.members:has(.staffPanel) { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 
 .panel {
   min-inline-size: 0;
@@ -222,7 +224,7 @@
 }
 
 @container student-dashboard (max-width: 54rem) {
-  .members {
+  .members, .members:has(.staffPanel) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr auto;
   }

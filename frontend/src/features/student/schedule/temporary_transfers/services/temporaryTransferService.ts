@@ -27,7 +27,7 @@ export type TransferSource = {
 
 export type TransferOptions = {
     source: TransferSource | null
-    options: TransferOption[]
+    options: (TransferOption & { class_name: string; topic: string })[]
     blocked_reason: 'NO_UPCOMING_SESSION' | 'MISSING_TEACHING_WEEK' | 'NO_ELIGIBLE_SESSIONS' | null
 }
 

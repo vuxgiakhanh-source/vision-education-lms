@@ -19,6 +19,19 @@ import { isAnswerComplete, studentExamQuestions } from './studentExamQuestions'
 import { useStudentAttempt } from './useStudentAttempt'
 import styles from './StudentExamAttempt.module.css'
 
+function readQuestionView(key: string, questions: { id: string }[]) {
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+        const marked = Array.isArray(saved?.marked) ? new Set(saved.marked) : new Set()
+        return {
+            questionIndex: Math.max(0, questions.findIndex(item => item.id === saved?.questionId)),
+            marked: new Set(questions.filter(item => marked.has(item.id)).map(item => item.id)),
+        }
+    } catch {
+        return { questionIndex: 0, marked: new Set<string>() }
+    }
+}
+
 export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, onBack, onReview, onResumeFullscreen }: {
     started: StartedExam
     examId: number
@@ -30,38 +43,48 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
 }) {
     const attempt = useStudentAttempt({ started, examId, draftKey, restoredDraft })
     const { answers, attemptEnded, canWrite, deadlineReached, inputLocked, locked, retrySubmit, status, working } = attempt
-    const [questionIndex, setQuestionIndex] = useState(0)
+    const questionEntries = studentExamQuestions(started.paper)
+    const questions = questionEntries.map(item => item.question)
+    // Đồng bộ đáp án có thể xóa bản nháp, nên lưu vị trí đọc riêng trong tab này.
+    const viewKey = draftKey + ':view'
+    const [{ questionIndex, marked }, setView] = useState(() => readQuestionView(viewKey, questions))
     // Mặc định xem từng câu; em tự chuyển sang Cả trang. Bản cả trang không tải được thì quay về từng câu và báo.
     const [showPages, setShowPages] = useState(false)
     const [pagesFailed, setPagesFailed] = useState(false)
-    const [marked, setMarked] = useState<Set<string>>(() => new Set())
     const dialog = useRef<HTMLDialogElement>(null)
     const questionHeading = useRef<HTMLHeadingElement>(null)
     const fullscreen = useSyncExternalStore(subscribeFullscreen, isFullscreen, () => false)
     // Máy không hỗ trợ toàn màn hình (iPhone Safari) thì không khóa màn làm bài.
     const fullscreenPaused = !fullscreen && !attemptEnded && isFullscreenSupported()
-    const questionEntries = studentExamQuestions(started.paper)
-    const questions = questionEntries.map(item => item.question)
     const question = questions[questionIndex]
     const entry = questionEntries[questionIndex]
     const answered = questions.filter(item => isAnswerComplete(item, answers[item.id])).length
     const confirmedSave = status.startsWith('Đã')
 
     useEffect(() => {
+        try {
+            if (attemptEnded) sessionStorage.removeItem(viewKey)
+            else sessionStorage.setItem(viewKey, JSON.stringify({ questionId: question?.id, marked: [...marked] }))
+        } catch {
+            // Vẫn làm bài bình thường khi trình duyệt chặn lưu trữ.
+        }
+    }, [attemptEnded, viewKey, question?.id, marked])
+
+    useEffect(() => {
         if (fullscreenPaused || deadlineReached) dialog.current?.close()
     }, [deadlineReached, fullscreenPaused])
 
     function goTo(index: number) {
-        setQuestionIndex(index)
+        setView(previous => ({ ...previous, questionIndex: index }))
         requestAnimationFrame(() => questionHeading.current?.focus())
     }
 
     function toggleMark(id: string) {
-        setMarked(previous => {
-            const next = new Set(previous)
+        setView(previous => {
+            const next = new Set(previous.marked)
             if (next.has(id)) next.delete(id)
             else next.add(id)
-            return next
+            return { ...previous, marked: next }
         })
     }
 
