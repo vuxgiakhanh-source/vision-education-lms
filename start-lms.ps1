@@ -1,4 +1,24 @@
+# -Production: build the frontend and serve the fast production version. Without it, run the dev server.
+param([switch]$Production)
+
 $ErrorActionPreference = 'Stop'
+
+# Returns the `next dev` or `next start` process of this project that owns the port, if any.
+function Get-LmsFrontend {
+    param([int]$Port, [string]$Frontend)
+
+    $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    $id = if ($listener) { $listener.OwningProcess }
+    while ($id) {
+        $current = Get-CimInstance Win32_Process -Filter "ProcessId = $id"
+        if (-not $current -or $current.Name -ne 'node.exe') { return }
+        if ($current.CommandLine -like "*$Frontend\node_modules\*" -and
+            $current.CommandLine -match 'next\\dist\\bin\\next"?\s+(dev|start)\b') {
+            return [pscustomobject]@{ Id = $current.ProcessId; Mode = $Matches[1] }
+        }
+        $id = $current.ParentProcessId
+    }
+}
 
 function Start-LmsServer {
     param(
@@ -96,9 +116,32 @@ if (-not $sweeper) {
         -RedirectStandardError (Join-Path $logDirectory 'exam-sweeper-error.log')
 }
 
-Start-LmsServer -Name frontend -Port 5173 -Url 'http://localhost:5173/login' `
-    -FilePath $env:ComSpec -Arguments @('/d', '/c', 'npm.cmd run dev') `
+$frontendPort = 5173
+$mode = if ($Production) { 'start' } else { 'dev' }
+if ($Production) {
+    # Build before stopping anything, so a failed build leaves the current frontend running.
+    Write-Host 'Building frontend...'
+    & $npm.Source --prefix $frontend run build
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Frontend build failed. The running frontend was left unchanged.'
+    }
+}
+$running = Get-LmsFrontend -Port $frontendPort -Frontend $frontend
+if ($running -and ($Production -or $running.Mode -ne $mode)) {
+    Write-Host "Stopping the current frontend (next $($running.Mode))..."
+    taskkill /PID $running.Id /T /F | Out-Null
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-NetTCPConnection -LocalPort $frontendPort -State Listen -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 300
+    }
+}
+if ($Production -and (Get-NetTCPConnection -LocalPort $frontendPort -State Listen -ErrorAction SilentlyContinue)) {
+    throw "Port $frontendPort is still in use by another program. Close it and run this script again."
+}
+
+Start-LmsServer -Name frontend -Port $frontendPort -Url "http://localhost:$frontendPort/login" `
+    -FilePath $env:ComSpec -Arguments @('/d', '/c', "npm.cmd run $mode") `
     -WorkingDirectory $frontend -LogDirectory $logDirectory
 
-Write-Host 'LMS is ready at http://localhost:5173/login'
+Write-Host "LMS is ready at http://localhost:$frontendPort/login ($(if ($Production) { 'production' } else { 'dev' }))"
 Write-Host "Logs for services started by this script: $logDirectory"

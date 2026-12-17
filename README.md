@@ -27,8 +27,11 @@ Vision Education LMS là ứng dụng quản lý học tập cho trung tâm Toá
 Nếu đã cài sẵn `.venv-314`, `frontend/node_modules`, `backend/.env`, `frontend/.env` và Docker Desktop, có thể khởi động toàn bộ (MySQL + FastAPI + sweeper chốt quá hạn + Next.js) bằng một lệnh từ thư mục gốc:
 
 ```powershell
-.\start-lms.ps1
+.\start-lms.ps1              # chế độ dev, dùng khi sửa code
+.\start-lms.ps1 -Production  # build rồi chạy bản production, chuyển trang mượt hơn
 ```
+
+Cả hai dùng cổng 5173. Chạy lại với chế độ kia thì script tự thay frontend đang mở. Ở bản production, sửa code frontend xong phải chạy lại lệnh `-Production` mới thấy thay đổi.
 
 ## Xem giao diện
 

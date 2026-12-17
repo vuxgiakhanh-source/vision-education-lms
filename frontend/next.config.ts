@@ -12,6 +12,9 @@ const developmentOnlyPages = [
 const nextConfig: NextConfig = {
   devIndicators: false,
   turbopack: { root: __dirname },
+  // Trang chỉ chứa khung, dữ liệu do trình duyệt tự gọi API mỗi lần mở. Giữ khung 5 phút để bấm lại tab trên
+  // sidebar đổi màn ngay, không chờ máy chủ Next (chế độ dev không tải trước trang).
+  experimental: { staleTimes: { dynamic: 300 } },
   async redirects() {
     return [
       {
