@@ -7,6 +7,7 @@ from .schemas import (
     ConfirmTemporaryTransferRequest,
     ConfirmTemporaryTransferResponse,
     PendingTemporaryTransfer,
+    TemporaryTransferChoice,
     TemporaryTransferConflictDetail,
     TemporaryTransferOption,
     TemporaryTransferOptionsResponse,
@@ -111,17 +112,18 @@ class TemporaryTransferService:
                 source=source, options=[], blocked_reason="MISSING_TEACHING_WEEK"
             )
 
-        sessions = self.repository.list_replacement_sessions(
+        sessions = self.repository.list_student_options(
             grade=grade,
             teaching_week=original.teaching_week,
             now=now,
-            excluded_session_ids=[current.id],
+            current_session_id=current.id,
         )
         options = [
-            TemporaryTransferOption(
-                session_id=session.id, starts_at=session.starts_at, ends_at=session.ends_at
+            TemporaryTransferChoice(
+                session_id=session.id, starts_at=session.starts_at, ends_at=session.ends_at,
+                class_name=class_name, topic=session.topic,
             )
-            for session in sessions
+            for session, class_name in sessions
         ]
         return TemporaryTransferOptionsResponse(
             source=source,

@@ -19,9 +19,9 @@ from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
 from app.models.student import Student
 from app.models.user import User
-from app.modules.classes.attendance.repository import TeacherAttendanceRepository
-from app.modules.classes.attendance import router as attendance_router
-from app.modules.classes.attendance.service import TeacherAttendanceService
+from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.teacher.attendance import router as attendance_router
+from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.schedule.student.repository import ScheduleRepository
 from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
 
@@ -245,6 +245,7 @@ def test_background_finalization_persists_only_unmarked_absences_and_counts(atte
         assert db.get(SessionAbsence, (origin, moved)) is None
         assert db.get(SessionAbsence, (origin, late)) is None
     weekly = client.get(weekly_totals, headers=headers).json()
+    assert {row["grade"] for row in weekly} == {12}
     assert sum(row["present"] for row in weekly) == 1 and sum(row["absent"] for row in weekly) == 3
     assert client.get(totals, headers=auth(historical)).json() == {"present": 1, "absent": 0}
     assert client.get(totals, headers=auth(pending)).json() == {"present": 0, "absent": 1}
@@ -975,3 +976,56 @@ def test_presence_and_temporary_transfer_cannot_both_succeed(attendance_world, m
     with factory() as db:
         assert (db.get(SessionAttendance, (origin, regular)) is not None) == (marked.status_code == 204)
         assert (db.get(SessionsTransfer, (regular, origin)) is not None) == (moved.status_code == 200)
+
+
+def test_month_export_matches_roster_states(attendance_world, monkeypatch):
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    client, factory, (teacher, moved, pending, regular, late, historical), (origin, target, *_), _ = attendance_world
+    assert client.put(f"{attendance(origin)}/{regular}/present", headers=auth(teacher)).status_code == 204
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    with factory() as db:
+        class_id = db.get(ClassSession, origin).class_id
+
+    url = f"/teacher/classes/{class_id}/attendance/export"
+    response = client.get(url, params={"month": "2026-12"}, headers=auth(teacher))
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert "filename*=UTF-8''" in response.headers["content-disposition"]
+
+    sheet = load_workbook(BytesIO(response.content)).active
+    assert sheet["D2"].value.startswith("Buổi 1\n08/12")
+    rows = {sheet.cell(row=row, column=2).value: row for row in range(3, sheet.max_row + 1) if sheet.cell(row=row, column=2).value}
+    cell = {code: sheet.cell(row=row, column=4) for code, row in rows.items()}
+    assert set(rows) == {f"HS{student}" for student in (moved, pending, regular, historical)}  # Em vào lớp sau buổi học không có tên.
+    assert cell[f"HS{regular}"].value == "Có mặt"
+    assert cell[f"HS{historical}"].value == "Có mặt"
+    assert cell[f"HS{pending}"].value == "Vắng"
+    assert cell[f"HS{moved}"].value == "Đổi buổi" and "Học buổi:" in cell[f"HS{moved}"].comment.text
+    assert sheet.cell(row=rows[f"HS{regular}"], column=5).value == '=COUNTIF(D{0}:D{0},"Có mặt")'.format(rows[f"HS{regular}"])
+
+    empty = client.get(url, params={"month": "2027-01"}, headers=auth(teacher))
+    assert empty.status_code == 200
+    assert load_workbook(BytesIO(empty.content)).active["A3"].value == "Tháng này lớp chưa có buổi đã diễn ra."
+    assert client.get(url, params={"month": "2026-13"}, headers=auth(teacher)).status_code == 422
+    assert client.get("/teacher/classes/999999/attendance/export", params={"month": "2026-12"}, headers=auth(teacher)).status_code == 404
+    assert client.get(url, params={"month": "2026-12"}, headers=auth(regular)).status_code == 403
+
+
+def test_month_export_keeps_names_as_text_and_bounds_month(attendance_world, monkeypatch):
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    client, factory, (teacher, _, _, regular, *_), (origin, *_), _ = attendance_world
+    with factory.begin() as db:
+        db.get(User, regular).full_name = "=1+1"
+        class_id = db.get(ClassSession, origin).class_id
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    url = f"/teacher/classes/{class_id}/attendance/export"
+    sheet = load_workbook(BytesIO(client.get(url, params={"month": "2026-12"}, headers=auth(teacher)).content)).active
+    names = [sheet.cell(row=row, column=3) for row in range(3, sheet.max_row + 1)]
+    formula = next(cell for cell in names if cell.value == "=1+1")
+    assert formula.data_type == "s"
+    for month in ("0000-01", "1999-12", "2100-01", "9999-12"):
+        assert client.get(url, params={"month": month}, headers=auth(teacher)).status_code == 422

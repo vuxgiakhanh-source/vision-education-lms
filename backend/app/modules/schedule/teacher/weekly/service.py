@@ -1,7 +1,7 @@
 from datetime import date, datetime, time, timedelta
 
-from app.modules.sessions.repository import TeachingSessionRepository
-from app.modules.sessions.schemas import TeachingSessionResponse
+from app.modules.sessions.teacher.repository import TeachingSessionRepository
+from app.modules.sessions.teacher.schemas import TeachingSessionResponse
 
 from .schemas import TeacherWeeklyScheduleResponse
 

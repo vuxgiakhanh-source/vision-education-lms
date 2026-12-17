@@ -3,8 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from app.database.database import DbSession
-from app.modules.sessions.repository import TeachingSessionRepository
-from app.modules.sessions.schemas import TeachingSessionResponse
+from app.modules.sessions.teacher.repository import TeachingSessionRepository
+from app.modules.sessions.teacher.schemas import TeachingSessionResponse
 
 from .service import TeacherUpcomingSessionService
 

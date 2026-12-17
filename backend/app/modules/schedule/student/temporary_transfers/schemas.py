@@ -21,9 +21,14 @@ class TemporaryTransferOption(BaseModel):
     ends_at: datetime
 
 
+class TemporaryTransferChoice(TemporaryTransferOption):
+    class_name: str
+    topic: str
+
+
 class TemporaryTransferOptionsResponse(BaseModel):
     source: TemporaryTransferSource | None
-    options: list[TemporaryTransferOption]
+    options: list[TemporaryTransferChoice]
     blocked_reason: Literal[
         "NO_UPCOMING_SESSION", "MISSING_TEACHING_WEEK", "NO_ELIGIBLE_SESSIONS"
     ] | None

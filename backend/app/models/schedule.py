@@ -1,9 +1,10 @@
 from app.core.base import Base
-from sqlalchemy import CheckConstraint, String, Integer, Column, ForeignKey, DateTime, Boolean, JSON, Text
+from sqlalchemy import CheckConstraint, String, Integer, Column, ForeignKey, DateTime, Boolean, JSON, Text, UniqueConstraint
 
 class ClassSession(Base):
     __tablename__ = "class_sessions"
     __table_args__ = (
+        UniqueConstraint("makeup_for_session_id", name="uq_class_sessions_makeup_source"),
         CheckConstraint("ends_at > starts_at", name="ck_class_sessions_time_range"),
         CheckConstraint("teaching_week >= 1", name="ck_class_sessions_teaching_week"),
         CheckConstraint(
@@ -23,6 +24,10 @@ class ClassSession(Base):
     status = Column(String(20), nullable=False, default="scheduled")
     attendance_closed_at = Column(DateTime, nullable=True)
     attendance_note = Column(Text, nullable=True)
+    makeup_for_session_id = Column(
+        Integer, ForeignKey("class_sessions.id", name="fk_class_sessions_makeup_source", ondelete="SET NULL"), nullable=True,
+    )
+    makeup_requested_at = Column(DateTime, nullable=True)
 
 
 class SessionAttendance(Base):

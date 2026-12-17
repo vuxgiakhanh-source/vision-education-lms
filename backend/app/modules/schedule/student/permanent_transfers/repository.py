@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, SessionTransaction, aliased
 
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfer
+from app.modules.classes.repository import class_ends_at, senior_enrollment_open_at
 
 
 class PermanentTransferRepository:
@@ -18,11 +19,16 @@ class PermanentTransferRepository:
     def get_current_enrollment(self, student_id: int, now: datetime) -> ClassEnrollment | None:
         statement = (
             select(ClassEnrollment)
-            .where(ClassEnrollment.student_id == student_id, *self._enrollment_active_at(now))
+            .join(Class, Class.id == ClassEnrollment.class_id)
+            .where(ClassEnrollment.student_id == student_id, *self._enrollment_active_at(now),
+                   senior_enrollment_open_at(now))
             .order_by(ClassEnrollment.starts_at.desc(), ClassEnrollment.id.desc())
             .limit(1)
         )
         return self.db.scalar(statement)
+
+    def senior_class_end(self, class_id: int) -> datetime | None:
+        return self.db.scalar(select(class_ends_at()).select_from(Class).where(Class.id == class_id, Class.grade == 12))
 
     def lock_current_enrollment(
         self, student_id: int, enrollment_id: int, now: datetime

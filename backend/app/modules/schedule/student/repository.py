@@ -110,6 +110,12 @@ class ScheduleRepository:
     def get_completed_through_week(self, student_id: int, grade: int, now: datetime) -> int | None:
         return self.db.scalar(self._max_attended_teaching_week(student_id, grade, now))
 
+    def completed_weeks(self, student_ids: Sequence[int], grade: int, now: datetime):
+        query = self._grade_presences(grade, ClassSession, now).where(
+            SessionAttendance.student_id.in_(student_ids),
+        ).with_only_columns(SessionAttendance.student_id, func.max(ClassSession.teaching_week))
+        return dict(self.db.execute(query.group_by(SessionAttendance.student_id)).all())
+
     def rewind_transfer_progress(self, student_id: int, now: datetime) -> None:
         enrollment = self.db.scalar(select(ClassEnrollment).where(
             ClassEnrollment.student_id == student_id,
@@ -159,13 +165,19 @@ class ScheduleRepository:
 
     @staticmethod
     def _attendance_for_grade(student_id: int, grade: int, session, now: datetime):
+        return ScheduleRepository._grade_presences(grade, session, now).where(
+            SessionAttendance.student_id == student_id,
+        )
+
+    @staticmethod
+    def _grade_presences(grade: int, session, now: datetime):
         classroom = aliased(Class)
         return (
             select(session.id, session.teaching_week)
             .select_from(SessionAttendance)
             .join(session, session.id == SessionAttendance.session_id)
             .join(classroom, classroom.id == session.class_id)
-            .where(SessionAttendance.student_id == student_id, classroom.grade == grade,
+            .where(classroom.grade == grade,
                    session.starts_at <= now, session.status == "scheduled")
         )
 

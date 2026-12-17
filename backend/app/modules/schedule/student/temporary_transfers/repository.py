@@ -155,6 +155,17 @@ class TemporaryTransferRepository:
             )
         )
 
+    def list_student_options(
+        self, *, grade: int, teaching_week: int, now: datetime, current_session_id: int,
+    ) -> Sequence[tuple[ClassSession, str]]:
+        statement = (
+            self._replacement_sessions(grade, teaching_week, now, include_ended=False)
+            .add_columns(Class.name)
+            .where(ClassSession.id != current_session_id)
+            .order_by(ClassSession.starts_at, ClassSession.id)
+        )
+        return self.db.execute(statement).tuples().all()
+
     def list_replacement_sessions(
         self,
         *,

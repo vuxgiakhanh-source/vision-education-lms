@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.dependencies import get_current_user_id
+from app.core.dependencies import LoginIdentity, get_login_identity
 from app.core.enums.user_role import UserRole
 from app.database.database import get_session_factory
 from app.main import app
@@ -77,7 +77,7 @@ def schedule_api(sqlite_engine):
     session_factory = sessionmaker(bind=engine)
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_session_factory] = lambda: session_factory
-    app.dependency_overrides[get_current_user_id] = lambda: 1
+    app.dependency_overrides[get_login_identity] = lambda: LoginIdentity(1, 0, UserRole.STUDENT, False)
     try:
         with TestClient(app) as client:
             yield client, engine
@@ -119,6 +119,9 @@ def test_keeps_transferred_session_while_it_is_ongoing_after_original_ended(sche
         "makeup": False,
     }
     assert [option["session_id"] for option in response["options"]] == [10, 3]
+    assert [(option["class_name"], option["topic"]) for option in response["options"]] == [
+        ("12F", "Nội dung tuần 17"), ("12C", "Nội dung tuần 17"),
+    ]
     assert response["blocked_reason"] is None
     with Session(engine) as db:
         assert db.get(SessionsTransfer, (1, 1)).replacement_sessions_id == 2

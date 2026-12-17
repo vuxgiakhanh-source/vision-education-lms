@@ -1,0 +1,2 @@
+class PromotionConflict(Exception):
+    pass

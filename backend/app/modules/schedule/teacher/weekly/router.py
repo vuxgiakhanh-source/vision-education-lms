@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from app.database.database import DbSession
-from app.modules.sessions.repository import TeachingSessionRepository
+from app.modules.sessions.teacher.repository import TeachingSessionRepository
 
 from .schemas import TeacherWeeklyScheduleResponse
 from .service import TeacherWeeklyScheduleService

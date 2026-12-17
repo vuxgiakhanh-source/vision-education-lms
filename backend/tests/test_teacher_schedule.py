@@ -347,3 +347,204 @@ def test_two_mysql_moves_cannot_claim_same_empty_slot():
             db.execute(delete(ClassSession).where(ClassSession.class_id == class_id))
             db.execute(delete(Class).where(Class.id == class_id))
             db.execute(delete(User).where(User.id == teacher_id))
+
+
+def topic_body(topic, previous="Nội dung buổi dạy"):
+    return {"topic": topic, "previous_topic": previous}
+
+
+def test_update_topic_saves_trimmed_text_and_is_safe_to_retry(teacher_api, sqlite_engine):
+    url = "/teacher/sessions/1/topic"
+    response = teacher_api.put(url, headers=authorization(), json=topic_body("  Hàm số mũ  "))
+    assert response.status_code == 204
+    # Gửi lại cùng nội dung (mạng chập chờn) vẫn thành công dù previous_topic đã cũ.
+    assert teacher_api.put(url, headers=authorization(), json=topic_body("Hàm số mũ")).status_code == 204
+    assert teacher_api.get("/teacher/sessions/1", headers=authorization()).json()["topic"] == "Hàm số mũ"
+
+
+def test_update_topic_rejects_stale_cancelled_and_invalid_input(teacher_api, sqlite_engine):
+    url = "/teacher/sessions/1/topic"
+    assert teacher_api.put(url, headers=authorization(), json=topic_body("Bản tab 1")).status_code == 204
+
+    stale = teacher_api.put(url, headers=authorization(), json=topic_body("Bản tab 2"))
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "SESSION_TOPIC_CHANGED"
+
+    assert teacher_api.put("/teacher/sessions/3/topic", headers=authorization(), json=topic_body("X")).status_code == 404
+    assert teacher_api.put("/teacher/sessions/999/topic", headers=authorization(), json=topic_body("X")).status_code == 404
+    for body in (topic_body("   "), topic_body("x" * 256), {"topic": "X"}, {**topic_body("X"), "extra": 1}):
+        assert teacher_api.put(url, headers=authorization(), json=body).status_code == 422
+    assert teacher_api.put(url, headers=authorization(2), json=topic_body("X", "Bản tab 1")).status_code == 403
+
+    with Session(sqlite_engine) as db:
+        assert db.get(ClassSession, 1).topic == "Bản tab 1"
+
+
+def cancel_body(start):
+    return {"expected_time": session_time(start)}
+
+
+def test_cancel_releases_transfers_into_session_and_is_safe_to_retry(adjustment_api):
+    client, session_factory = adjustment_api
+    url = f"{ADJUSTMENT_URL}/6/cancel"
+    first = client.put(url, headers=authorization(), json=cancel_body(OTHER_START))
+    assert first.status_code == 200 and first.json() == {"returned_students": 1}
+    # Gửi lại (mạng chập chờn) không lỗi và không đếm lại.
+    retry = client.put(url, headers=authorization(), json=cancel_body(OTHER_START))
+    assert retry.status_code == 200 and retry.json() == {"returned_students": 0}
+    assert client.get("/teacher/sessions/6", headers=authorization()).status_code == 404
+    with session_factory() as db:
+        session = db.get(ClassSession, 6)
+        assert (session.status, session.teaching_week, session.starts_at) == ("cancelled", 17, OTHER_START)
+        assert db.get(SessionsTransfer, (2, 5)).superseded_at == MONDAY
+
+
+def test_cancel_keeps_outgoing_transfer_of_cancelled_class(adjustment_api):
+    client, session_factory = adjustment_api
+    response = client.put(f"{ADJUSTMENT_URL}/5/cancel", headers=authorization(), json=cancel_body(SOURCE_START))
+    assert response.status_code == 200 and response.json() == {"returned_students": 0}
+    with session_factory() as db:
+        assert db.get(ClassSession, 5).status == "cancelled"
+        transfer = db.get(SessionsTransfer, (2, 5))
+        assert transfer.replacement_sessions_id == 6 and transfer.superseded_at is None
+
+
+def test_cancel_rejects_stale_started_attended_and_wrong_role(adjustment_api, monkeypatch):
+    client, session_factory = adjustment_api
+    url = f"{ADJUSTMENT_URL}/5/cancel"
+    stale = client.put(url, headers=authorization(), json=cancel_body(OTHER_START))
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "SESSION_TIME_CHANGED"
+    assert client.put(url, headers=authorization(2), json=cancel_body(SOURCE_START)).status_code == 403
+    assert client.put(f"{ADJUSTMENT_URL}/999/cancel", headers=authorization(), json=cancel_body(SOURCE_START)).status_code == 404
+    assert client.put(url, headers=authorization(), json={**cancel_body(SOURCE_START), "x": 1}).status_code == 422
+
+    with session_factory.begin() as db:
+        db.add(SessionAttendance(session_id=5, student_id=2))
+    assert client.put(url, headers=authorization(), json=cancel_body(SOURCE_START)).status_code == 409
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: OTHER_START)
+    started = client.put(f"{ADJUSTMENT_URL}/6/cancel", headers=authorization(), json=cancel_body(OTHER_START))
+    assert started.status_code == 409
+    with session_factory() as db:
+        assert db.get(ClassSession, 5).status == db.get(ClassSession, 6).status == "scheduled"
+        assert db.get(SessionsTransfer, (2, 5)).superseded_at is None
+
+
+def makeup_body(target_date, target_shift="afternoon"):
+    return {"target_date": target_date, "target_shift": target_shift}
+
+
+def cancel_source(client):
+    assert client.put(f"{ADJUSTMENT_URL}/5/cancel", headers=authorization(), json=cancel_body(SOURCE_START)).status_code == 200
+
+
+def test_makeup_copies_lesson_lists_pending_weeks_and_is_safe_to_retry(adjustment_api):
+    client, session_factory = adjustment_api
+    cancel_source(client)
+    pending = client.get(f"{ADJUSTMENT_URL}/cancelled?class_id=1", headers=authorization())
+    assert pending.status_code == 200
+    assert [(item["id"], item["teaching_week"], item["topic"]) for item in pending.json()] == [(5, 17, "Buổi 5")]
+
+    url = f"{ADJUSTMENT_URL}/5/makeup"
+    first = client.post(url, headers=authorization(), json=makeup_body("2026-11-27"))
+    assert first.status_code == 200 and first.json()["starts_at"] == "2026-11-27T14:00:00"
+    retry = client.post(url, headers=authorization(), json=makeup_body("2026-11-27"))
+    assert retry.status_code == 200 and retry.json() == first.json()
+    assert client.get(f"{ADJUSTMENT_URL}/cancelled?class_id=1", headers=authorization()).json() == []
+    other_slot = client.post(url, headers=authorization(), json=makeup_body("2026-11-28"))
+    assert other_slot.status_code == 409
+
+    with session_factory() as db:
+        makeup = db.get(ClassSession, first.json()["session_id"])
+        assert (makeup.class_id, makeup.teaching_week, makeup.topic, makeup.status) == (1, 17, "Buổi 5", "scheduled")
+        assert db.get(ClassSession, 5).status == "cancelled"
+
+
+def test_makeup_after_next_lesson_keeps_lesson_order(adjustment_api):
+    client, session_factory = adjustment_api
+    thursday = datetime(2026, 11, 26, 14)
+    with session_factory.begin() as db:
+        db.add(ClassSession(id=7, class_id=1, topic="Buổi 18", teaching_week=18,
+                            starts_at=thursday, ends_at=thursday + timedelta(hours=3)))
+    cancel_source(client)
+    url = f"{ADJUSTMENT_URL}/5/makeup"
+    request = makeup_body("2026-11-28", "morning")
+    response = client.post(url, headers=authorization(), json=request)
+    # Bài tuần 17 học trước bài tuần 18: buổi bù nhận khung thứ Năm, bài 18 lùi sang khung cô chọn.
+    assert response.status_code == 200 and response.json()["starts_at"] == thursday.isoformat()
+    retry = client.post(url, headers=authorization(), json=request)
+    assert retry.status_code == 200 and retry.json() == response.json()
+    assert client.post(url, headers=authorization(), json=makeup_body("2026-11-26")).status_code == 409
+    with session_factory() as db:
+        assert db.get(ClassSession, 7).starts_at == datetime(2026, 11, 28, 7, 30)
+
+
+def test_makeup_after_taught_lesson_does_not_block_later_moves(adjustment_api, monkeypatch):
+    client, session_factory = adjustment_api
+    wednesday = datetime(2026, 11, 25, 14)
+    with session_factory.begin() as db:
+        db.add(ClassSession(id=7, class_id=1, topic="Buổi 18", teaching_week=18,
+                            starts_at=wednesday, ends_at=wednesday + timedelta(hours=3)))
+    cancel_source(client)
+    monkeypatch.setattr(clock, "center_local_now", lambda: wednesday + timedelta(hours=4))
+    response = client.post(f"{ADJUSTMENT_URL}/5/makeup", headers=authorization(), json=makeup_body("2026-11-27"))
+    assert response.status_code == 200 and response.json()["starts_at"] == "2026-11-27T14:00:00"
+    makeup_id = response.json()["session_id"]
+    moved = client.put(f"{ADJUSTMENT_URL}/{makeup_id}/move", headers=authorization(), json={
+        "expected_time": session_time(datetime(2026, 11, 27, 14)), "target_date": "2026-11-29", "target_shift": "morning",
+    })
+    assert moved.status_code == 204
+    with session_factory() as db:
+        assert db.get(ClassSession, 7).starts_at == wednesday
+
+
+def test_makeup_rejects_unavailable_slots_and_sessions(adjustment_api):
+    client, session_factory = adjustment_api
+    assert client.post(f"{ADJUSTMENT_URL}/6/makeup", headers=authorization(), json=makeup_body("2026-11-27")).status_code == 409
+    assert client.post(f"{ADJUSTMENT_URL}/999/makeup", headers=authorization(), json=makeup_body("2026-11-27")).status_code == 404
+    cancel_source(client)
+    url = f"{ADJUSTMENT_URL}/5/makeup"
+    # Trùng giờ buổi 6 (thứ Tư 18:00), ca đã qua, sai ca và sai vai trò.
+    assert client.post(url, headers=authorization(), json=makeup_body("2026-11-25", "evening")).status_code == 409
+    assert client.post(url, headers=authorization(), json=makeup_body("2026-11-22")).status_code == 409
+    assert client.post(url, headers=authorization(), json=makeup_body("2026-11-27", "night")).status_code == 422
+    assert client.post(url, headers=authorization(2), json=makeup_body("2026-11-27")).status_code == 403
+    with session_factory() as db:
+        assert db.query(ClassSession).filter_by(class_id=1, teaching_week=17, status="scheduled").count() == 0
+
+
+def test_makeup_carries_outgoing_transfer_so_student_has_one_session(adjustment_api, monkeypatch):
+    client, session_factory = adjustment_api
+    with session_factory.begin() as db:
+        db.get(Class, 2).grade = 12
+        db.add(ClassEnrollment(student_id=2, class_id=1, starts_at=MONDAY - timedelta(days=1)))
+    # Em lớp 1 đã đổi buổi 5 sang buổi 6 lớp 2; cô cho nghỉ buổi 5 rồi xếp bù.
+    cancel_source(client)
+    makeup = client.post(f"{ADJUSTMENT_URL}/5/makeup", headers=authorization(), json=makeup_body("2026-11-27")).json()["session_id"]
+    with session_factory() as db:
+        assert db.get(SessionsTransfer, (2, 5)) is None
+        assert db.get(SessionsTransfer, (2, makeup)).replacement_sessions_id == 6
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: datetime(2026, 11, 28))
+    rosters = {
+        session_id: {row["student_id"]: row["assignment"] for row in
+                     client.get(f"/teacher/sessions/{session_id}/attendance", headers=authorization()).json()["students"]}
+        for session_id in (makeup, 6)
+    }
+    # Em chỉ phải học ở buổi 6; sổ buổi bù ghi em đã đổi sang lớp khác.
+    assert rosters[makeup][2] == "transferred_out" and rosters[6][2] == "transferred_in"
+
+
+def test_makeup_retry_only_matches_the_makeup_slot(adjustment_api):
+    client, session_factory = adjustment_api
+    later = datetime(2026, 11, 26, 14)
+    with session_factory.begin() as db:
+        db.add(ClassSession(id=7, class_id=1, topic="Buổi 18", teaching_week=18,
+                            starts_at=later, ends_at=later + timedelta(hours=3)))
+    cancel_source(client)
+    url = f"{ADJUSTMENT_URL}/5/makeup"
+    first = client.post(url, headers=authorization(), json=makeup_body("2026-11-25", "morning"))
+    assert first.status_code == 200
+    assert client.post(url, headers=authorization(), json=makeup_body("2026-11-25", "morning")).json() == first.json()
+    # Giờ của buổi 18 trong cùng lớp không phải yêu cầu cũ.
+    assert client.post(url, headers=authorization(), json=makeup_body("2026-11-26")).status_code == 409

@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, Path, Response, status
 from app.core.dependencies import require_student_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
-from app.modules.classes.attendance.repository import TeacherAttendanceRepository
-from app.modules.classes.attendance.service import TeacherAttendanceService
+from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.schedule.student.repository import ScheduleRepository
 from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
 

@@ -52,4 +52,5 @@ pdfminer.six==20260107
 pillow==13.0.0
 pycparser==3.12
 pypdfium2==5.15.2
+reportlab==4.4.10
 olefile==0.47

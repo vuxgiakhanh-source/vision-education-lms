@@ -2,7 +2,7 @@ from datetime import datetime
 
 from app.core import clock
 from app.models.schedule import ClassSession
-from app.modules.classes.attendance.service import TeacherAttendanceService
+from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.schedule.student.repository import ScheduleRepository
 
 from .exceptions import StudentCheckInConflict

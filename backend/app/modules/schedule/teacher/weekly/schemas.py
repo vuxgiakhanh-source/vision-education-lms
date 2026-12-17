@@ -2,7 +2,7 @@ from datetime import date
 
 from pydantic import BaseModel
 
-from app.modules.sessions.schemas import TeachingSessionResponse
+from app.modules.sessions.teacher.schemas import TeachingSessionResponse
 
 
 class TeacherWeeklyScheduleResponse(BaseModel):

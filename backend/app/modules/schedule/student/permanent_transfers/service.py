@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from app.models.classroom import Class
 from app.models.schedule import ClassSession
 
@@ -44,12 +46,12 @@ class PermanentTransferService:
         self.repository = repository
         self.schedule_repository = schedule_repository
 
-    def get_options(self, student_id: int) -> PermanentTransferOptionsResponse:
+    def get_options(self, student_id: int, *, now: datetime | None = None) -> PermanentTransferOptionsResponse:
         grade = self.schedule_repository.get_student_grade(student_id)
         if grade is None:
             raise StudentGradeNotFoundException()
 
-        now = clock.center_local_now()
+        now = now if now is not None else clock.center_local_now()
         current = self.repository.get_current_enrollment(student_id, now)
         completed_through = self.schedule_repository.get_completed_through_week(student_id, grade, now)
         if current is None:
@@ -96,6 +98,9 @@ class PermanentTransferService:
 
             locked_classes = self.repository.lock_classes([current.class_id, request.target_class_id])
             now = clock.center_local_now().replace(microsecond=0)
+            source_end = self.repository.senior_class_end(current.class_id)
+            if source_end is not None and source_end <= now:
+                raise PermanentTransferConflict(PermanentTransferConflictDetail(code="SOURCE_CHANGED"))
             target = locked_classes.get(request.target_class_id)
             if (
                 target is None
