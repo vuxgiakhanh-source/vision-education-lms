@@ -11,3 +11,5 @@ class UserNotFoundException(Exception):
 
 class UserLockedException(Exception):
     pass
+class LoginVersionChanged(Exception):
+    """The account login changed while this request was in progress."""

@@ -83,10 +83,10 @@ class LoginService:
         logger.info("Đăng nhập thành công: ID {}", user.id)
         return create_login_response(user)
 
-    def authenticated_account(self, response: LoginResponse) -> tuple[int, UserRole]:
-        """(id, vai trò) của tài khoản vừa đăng nhập, lấy từ chính access token vừa cấp."""
+    def authenticated_account(self, response: LoginResponse) -> tuple[int, UserRole, int]:
+        """Thông tin tài khoản tại thời điểm kiểm tra mật khẩu."""
         payload = decode_access_token(response.access_token)
-        return int(payload["id"]), UserRole(payload["role"])
+        return int(payload["id"]), UserRole(payload["role"]), int(payload["access_version"])
 
 
 class TokenOwner(Protocol):
@@ -99,11 +99,15 @@ class TokenOwner(Protocol):
     @property
     def must_change_password(self) -> bool: ...
 
+    @property
+    def access_version(self) -> int: ...
+
 
 def create_token_payload(user: TokenOwner) -> dict:
     return {
         "id": user.id,
-        "role": user.role.value
+        "role": user.role.value,
+        "access_version": user.access_version,
     }
 
 

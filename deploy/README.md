@@ -10,6 +10,8 @@ Kiến trúc: Nginx (443) → Next.js `127.0.0.1:5173` và FastAPI `127.0.0.1:80
 | `systemd/lms-api.service` | Chạy uvicorn nhiều worker, tự khởi động lại |
 | `systemd/lms-web.service` | Chạy `npm run start` |
 
+Mẫu API cho máy Linux 4 vCPU dùng chung 3 suất đăng nhập giữa các worker qua khóa file trong `RuntimeDirectory`. Khi chạy bằng Docker, đặt `LMS_LOGIN_SLOT_DIR` trỏ tới thư mục cục bộ riêng mà các worker cùng có quyền ghi. Bỏ biến này để chỉ giới hạn theo từng worker. Khi đóng gói backend, giữ cả font và giấy phép DejaVu Sans trong module báo cáo lớp.
+
 Thứ tự gợi ý:
 
 1. Tạo user `lms`, chép mã vào `/opt/lms`, `python -m venv .venv`, rồi `pip install -r backend/requirements.txt -c backend/constraints.txt`.

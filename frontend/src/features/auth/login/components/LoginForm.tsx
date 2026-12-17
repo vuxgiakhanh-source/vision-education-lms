@@ -4,7 +4,6 @@ import { useState, useSyncExternalStore } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { isAxiosError } from 'axios'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { loginSchema } from '../schemas/loginSchema'
 import { authService } from '../services/loginService'
@@ -19,6 +18,7 @@ const serverReady = () => false
 
 export function LoginForm() {
     const [showPassword, setShowPassword] = useState(false)
+    const [showHelp, setShowHelp] = useState(false)
     const ready = useSyncExternalStore(subscribeToHydration, clientReady, serverReady)
 
     const router = useRouter()
@@ -130,10 +130,15 @@ export function LoginForm() {
                         <p className="text-red-500 text-xs mt-1 font-medium">{errors.password.message}</p>
                     )}
                     <div className="flex justify-end pt-0.5">
-                        <Link href="/forgot-password" className="text-xs font-semibold text-[#0e5189] hover:underline">
+                        <button type="button" className="-my-1 min-h-6 cursor-pointer text-xs font-semibold text-[#0e5189] hover:underline"
+                            aria-controls="login-help" aria-expanded={showHelp} onClick={() => setShowHelp(open => !open)}>
                             Quên mật khẩu?
-                        </Link>
+                        </button>
                     </div>
+                    <p id="login-help" hidden={!showHelp} className="text-sm leading-relaxed text-[#203b5b]">
+                        Hãy liên hệ giáo viên hoặc quản trị viên để được cấp lại mật khẩu.
+                        Đăng nhập bằng mật khẩu tạm rồi đặt mật khẩu mới.
+                    </p>
                 </div>
 
                 {/* Hiển thị lỗi từ server */}

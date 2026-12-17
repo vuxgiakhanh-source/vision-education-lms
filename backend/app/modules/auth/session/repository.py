@@ -15,6 +15,7 @@ class SessionAccount:
     role: UserRole
     is_active: bool
     must_change_password: bool
+    access_version: int
 
 
 class SessionRepository:
@@ -34,7 +35,7 @@ class SessionRepository:
 
     def get_account(self, user_id: int) -> SessionAccount | None:
         row = self.db.execute(
-            select(User.id, User.role, User.is_active, User.must_change_password).where(User.id == user_id)
+            select(User.id, User.role, User.is_active, User.must_change_password, User.access_version).where(User.id == user_id)
         ).mappings().one_or_none()
         return SessionAccount(**row) if row is not None else None
 

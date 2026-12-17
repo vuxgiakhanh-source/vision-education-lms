@@ -17,6 +17,7 @@ class LoginAccount:
     must_change_password: bool
     failed_login_count: int
     last_failed_login_at: datetime | None
+    access_version: int = 0
 
 
 class LoginRepository:
@@ -26,7 +27,7 @@ class LoginRepository:
     def find_user_by_phone_number(self, phone_number: str) -> LoginAccount | None:
         statement = select(
             User.id, User.role, User.hashed_password, User.is_active, User.must_change_password,
-            User.failed_login_count, User.last_failed_login_at,
+            User.failed_login_count, User.last_failed_login_at, User.access_version,
         ).where(User.phone_number == phone_number)
 
         with self.session_factory() as db:

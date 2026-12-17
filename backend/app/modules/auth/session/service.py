@@ -59,9 +59,9 @@ class SessionService:
     def db(self) -> Session:
         return self.repository.db
 
-    def start(self, user_id: int, role: UserRole) -> IssuedSession:
+    def start(self, user_id: int, role: UserRole, access_version: int) -> IssuedSession:
         now = self.now_fn()
-        issued, _ = self._issue(user_id, str(uuid.uuid4()), now, now + lifetime_for(role))
+        issued, _ = self._issue(user_id, access_version, str(uuid.uuid4()), now, now + lifetime_for(role))
         self.db.commit()
         return issued
 
@@ -76,6 +76,8 @@ class SessionService:
                 self.repository.revoke_user(token.user_id, now)
                 self.db.commit()
                 raise SessionAccountLockedError("Tài khoản đã bị khóa.")
+            if token.access_version != account.access_version:
+                raise SessionInvalidError("Phiên đăng nhập không còn hiệu lực.")
             if token.revoked_at is not None:
                 if token.replaced_by_id is not None and now - token.revoked_at <= REUSE_GRACE:
                     self.db.commit()
@@ -84,7 +86,7 @@ class SessionService:
                 self.repository.revoke_family(token.family, now)
                 self.db.commit()
                 raise SessionInvalidError("Phiên đăng nhập không còn hiệu lực.")
-            issued, new_id = self._issue(token.user_id, token.family, now, token.expires_at)
+            issued, new_id = self._issue(token.user_id, token.access_version, token.family, now, token.expires_at)
             token.revoked_at = now
             token.replaced_by_id = new_id
             self.db.commit()
@@ -112,9 +114,10 @@ class SessionService:
         keep = self.repository.family_of(hash_token(keep_raw_token), user_id) if keep_raw_token and keep_raw_token.isascii() else None
         self.repository.revoke_user(user_id, self.now_fn(), keep_family=keep)
 
-    def _issue(self, user_id: int, family: str, now: datetime, expires_at: datetime) -> tuple[IssuedSession, int]:
+    def _issue(self, user_id: int, access_version: int, family: str, now: datetime, expires_at: datetime) -> tuple[IssuedSession, int]:
         raw = secrets.token_urlsafe(32)
         row = self.repository.add(RefreshToken(
-            user_id=user_id, token_hash=hash_token(raw), family=family, created_at=now, expires_at=expires_at,
+            user_id=user_id, access_version=access_version, token_hash=hash_token(raw), family=family,
+            created_at=now, expires_at=expires_at,
         ))
         return IssuedSession(raw, expires_at, max(0, int((expires_at - now).total_seconds()))), row.id

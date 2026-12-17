@@ -1,6 +1,7 @@
 from .exceptions import (
     EmptyNewPasswordException,
     IncorrectCurrentPasswordError,
+    LoginVersionChanged,
     PasswordUnchangedException,
     UserLockedException,
     UserNotFoundException,
@@ -18,7 +19,8 @@ class ChangePasswordService:
         self.repository = repository
         self.sessions = sessions
 
-    def change_password(self, request: ChangePasswordRequest, user_id: int, refresh_token: str | None = None):
+    def change_password(self, request: ChangePasswordRequest, user_id: int, refresh_token: str | None = None,
+                        *, access_version: int | None = None):
         if not request.new_password.strip():
             raise EmptyNewPasswordException()
         user = self.repository.find_user_by_id(user_id)
@@ -26,6 +28,8 @@ class ChangePasswordService:
             raise UserNotFoundException()
         if not user.is_active:
             raise UserLockedException()
+        if access_version is not None and user.access_version != access_version:
+            raise LoginVersionChanged()
         if not user.must_change_password and (
             not request.current_password or not verify_password(request.current_password, user.hashed_password)
         ):

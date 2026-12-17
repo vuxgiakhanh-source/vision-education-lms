@@ -51,9 +51,9 @@ def env(sqlite_engine, monkeypatch):
     app.dependency_overrides[get_db] = db_override
     app.dependency_overrides[get_session_service] = sessions_override
 
-    def start_override(user_id, role):
+    def start_override(user_id, role, access_version):
         with factory() as db:
-            return SessionService(SessionRepository(db), now_fn=lambda: clock["now"]).start(user_id, role)
+            return SessionService(SessionRepository(db), now_fn=lambda: clock["now"]).start(user_id, role, access_version)
 
     async def starter_override():
         return start_override

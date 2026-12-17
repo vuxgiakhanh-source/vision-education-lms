@@ -10,6 +10,8 @@ WorkingDirectory=/opt/lms/backend
 EnvironmentFile=/opt/lms/backend/.env
 Environment=ENVIRONMENT=production
 UMask=0027
+RuntimeDirectory=lms-login
+Environment=LMS_LOGIN_SLOT_DIR=/run/lms-login
 # Số worker chọn theo số đo ở M3 (thử 2 rồi 4). Mỗi worker có pool riêng:
 # tổng kết nối = (DB_POOL_SIZE + DB_MAX_OVERFLOW) x workers, phải nhỏ hơn MYSQL max_connections.
 ExecStart=/opt/lms/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4 --timeout-keep-alive 15 --proxy-headers --forwarded-allow-ips=127.0.0.1

@@ -1,7 +1,10 @@
+import os
 import random
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
-from anyio import CapacityLimiter, to_thread
+from anyio import CapacityLimiter, current_time, move_on_after, sleep, to_thread
 from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -32,7 +35,12 @@ MAX_CONCURRENT_LOGINS = 4
 # Số lượt đăng nhập được xếp hàng chờ bcrypt trong mỗi tiến trình. Quá mức này trả 503 ngay kèm Retry-After ngẫu nhiên.
 # Đo ngày 26/11/2026 (500 em bấm đăng nhập cùng lúc, API 4 CPU): không giới hạn hàng chờ thì request chờ tới khi
 # trình duyệt hết hạn rồi gửi lại, máy chủ vẫn băm mật khẩu cho request đã bỏ, CPU kẹt 400% và chỉ 150/500 em vào được.
-MAX_QUEUED_LOGINS = 16
+# systemd tạo thư mục riêng cho các worker cùng chia suất bcrypt trên máy 4 vCPU.
+_SLOT_DIR = os.getenv("LMS_LOGIN_SLOT_DIR")
+# Phân phối socket có thể lệch về một worker. Cho phép cả lớp 100 em
+# chờ trong trường hợp đó, nhưng vẫn áp hạn chờ cho từng request.
+MAX_QUEUED_LOGINS = 100 - MAX_CONCURRENT_LOGINS if _SLOT_DIR else 16
+_QUEUE_TIMEOUT = 11  # Chừa thời gian trả kết quả trước timeout HTTP 15 giây.
 _login_limiter = RunVar[CapacityLimiter]("login_limiter")
 _login_thread_limiter = RunVar[CapacityLimiter]("login_thread_limiter")
 
@@ -68,6 +76,41 @@ def _busy() -> HTTPException:
     )
 
 
+@asynccontextmanager
+async def _login_slot(request: Request):
+    # Giới hạn cả thời gian đợi limiter trong worker và đợi suất chung liên tiến trình.
+    deadline = current_time() + _QUEUE_TIMEOUT
+    limiter = get_login_limiter()
+    if limiter.statistics().tasks_waiting >= MAX_QUEUED_LOGINS:
+        raise _busy()
+    with move_on_after(_QUEUE_TIMEOUT) as wait:
+        await limiter.acquire()
+    if wait.cancelled_caught:
+        raise _busy()
+    try:
+        if not _SLOT_DIR:
+            yield
+            return
+        import fcntl
+
+        # flock nhả khi đóng file, kể cả khi worker bị dừng. Không giữ kết nối DB lúc đợi.
+        while current_time() < deadline:
+            if await request.is_disconnected():
+                raise HTTPException(status_code=499)
+            for slot in range(3):
+                with (Path(_SLOT_DIR) / f"bcrypt-{slot}").open("a") as handle:
+                    try:
+                        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        continue
+                    yield
+                    return
+            await sleep(random.uniform(0.015, 0.045))
+        raise _busy()
+    finally:
+        limiter.release()
+
+
 @login_router.post("/login", response_model=LoginResponse)
 async def login(
     login_request: LoginRequest,
@@ -76,11 +119,8 @@ async def login(
     auth_service: Annotated[LoginService, Depends(get_auth_service)],
     start_session: Annotated[SessionStarter, Depends(get_session_starter)],
 ):
-    limiter = get_login_limiter()
-    if limiter.statistics().tasks_waiting >= MAX_QUEUED_LOGINS:
-        raise _busy()
     try:
-        async with limiter:
+        async with _login_slot(request):
             # Trình duyệt đã bỏ request (hết hạn chờ, tải lại trang) thì không tốn 200 ms CPU băm mật khẩu cho nó.
             if await request.is_disconnected():
                 return Response(status_code=499)
@@ -91,8 +131,8 @@ async def login(
                 limiter=get_login_thread_limiter(),
             )
         if login_request.remember:
-            user_id, role = auth_service.authenticated_account(result)
-            set_refresh_cookie(response, await to_thread.run_sync(start_session, user_id, role))
+            account = auth_service.authenticated_account(result)
+            set_refresh_cookie(response, await to_thread.run_sync(start_session, *account))
         else:
             clear_refresh_cookie(response)
         return result

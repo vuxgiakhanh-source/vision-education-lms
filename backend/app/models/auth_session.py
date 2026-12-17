@@ -18,6 +18,7 @@ class RefreshToken(Base):
     )
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    access_version = Column(Integer, default=0, server_default="0", nullable=False)
     token_hash = Column(String(64), nullable=False)
     family = Column(String(36), nullable=False)  # mọi token sinh ra từ cùng một lần đăng nhập
     created_at = Column(DateTime, nullable=False)

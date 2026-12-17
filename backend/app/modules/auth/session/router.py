@@ -26,14 +26,14 @@ def get_session_service(db: DbSession) -> SessionService:
     return SessionService(SessionRepository(db))
 
 
-SessionStarter = Callable[[int, UserRole], IssuedSession]
+SessionStarter = Callable[[int, UserRole, int], IssuedSession]
 
 
-def _start_session(user_id: int, role: UserRole) -> IssuedSession:
+def _start_session(user_id: int, role: UserRole, access_version: int) -> IssuedSession:
     # Tự mở phiên DB ngắn, chỉ khi đăng nhập đúng và có tick "Ghi nhớ". Không dùng DbSession trong router đăng nhập:
     # như vậy mọi lượt đăng nhập (kể cả sai mật khẩu) sẽ giữ một kết nối và một luồng dùng chung trong lúc chờ bcrypt.
     with get_session_factory()() as db:
-        return SessionService(SessionRepository(db)).start(user_id, role)
+        return SessionService(SessionRepository(db)).start(user_id, role, access_version)
 
 
 async def get_session_starter() -> SessionStarter:

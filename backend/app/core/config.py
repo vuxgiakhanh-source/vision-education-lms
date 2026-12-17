@@ -78,6 +78,9 @@ class Settings:
         storage_root = os.getenv("EXAM_SOURCE_STORAGE_ROOT", "").strip()
         backend_dir = Path(__file__).resolve().parents[2]
         self.exam_source_storage_root = backend_dir / (storage_root or "var/exam-sources")
+        # Tài liệu theo khối nằm cạnh tệp đề để dùng chung ổ lưu trữ bền trên VPS. Script dọn tệp đề chỉ duyệt thư mục
+        # tên là số nên không đụng tới đây.
+        self.material_storage_root = self.exam_source_storage_root / "_materials"
         # Đặt (vd "/protected-exams/") khi chạy sau Nginx: API chỉ kiểm quyền rồi trả X-Accel-Redirect, Nginx gửi tệp.
         # Để trống khi phát triển: FastAPI tự gửi tệp.
         accel = os.getenv("EXAM_FILE_ACCEL_PREFIX", "").strip()
