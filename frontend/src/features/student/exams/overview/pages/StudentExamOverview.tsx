@@ -57,7 +57,9 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
     return (
         <div className={styles.overview} data-student-exam-overview>
             <div>
-                <StudentPageBanner compact title="Phòng thi ảo" icon={<Trophy />} />
+                <StudentPageBanner title="Phòng thi ảo" icon={<Trophy />}>
+                    <p>Tham gia các kỳ thi và theo dõi kết quả của bạn.</p>
+                </StudentPageBanner>
 
                 <div className={styles.tabHeader}>
                     <div role="tablist" aria-label="Mục trong Phòng thi ảo" className={styles.tabs} onKeyDown={handleTabKeyDown}>

@@ -247,7 +247,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
 
   return (
     <div className={styles.classroom}>
-      <StudentPageBanner compact={!preview} className={styles.hero} title={preview ? classroom.name : 'Trang chủ học sinh'} icon={preview ? <Calculator /> : <House />}>
+      <StudentPageBanner className={styles.hero} title={preview ? classroom.name : 'Trang chủ học sinh'} icon={<Calculator />}>
         {preview && <div className={styles.heroMeta}><span>GV: {classroom.teacher}</span><span className={styles.heroSeparator} /><span><Users className={styles.icon} aria-hidden="true" />{classroom.studentCount} học sinh</span></div>}
       </StudentPageBanner>
 
