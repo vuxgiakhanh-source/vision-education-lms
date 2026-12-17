@@ -1,5 +1,46 @@
 # Lịch sử phản biện khi học và code LMS
 
+- **17/12/2026 · Kiểm chứng công cụ UI · 7/10.** Người dùng chất vấn chất lượng sau khi mới nghe danh sách công cụ có sẵn. Câu hỏi đúng trọng tâm nhưng còn thiếu tiêu chí đánh giá. **Cần luyện** nêu một thao tác để kiểm tra độ phù hợp. Ví dụ, thử xem bố cục được gợi ý có giúp cô so điểm của nhiều học sinh trên cùng màn hình hay không.
+
+- **17/12/2026 · Tách lại Điểm số · 8/10.** Sau khi xem bản gộp, người dùng đề xuất dùng lại bố cục danh sách Học sinh. Cần phân biệt việc tra từng em và đối chiếu cả lớp theo từng kỳ thi.
+
+- **17/12/2026 · Báo cáo khi chưa có điểm · 8/10.** Ảnh lớp 12A2 chỉ rõ chênh lệch giữa màn hình thực tế và ảnh minh họa có dữ liệu thử. Cần phân biệt trang đang ẩn biểu đồ với việc không có điểm trong DB.
+
+- **17/12/2026 · Xuất điểm danh · 8/10.** Ảnh cho thấy thẻ chiếm trọn chiều ngang dù chỉ có hai điều khiển. Khi thu gọn cần giữ rõ phạm vi xuất theo tháng.
+
+- **17/12/2026 · Lối tắt ở tiêu đề lớp · 7/10.** Ảnh chỉ rõ cụm cần cân nhắc bỏ. Hai nút phục vụ hai việc khác nhau. Có thể so số lần bấm khi cô chuyển từ 10A sang 10B và tần suất cô xem lại tuần đầu.
+
+- **16/12/2026 · Tiến độ Lớp học và Học sinh · 7/10.** Người dùng chất vấn mức tiến độ khi hai khu vực vẫn nhiều việc. Nhận xét đúng về khoảng cách giữa có API và cô đã sử dụng được cả luồng. Chưa nêu một ca còn dở để đối chiếu mức 11/15. **Cần luyện:** lấy một luồng như kết thúc lớp → chuyển khối → xem lịch sử cũ, đánh dấu bước đã chạy qua giao diện và bước còn mở trước khi chấm tiến độ.
+
+- **16/12/2026 · Cấu trúc thư mục backend · 6/10.** Người dùng thấy cách chia backend có vấn đề. Kiểm cây code thì đúng có chỗ lệch: `classes/attendance` và `sessions/` thiếu tầng vai trò, còn `classes/teacher/*` và `students/teacher/*` có; `sessions/` có 5 thư mục con mỗi cái 3 file, tên lẫn số ít số nhiều. Câu hỏi chưa chỉ ra chỗ cụ thể nào. **Cần luyện:** khi chê cấu trúc, nêu một đường dẫn cụ thể và quy tắc trong `AGENTS.md` mà nó vi phạm. Tự kiểm bằng cách viết đường dẫn hiện tại, đường dẫn nên có và lý do.
+
+- **16/12/2026 · Tiền tố [TEST] cho dữ liệu thử · 5/10.** Người dùng hỏi sao phải gắn `[TEST]` khi sau này đằng nào cũng xoá hết. Lý lẽ đúng nếu cả DB dev bị xoá trắng. Nhưng lý lẽ bỏ qua hai điều. Thứ nhất, DB dev đang lẫn dữ liệu có sẵn: 5 lớp demo, 3 học sinh, 2 giáo viên. Thứ hai, "xoá sau" cần một cách chọn đúng dòng cần xoá. **Cần luyện:** khi bỏ một biện pháp an toàn, nêu trước cách xoá cụ thể và dữ liệu nào phải giữ lại. Tự kiểm bằng cách viết câu lệnh xoá rồi đếm số dòng bị ảnh hưởng khi có và khi không có tiền tố.
+
+- **15/12/2026 · Cảnh báo trong bảng Học sinh · 9/10.** Người dùng chỉ ra ghi chú lặp dưới từng con số làm bảng khó quét và đề xuất nhấn màu. Kiểm bằng cách xem hàng có cả hai cảnh báo có giữ được chiều cao như hàng thường hay không.
+
+- **15/12/2026 · Sơ đồ nhiều nhánh · 9/10.** Người dùng nhận ra bản mẫu nhỏ chưa thể hiện khả năng đọc khi số hàm tăng. Ca kiểm là mở một nhánh sâu và theo dõi AI chuyển sang nhánh khác mà vẫn tìm lại được chỗ đang đọc.
+
+- **15/12/2026 · Đọc sơ đồ code · 9/10.** Người dùng chỉ ra các mẫu chưa giải thích từng hàm và mối liên hệ, giao diện tối gây khó đọc. Tiêu chí kiểm là nhìn sơ đồ có kể lại được hàm nào gọi hàm nào và vì sao hay không.
+
+- **15/12/2026 · Phạm vi Học sinh · 9/10.** Người dùng gộp hai trạng thái nghỉ có cùng thao tác và đưa chuyển khối sang Lớp học. Cách phân chia bám sát việc cô làm theo cá nhân hay theo lớp. Cần kiểm thêm trường hợp học sinh quay lại.
+
+- **15/12/2026 · Xếp lớp sau đăng ký · 9/10.** Người dùng nhận ra nguy cơ cô phải thêm từng em sau khi duyệt. Ca kiểm là duyệt đăng ký qua link 12A rồi mở danh sách lớp ngay, kể cả khi lớp vừa đầy.
+
+- **14/12/2026 · Kiểm chứng cấu trúc frontend · 8/10.** Người dùng yêu cầu xác minh lại kết luận sau khi build qua. Cần đối chiếu thêm chiều phụ thuộc, nhất là dữ liệu mẫu đi vào hàm tính học phí. Câu hỏi chưa chỉ rõ module nghi ngờ.
+
+- **14/12/2026 · Đóng một phần · 9/10.** Người dùng chất vấn trạng thái dựa trên giả định chưa xác minh. Câu hỏi ảnh hưởng cả số tiền được phép thu, bộ lọc và công nợ. Ca kiểm là phụ huynh chuyển thiếu trong một kỳ.
+  - **Bổ sung 14/12 · 10/10.** Người dùng nêu tình huống phụ huynh chuyển thiếu, đủ căn cứ giữ trạng thái để đối soát ngay cả khi cô thường thu một lần.
+
+- **14/12/2026 · Phạm vi báo cáo · 9/10.** Người dùng nhận ra thiếu thao tác thu tiền và đề xuất tách phần tài chính khỏi thống kê học tập. Cần phân biệt số buổi để đối soát phí với tỷ lệ chuyên cần và xác định chỗ xuất Excel theo tháng.
+
+- **14/12/2026 · Điểm số giữa hai màn hình · 9/10.** Người dùng chỉ ra cặp tab cùng tên có nguy cơ trùng việc. Thử so sánh khi lọc Báo cáo về một lớp để xác định mỗi nơi cần trả lời câu hỏi nào.
+
+- **14/12/2026 · Mật độ trang Báo cáo · 9/10.** Người dùng đối chiếu bố cục với laptop 14 inch của cô. Kiểm tra thêm chiều cao vùng hiển thị vì cùng đường chéo màn hình có thể cho diện tích trình duyệt khác nhau.
+
+- **14/12/2026 · Báo cáo nhiều lớp · 9/10.** Người dùng đưa số lớp cô thực dạy để kiểm khả năng đọc nhãn thay cho mẫu ba lớp. Ghi nhận thêm cảm giác lặp giữa các tab, có thể tự kiểm bằng cách so phần nào thật sự thay đổi khi chuyển tab.
+
+- **14/12/2026 · Banner giáo viên · 9/10.** Người dùng tách kích thước banner khỏi mật độ nội dung và độ sát chữ. CSS xác nhận tiêu đề có khoảng cách chữ -0.07em. Giữ nguyên khung để đối chiếu hiệu quả khi giảm chữ và bỏ khoảng cách âm.
+
 Điểm đánh giá chất lượng câu hỏi hoặc lập luận tại thời điểm trao đổi. Dựa vào việc câu hỏi có chạm đúng vấn đề, có căn cứ từ code hoặc nghiệp vụ, và có nêu điều kiện hoặc ca biên làm thay đổi kết luận hay không.
 
 - **9–10** · Nêu đúng vấn đề, có căn cứ rõ và xử lý được điều kiện hoặc ca biên quan trọng.
@@ -8,6 +49,36 @@
 - **1–4** · Nhầm vấn đề chính hoặc dựa vào giả định sai làm đổi kết luận.
 
 ## Ý chờ ghi vào sổ tay
+
+- **Phản hồi ngày 11/12/2026 về mockup Trang chủ học sinh · 7/10.** Người dùng lấy màn hình đang dùng làm mốc và đánh giá bản thử kém hơn nhiều. **Cần luyện** chỉ ra chi tiết thị giác làm đổi kết luận khi phản hồi thiết kế. Tự kiểm bằng cách đặt hai ảnh cùng cỡ cạnh nhau, chỉ vào một vùng cụ thể và mô tả nó kéo mắt hoặc làm mất nhịp màn hình ra sao.
+
+- **Phản biện ngày 10/12/2026 về dữ liệu mẫu trong review AI slop · 9/10.** Người dùng chỉ ra rằng dùng dữ liệu mẫu không phải là căn cứ để gọi một giao diện là AI slop. Phản biện sửa đúng kết luận đã dựa nhiều vào số liệu và chức năng demo. Ca tự kiểm là đổi dữ liệu mẫu sang dữ liệu đại diện rồi xem nhận xét về bố cục, phân cấp hoặc câu chữ có còn đúng không.
+  - **Bổ sung ngày 10/12/2026 về góc nhìn người ngoài · 9/10.** Người dùng xác định tiêu chí chính là ấn tượng của người lần đầu nhìn vào LMS. Ý này làm rõ đối tượng đánh giá và loại căn cứ cần dùng. Ca tự kiểm là cho người chưa biết dự án xem vài màn trong 5 giây rồi hỏi họ nghĩ đây là sản phẩm gì, mắt nhìn vào đâu đầu tiên và chỗ nào trông giống mẫu có sẵn.
+
+- **Chốt phương án ngày 10/12/2026 về đọc đề từ thiết bị · 9/10.** Người dùng bác bỏ thao tác chọn lại file cho mỗi lượt luyện vì kho cá nhân phải mở lại được ngay. Ca kiểm là dùng thiết bị thứ hai không có tệp gốc, mở lại một đề đã lưu, kiểm hình và bắt đầu lượt mới. Chi phí lưu trữ là đánh đổi cần đo riêng.
+
+- **Phản biện ngày 10/12/2026 về đọc đề từ thiết bị · 8/10.** Người dùng nhận ra có thể lấy lại file từ thiết bị mỗi khi luyện để giảm dung lượng máy chủ mà vẫn đồng bộ lịch sử. Còn thiếu ca đổi máy và chọn file cùng tên đã bị sửa. Tự kiểm hai tệp cùng tên nhưng khác nội dung, thử ở thiết bị mới và bảo đảm không ghép sai lịch sử.
+
+- **Phản biện ngày 10/12/2026 về tải kho đề · 8/10.** Người dùng phân biệt số học sinh toàn trung tâm với số thực sự tải đề và dự trù 350 em tải 15 đề mỗi tháng. Còn thiếu số đo kích thước tệp trung bình và tỷ lệ Word/PDF. Tự kiểm theo số lượt tải, tổng byte tệp và tổng byte bản lưu từ một đợt dùng thử.
+
+- **Phản biện ngày 10/12/2026 về ổ cứng ngoài để backup LMS · 8/10.** Người dùng loại bỏ việc mua thêm ổ khi mục tiêu là khôi phục từ bản sao độc lập ngoài VPS. Phương án cloud đáp ứng mục tiêu nếu bản sao chứa đủ DB và tệp đề và khôi phục đã được kiểm. Ca tự kiểm là dựng môi trường test chỉ từ bản sao cloud rồi mở điểm danh và một câu hỏi có hình.
+
+- **Phản biện ngày 10/12/2026 về tiến độ "prompt AI một lệnh là xong" · 4/10.** Người dùng cho rằng nửa còn lại làm nhanh vì chỉ cần một lệnh AI. Đúng là AI rút ngắn thời gian viết code. Lập luận bỏ qua phần chiếm nhiều thời gian nhất trong chính dự án: chốt nghiệp vụ, nghiệm thu với dữ liệu thật, sửa ca biên và review. Ví dụ bộ đọc Word đã qua nhiều vòng sửa mà vẫn sai trên đề thật, Điểm danh qua nhiều vòng rà. Một lệnh sinh cả phân hệ còn trái quy tắc làm từng lát nhỏ để nghiệm thu. **Cần luyện** tách thời gian sinh code khỏi thời gian kiểm chứng khi ước lượng. Tự kiểm: với lát tạo học sinh, ghi riêng thời gian từ lúc ra lệnh đến khi có code và thời gian từ đó đến khi nghiệm thu xong trên DB test và trình duyệt, rồi so hai con số.
+
+- **Phản biện ngày 10/12/2026 về số học sinh dùng Tự luyện · 7/10.** Người dùng chỉ ra 500 em không có nhiều em chăm, nên giả định 350 em × 15 đề/tháng có thể quá cao. Đúng hướng và làm thời gian dùng ổ dài thêm nhiều lần. Còn thiếu căn cứ số liệu, chưa tính phân bố lệch (vài em tải rất nhiều, tệp scan lớn) và mùa thi dồn tải. **Cần luyện** tách mức trung bình khỏi đỉnh và ngoại lệ khi dự trù tài nguyên. Tự kiểm: sau tháng chạy thử, xếp học sinh theo dung lượng đã tải, xem 10% em đầu chiếm bao nhiêu phần trăm tổng, rồi so tháng thường với tháng trước kỳ thi.
+
+- **Phản biện ngày 10/12/2026 về lưu kho đề Tự luyện · 8/10.** Người dùng chỉ ra cách tiết kiệm dung lượng cần giữ đủ đề học sinh tự tải và dữ liệu học tập. Còn thiếu ca phân biệt số tệp vật lý với số đề trong kho cá nhân. **Cần luyện** kiểm quyền và vòng đời tệp dùng chung. Tự kiểm bằng cách cho hai tài khoản lưu cùng một tệp, mỗi em làm một lượt, sau đó một em bỏ đề khỏi kho và kiểm em còn lại vẫn mở được đề và bài làm của mình.
+
+- **Rà bốn nhận xét Điểm danh ngày 09/12/2026 · 8/10.** Đối chiếu đúng đường gọi lưu trạng thái, cách chọn lớp khi gộp chuyên cần và việc kết nối SSE được mở lại khi lưu ghi chú cá nhân. Thử qua FastAPI với SQLite cô lập xác nhận lưu trước giờ được, nhưng lịch vẫn giữ buổi tương lai vì truy vấn tiến độ lọc giờ bắt đầu. Hai ca học bù cùng tuần xác nhận báo cáo dồn Có mặt về lớp có dòng sớm hơn. SSE mở lại cả khi lưu ghi chú chung do đổi trạng thái đang lưu, và độ lệch trên màn hình chưa chứng minh mất bản nháp. **Cần luyện** phân biệt điều kiện giả định trong báo cáo với hành vi chạy thật. Tự kiểm bằng phép tính `12 × 0.75 = 9` giây, đọc ý nghĩa timeout giữa hai lần đọc và so với vòng đời do FastAPI chủ động giới hạn.
+
+  - **Làm rõ quyền buổi chưa bắt đầu · 10/10.** Người dùng phân biệt đúng việc xếp học sinh vào buổi tương lai và việc ghi kết quả học của buổi đó. Ca tự kiểm là chuyển học sinh vào trước giờ, kiểm tra chưa có kết quả lưu, rồi thử ghi tại đúng giờ bắt đầu và sửa sau khi kết thúc.
+
+- **Phản biện ngày 09/12/2026 về cột Trạng thái Điểm danh · 9/10.** Sau khi thấy màn thật được đưa về bố cục của bản xem thử, người dùng chỉ ra kiểu điều khiển vẫn khác và hỏi cách ghi Vắng trước khi hết buổi. URL tham chiếu cho phép kiểm đúng menu ba trạng thái. Ca còn mở là học sinh đến sau khi cô đã ghi Vắng.
+
+- **Phản biện ngày 09/12/2026 về Gỡ khỏi buổi · 9/10.** Người dùng chỉ ra rằng khi cô xác nhận gỡ, học sinh đương nhiên vắng buổi đó, nên bỏ Có mặt là đúng với thao tác đã chọn. Tự kiểm bằng cách tick một học sinh đã thêm, gỡ em rồi mở lại ca đó để phân biệt việc rút em khỏi danh sách với việc giữ lại một dòng Vắng. Cách tính chuyên cần ở ca bị gỡ còn mở.
+
+- **Phản biện ngày 09/12/2026 về ID học sinh trong bảng Điểm danh · 8/10.** Người dùng chỉ ra mỗi học sinh có ID riêng. Đúng với code: React dùng `student_id` làm khóa dòng và API ghi theo ID của dòng được bấm. Còn thiếu bước kiểm nội dung cô nhìn thấy khi hai em trùng tên và trạng thái trong cùng buổi. **Cần luyện** lần theo một trường dữ liệu từ phản hồi API đến nội dung hiển thị và request ghi. Tự kiểm bằng hai dòng trùng tên, so chữ hiện trên bảng rồi xem ID trong URL của hai request tick.
+  - **Bổ sung ngày 09/12/2026 · 9/10.** Người dùng chọn ngày sinh để cô phân biệt học sinh trùng tên trong cùng buổi. Trường ngày sinh đã có trong hồ sơ và áp dụng đúng vào ca khó chọn dòng. Tự kiểm bằng hai em trùng tên có ngày sinh khác nhau. Ca thiếu ngày sinh hoặc trùng cả hai thông tin còn mở.
 
 - **Phản biện ngày 09/12/2026 về tải phần cứng của Tự luyện · 7/10.** Codex nói cách nhờ AI ngoài gần như không tốn tài nguyên VPS; người dùng chỉ ra rằng đọc đề vẫn tốn. Đúng: đọc đề chạy trên VPS. Còn thiếu bước so độ lớn với tải sẵn có. Đo trên laptop: một lần kiểm mật khẩu bcrypt cost 12 mất 0,27 giây CPU, đọc một đề Word 0,03–0,33 giây, đọc một đề PDF 0,45–0,83 giây. Như vậy đọc một đề tốn tương đương 1–3 lần đăng nhập. **Cần luyện** ước lượng tải bằng cách quy về một đơn vị đã đo. Tự kiểm: tính CPU khi 30 em tải đề trong cùng một phút, so với 500 lượt đăng nhập dồn trong 5 giây.
 
@@ -79,6 +150,14 @@ Ba ý trên đã được gộp vào bài **Luồng mở Phòng thi ảo từ si
 Đã đồng bộ năm ý trên vào ba ghi chú **Bcrypt cost và tải đăng nhập**, **Đưa LMS ra Internet và đọc cấu hình CPU**, **Tính dung lượng backup và đọc cảnh báo ngân sách Oracle**.
 
 - [x] **30/11/2026 · Cơ chế băm một chiều của bcrypt, salt và cost.** Lộ hash vẫn không dịch ngược được ra mật khẩu vì thông tin gốc đã bị trộn và cắt gọn; cả server lẫn hacker chỉ băm xuôi để đối chiếu. `cost` và `salt` nằm công khai trong chuỗi DB; `cost` làm chậm tốc độ đoán mò hàng trăm nghìn lần so với hàm băm nhanh, còn `salt` riêng buộc hacker dò từng tài khoản một. Mật khẩu quá yếu vẫn dễ bị đoán trúng theo chiều xuôi. Đã ghi ngay vào bài **Cách bcrypt bảo vệ mật khẩu: băm một chiều, salt và cost** và đồng bộ bản sổ tay cài trên máy ngày 30/11/2026.
+
+## 15/12/2026 · Bố cục hồ sơ học sinh
+
+- **9/10.** Người dùng gửi ảnh và chỉ ra chiều ngang còn hẹp khiến hồ sơ quá dài. Có thể kiểm lại bằng số hàng tab và khả năng nhìn thấy nút Lưu khi mở form.
+
+## 12/12/2026 · Ước lượng tiến độ LMS
+
+- **8/10.** Người dùng đối chiếu số chức năng dùng được với ước tính 55–60%, chỉ ra thiếu căn cứ tính tỷ lệ. **Cần luyện** phân biệt độ phủ chức năng với công sức. Tự kiểm bằng cách liệt kê các luồng cùng cấp và tiêu chí nghiệm thu trước khi tính tỷ lệ.
 
 ## 06/12/2026 · Lưu điểm danh theo từng lần tick
 
@@ -788,4 +867,17 @@ Ba ý trên đã được gộp vào bài **Luồng mở Phòng thi ảo từ si
   - Người dùng chỉ ra giới hạn ngày của form dời, cache sau khi chuyển module và phạm vi chọn buổi hoán đổi. **9/10.** Phân biệt đúng lỗi UX với phần mở rộng giao diện. Đã kiểm Chrome xác nhận form chặn ngày hôm qua, còn giới hạn theo tuần nằm ở danh sách FE.
 ## 25/11/2026 · Đối chiếu giao diện với mã nguồn tham chiếu
 
+- **14/12/2026 · Phân biệt hai tab thu tiền · 8/10.** Câu hỏi kiểm tra sự trùng lặp giữa Thu học phí và Lịch sử thu. Còn thiếu ca một kỳ có nhiều lần đóng. Tự kiểm bằng cách đối chiếu số dư một học sinh với hai phiếu thu ở hai tháng khác nhau.
 - **Phát hiện chênh lệch kích thước · 8/10.** Người dùng chỉ rõ sidebar và vùng nội dung lệch so với file HTML và tiếp tục kiểm sau khi đã chỉnh. Chrome xác nhận tại DPR 1.25 sidebar app rộng 220 px và bản mẫu rộng 198 px. Thiếu kích thước cửa sổ và mức zoom trong báo cáo ban đầu. Tự kiểm: đối chiếu `getBoundingClientRect()` trên Chrome cùng viewport và kiểm quy tắc responsive.
+
+- **14/12/2026 · Kho tài liệu theo khối · 10/10.** Người dùng nhắc đúng phạm vi kho đã chốt. Hai lớp 12A và 12B dùng chung gradeFiles[12], giúp tránh thiết kế trùng thư mục theo lớp.
+- **14/12/2026 · Phân chia kho · 7/10.** Nhận ra việc chia nhiều mục dễ gây rối. Chưa chỉ rõ thao tác nào khó tìm. Có thể thử luồng cô chọn câu hỏi để đăng cho học sinh tự luyện.
+- **14/12/2026 · Kiểm tra Ngân hàng câu hỏi · 9/10.** Người dùng chỉ ra luồng bị bỏ sót và cung cấp ảnh tab. Mở Kho đề trên Chrome và đối chiếu API cho thấy mới có danh sách đề. Cần phân biệt có nhãn chức năng với thao tác quản lý từng câu.
+- **14/12/2026 · Tài liệu không gắn buổi · 9/10.** Người dùng nêu ca cô đăng tệp cho học sinh đọc ngoài lịch học. Gắn buổi phải tùy chọn. Tự kiểm bằng tệp có chủ đề nhưng không có tuần và kiểm tra học sinh tìm thấy sau khi được chia sẻ.
+- **14/12/2026 · Trạng thái bản nháp · 8/10.** Người dùng nhận ra nhãn Đang chỉnh sửa lặp trên các dòng. Cần phân biệt trường hợp có thay đổi cục bộ bằng cách đối chiếu card.pending.
+
+- **17/12/2026 · Mở tài liệu theo lịch từng em · 9/10.** Tách thời điểm cô tải lên khỏi thời điểm học sinh được xem, phù hợp với các lớp cùng giáo trình nhưng khác ngày học. Ca cần đối chiếu là học sinh chuyển sang ca muộn hơn lớp gốc. Cùng ngày, cân nhắc lại cách hiện ngay (7/10), gợi ý phương án đơn giản hơn nhưng chưa nêu thói quen tải bài của cô để chọn.
+
+- **17/12/2026 · Chuyên cần khi lên khối · 8/10.** Đề xuất dùng mốc lên khối để bắt đầu lại thống kê. Cần xét thêm học sinh học lại lớp 11 vì trường hợp đó không có lần tăng khối.
+
+- **17/12/2026 · Bổ sung cho chuyên cần khi lên khối · 9/10.** Người dùng chỉ ra lớp và khóa cần được giữ cùng lịch sử, ví dụ 12A khóa 2026–2027. Cách phân biệt này giúp xem lại lớp cũ khi tên lớp được dùng lại. Cần phân biệt bài thi giao riêng không gắn lớp.
