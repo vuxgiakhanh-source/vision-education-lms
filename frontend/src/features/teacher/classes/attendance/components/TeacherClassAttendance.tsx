@@ -1,3 +1,4 @@
+import { TeacherAttendancePicker } from './TeacherAttendancePicker'
 import './TeacherClassAttendance.css'
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, UserRound, Users } from 'lucide-react'
 import { useState } from 'react'
@@ -108,9 +109,10 @@ export function TeacherClassAttendance({ classId, added, candidates, previewSour
                 </div>
                 <div className="attendance-nav" role="group" aria-label="Chuyển buổi điểm danh">
                     <button type="button" aria-label="Buổi trước" disabled={active === 0} onClick={() => setSessionId(ids[active - 1])}><ChevronLeft aria-hidden="true" /></button>
-                    <select className="attendance-control" aria-label="Chọn buổi điểm danh" value={sessionId} onChange={event => setSessionId(event.target.value)}>
-                        {ids.map(id => <option key={id} value={id}>{source.sessions[id].name}</option>)}
-                    </select>
+                    <TeacherAttendancePicker value={sessionId} onSelect={setSessionId} choices={ids.map(id => {
+                        const entry = source.sessions[id]
+                        return { id, week: entry.name, date: entry.title.slice(-10), time: entry.time }
+                    })} />
                     <button type="button" aria-label="Buổi sau" disabled={active === ids.length - 1} onClick={() => setSessionId(ids[active + 1])}><ChevronRight aria-hidden="true" /></button>
                 </div>
                 {rosterAvailable && <select className="attendance-control" aria-label="Lọc học sinh theo trạng thái" value={filter} onChange={event => setFilter(event.target.value)}>

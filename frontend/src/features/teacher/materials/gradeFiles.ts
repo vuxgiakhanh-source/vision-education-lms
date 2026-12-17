@@ -1,3 +1,4 @@
+import { downloadBlob } from '../../../lib/downloadBlob'
 import type { GradeFilePreview } from './types/gradeFilePreview'
 import { CENTER_TIME_ZONE } from '../../../lib/date'
 
@@ -34,10 +35,5 @@ export function download(doc: GradeFilePreview) {
     const blob =
         doc.file ??
         new Blob([`${doc.name}\n${doc.description}\nLoại: ${kinds[doc.kind]}`], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = doc.file ? doc.name : `${doc.name.replace(/\.[^.]+$/, '')} - mô tả mẫu.txt`
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    downloadBlob(blob, doc.file ? doc.name : `${doc.name.replace(/\.[^.]+$/, '')} - mô tả mẫu.txt`, 10_000)
 }

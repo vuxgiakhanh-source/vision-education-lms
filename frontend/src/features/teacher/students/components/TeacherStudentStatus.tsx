@@ -8,6 +8,10 @@ export function previewStatus(student: { alert: boolean; score: string }) {
 }
 
 const labels = {
+    'Đang học': [Check, 'bg-green-50 text-green-800'],
+    'Chưa xếp lớp': [null, 'bg-amber-50 text-amber-800'],
+    'Đã học xong': [Check, 'bg-blue-50 text-blue-800'],
+    'Đã nghỉ học': [null, 'bg-slate-100 text-slate-600'],
     'Cần theo dõi': [TriangleAlert, 'bg-amber-50 text-amber-800'],
     'Xuất sắc': [Star, 'bg-blue-50 text-blue-800'],
     'Bình thường': [Check, 'bg-green-50 text-green-800'],

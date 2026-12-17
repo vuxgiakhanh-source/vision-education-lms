@@ -1,5 +1,6 @@
 'use client'
 
+import { useTeacherScheduleData } from '../services/useTeacherScheduleData'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate } from '../../../../lib/date'
@@ -14,6 +15,10 @@ import { getTeacherUpcomingSession } from '../upcoming/services/teacherUpcomingS
 import { TeacherWeeklyGrid } from '../weekly/components/TeacherWeeklyGrid'
 import { getTeacherWeeklySchedule, type TeacherWeeklySchedule } from '../weekly/services/teacherWeeklyScheduleService'
 import styles from '../components/TeacherSchedule.module.css'
+
+function loadUpcoming(_date: string, signal: AbortSignal) {
+    return getTeacherUpcomingSession(signal)
+}
 
 function mondayOf(date: string): string {
     const weekday = new Date(`${date}T00:00:00Z`).getUTCDay()
@@ -36,10 +41,6 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     const newestClassDate = preview ? classes.findLast(entry => entry.schedule?.length)?.schedule?.[0]?.date : undefined
     const firstWeekDate = initialDate ?? newestClassDate
     const weekStart = chosenWeek ?? (firstWeekDate ? mondayOf(firstWeekDate) : preview?.weekStart ?? mondayOf(today))
-    const [week, setWeek] = useState<TeacherWeeklySchedule>()
-    const [weekError, setWeekError] = useState(false)
-    const [nextSession, setNextSession] = useState<TeacherSession | null>()
-    const [upcomingError, setUpcomingError] = useState(false)
     const [selectedId, setSelectedId] = useState<number | null>(initialSessionId ?? null)
     const [detail, setDetail] = useState<TeacherSession>()
     const [detailError, setDetailError] = useState(false)
@@ -47,31 +48,9 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     const [savedNotice, setSavedNotice] = useState('')
     const scheduleMain = useRef<HTMLElement>(null)
 
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        getTeacherWeeklySchedule(weekStart, controller.signal)
-            .then(data => {
-                if (!controller.signal.aborted) setWeek(data)
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setWeekError(true)
-            })
-        return () => controller.abort()
-    }, [preview, weekStart, scheduleRevision])
-
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        getTeacherUpcomingSession(controller.signal)
-            .then(data => {
-                if (!controller.signal.aborted) setNextSession(data)
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setUpcomingError(true)
-            })
-        return () => controller.abort()
-    }, [preview, scheduleRevision])
+    const weekly = useTeacherScheduleData(!!preview, weekStart, getTeacherWeeklySchedule, scheduleRevision)
+    const upcoming = useTeacherScheduleData(!!preview, today, loadUpcoming, scheduleRevision)
+    const week = weekly.data
 
     useEffect(() => {
         if (preview || selectedId === null) return
@@ -110,8 +89,6 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
 
     function changeWeek(date: string) {
         setSavedNotice('')
-        setWeek(undefined)
-        setWeekError(false)
         selectSession(null)
         setWeekStart(date)
     }
@@ -119,10 +96,6 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     function reloadSchedule(message = '') {
         selectSession(null)
         setSavedNotice(message)
-        setWeek(undefined)
-        setWeekError(false)
-        setNextSession(undefined)
-        setUpcomingError(false)
         setScheduleRevision(revision => revision + 1)
     }
 
@@ -138,13 +111,12 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     const displayedWeek = previewWeek ?? (week?.weekStart === weekStart ? week : undefined)
     const sessions = displayedWeek?.sessions ?? []
     const selected = preview ? sessions.find(session => session.id === selectedId) : detail?.id === selectedId ? detail : undefined
-    const notice = preview ? (
-        <>
-            {selectedId !== null && !selected ? 'Không tìm thấy buổi dạy trong tuần mẫu.' : sessions.length ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'}{' '}
-            <Link href="/teacher-schedule?live=1" className="font-semibold underline underline-offset-2">Xem lịch thật</Link>
+    const notice = preview
+        ? selectedId !== null && !selected ? 'Không tìm thấy buổi dạy trong tuần mẫu.' : sessions.length ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'
+        : weekly.failed ? <>
+            {week ? 'Chưa cập nhật được lịch tuần. Lịch đang hiển thị có thể đã cũ.' : 'Không tải được lịch của tuần đã chọn.'}{' '}
+            <button type="button" className="font-semibold underline" onClick={weekly.retry}>Thử lại</button>
         </>
-    )
-        : weekError ? 'Không tải được lịch của tuần đã chọn.'
         : detailError ? 'Không mở được buổi dạy. Vui lòng thử lại.'
         : selectedId !== null && !selected ? 'Đang tải chi tiết buổi dạy…'
         : savedNotice ? savedNotice
@@ -155,6 +127,12 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     return (
         <main ref={scheduleMain} tabIndex={-1} aria-labelledby="teacher-schedule-title" className={styles.page}>
             <TeacherWeeklyGrid
+                modeSwitch={process.env.NODE_ENV === 'development' && (
+                    <Link href={preview ? '/teacher-schedule' : '/teacher-schedule?preview=1'}
+                        className="text-xs font-semibold underline underline-offset-2">
+                        {preview ? 'Xem lịch thật' : 'Xem lịch mẫu'}
+                    </Link>
+                )}
                 weekStart={weekStart}
                 highlightedDate={today}
                 sessions={sessions}
@@ -164,7 +142,7 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
                     if (session.id !== selectedId) selectSession(session.id)
                 }}
             />
-            <TeacherUpcomingSessionCard session={preview ? preview.upcoming : nextSession} loadError={upcomingError} />
+            <TeacherUpcomingSessionCard session={preview ? preview.upcoming : upcoming.data} loadError={upcoming.failed} onRetry={upcoming.retry} />
             {selected && (preview ? (
                 <TeacherSessionDialog session={selected} onClose={() => selectSession(null)} />
             ) : (

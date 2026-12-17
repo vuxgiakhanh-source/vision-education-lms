@@ -1,0 +1,168 @@
+import { useEffect, useState } from 'react'
+import { isAxiosError } from 'axios'
+import { createPortal } from 'react-dom'
+import { ClipboardPenLine, Ellipsis, Plus, Trash2 } from 'lucide-react'
+import {
+    addScoreItems, closeScoreForm, deleteScoreForm, getScoreForm, scoreCorrectionUrl, scoreFormLoadError,
+    type ScoreRow, type TeacherSheet,
+} from '../services/teacherScoreFormService'
+import { errorText, ScoreEntry, SheetDialog } from '../../../../score-forms/ScoreEntry'
+import s from '../../../../score-forms/ScoreForm.module.css'
+
+export function TeacherScoreForm({ sid, revision, changed, actions }: { actions: HTMLSpanElement | null; sid: number; revision: number; changed: () => void }) {
+    const [sheet, setSheet] = useState<TeacherSheet>()
+    const [error, setError] = useState('')
+    const [editing, setEditing] = useState<ScoreRow | 'add' | 'close' | 'delete' | 'confirm'>()
+    const [count, setCount] = useState(1)
+    const [titles, setTitles] = useState([''])
+    const [expanded, setExpanded] = useState(true)
+    const [busy, setBusy] = useState(false)
+    const [problem, setProblem] = useState('')
+    const open = sheet?.closed === false && !!sheet.items.length
+    useEffect(() => {
+        if (editing) return
+        const controller = new AbortController()
+        let timer: ReturnType<typeof setTimeout>
+        async function refresh() {
+            try {
+                const response = await getScoreForm(sid, controller.signal)
+                if (!controller.signal.aborted) { setSheet(response); setError('') }
+            } catch (e) {
+                if (controller.signal.aborted) return
+                if (isAxiosError(e) && [401, 403, 404].includes(e.response?.status ?? 0)) setSheet(undefined)
+                setError(scoreFormLoadError(e))
+            }
+            if (open && expanded && !controller.signal.aborted) timer = setTimeout(refresh, 8000)
+        }
+        void refresh()
+        return () => { controller.abort(); clearTimeout(timer) }
+    }, [sid, revision, editing, open, expanded])
+    const cancel = () => {
+        setEditing(undefined)
+        setProblem('')
+        setTitles([''])
+        setCount(1)
+    }
+    function done() {
+        setSheet(undefined)
+        cancel()
+        changed()
+    }
+    async function send(request: () => Promise<unknown>) {
+        if (busy) return
+        setBusy(true)
+        try {
+            await request()
+            done()
+        }
+        catch (e) { setProblem(errorText(e)) }
+        finally { setBusy(false) }
+    }
+    const warning = error && !editing && <p className="class-meta" role="alert">
+        {sheet ? 'Chưa cập nhật được phiếu. Đang hiển thị dữ liệu lần trước.' : error}{' '}
+        <button type="button" className="underline" onClick={changed}>Thử lại</button>
+    </p>
+    if (!sheet && error) return warning
+    if (!sheet) return <p>Đang tải phiếu…</p>
+    const present = sheet.rows.filter(row => row.present)
+    const pending = sheet.rows.filter(row => !row.present && !row.absent).length
+    const incomplete = present.filter(row => row.scores.includes(null)).length
+    const exists = sheet.items.length > 0
+    const limit = 50 - sheet.items.length
+    const names = Array.from({ length: count }, (_, i) => titles[i]?.trim() ?? '')
+    const keys = [...sheet.items.map(item => item.title), ...names].filter(Boolean).map(v => v.toLocaleLowerCase('vi'))
+    const duplicate = new Set(keys).size !== keys.length
+    const version = { version: sheet.version, first_item: sheet.items[0]?.id }
+    return <>
+        {warning}
+        {!error && !exists && actions && createPortal(
+            <button type="button" className="class-button class-primary" onClick={() => setEditing('add')}>
+                <Plus size={16} aria-hidden="true" />Tạo phiếu nhập điểm
+            </button>, actions
+        )}
+        {exists && (
+            <div className={s.panel}>
+                <div className={s.bar}>
+                    <div>
+                        <strong>Phiếu nhập điểm{sheet.closed ? ' · Đã chốt' : ' · Đang mở'}</strong>
+                        <p>Đã nhập đủ {present.length - incomplete}/{present.length} học sinh</p>
+                        {!!pending && <p>Còn {pending} học sinh chưa điểm danh.</p>}
+                    </div>
+                    <div className={s.actions}>
+                        <button onClick={() => setExpanded(!expanded)}>{expanded ? 'Thu gọn' : 'Xem phiếu'}</button>
+                        {!error && !sheet.closed && limit > 0 && <button onClick={() => setEditing('add')}>
+                            <Plus size={16} />Thêm bài</button>}
+                        {!error && open && <button disabled={!!pending || !present.length} className={s.primary}
+                            onClick={() => setEditing('close')}>Chốt phiếu</button>}
+                        {!error && open && <details className={s.menu} onBlur={e => {
+                            if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
+                        }} onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false }}>
+                            <summary aria-label="Thao tác phiếu"><Ellipsis size={19} /></summary>
+                            <button type="button" className={s.remove} onClick={e => {
+                                e.currentTarget.closest('details')!.open = false
+                                setEditing('delete')
+                            }}><Trash2 size={16} /> Xóa phiếu</button>
+                        </details>}
+                    </div>
+                </div>
+                {expanded && <div className={s.scroll}><table>
+                    <thead><tr><th>Học sinh</th>{sheet.items.map(item => <th key={item.id}>{item.title}</th>)}<th>Thao tác</th></tr></thead>
+                    <tbody>{sheet.rows.map(row => <tr key={row.id}>
+                        <td>{row.name} <small>HS{row.id}</small></td>
+                        {row.present ? <>{row.scores.map((score, i) => <td key={i}>{score ?? '—'}</td>)}
+                            <td><button disabled={!!error} aria-label={'Sửa điểm ' + row.name + ' HS' + row.id} onClick={() => setEditing(row)}>
+                                <ClipboardPenLine size={16}/> Sửa</button></td></> :
+                            <td colSpan={sheet.items.length + 1}>{row.absent ? 'Vắng · Không tính điểm' : 'Chưa điểm danh'}</td>}
+                    </tr>)}</tbody>
+                </table></div>}
+            </div>
+        )}
+        {editing && <SheetDialog busy={busy} cancel={cancel} title={editing === 'add' ?
+            (exists ? 'Thêm bài' : 'Tạo phiếu nhập điểm') : editing === 'close' ? 'Chốt phiếu nhập điểm' :
+            editing === 'delete' || editing === 'confirm' ? 'Xóa phiếu nhập điểm' :
+            editing.name + ' · HS' + editing.id}>
+            {editing === 'add' ? <form className={s.fields} onSubmit={e => {
+                e.preventDefault()
+                if (!duplicate && names.every(Boolean)) void send(() => addScoreItems(sid, { titles: names, ...version }))
+            }}>
+                <div className={s.bar}>
+                    <strong>{exists ? 'Số đầu điểm thêm' : 'Số đầu điểm'}</strong>
+                    <div className={s.actions}>
+                        <button type="button" aria-label="Giảm số đầu điểm" disabled={count <= 1}
+                            onClick={() => setCount(count - 1)}>−</button>
+                        <output className={s.count} aria-label="Số đầu điểm">{count}</output>
+                        <button type="button" aria-label="Tăng số đầu điểm" disabled={count >= limit}
+                            onClick={() => setCount(count + 1)}>+</button>
+                    </div>
+                </div>
+                {names.map((_, i) => <label className={s.column} key={i}>Cột {sheet.items.length + i + 1}
+                    <input required maxLength={120} placeholder="Tên bài" value={titles[i] ?? ''}
+                        onChange={e => { const next = titles.slice(); next[i] = e.target.value; setTitles(next) }}/>
+                </label>)}
+                {duplicate && <p role="alert">Tên bài không được trùng.</p>}
+                <button className={s.primary} disabled={busy || duplicate || !names.every(Boolean)}>{exists ? 'Lưu bài' : 'Mở nhập điểm'}</button>
+            </form> : editing === 'delete' || editing === 'confirm' ? <div className={s.fields}>
+                <p>{editing === 'confirm' ? 'Xóa vĩnh viễn phiếu và toàn bộ điểm đã nhập?' :
+                    'Xóa phiếu gồm ' + sheet.items.length + ' đầu điểm của buổi này?'}</p>
+                {sheet.marked_students > 0 && <p role="alert">Đã có điểm của {sheet.marked_students} học sinh. Thao tác này không thể hoàn tác.</p>}
+                <div className={s.actions}>
+                    <button disabled={busy} onClick={cancel}>Hủy</button>
+                    {editing === 'delete' && sheet.marked_students > 0 ?
+                        <button className={s.remove} onClick={() => setEditing('confirm')}>Tiếp tục</button> :
+                        <button className={s.remove} disabled={busy} onClick={() => send(() => deleteScoreForm(sid, {
+                            ...version, confirmed_students: sheet.marked_students,
+                        }))}>Xác nhận xóa</button>}
+                </div>
+            </div> : editing === 'close' ? <div className={s.fields}>
+                <p>Còn <b>{incomplete} học sinh</b> chưa nhập đủ điểm. Các ô trống của học sinh có mặt sẽ được tính <b>0 điểm</b>. Học sinh vắng không tính điểm.</p>
+                <p>Sau khi chốt, chỉ cô có thể sửa điểm.</p>
+                <div className={s.actions}><button disabled={busy} onClick={cancel}>Hủy</button>
+                    <button disabled={busy} className={s.primary} onClick={() => send(() => closeScoreForm(sid, {
+                        ...version, present: present.map(row => row.id),
+                    }))}>Xác nhận chốt</button></div>
+            </div> : <ScoreEntry teacher sheet={sheet} previous={editing.scores}
+                url={scoreCorrectionUrl(sid, editing.id)} done={done} cancel={cancel} />}
+            {problem && <p role="alert">{problem}</p>}
+        </SheetDialog>}
+    </>
+}

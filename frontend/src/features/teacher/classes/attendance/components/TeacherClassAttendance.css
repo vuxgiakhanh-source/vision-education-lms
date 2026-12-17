@@ -11,13 +11,13 @@
   #class-panel-attendance .attendance-heading p { margin:.22rem 0 0; color:var(--class-muted); font-size:.83rem; line-height:1.45; }
   #class-panel-attendance .attendance-control { min-block-size:2.7rem; border:1px solid var(--teacher-card-border); background:#fbfcfe; color:#142d52; box-shadow:var(--teacher-card-shadow); font:inherit; font-size:.85rem; font-weight:750; }
   #class-panel-attendance .attendance-control { min-inline-size:0; max-inline-size:100%; border-radius:.8rem; padding:.45rem .55rem; cursor:pointer; }
-  #class-panel-attendance .attendance-nav { gap:0; max-inline-size:100%; border:1px solid var(--teacher-card-border); border-radius:.75rem; background:#f2f6fd; }
+  #class-panel-attendance .attendance-nav { gap:0; min-inline-size:0; max-inline-size:100%; border:1px solid var(--teacher-card-border); border-radius:.75rem; background:#f2f6fd; }
   #class-panel-attendance .attendance-nav :is(button,select) { min-block-size:2.7rem; border:0; border-radius:0; background:transparent; box-shadow:none; color:#142d52; cursor:pointer; }
   #class-panel-attendance .attendance-nav button { display:grid; place-items:center; flex:none; inline-size:2.7rem; }
   #class-panel-attendance .attendance-nav button:first-child { border-radius:.7rem 0 0 .7rem; }
   #class-panel-attendance .attendance-nav button:last-child { border-radius:0 .7rem .7rem 0; }
   #class-panel-attendance .attendance-nav button:disabled { opacity:.42; cursor:default; }
-  #class-panel-attendance .attendance-nav select { inline-size:6.45rem; padding-inline:.62rem .3rem; border-inline:1px solid var(--teacher-card-border); text-overflow:ellipsis; }
+  #class-panel-attendance .attendance-nav select { inline-size:6.45rem; min-inline-size:0; overflow:hidden; white-space:nowrap; padding-inline:.62rem .3rem; border-inline:1px solid var(--teacher-card-border); text-overflow:ellipsis; }
   #class-panel-attendance .attendance-nav :is(button:not(:disabled),select):hover { background:#e3edfb; }
   #class-panel-attendance .attendance-nav :is(button,select):focus-visible { outline:2px solid #0856bd; outline-offset:-2px; }
   #class-panel-attendance .attendance-grid { display:grid; grid-template-columns:minmax(0,2.4fr) minmax(16rem,1fr); gap:.85rem; }
@@ -125,3 +125,33 @@
   #class-panel-attendance .attendance-add-option small { color:#526885; }
   #class-panel-attendance .attendance-candidate { display: grid; gap: .15rem; }
   #class-panel-attendance .attendance-candidate small { color: #526885; }
+
+.attendance-export { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.attendance-export label { display: inline-flex; flex-wrap: wrap; font-size: .85rem; align-items: center; gap: .5rem; font-weight: 650; color: #19385e; }
+.attendance-export input { padding: .35rem .5rem; border: 1px solid #c9d8ee; border-radius: .5rem; background: #fff; }
+.attendance-export-error { flex-basis: 100%; color: #991b1b; font-size: .86rem; }
+
+#class-panel-attendance .attendance-picker {
+    position: relative;
+    display: flex;
+    min-inline-size: 0;
+    padding: .5rem .65rem;
+    align-self: stretch;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    text-align: center;
+    text-wrap: balance;
+    border-inline: 1px solid var(--teacher-card-border);
+    font-size: .85rem;
+    font-weight: 750;
+}
+#class-panel-attendance .attendance-picker select {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+}
+#class-panel-attendance .attendance-picker:focus-within { outline: 2px solid #0856bd; outline-offset: -2px; }
+#class-panel-attendance .attendance-picker:hover { background: #e3edfb; }

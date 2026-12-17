@@ -1,12 +1,14 @@
+import { useLiveAttendance } from '../useLiveAttendance'
+import { TeacherAttendancePicker } from './TeacherAttendancePicker'
 import { isAxiosError } from 'axios'
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, UserRound, Users, WifiOff } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { formatLessonDate } from '../../../sessions/components/TeacherSessionDialog'
-import type { TeacherSessionRecord } from '../../../sessions/services/teacherSessionService'
+import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import {
-    getTeacherAttendance, getTeacherTransferOptions, removeAttendanceStudent, saveTeacherAttendanceNote, saveTeacherAttendanceStudentNote, setTeacherAttendanceStatus, streamTeacherAttendance,
-    transferTeacherAttendanceStudent, type AttendanceStudent, type AttendanceTransferOptions, type SessionAttendance,
+    getTeacherTransferOptions, removeAttendanceStudent, saveTeacherAttendanceNote, saveTeacherAttendanceStudentNote, setTeacherAttendanceStatus,
+    transferTeacherAttendanceStudent, type AttendanceStudent, type AttendanceTransferOptions,
 } from '../services/teacherAttendanceService'
 import './TeacherClassAttendance.css'
 import { TeacherAttendanceAddStudent } from './TeacherAttendanceAddStudent'
@@ -19,8 +21,6 @@ type RowSave = { saving: true } | { saving: false; message: string }
 type AttendanceAction = { kind: 'remove'; student: AttendanceStudent }
     | { kind: 'transfer'; student: AttendanceStudent; fromSessionId: number }
 type AttendanceNavigation = { sessions: TeacherSessionRecord[]; onSelect: (sessionId: number) => void }
-const reconnectDelay = 5_000
-const warningDelay = 10_000
 const assignmentOrder: Record<AttendanceStudent['assignment'], number> = {
     assigned: 0,
     transferred_in: 1,
@@ -41,9 +41,6 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
     active?: boolean
     navigation?: AttendanceNavigation
 }) {
-    const [attendance, setAttendance] = useState<SessionAttendance | 'failed' | null>(null)
-    const [reconnecting, setReconnecting] = useState(false)
-    const [reload, setReload] = useState(0)
     const [rowSaves, setRowSaves] = useState<Partial<Record<number, RowSave>>>({})
     const [action, setAction] = useState<AttendanceAction | null>(null)
     const [options, setOptions] = useState<AttendanceTransferOptions | null>(null)
@@ -57,88 +54,10 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
     const [noteSave, setNoteSave] = useState<'saving' | 'saved' | 'failed'>()
     const noteId = useId()
     const dialog = useRef<HTMLDialogElement>(null)
-    const revision = useRef(0)
     const hasPendingSave = Object.values(rowSaves).some(save => save?.saving)
     const writing = hasPendingSave || actionBusy || adding || noteSave === 'saving'
 
-    useEffect(() => {
-        if (!active || writing) return
-        let connection: AbortController | undefined
-        let timer: number | undefined
-        let warningTimer: number | undefined
-        function waitForData() {
-            // Keep the original deadline across retries, including the fallback GET.
-            if (warningTimer !== undefined || document.hidden) return
-            warningTimer = window.setTimeout(() => setReconnecting(true), warningDelay)
-        }
-        function clearWarningTimer() {
-            window.clearTimeout(warningTimer)
-            warningTimer = undefined
-        }
-        async function connect() {
-            if (connection || document.hidden) return
-            waitForData()
-            const request = new AbortController()
-            connection = request
-            const requestRevision = revision.current
-            function update(result: SessionAttendance) {
-                if (request.signal.aborted || requestRevision !== revision.current) return
-                clearWarningTimer()
-                setReconnecting(false)
-                setAttendance(result)
-            }
-            let delay = 0
-            try {
-                await streamTeacherAttendance(session.id, request.signal, update)
-            } catch {
-                if (request.signal.aborted) return
-                waitForData()
-                delay = reconnectDelay
-                try {
-                    update(await getTeacherAttendance(session.id, request.signal))
-                } catch {
-                    if (!request.signal.aborted && requestRevision === revision.current) {
-                        setAttendance(current => current ?? 'failed')
-                    }
-                }
-            } finally {
-                if (connection === request) {
-                    connection = undefined
-                    if (!request.signal.aborted) timer = window.setTimeout(connect, delay)
-                }
-            }
-        }
-        function disconnect() {
-            clearWarningTimer()
-            connection?.abort()
-            connection = undefined
-            window.clearTimeout(timer)
-        }
-        function syncVisibility() {
-            if (document.hidden) disconnect()
-            else {
-                window.clearTimeout(timer)
-                void connect()
-            }
-        }
-        function reconnectNow() {
-            if (document.hidden) return
-            connection?.abort()
-            connection = undefined
-            window.clearTimeout(timer)
-            void connect()
-        }
-        syncVisibility()
-        window.addEventListener('offline', waitForData)
-        window.addEventListener('online', reconnectNow)
-        document.addEventListener('visibilitychange', syncVisibility)
-        return () => {
-            disconnect()
-            window.removeEventListener('offline', waitForData)
-            window.removeEventListener('online', reconnectNow)
-            document.removeEventListener('visibilitychange', syncVisibility)
-        }
-    }, [session.id, active, writing, reload])
+    const { attendance, reconnecting, setAttendance, invalidate, refresh } = useLiveAttendance(session.id, active && !writing)
 
     useEffect(() => {
         if (action && dialog.current && !dialog.current.open) dialog.current.showModal()
@@ -187,7 +106,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
 
     async function saveNote() {
         if (!canMark || note === savedNote || noteSave === 'saving') return
-        revision.current += 1
+        invalidate()
         setNoteSave('saving')
         try {
             await saveTeacherAttendanceNote(session.id, note)
@@ -201,24 +120,24 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
 
     async function saveStudentNote(studentId: number, note: string) {
         await saveTeacherAttendanceStudentNote(session.id, studentId, note)
-        revision.current += 1
+        invalidate()
         setAttendance(current => current && current !== 'failed' ? {
             ...current,
             students: current.students.map(student => student.student_id === studentId ? { ...student, note } : student),
         } : current)
-        setReload(current => current + 1)
+        refresh()
     }
 
     function reloadAttendance() {
-        revision.current += 1
+        invalidate()
         setAttendance(null)
         setRowSaves({})
-        setReload(current => current + 1)
+        refresh()
     }
 
     async function changeStatus(studentId: number, status: AttendanceStatus) {
         if (!canMark) return
-        revision.current += 1
+        invalidate()
         setRowSaves(current => ({ ...current, [studentId]: { saving: true } }))
         try {
             await setTeacherAttendanceStatus(session.id, studentId, status)
@@ -249,7 +168,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
 
     async function confirmAction() {
         if (!action || actionBusy) return
-        revision.current += 1
+        invalidate()
         setActionBusy(true)
         setActionError('')
         try {
@@ -283,12 +202,11 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                 {navigation && sessionIndex >= 0 && <div className="attendance-nav" role="group" aria-label="Chuyển buổi điểm danh">
                     <button type="button" aria-label="Buổi trước" disabled={writing || sessionIndex === 0}
                         onClick={() => switchSession(navigation.sessions[sessionIndex - 1].id)}><ChevronLeft aria-hidden="true" /></button>
-                    <select className="attendance-control" aria-label="Chọn buổi điểm danh" value={session.id} disabled={writing}
-                        onChange={event => switchSession(Number(event.target.value))}>
-                        {navigation.sessions.map(entry => <option key={entry.id} value={entry.id}>
-                            {entry.teachingWeek ? `Tuần ${entry.teachingWeek} · ` : ''}{formatLessonDate(entry.date)} · {entry.timeRange}
-                        </option>)}
-                    </select>
+                    <TeacherAttendancePicker value={session.id} disabled={writing} onSelect={id => switchSession(Number(id))}
+                        choices={navigation.sessions.map(entry => ({
+                            id: entry.id, week: entry.teachingWeek ? `Tuần ${entry.teachingWeek}` : '',
+                            date: formatDayMonthYear(entry.date), time: entry.timeRange,
+                        }))} />
                     <button type="button" aria-label="Buổi sau" disabled={writing || sessionIndex === navigation.sessions.length - 1}
                         onClick={() => switchSession(navigation.sessions[sessionIndex + 1].id)}><ChevronRight aria-hidden="true" /></button>
                 </div>}

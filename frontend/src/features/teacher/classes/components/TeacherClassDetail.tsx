@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays, ChartNoAxesColumn, ClipboardCheck, Folder, Users } from 'lucide-react'
+import { CalendarDays, ChartNoAxesColumn, FileChartColumn, ClipboardCheck, Folder, Users } from 'lucide-react'
 import { useState } from 'react'
 import { TeacherClassAttendance } from '../attendance/components/TeacherClassAttendance'
 import { TeacherClassAttendanceSchedule } from '../attendance/components/TeacherClassAttendanceSchedule'
@@ -9,12 +9,16 @@ import type { AttendanceCandidate, AttendancePreview } from '../attendance/types
 import { classAttendancePreview } from '../attendance/mock/teacherClassAttendance.mock'
 import type { ClassSessionPreview } from '../sessions/types/classSessionPreview'
 import { formatLessonDate } from '../../sessions/components/TeacherSessionDialog'
-import type { TeacherSessionRecord } from '../../sessions/services/teacherSessionService'
+import type { TeacherSessionRecord } from '../../sessions/types/teacherSessionTypes'
 import { formatCenterDateTime } from '../../../../lib/date'
 import { TeacherClassFiles } from '../files/components/TeacherClassFiles'
+import { TeacherGradeFiles } from '../files/components/TeacherGradeFiles'
 import { TeacherClassGrades } from '../grades/components/TeacherClassGrades'
+import { TeacherClassReport } from '../reports/components/TeacherClassReport'
 import { TeacherClassStudents } from '../students/components/TeacherClassStudents'
+import { TeacherOfficialRoster } from '../students/components/TeacherOfficialRoster'
 import { TeacherClassSessions } from '../sessions/components/TeacherClassSessions'
+import { TeacherScheduledSessions } from '../sessions/components/TeacherScheduledSessions'
 import { classStudentPreview } from '../../students/mock/teacherClassStudents.mock'
 import type { StudentPreview } from '../../students/types/studentPreview'
 import { useTeacherStudentPreview } from '../../students/components/TeacherStudentPreviewProvider'
@@ -27,6 +31,7 @@ const tabs = [
     { id: 'attendance', label: 'Điểm danh', icon: ClipboardCheck },
     { id: 'files', label: 'Tài liệu', icon: Folder },
     { id: 'grades', label: 'Điểm số', icon: ChartNoAxesColumn },
+    { id: 'reports', label: 'Báo cáo', icon: FileChartColumn },
 ] as const
 
 type Props = {
@@ -41,12 +46,14 @@ type Props = {
     initialAttendance?: TeacherSessionRecord
     attendanceClassId?: number
     liveOnly?: boolean
+    ended?: boolean
     attendanceCandidates: AttendanceCandidate[]
     available: string[]
     onAdd: (names: string[]) => void
+    onRosterChange: () => void
 }
 
-export function TeacherClassDetail({ classId, title, grade, total, capacity, added, createdSessions, classSchedule, initialAttendance, attendanceClassId, liveOnly = false, attendanceCandidates, available, onAdd }: Props) {
+export function TeacherClassDetail({ classId, title, grade, total, capacity, added, createdSessions, classSchedule, initialAttendance, attendanceClassId, liveOnly = false, ended = false, attendanceCandidates, available, onAdd, onRosterChange }: Props) {
     const liveAttendanceClassId = attendanceClassId ?? (liveOnly ? initialAttendance?.classId : undefined)
     const [active, setActive] = useState<typeof tabs[number]['id']>(initialAttendance || attendanceClassId ? 'attendance' : 'sessions')
     const [attendanceOpening, setAttendanceOpening] = useState<{ at: number }>()
@@ -115,28 +122,37 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
                 ))}
             </div>
             <section id="class-panel-sessions" role="tabpanel" aria-labelledby="class-tab-sessions" hidden={active !== 'sessions'}>
-                {attendanceClassId ? <p className="class-card class-empty">Lịch của lớp hiện có trong tab Điểm danh.</p> :
+                {liveAttendanceClassId ? active === 'sessions' && <TeacherScheduledSessions id={liveAttendanceClassId} className={title} ended={ended} onChange={onRosterChange} /> :
                     <TeacherClassSessions classId={classId} readOnly={liveOnly}
                         createdSessions={shortcutSession ? [...(liveOnly ? [] : createdSessions), shortcutSession] : createdSessions} />}
             </section>
             <section id="class-panel-students" role="tabpanel" aria-labelledby="class-tab-students" hidden={active !== 'students'}>
-                {liveOnly ? <p className="class-card class-empty">Danh sách học sinh của lớp này chưa được kết nối.</p> :
+                {liveAttendanceClassId ? active === 'students' && <TeacherOfficialRoster classId={liveAttendanceClassId} onChange={onRosterChange} /> :
+                    liveOnly ? <p className="class-card class-empty">Mở lớp từ danh sách lớp để xem học sinh chính thức.</p> :
                     <TeacherClassStudents title={title} grade={grade ?? 0} total={total} capacity={capacity}
-                        students={roster} available={available} onAdd={onAdd} />}
+                        students={roster} available={available.map(name => ({ key: name, label: name }))} onAdd={onAdd} />}
             </section>
             <section id="class-panel-attendance" role="tabpanel" aria-labelledby="class-tab-attendance" hidden={active !== 'attendance'}>
-                {liveAttendanceClassId !== undefined ? (active === 'attendance' &&
-                    <TeacherClassAttendanceSchedule classId={liveAttendanceClassId} initialSession={initialAttendance} />) :
+                {liveAttendanceClassId !== undefined ?
+                    <TeacherClassAttendanceSchedule classId={liveAttendanceClassId} initialSession={initialAttendance} active={active === 'attendance'} /> :
                     liveOnly && initialAttendance ? <TeacherLiveClassAttendance session={initialAttendance} active={active === 'attendance'} /> :
                         <TeacherClassAttendance classId={classId} added={added} candidates={attendanceCandidates} previewSource={attendance}
                             opening={attendanceOpening} requestedSessionId={attendanceKey} />}
             </section>
             <section id="class-panel-files" role="tabpanel" aria-labelledby="class-tab-files" hidden={active !== 'files'}>
-                {liveOnly || grade === undefined ? <p className="class-card class-empty">Kho tài liệu của lớp này chưa được kết nối.</p> :
+                {liveAttendanceClassId !== undefined && grade !== undefined ? active === 'files' && <TeacherGradeFiles classId={liveAttendanceClassId} grade={grade} /> :
+                    liveOnly || grade === undefined ? <p className="class-card class-empty">Kho tài liệu của lớp này chưa được kết nối.</p> :
                     <TeacherClassFiles grade={grade} active={active === 'files'} />}
             </section>
-            <section id="class-panel-grades" role="tabpanel" aria-labelledby="class-tab-grades" tabIndex={0} hidden={active !== 'grades'} className="class-card">
-                {attendanceClassId ? <p className="class-empty">Điểm của lớp này chưa được kết nối.</p> : <TeacherClassGrades />}
+            <section id="class-panel-grades" role="tabpanel" aria-labelledby="class-tab-grades" hidden={active !== 'grades'} className="class-card">
+                {liveAttendanceClassId !== undefined
+                    ? <TeacherClassGrades classId={liveAttendanceClassId} title={title} active={active === 'grades'} />
+                    : <p className="class-empty">Điểm số chỉ có ở lớp dùng dữ liệu thật.</p>}
+            </section>
+            <section id="class-panel-reports" role="tabpanel" aria-labelledby="class-tab-reports" hidden={active !== 'reports'}>
+                {liveAttendanceClassId !== undefined
+                    ? <TeacherClassReport classId={liveAttendanceClassId} title={title} active={active === 'reports'} />
+                    : <p className="class-card class-empty">Báo cáo chỉ có ở lớp dùng dữ liệu thật.</p>}
             </section>
         </>
     )

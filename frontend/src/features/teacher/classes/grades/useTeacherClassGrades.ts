@@ -1,0 +1,84 @@
+import { useEffect, useState } from 'react'
+import { formatCenterDate } from '../../../../lib/date'
+import { getTeacherClassAttendanceSchedule } from '../attendance/services/teacherAttendanceService'
+import { getSessionGrades, type GradeReport, getClassGrades, type ClassGrades } from './services/classGradesService'
+import { getReport } from '../reports/services/reportService'
+
+function periodGrades(report: GradeReport, title: string): ClassGrades {
+    return {
+        name: title,
+        exams: report.exams,
+        students: report.current.students.map(row => {
+            const cells = new Map(report.cells[row.id]?.map(cell => [cell.exam_id, cell]))
+            return {
+                id: row.id, full_name: row.name, average: row.score,
+                needs_attention: row.score != null && row.score < 5,
+                cells: report.exams.map(exam => cells.get(exam.id) ?? {
+                    exam_id: exam.id, status: 'not_assigned', score: null,
+                }),
+            }
+        }),
+    }
+}
+
+export type ClassGradesProps = { classId: number; active: boolean; title: string }
+
+export function useTeacherClassGrades({ classId, active, title }: ClassGradesProps) {
+    const [revision, setRevision] = useState(0)
+    const [mode, setMode] = useState('month')
+    const wholeCourse = mode === 'all'
+    const bySession = mode === 'session'
+    const [schedule, setSchedule] = useState<Awaited<ReturnType<typeof getTeacherClassAttendanceSchedule>>>()
+    const [scheduleFailed, setScheduleFailed] = useState(false)
+    const [sessionId, setSessionId] = useState(0)
+    useEffect(() => {
+        if (!active || !bySession) return
+        const controller = new AbortController()
+        getTeacherClassAttendanceSchedule(classId, controller.signal).then(next => {
+            if (controller.signal.aborted) return
+            setSchedule(next)
+            setScheduleFailed(false)
+            setSessionId(id => next.sessions.some(row => row.id === id) ? id : next.defaultSessionId ?? next.sessions[0]?.id ?? 0)
+        }).catch(() => {
+            if (!controller.signal.aborted) setScheduleFailed(true)
+        })
+        return () => controller.abort()
+    }, [active, bySession, classId, revision])
+    const [month, setMonth] = useState(() => formatCenterDate(new Date()).slice(0, 7))
+    const [result, setResult] = useState<{ key: string; data: ClassGrades; report?: GradeReport }>()
+    const [errorKey, setErrorKey] = useState('')
+    const key = classId + ':' + (wholeCourse ? 'all' : bySession ? 'session-' + sessionId : month)
+    const valid = bySession ? !!sessionId : wholeCourse || /^20\d{2}-(0[1-9]|1[0-2])$/.test(month)
+    const failed = errorKey === key
+    const data = result?.key === key ? result.data : undefined
+
+    useEffect(() => {
+        if (!active || !valid) return
+        const controller = new AbortController()
+        async function load() {
+            const signal = controller.signal
+            try {
+                const report = wholeCourse ? undefined : bySession
+                    ? await getSessionGrades(classId, sessionId, signal)
+                    : await getReport(month, classId, signal)
+                const grades = report ? periodGrades(report, title) : await getClassGrades(classId, signal)
+                if (signal.aborted) return
+                setResult({ key, data: grades, report })
+                setErrorKey('')
+            } catch {
+                if (!signal.aborted) setErrorKey(key)
+            }
+        }
+        void load()
+        return () => controller.abort()
+    }, [classId, active, revision, wholeCourse, bySession, sessionId, key, month, title, valid])
+
+    function refresh() {
+        setRevision(value => value + 1)
+    }
+
+    return {
+        mode, setMode, bySession, month, setMonth, schedule, scheduleFailed, sessionId, setSessionId,
+        revision, refresh, failed, valid, data, report: result?.key === key ? result.report : undefined,
+    }
+}

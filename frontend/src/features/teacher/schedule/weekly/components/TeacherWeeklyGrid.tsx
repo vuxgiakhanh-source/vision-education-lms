@@ -34,12 +34,13 @@ type TeacherWeeklyGridProps = {
     weekStart: string
     highlightedDate: string
     sessions: TeacherSession[]
+    modeSwitch?: ReactNode
     notice?: ReactNode
     onWeekChange: (weekStart: string) => void
     onSelectSession: (session: TeacherSession) => void
 }
 
-export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, notice, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
+export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSwitch, notice, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
     const dates = weekdays.map((day, index) => ({ day, date: addCalendarDays(weekStart, index) }))
     const sessionsBySlot = new Map<string, TeacherSession[]>()
     for (const session of sessions) {
@@ -56,7 +57,10 @@ export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, notice
                     <span className="grid size-8 shrink-0 place-items-center rounded-[11px] bg-[#eaf2ff] text-[#0856bd]">
                         <CalendarDays size={18} strokeWidth={2.2} aria-hidden="true" />
                     </span>
-                    <h1 id="teacher-schedule-title" className={styles.weekTitle}>Lịch dạy</h1>
+                    <div className="flex flex-wrap items-center gap-x-3">
+                        <h1 id="teacher-schedule-title" className={styles.weekTitle}>Lịch dạy</h1>
+                        {modeSwitch}
+                    </div>
                 </div>
                 <div className={styles.weekControls}>
                     <button type="button" className={styles.weekButton} aria-label="Tuần trước" onClick={() => onWeekChange(addCalendarDays(weekStart, -7))}>

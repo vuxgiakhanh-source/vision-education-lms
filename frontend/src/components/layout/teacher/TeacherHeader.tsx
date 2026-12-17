@@ -18,7 +18,7 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
     const teacherName = profile?.full_name || 'Giáo viên'
     const initials = teacherName.trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()
     const isExamPage = pathname === '/teacher-exams' || pathname.startsWith('/teacher-exams/')
-    const placeholder = isExamPage ? 'Tìm theo tên kỳ thi…' : 'Tìm lớp học, học sinh, tài liệu...'
+    const placeholder = isExamPage ? 'Tìm theo tên kỳ thi…' : 'Tìm lớp, học sinh…'
     const query = searchText(search)
 
     async function logout() {

@@ -1,15 +1,14 @@
-import type { FormEvent, RefObject } from 'react'
+import { useState, type FormEvent, type RefObject } from 'react'
 import { Download, X } from 'lucide-react'
-import { useTeacherClassPreview } from '../../classes/components/TeacherClassPreviewProvider'
-import { download, fileSize, kinds } from '../gradeFiles'
-import type { GradeFilePreview } from '../types/gradeFilePreview'
+import { fileSize, kinds } from '../gradeFiles'
+import { materialFileTypes } from '../services/teacherMaterialService'
+import { folderLabel, type LibraryItem } from './TeacherMaterialLibrary'
 import s from '../TeacherMaterials.module.css'
 
 const modes = {
     upload: 'Tải tài liệu lên',
-    share: 'Chia sẻ tài liệu',
     view: 'Thông tin tài liệu',
-    edit: 'Chỉnh sửa tài liệu',
+    edit: 'Sửa mô tả tài liệu',
 }
 
 export type MaterialMode = keyof typeof modes
@@ -17,124 +16,68 @@ export type MaterialMode = keyof typeof modes
 type Props = {
     dialog: RefObject<HTMLDialogElement | null>
     mode: MaterialMode
-    item?: GradeFilePreview & { grade: number }
+    item?: LibraryItem
+    /** Khối đang lọc, 0 là tất cả. */
     grade: number
-    folders: { id: number; label: string }[]
-    submit: (event: FormEvent<HTMLFormElement>) => void
+    grades: number[]
+    busy: boolean
+    error: string
+    onSubmit: (event: FormEvent<HTMLFormElement>) => void
+    onDownload: (item: LibraryItem) => void
+    onRemove: (item: LibraryItem) => void
 }
 
-export function TeacherMaterialDialog({ dialog, mode, item, grade, folders, submit }: Props) {
-    const { classes } = useTeacherClassPreview()
-    const scope = folders.find((f) => f.id === grade)
-    const visibleClasses = classes.filter((c) => !item?.grade || c.grade === item.grade)
+export function TeacherMaterialDialog({ dialog, mode, item, grade, grades, busy, error, onSubmit, onDownload, onRemove }: Props) {
+    const [confirmingRemoval, setConfirmingRemoval] = useState(false)
     return (
-        <dialog
-            className={s.dialog}
-            ref={dialog}
-            aria-labelledby="materials-dialog"
-            onClose={() => dialog.current?.querySelector('form')?.reset()}
-        >
-            <form key={mode + item?.id + grade} onSubmit={submit}>
+        <dialog className={s.dialog} ref={dialog} aria-labelledby="materials-dialog"
+            onCancel={event => { if (busy) event.preventDefault() }}
+            onClose={() => {
+                setConfirmingRemoval(false)
+                dialog.current?.querySelector('form')?.reset()
+            }}>
+            <form key={`${mode}:${item?.id}:${item?.description}:${grade}`} onSubmit={onSubmit}>
                 <div className={s.bar}>
                     <h2 id="materials-dialog">{modes[mode]}</h2>
-                    <button type="button" aria-label="Đóng" onClick={() => dialog.current?.close()}>
-                        <X />
-                    </button>
+                    <button type="button" aria-label="Đóng" disabled={busy} onClick={() => dialog.current?.close()}><X /></button>
                 </div>
-                {item && mode !== 'edit' && <strong>{item.name}</strong>}
-                {mode === 'upload' && (
+                {mode === 'upload' ? (
                     <>
-                        <label>
-                            Tệp tài liệu
-                            <input type="file" name="files" multiple required />
-                        </label>
-                        <label>
-                            Thư mục
-                            <select name="grade" defaultValue={scope?.id ?? ''} required>
-                                <option disabled value="">
-                                    Chọn thư mục
-                                </option>
-                                {folders.map((f) => (
-                                    <option key={f.id} value={f.id}>
-                                        {f.label}
-                                    </option>
-                                ))}
+                        <label>Tệp tài liệu<input type="file" name="files" multiple required accept={materialFileTypes} /></label>
+                        <label>Khối
+                            <select name="grade" defaultValue={grade || ''} required>
+                                <option disabled value="">Chọn khối</option>
+                                {grades.map(id => <option key={id} value={id}>Khối {id}</option>)}
                             </select>
                         </label>
-                        <label>
-                            Chủ đề
-                            <input name="topic" placeholder="Ví dụ: Đạo hàm" />
-                        </label>
-                    </>
-                )}
-                {mode === 'edit' && (
-                    <label>
-                        Tên tài liệu
-                        <input name="name" required pattern=".*\S.*" defaultValue={item?.name} />
-                    </label>
-                )}
-                {(mode === 'upload' || mode === 'edit') && (
-                    <>
-                        <label>
-                            Loại tài liệu
-                            <select name="kind" defaultValue={item?.kind}>
-                                {Object.entries(kinds).map(([k, v]) => (
-                                    <option key={k} value={k}>
-                                        {v}
-                                    </option>
-                                ))}
+                        <label>Chủ đề<input name="topic" maxLength={100} placeholder="Ví dụ: Đạo hàm" /></label>
+                        <label>Loại tài liệu
+                            <select name="kind">
+                                {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                             </select>
                         </label>
-                        <label>
-                            Mô tả
-                            <input name="description" defaultValue={item?.description} />
-                        </label>
                     </>
-                )}
-                {mode === 'share' && (
-                    <fieldset>
-                        <legend>Lớp được xem</legend>
-                        {visibleClasses.map((c) => (
-                            <label key={c.id}>
-                                <input
-                                    type="checkbox"
-                                    name="class"
-                                    value={c.id}
-                                    defaultChecked={item?.sharedClassIds?.includes(c.id)}
-                                />
-                                {c.title}
-                            </label>
-                        ))}
-                        {!visibleClasses.length && 'Chưa có lớp trong khối.'}
-                    </fieldset>
-                )}
+                ) : item && <strong>{item.name}</strong>}
+                {mode !== 'view' && <label>Mô tả<input name="description" maxLength={250} defaultValue={mode === 'edit' ? item?.description : ''} /></label>}
                 {mode === 'view' && item && (
                     <>
-                        <p>
-                            {folders.find((f) => f.id === item.grade)?.label} · {kinds[item.kind]} ·{' '}
-                            {fileSize(item.size)}
-                        </p>
-                        <p>{item.description}</p>
-                        {item.folders
-                            .filter((f) => f.startsWith('topic:'))
-                            .map((f) => (
-                                <p key={f}>Chủ đề: {f.slice(6)}</p>
-                            ))}
-                        <button type="button" className={s.primary} onClick={() => download(item)}>
-                            <Download size={17} />
-                            {item.file ? 'Tải xuống' : 'Tải mô tả mẫu'}
-                        </button>
+                        <p>Khối {item.grade} · {kinds[item.kind]} · {fileSize(item.size)}</p>
+                        <p>{item.description || 'Chưa có mô tả.'}</p>
+                        {item.folders.length > 0 && <p>Phân loại: {item.folders.map(folderLabel).join(', ')}</p>}
+                        <button type="button" className={s.primary} onClick={() => onDownload(item)}><Download size={17} />Tải xuống</button>
                     </>
                 )}
+                {mode === 'upload' && <small>Mọi lớp trong khối dùng chung, học sinh xem được ngay. Để trống chủ đề thì tài liệu vào mục Tham khảo. Mỗi tệp tối đa 50 MB.</small>}
+                {confirmingRemoval && item && <p role="alert">Xóa tài liệu này khỏi kho Khối {item.grade}? Giáo viên và học sinh sẽ không còn thấy tệp. Không hoàn tác được.</p>}
+                {error && <p role="alert" className={s.error}>{error}</p>}
                 {mode !== 'view' && (
-                    <>
-                        <small>
-                            Bản xem thử chỉ lưu đến khi tải lại trang. Học sinh chưa nhận được tài liệu.
-                        </small>
-                        <button className={s.primary}>
-                            {mode === 'upload' ? 'Tải lên' : 'Lưu thay đổi'}
-                        </button>
-                    </>
+                    <div className={s.bar}>
+                        {mode === 'edit' && item && <button type="button" className={s.remove} disabled={busy}
+                            onClick={() => confirmingRemoval ? onRemove(item) : setConfirmingRemoval(true)}>
+                            {confirmingRemoval ? 'Xác nhận xóa' : 'Xóa tài liệu'}
+                        </button>}
+                        <button className={s.primary} disabled={busy}>{busy ? 'Đang lưu…' : mode === 'upload' ? 'Tải lên' : 'Lưu mô tả'}</button>
+                    </div>
                 )}
             </form>
         </dialog>

@@ -1,6 +1,9 @@
+import Link from 'next/link'
 import { CalendarDays, CircleCheck, Clock3, FileText, Folder, PencilLine, Plus, Users, X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode, type Ref } from 'react'
-import type { TeacherSessionDetails } from '../services/teacherSessionService'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
+import { teacherClassLabel, UNSET_TOPIC } from '../services/teacherSessionService'
+import type { TeacherSessionDetails } from '../types/teacherSessionTypes'
+import { TopicSaveError } from '../update_topic/services/updateTopicService'
 import { CENTER_TIME_ZONE } from '../../../../lib/date'
 import styles from './TeacherSessionDialog.module.css'
 
@@ -12,6 +15,9 @@ type Props = {
     headingRef?: Ref<HTMLHeadingElement>
     saving?: boolean
     showClassDetails?: boolean
+    /** Có thì nút "Chỉnh sửa" nội dung bật. Lỗi ném ra nên là `TopicSaveError` để hiện đúng câu. */
+    onTopicSave?: (topic: string) => Promise<void>
+    onReload?: () => void
 }
 
 const vietnameseDate = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: CENTER_TIME_ZONE })
@@ -20,11 +26,16 @@ export function formatLessonDate(date: string) {
     return vietnameseDate.format(new Date(`${date}T00:00:00+07:00`))
 }
 
-export function formatClassTitle(className: string) {
-    return `Lớp ${className.replace(/^Toán\s+/, '')}`
+export function formatClassTitle(className: string, grade?: number) {
+    return teacherClassLabel(`Lớp ${className.replace(/^Toán\s+/, '')}`, grade)
 }
 
-export function TeacherSessionDialog({ session, onClose, actions, children, headingRef, saving = false, showClassDetails = true }: Props) {
+export function TeacherSessionDialog({ session, onClose, actions, children, headingRef, saving = false, showClassDetails = true, onTopicSave, onReload }: Props) {
+    const [draft, setDraft] = useState<string>()
+    const [topicSaving, setTopicSaving] = useState(false)
+    const [topicError, setTopicError] = useState<TopicSaveError>()
+    const busy = saving || topicSaving
+    const unset = session.topic === UNSET_TOPIC
     const dialog = useRef<HTMLDialogElement>(null)
     const materials = session.materials ?? []
     const panelClass = styles['dialog-section']
@@ -35,18 +46,34 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
         if (dialog.current && !dialog.current.open) dialog.current.showModal()
     }, [])
 
+    async function saveTopic(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        const topic = draft?.trim()
+        if (!onTopicSave || !topic || topicSaving) return
+        setTopicSaving(true)
+        setTopicError(undefined)
+        try {
+            await onTopicSave(topic)
+            setDraft(undefined)
+        } catch (error) {
+            setTopicError(error instanceof TopicSaveError ? error : new TopicSaveError('Chưa xác nhận được kết quả lưu. Vui lòng thử lại.'))
+        } finally {
+            setTopicSaving(false)
+        }
+    }
+
     return (
         <dialog
             ref={dialog}
             className={styles.dialog}
             aria-labelledby="teacher-session-dialog-title"
-            onCancel={event => { if (saving) event.preventDefault() }}
+            onCancel={event => { if (busy) event.preventDefault() }}
             onClose={onClose}
         >
             <header className={styles['dialog-head']}>
                 <span className={styles['dialog-avatar']}><Users aria-hidden="true" /></span>
                 <div>
-                    <h2 id="teacher-session-dialog-title" ref={headingRef} tabIndex={-1}>{formatClassTitle(session.className)}</h2>
+                    <h2 id="teacher-session-dialog-title" ref={headingRef} tabIndex={-1}>{formatClassTitle(session.className, session.grade)}</h2>
                     <div className={styles['dialog-meta']}>
                         <span><CalendarDays aria-hidden="true" /><time dateTime={session.date}>{formatLessonDate(session.date)}</time></span>
                         <span><Clock3 aria-hidden="true" />{session.timeRange}</span>
@@ -54,7 +81,7 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                     </div>
                 </div>
                 <form method="dialog">
-                    <button type="submit" aria-label="Đóng chi tiết buổi dạy" autoFocus disabled={saving} className={styles['dialog-close']}><X aria-hidden="true" /></button>
+                    <button type="submit" aria-label="Đóng chi tiết buổi dạy" autoFocus disabled={busy} className={styles['dialog-close']}><X aria-hidden="true" /></button>
                 </form>
             </header>
 
@@ -64,13 +91,40 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                         <section className={panelClass}>
                             <div className={styles['dialog-section-head']}>
                                 <h3><FileText aria-hidden="true" />Nội dung bài học</h3>
-                                <span className={styles['dialog-status']}><CircleCheck aria-hidden="true" />Đã cập nhật</span>
-                                <button className={buttonClass} type="button" disabled><PencilLine aria-hidden="true" />Chỉnh sửa</button>
+                                {unset
+                                    ? <span className={`${styles['dialog-status']} ${styles['dialog-status-pending']}`}>Chưa cập nhật</span>
+                                    : <span className={styles['dialog-status']}><CircleCheck aria-hidden="true" />Đã cập nhật</span>}
+                                {draft === undefined && (
+                                    <button className={buttonClass} type="button" disabled={!onTopicSave || busy}
+                                        onClick={() => { setTopicError(undefined); setDraft(unset ? '' : session.topic) }}>
+                                        <PencilLine aria-hidden="true" />Chỉnh sửa
+                                    </button>
+                                )}
                             </div>
-                            <div className={styles['dialog-note']}>
-                                <strong>{session.topic}</strong>
-                                {session.outline && <ul>{session.outline.map(item => <li key={item}>{item}</li>)}</ul>}
-                            </div>
+                            {draft === undefined ? (
+                                <div className={styles['dialog-note']}>
+                                    <strong>{session.topic}</strong>
+                                    {session.outline && <ul>{session.outline.map(item => <li key={item}>{item}</li>)}</ul>}
+                                </div>
+                            ) : (
+                                <form className={styles['topic-form']} onSubmit={saveTopic}>
+                                    <label htmlFor="teacher-session-topic">Nội dung buổi học</label>
+                                    <textarea id="teacher-session-topic" value={draft} maxLength={255} rows={3} autoFocus required
+                                        disabled={topicSaving} placeholder="Ví dụ: Hàm số mũ – luyện đề phần đồ thị"
+                                        onChange={event => setDraft(event.target.value)} />
+                                    <small>{draft.trim().length}/255 ký tự</small>
+                                    {topicError && <p role="alert" className={styles['topic-error']}>{topicError.message}</p>}
+                                    <div className={styles['topic-actions']}>
+                                        <button className={buttonClass} type="button" disabled={topicSaving}
+                                            onClick={() => { setDraft(undefined); setTopicError(undefined) }}>Huỷ</button>
+                                        {topicError?.reload && onReload
+                                            ? <button className={`${buttonClass} ${styles['dialog-primary']}`} type="button" onClick={onReload}>Tải lại lịch</button>
+                                            : <button className={`${buttonClass} ${styles['dialog-primary']}`} type="submit" disabled={topicSaving || !draft.trim()}>
+                                                {topicSaving ? 'Đang lưu…' : 'Lưu nội dung'}
+                                            </button>}
+                                    </div>
+                                </form>
+                            )}
                         </section>
                         <section className={panelClass}>
                             <div className={styles['dialog-section-head']}>
@@ -90,7 +144,11 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                     </div>
                     <footer className={footerClass}>
                         <form method="dialog"><button className={buttonClass} type="submit">Đóng</button></form>
-                        {showClassDetails && <button className={`${buttonClass} ${styles['dialog-class-details']}`} type="button" disabled>Chi tiết lớp</button>}
+                        {showClassDetails && session.classId != null && (draft === undefined && !busy ? (
+                            <Link className={`${buttonClass} ${styles['dialog-class-details']}`} href={`/teacher-classes#lop-hoc/db-${session.classId}`}>Chi tiết lớp</Link>
+                        ) : (
+                            <button className={`${buttonClass} ${styles['dialog-class-details']}`} type="button" disabled>Chi tiết lớp</button>
+                        ))}
                     </footer>
                 </>
             )}

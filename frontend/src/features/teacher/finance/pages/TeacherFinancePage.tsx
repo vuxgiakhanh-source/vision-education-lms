@@ -15,7 +15,7 @@ import {
     CalendarDays,
 } from 'lucide-react'
 import { searchText } from '../../../../lib/text'
-import { balances, historyFor, money, period, showDate, summary, totals } from '../finance'
+import { balances, historyFor, money, period, recordReceipt, showDate, summary, totals } from '../finance'
 import { createPreview, groups, previewCharges } from '../mock/financePreview'
 import { downloadFinance, financeSheets, type FinanceSheet } from '../downloadFinance'
 import { methods, type Receipt } from '../types/receipt'
@@ -87,12 +87,11 @@ export function TeacherFinancePage() {
         setNotice('')
     }
     function save(entry: Receipt) {
+        setReceipts(old => recordReceipt(old, entry))
         if (entry.cancellation) {
-            setReceipts((old) => old.map((r) => (r.id === entry.id ? entry : r)))
             setNotice('Đã hủy phiếu #' + entry.id + ' và cập nhật số tiền còn thiếu.')
         } else {
             setReceivedMonth(entry.date.slice(0, 7))
-            setReceipts((old) => [...old, { ...entry, id: old.length + 1 }])
             setNotice(
                 'Đã ghi nhận ' + money(entry.amount) + ' cho ' + selection?.student.name + ' · ' + entry.studentId,
             )

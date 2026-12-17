@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { getTeacherSession, type TeacherSessionRecord } from '../../../sessions/services/teacherSessionService'
+import { getTeacherSession } from '../../../sessions/services/teacherSessionService'
+import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import { dashboardPreviewSessions } from '../../../schedule/weekly/mock/teacherWeeklyPreview'
 import { TeacherClassesPage } from '../../overview/pages/TeacherClassesPage'
 import styles from '../../components/TeacherClassesPage.module.css'

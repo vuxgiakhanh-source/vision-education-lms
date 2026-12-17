@@ -74,10 +74,12 @@
 .button:hover { background: #e9f1fc; border-color: #b9cfe8; }
 .primary { background: #235e9f; border-color: #235e9f; color: #fff; }
 .primary:hover { background: #174c85; border-color: #174c85; }
+.danger { background: #b42318; border-color: #b42318; color: #fff; }
+.danger:hover { background: #912018; border-color: #912018; }
 
 
 .page :is(a, button):focus-visible { outline: 2px solid #185da7; outline-offset: 3px; }
-.banner :is(a, button):focus-visible { outline-color: #fff; }
+.banner :is(a, button):focus-visible:not(dialog *) { outline-color: #fff; }
 
 
 .detailTitle { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .65rem; }
@@ -132,3 +134,4 @@
 @container class-workspace (max-width: 33rem) {
     .tabs button { padding-inline: .45rem; }
 }
+.sessionStatus[data-state='cancelled'] { background: #fdf1d6; color: #8a5a00; }

@@ -11,7 +11,6 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
     const [result, setResult] = useState<ImportResult>()
     const [error, setError] = useState('')
     const [busy, setBusy] = useState('')
-    const [downloaded, setDownloaded] = useState(false)
     const done = Boolean(result?.passwords)
     const invalid = result?.rows.filter(r => r.errors.length) ?? []
     const preview = result?.rows ?? []
@@ -20,7 +19,6 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
 
     function close() {
         if (busy) return
-        if (done && !downloaded && !window.confirm('Bạn chưa tải mật khẩu tạm. Đóng cửa sổ sẽ mất danh sách mật khẩu. Vẫn đóng?')) return
         onClose()
     }
 
@@ -32,7 +30,7 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
             await task()
         } catch (e) {
             const detail = isAxiosError(e) && e.response?.data?.detail
-            setError(typeof detail === 'string' ? detail : 'Không nhận được kết quả. Kiểm tra kết nối và danh sách học sinh trước khi thử lại.')
+            setError(typeof detail === 'string' ? detail : 'Không nhận được kết quả. Kiểm tra kết nối rồi thử lại.')
         } finally {
             setBusy('')
         }
@@ -46,7 +44,11 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
             setError('Chọn file .xlsx tối đa 2 MB.')
             return
         }
-        void run('Đang kiểm tra file…', async () => setResult(await uploadStudents(next)))
+        void run('Đang kiểm tra file…', async () => {
+            const checked = await uploadStudents(next)
+            setResult(checked)
+            if (checked.passwords) onCreated()
+        })
     }
 
     function submit() {
@@ -87,7 +89,7 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
             {result && <div aria-live="polite">
                 <strong>{done ? preview.length - unassigned + ' đã xếp lớp' : preview.length - invalid.length + '/' + preview.length + ' hợp lệ'}
                     {invalid.length ? ' · ' + invalid.length + ' dòng cần sửa' : ' · ' + unassigned + ' chưa xếp lớp'}</strong>
-                {done ? <p>Tải danh sách mật khẩu tạm trước khi đóng. Chỉ gửi riêng cho từng em. Học sinh cần đổi mật khẩu khi đăng nhập lần đầu.</p> :
+                {done ? <p>Mật khẩu ban đầu là <strong>{result.passwords?.[0]}</strong>. Học sinh cần đổi mật khẩu khi đăng nhập lần đầu.</p> :
                     <p>{invalid.length ? 'Sửa các dòng dưới đây rồi tải lại file. Chưa tạo tài khoản nào.' : 'Kiểm tra thông tin trước khi tạo tài khoản thật.'}</p>}
                 <div className={s.scroll}><table>
                     <thead><tr><th>Dòng</th><th>Học sinh</th><th>Trường</th><th>Khối</th><th>Lớp</th>{!!invalid.length && <th>Cần sửa</th>}</tr></thead>
@@ -104,7 +106,7 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
         <footer>
             <button onClick={close} disabled={!!busy}>{done ? 'Đóng' : 'Hủy'}</button>
             {done && result ? <button className={s.primary} disabled={!!busy}
-                onClick={() => run('Đang tải…', async () => { await downloadAccounts(result); setDownloaded(true) })}>
+                onClick={() => run('Đang tải…', () => downloadAccounts(result))}>
                 <Download />Tải tài khoản</button> :
                 <button className={s.primary} disabled={!result || !!busy || !!invalid.length} onClick={submit}>
                     {result && !invalid.length ? 'Tạo ' + preview.length + ' tài khoản' : 'Xác nhận tạo học sinh'}</button>}

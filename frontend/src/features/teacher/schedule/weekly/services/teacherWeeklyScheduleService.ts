@@ -1,5 +1,6 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
-import { toTeacherSessionRecord, type TeachingSessionResponse } from '../../../sessions/services/teacherSessionService'
+import { toTeacherSessionRecord } from '../../../sessions/services/teacherSessionService'
+import type { TeachingSessionResponse } from '../../../sessions/types/teacherSessionTypes'
 import { toScheduledTeacherSession } from '../../services/teacherScheduleSession'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
 

@@ -53,9 +53,12 @@
 .panel td:nth-child(2) { width:23%; white-space:normal; min-width:12rem; overflow-wrap:anywhere; }
 .panel :is(td,th):nth-child(5) { text-align:center; }
 .page tbody tr:hover { background:#f2f7ff; }
+.row { cursor:pointer; }
 .name { text-align:left; }
-.name span,.rate { padding:.25rem .65rem; background:#e6efff; color:#094cd0; border-radius:2rem; }
+.name :is(time,small) { color:#526a8b; font-size:.8rem; white-space:nowrap; }
+.name > span:first-child,.rate { padding:.25rem .65rem; background:#e6efff; color:#094cd0; border-radius:2rem; }
 .rate { background:#e1f7e8; color:#126236; }
+.rate[data-warning=true] { background:#fff0d5; color:#854400; }
 .actions { gap:.45rem; }
 .actions button { padding:.35rem .6rem; background:#edf3ff; border-color:transparent; }
 .actions button:last-child { background:none; border-color:#d0def7; }
@@ -76,7 +79,7 @@
     .actions { gap:.25rem; }
     .actions button { padding:.4rem; }
     .name { gap:.4rem; }
-    .name span { flex:none; }
+    .name > span:first-child { flex:none; }
 }
 @media(max-width:1150px) {
     .metrics { grid-template-columns:repeat(2,1fr); }
@@ -96,4 +99,33 @@
 }
 @media(max-width:420px) {
     .metrics > * { flex-direction:column; align-items:start; }
+}
+
+@container roster (max-width: 42rem) {
+    .panel table, .panel tbody { display:block; white-space:normal; }
+    .panel thead, .row td:first-child {
+        position:absolute;
+        width:1px;
+        height:1px;
+        overflow:hidden;
+        clip-path:inset(50%);
+        padding:0;
+    }
+    .row {
+        display:grid;
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        align-items:center;
+        gap:.65rem .4rem;
+        border:1px solid #dce7f8;
+        border-radius:.9rem;
+        padding:.75rem;
+        background:white;
+    }
+    .row + .row { margin-top:.65rem; }
+    .panel .row td { padding:0; border:0; overflow-wrap:anywhere; }
+    .panel .row td:nth-child(2), .panel .row td:nth-child(3) { grid-column:1/-1; width:auto; min-width:0; }
+    .panel .row td:nth-child(5) { text-align:left; }
+    .row td[data-label]::before { content:attr(data-label); display:block; color:#52658a; font-size:.75rem; margin-bottom:.28rem; }
+    .actions { justify-content:flex-end; flex-wrap:wrap; }
+    .actions button { min-width:2.4rem; min-height:2.5rem; justify-content:center; }
 }

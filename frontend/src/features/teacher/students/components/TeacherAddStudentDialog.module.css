@@ -35,8 +35,10 @@
 .study { grid-template-columns:1.32fr 1fr; }
 .dialog aside { margin-top:1.45rem; font-size:.85rem; }
 .dialog strong { color:#1146bd; background:#dce7ff; border-radius:1rem; padding:.15rem .45rem; white-space:nowrap; }
-.dialog footer { flex:none; justify-content:flex-end; border-top:1px solid #e4eaf4; padding:1.05rem 1.6rem; }
+.dialog footer { flex:none; flex-wrap:wrap; justify-content:flex-end; border-top:1px solid #e4eaf4; padding:1.05rem 1.6rem; }
+.error { flex-basis:100%; color:#a50f26; }
 .dialog button { cursor:pointer; }
+.dialog button:disabled { opacity:.6; cursor:default; }
 .dialog footer button { border:1px solid #c7d3e7; border-radius:.6rem; padding:.65rem 1.15rem; font-weight:600; }
 .dialog footer button:last-child { background:#064bdc; color:white; border-color:transparent; gap:.35rem; }
 .dialog footer button:hover { filter:brightness(.92); }

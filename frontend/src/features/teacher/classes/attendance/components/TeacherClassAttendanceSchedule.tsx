@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import type { TeacherSessionRecord } from '../../../sessions/services/teacherSessionService'
+import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import { getTeacherClassAttendanceSchedule } from '../services/teacherAttendanceService'
 import { TeacherLiveClassAttendance } from './TeacherLiveClassAttendance'
 import './TeacherClassAttendance.css'
 
 type Schedule = Awaited<ReturnType<typeof getTeacherClassAttendanceSchedule>>
 
-export function TeacherClassAttendanceSchedule({ classId, initialSession }: { classId: number; initialSession?: TeacherSessionRecord }) {
+export function TeacherClassAttendanceSchedule({ classId, initialSession, active }: { classId: number; initialSession?: TeacherSessionRecord; active: boolean }) {
     const [schedule, setSchedule] = useState<Schedule | 'failed' | null>(null)
     const [selectedId, setSelectedId] = useState<number>()
     const [retry, setRetry] = useState(0)
@@ -38,6 +38,6 @@ export function TeacherClassAttendanceSchedule({ classId, initialSession }: { cl
     const session = loaded?.sessions.find(entry => entry.id === (selectedId ?? initialSession?.id ?? loaded.defaultSessionId)) ?? initialSession
     if (!session) return <p className="class-card class-empty">Lớp chưa có buổi học trong lịch.</p>
 
-    return <TeacherLiveClassAttendance key={session.id} session={session}
+    return <TeacherLiveClassAttendance key={session.id} session={session} active={active}
         navigation={loaded ? { sessions: loaded.sessions, onSelect: setSelectedId } : undefined} />
 }

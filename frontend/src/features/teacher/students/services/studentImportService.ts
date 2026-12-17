@@ -1,33 +1,8 @@
+import { downloadBlob } from '../../../../lib/downloadBlob'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
-import { empty, unassigned, type Row } from '../studentRows'
+import { unassigned } from '../studentRows'
 
 const url = '/teacher/students'
-type DirectoryEntry = {
-    id: number
-    full_name: string
-    phone_number: string
-    parent_phone: string | null
-    school_name: string | null
-    classroom: string | null
-    grade: number
-}
-
-export async function directory(signal: AbortSignal): Promise<Row[]> {
-    const { data } = await authenticatedApi.get<DirectoryEntry[]>(url, { signal })
-    return data.map(student => {
-        const group = student.classroom ?? unassigned
-        return {
-            ...empty, id: 'HS' + student.id, name: student.full_name, group,
-            profile: {
-                name: student.full_name, phone: student.phone_number,
-                guardian: student.parent_phone ?? 'Chưa cập nhật',
-                meta: [group, 'Khối ' + student.grade, student.school_name].filter(Boolean).join(' · '),
-                percent: 0, present: 'Chưa có dữ liệu', score: '—', alert: false,
-                other: '—', note: '', records: [],
-            },
-        }
-    })
-}
 
 export type ImportResult = {
     fingerprint: string
@@ -37,11 +12,7 @@ export type ImportResult = {
 
 export async function downloadTemplate() {
     const { data } = await authenticatedApi.get<Blob>(url + '/imports/template', { responseType: 'blob' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(data)
-    a.download = 'Mau-nhap-hoc-sinh.xlsx'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+    downloadBlob(data, 'Mau-nhap-hoc-sinh.xlsx')
 }
 
 export async function uploadStudents(file: File, fingerprint?: string) {
@@ -56,7 +27,7 @@ export async function downloadAccounts(result: ImportResult) {
     const passwords = result.passwords
     if (!passwords) return
     const data = result.rows.map((r, i) => [r.name, r.phone, passwords[i], r.classroom || unassigned])
-    await writeExcelFile([['Họ tên', 'SĐT đăng nhập', 'Mật khẩu tạm', 'Lớp'], ...data], {
+    await writeExcelFile([['Họ tên', 'SĐT đăng nhập', 'Mật khẩu ban đầu', 'Lớp'], ...data], {
         columns: [34, 22, 26, 26].map(width => ({ width })), stickyRowsCount: 1,
     }).toFile('Tai-khoan-hoc-sinh.xlsx')
 }

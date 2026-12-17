@@ -10,7 +10,7 @@
     font-size: .95rem;
     line-height: 1.45;
     box-shadow: 0 24px 60px #13244950;
-    zoom: var(--chrome-scale, 1);
+    max-inline-size: calc(100dvw - 24px);
 }
 
 .dialog:modal { overscroll-behavior: contain; }
@@ -19,8 +19,8 @@
 .dialogHead h2 { font-size: 1.48rem; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; }
 .dialogHead p { margin-block-start: .3rem; color: #526885; font-size: .83rem; line-height: 1.4; }
 .dialogIcon { display: grid; place-items: center; inline-size: 3.75rem; aspect-ratio: 1; border-radius: .85rem; background: #e5edff; color: #1459c1; }
-.fields { display: grid; gap: .8rem; padding: 1rem 1.15rem; }
-.fields label { display: grid; gap: .32rem; font-size: .87rem; font-weight: 700; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding: 1rem 1.15rem; }
+.fields label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .32rem; font-size: .87rem; font-weight: 700; }
 .fields :is(input, select) { inline-size: 100%; border: 1px solid #cad9ed; border-radius: .55rem; padding: .6rem; background: #fff; color: #173457; font: inherit; }
 .fields select:user-invalid { border-color: #a5232b; }
 .fields fieldset { min-inline-size: 0; padding: .75rem; border: 1px solid #e0eafb; border-radius: .8rem; }
@@ -35,6 +35,9 @@
 .removeSchedule { min-inline-size: 2.65rem; }
 .help { color: #526885; font-size: .83rem; }
 .fieldGrid + .help { margin-block-start: .55rem; }
+/* Đẩy nút Kết thúc lớp sang trái, tách khỏi Hủy và Lưu. */
+.endClass { margin-inline-end: auto; color: #b42318; }
+.endNotes { display: grid; gap: .4rem; padding-inline-start: 1.2rem; list-style: disc; color: #2a4265; }
 .error { color: #a5232b; font-size: .85rem; }
 .dialogFooter { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .55rem; padding: .85rem 1.1rem; border-block-start: 1px solid #e5ecf9; }
 

@@ -9,15 +9,37 @@ import {
     Phone,
     TriangleAlert,
     UserRound,
+    KeyRound,
     X,
 } from 'lucide-react'
 import type { StudentPreview } from '../types/studentPreview'
+import { TeacherStudentAccount } from './TeacherStudentAccount'
+import { TeacherStudentAttendance } from './TeacherStudentAttendance'
+import { TeacherStudentDetails } from './TeacherStudentDetails'
+import { TeacherStudentEnrollment } from './TeacherStudentEnrollment'
+import { TeacherStudentResults } from './TeacherStudentResults'
 import './TeacherStudentProfile.css'
 
-export function TeacherStudentProfile({ profile, onClose }: { profile: StudentPreview; onClose: () => void }) {
+export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start = 'history', onRefresh }: {
+    profile: StudentPreview; onClose: () => void; onPhoneChanged?: (phone: string) => void
+    start?: 'history' | 'details' | 'note'; onRefresh?: () => void
+}) {
     const profileDialog = useRef<HTMLDialogElement>(null)
-    const [profileTab, setProfileTab] = useState<'history' | 'notes'>('history')
+    const [profileTab, setProfileTab] = useState<'history' | 'notes' | 'account' | 'class' | 'results'>(start === 'history' ? 'history' : 'notes')
+    const [openedDetails, setOpenedDetails] = useState(start !== 'history')
+    function selectTab(tab: typeof profileTab) {
+        if (tab === 'notes') setOpenedDetails(true)
+        setProfileTab(tab)
+    }
     const [expanded, setExpanded] = useState(false)
+    const tabs = [
+        { id: 'history', label: profile.studentId ? 'Chuyên cần' : 'Lịch sử học', icon: CalendarDays },
+        { id: 'notes', label: profile.studentId ? 'Thông tin' : 'Nhận xét', icon: profile.studentId ? UserRound : MessageSquare },
+        { id: 'class', label: 'Lớp học', icon: BookOpen },
+        { id: 'results', label: 'Học tập', icon: ChartNoAxesColumn },
+        { id: 'account', label: 'Tài khoản', icon: KeyRound },
+    ] as const
+    const visibleTabs = profile.studentId ? tabs : tabs.slice(0, 2)
     useEffect(() => {
         profileDialog.current?.showModal()
     }, [])
@@ -53,7 +75,7 @@ export function TeacherStudentProfile({ profile, onClose }: { profile: StudentPr
                 </form>
             </header>
             <div className="dialog-body">
-                <dl className="profile-facts">
+                {!profile.studentId && <dl className="profile-facts">
                     <div>
                         <dt>
                             <CalendarDays aria-hidden="true" />
@@ -75,66 +97,55 @@ export function TeacherStudentProfile({ profile, onClose }: { profile: StudentPr
                         </dt>
                         <dd>{profile.other}</dd>
                     </div>
-                </dl>
+                </dl>}
                 <div className="profile-contact">
-                        {profile.phone && <p><Phone aria-hidden="true" /><span><strong>Học sinh:</strong> {profile.phone}</span></p>}
+                    {profile.phone && <p><Phone aria-hidden="true" /><span><strong>Học sinh:</strong> {profile.phone}</span></p>}
                     <p>
                         <Phone aria-hidden="true" />
                         <span>
                             <strong>Phụ huynh:</strong> {profile.guardian || 'Chưa cập nhật'}
                         </span>
                     </p>
-                    <p>
+                    {!profile.studentId && <p>
                         <FileText aria-hidden="true" />
                         <span>
                             <strong>Ghi chú:</strong> {profile.note}
                         </span>
-                    </p>
+                    </p>}
                 </div>
                 <div
                     className="profile-tabs"
+                    data-account={profile.studentId ? '' : undefined}
                     role="tablist"
                     aria-label="Thông tin học sinh"
                     onKeyDown={(event) => {
                         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
                         event.preventDefault()
-                        const next =
-                            event.key === 'Home'
-                                ? 'history'
-                                : event.key === 'End'
-                                  ? 'notes'
-                                  : profileTab === 'history'
-                                    ? 'notes'
-                                    : 'history'
-                        setProfileTab(next)
+                        const current = visibleTabs.findIndex(tab => tab.id === profileTab)
+                        const offset = event.key === 'ArrowRight' ? 1 : -1
+                        const position = event.key === 'Home' ? 0 : event.key === 'End' ? visibleTabs.length - 1 :
+                            (current + offset + visibleTabs.length) % visibleTabs.length
+                        const next = visibleTabs[position].id
+                        selectTab(next)
                         event.currentTarget.querySelector<HTMLButtonElement>(`#class-profile-${next}`)?.focus()
                     }}
                 >
-                    <button
-                        id="class-profile-history"
-                        type="button"
-                        role="tab"
-                        aria-selected={profileTab === 'history'}
-                        tabIndex={profileTab === 'history' ? 0 : -1}
-                        onClick={() => setProfileTab('history')}
-                    >
-                        <CalendarDays aria-hidden="true" />
-                        Lịch sử học
-                    </button>
-                    <button
-                        id="class-profile-notes"
-                        type="button"
-                        role="tab"
-                        aria-selected={profileTab === 'notes'}
-                        tabIndex={profileTab === 'notes' ? 0 : -1}
-                        onClick={() => setProfileTab('notes')}
-                    >
-                        <MessageSquare aria-hidden="true" />
-                        Nhận xét
-                    </button>
+                    {visibleTabs.map(({ id, label, icon: Icon }) => <button key={id}
+                        id={`class-profile-${id}`} type="button" role="tab" aria-selected={profileTab === id}
+                        tabIndex={profileTab === id ? 0 : -1} onClick={() => selectTab(id)}>
+                        <Icon aria-hidden="true" />{label}
+                    </button>)}
                 </div>
                 <div role="tabpanel" aria-labelledby={`class-profile-${profileTab}`} tabIndex={0}>
-                    {profileTab === 'history' ? (
+                    {profile.studentId && openedDetails && <div hidden={profileTab !== 'notes'}>
+                        <TeacherStudentDetails studentId={profile.studentId} focusNote={start === 'note'}
+                            onRefresh={onRefresh} />
+                    </div>}
+                    {profileTab === 'results' && profile.studentId ? <TeacherStudentResults studentId={profile.studentId} /> :
+                    profileTab === 'class' && profile.studentId ? <TeacherStudentEnrollment studentId={profile.studentId} onRefresh={onRefresh} /> :
+                    profileTab === 'account' && profile.studentId ? <TeacherStudentAccount studentId={profile.studentId} onPhoneChanged={onPhoneChanged} /> :
+                    profileTab === 'history' && profile.studentId ? <TeacherStudentAttendance studentId={profile.studentId} /> :
+                    profileTab === 'history' ? (
                         <>
                             <ul className="roster-records profile-records">
                                 {profile.records
@@ -178,7 +189,7 @@ export function TeacherStudentProfile({ profile, onClose }: { profile: StudentPr
                                 </button>
                             )}
                         </>
-                    ) : (
+                    ) : profile.studentId ? null : (
                         <p className="profile-panel-copy">
                             {profile.note === 'Chưa có ghi chú' ? 'Chưa có nhận xét.' : profile.note}
                         </p>

@@ -136,6 +136,9 @@
     gap: 1rem;
     margin-top: 0.65rem;
 }
+.gradeFolders {
+    grid-template-columns: repeat(3, 1fr);
+}
 .folders button {
     --ink: #7144b8;
     --tint: #efeaff;
@@ -560,5 +563,17 @@
         align-items: flex-start;
         flex-direction: column;
         gap: 0.6rem;
+    }
+}
+.page .remove {
+    color: #b42318;
+    font-weight: 600;
+}
+.error {
+    color: #a5232b;
+}
+@media (max-width: 650px) {
+    .gradeFolders {
+        grid-template-columns: 1fr;
     }
 }

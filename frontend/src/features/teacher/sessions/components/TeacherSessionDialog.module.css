@@ -49,7 +49,7 @@
   .dialog .dialog-button { padding-inline:.55rem; }
 }
 
-.dialog-adjustments { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem; }
+.dialog-adjustments { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
 .dialog-adjustments .adjustment-button { justify-content:flex-start; text-align:start; color:#20395e; background:#eef3fd; border:1px solid #e6eefb; }
 .adjustment-button > svg { color:#155db4; }
 .adjustment-button strong,.adjustment-button small { display:block; }
@@ -92,3 +92,14 @@
 @media (max-width:620px) {
   .dialog-adjustments,.reschedule-options,.reschedule-comparison { grid-template-columns:minmax(0,1fr); }
 }
+.dialog-status-pending { color:#8a5a00; background:#fdf1d6; }
+.topic-form { display:grid; gap:.4rem; }
+.topic-form label { font-weight:750; font-size:.9rem; }
+.topic-form textarea { width:100%; padding:.55rem .7rem; border:1px solid #c9d8ee; border-radius:.7rem; background:#fff; font:inherit; font-size:.92rem; resize:vertical; }
+.topic-form textarea:focus-visible { outline:2px solid #1b5caa; outline-offset:1px; }
+.topic-form small { justify-self:end; color:#4b6284; font-size:.78rem; }
+.topic-error { color:#991b1b; font-size:.86rem; }
+.topic-actions { display:flex; justify-content:flex-end; gap:.5rem; }
+.dialog .dialog-danger { background:#b42318; color:#fff; }
+.dialog .dialog-danger:not(:disabled):hover { background:#912018; }
+.cancel-notes { display:grid; gap:.3rem; padding-left:1.2rem; list-style:disc; color:#2a4265; font-size:.88rem; }

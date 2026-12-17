@@ -73,3 +73,112 @@
     :is(#teacher-classes-view, main) #teacher-class-student-profile .dialog-avatar { width:3.35rem; }
     :is(#teacher-classes-view, main) #teacher-class-student-profile .profile-facts { gap:.35rem; }
   }
+ :is(#teacher-classes-view, main) #teacher-class-student-profile.lesson-dialog[open]:has(.profile-tabs[data-account]) {
+    width:min(43rem, calc(100% - 24px));
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+    & .dialog-body {
+        display:flex;
+        flex-direction:column;
+        min-height:0;
+        gap:0;
+    }
+    & .profile-contact { display:flex; flex-wrap:wrap; gap:.45rem 1.6rem; margin:.25rem .2rem 1rem; }
+    & .profile-tabs { grid-template-columns:repeat(5,minmax(0,1fr)); }
+    & [role="tabpanel"] { overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; }
+    @media (min-width:620px) {
+        & .student-details fieldset { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.85rem 1rem; }
+        & .student-details-pair { display:contents; }
+        & .student-details label:has(textarea) { grid-column:1 / -1; }
+    }
+    @media (max-width:619px) {
+        & .dialog-head { padding-block:.75rem; }
+        & .dialog-body { padding-bottom:.8rem; }
+        & .profile-contact { margin-block:0 .7rem; }
+        & .profile-tabs { grid-template-columns:1.25fr 1fr .9fr .9fr 1fr; }
+        & .profile-tabs button { flex-direction:column; font-size:clamp(.63rem, 2.9vw, .78rem); }
+        & .student-details { padding-top:.7rem; }
+        & .student-details fieldset { gap:.55rem; }
+    }
+    @media (max-height:480px) {
+        & .dialog-body { overflow-y:auto; }
+        & [role="tabpanel"] { overflow:visible; }
+    }
+ }
+ #teacher-class-student-profile .student-results { padding-top:1rem; color:#435c80; font-size:.8rem; }
+ #teacher-class-student-profile .student-results p { margin-top:.75rem; }
+ #teacher-class-student-profile .student-results h3 { margin-top:1rem; font-size:.9rem; }
+ #teacher-class-student-profile .student-results :is(strong,h3) { color:#162f56; font-weight:700; }
+ #teacher-class-student-profile .student-results li {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.6rem; align-items:center;
+    border-top:1px solid #dfe7f1; padding:.7rem 0; overflow-wrap:anywhere;
+ }
+ #teacher-class-student-profile .student-results li > div:last-child { text-align:right; }
+ #teacher-class-student-profile .student-results li span { display:block; font-size:.75rem; }
+ #teacher-class-student-profile .student-enrollment { overflow-wrap:anywhere; }
+ #teacher-class-student-profile .student-enrollment label { min-width:0; }
+ #teacher-class-student-profile .student-enrollment select {
+    width:100%; min-width:0; border:1px solid #bdcde1; border-radius:.5rem; padding:.55rem; background:white;
+ }
+ #teacher-class-student-profile .student-enrollment button:not(:disabled) { cursor:pointer; }
+ #teacher-class-student-profile .student-enrollment button:not(:disabled):hover { background:#dbeaff; }
+ #teacher-class-student-profile .profile-account,
+ #teacher-class-student-profile .profile-attendance { display:grid; gap:.65rem; padding:.85rem .2rem; font-size:.85rem; }
+ #teacher-class-student-profile .profile-account form { display:flex; align-items:end; flex-wrap:wrap; gap:.55rem; }
+ #teacher-class-student-profile .profile-account label { display:grid; gap:.25rem; flex:1; min-width:10rem; }
+ #teacher-class-student-profile .profile-account input,
+ #teacher-class-student-profile .profile-account button { border:1px solid #bdcde1; border-radius:.45rem; padding:.4rem .55rem; }
+ #teacher-class-student-profile .profile-account button { color:#114680; background:#edf4ff; }
+ #teacher-class-student-profile .profile-account button:disabled { opacity:.55; cursor:default; }
+ #teacher-class-student-profile .profile-account-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+ #teacher-class-student-profile .profile-account-error { color:#a50f26; }
+
+#teacher-class-student-profile .student-details {
+    display:grid;
+    gap:.8rem;
+    padding:1rem .2rem 0;
+    font-size:.84rem;
+    color:#203b62;
+}
+#teacher-class-student-profile .student-details fieldset,
+#teacher-class-student-profile .student-details-pair {
+    display:grid;
+    gap:.75rem;
+    min-width:0;
+}
+#teacher-class-student-profile .student-details-pair { grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+#teacher-class-student-profile .student-details label {
+    display:grid;
+    min-width:0;
+    gap:.3rem;
+    font-weight:650;
+}
+#teacher-class-student-profile .student-details :is(input,textarea) {
+    width:100%;
+    min-width:0;
+    border:1px solid #c6d4e7;
+    background:white;
+    color:#112b50;
+    border-radius:.55rem;
+    font-weight:400;
+    padding:.55rem .65rem;
+    resize:vertical;
+}
+#teacher-class-student-profile .student-details :is(input,textarea):focus {
+    outline:2px solid #306dc4;
+    outline-offset:1px;
+}
+#teacher-class-student-profile .student-details [role=status] { color:#146647; }
+#teacher-class-student-profile .student-details-actions { display:flex; flex-wrap:wrap; justify-content:end; gap:.5rem; }
+#teacher-class-student-profile .student-details-actions button {
+    padding:.55rem .85rem;
+    border-radius:.55rem;
+    background:#eaf1fc;
+    color:#144684;
+    font-weight:650;
+    cursor:pointer;
+}
+#teacher-class-student-profile .student-details-actions button[type=submit] { background:#1256be; color:#fff; }
+#teacher-class-student-profile .student-details-actions button:disabled { opacity:.6; cursor:default; }
+ #teacher-class-student-profile .profile-attendance h3 { margin-top:.25rem; font-weight:700; }

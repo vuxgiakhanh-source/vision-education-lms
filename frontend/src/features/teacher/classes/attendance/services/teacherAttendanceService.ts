@@ -1,6 +1,8 @@
+import { downloadBlob } from '../../../../../lib/downloadBlob'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { AttendanceStatus } from '../types/attendancePreview'
-import { toTeacherSessionRecord, type TeachingSessionResponse } from '../../../sessions/services/teacherSessionService'
+import { toTeacherSessionRecord } from '../../../sessions/services/teacherSessionService'
+import type { TeachingSessionResponse } from '../../../sessions/types/teacherSessionTypes'
 
 export type TeacherAttendanceClass = { id: number; name: string; grade: number }
 
@@ -143,4 +145,12 @@ export async function transferTeacherAttendanceStudent(sessionId: number, studen
         clear_current_presence: clearCurrentPresence,
         allow_ended_sessions: true,
     })
+}
+
+/** Tải bảng điểm danh một tháng (YYYY-MM) của lớp về máy dưới dạng Excel. */
+export async function downloadClassAttendanceMonth(classId: number, className: string, month: string) {
+    const { data } = await authenticatedApi.get<Blob>(`/teacher/classes/${classId}/attendance/export`, {
+        params: { month }, responseType: 'blob', timeout: 60_000,
+    })
+    downloadBlob(data, `Diem-danh ${className.replace(/[\\/:*?"<>|]/g, '-')} ${month}.xlsx`)
 }

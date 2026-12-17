@@ -13,6 +13,11 @@ export type TuitionCharge = {
     expected: number
 }
 
+export function recordReceipt(receipts: Receipt[], entry: Receipt): Receipt[] {
+    if (entry.cancellation) return receipts.map(row => row.id === entry.id ? entry : row)
+    return [...receipts, { ...entry, id: receipts.length + 1 }]
+}
+
 export function balances(month: string, receipts: Receipt[], charges: TuitionCharge[]) {
     const payments = new Map<string, number>()
     for (const r of receipts) {

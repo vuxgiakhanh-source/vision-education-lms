@@ -93,3 +93,6 @@
     #class-panel-files .files-actions-cell { grid-column:3; grid-row:3; }
     #class-panel-files .files-number { font-size:.73rem; }
   }
+
+.files-error { color: #a5232b; }
+.files-remove { margin-inline-end: auto; color: #b42318; }

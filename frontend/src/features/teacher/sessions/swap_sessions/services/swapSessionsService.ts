@@ -1,5 +1,6 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
-import { scheduleSaveTimeout, sessionTimeSnapshot, type TeacherSessionRecord } from '../../services/teacherSessionService'
+import { scheduleSaveTimeout, sessionTimeSnapshot } from '../../services/teacherSessionService'
+import type { TeacherSessionRecord } from '../../types/teacherSessionTypes'
 
 export async function swapTeacherSessions(session: TeacherSessionRecord, other: TeacherSessionRecord): Promise<void> {
     await authenticatedApi.put(`/teacher/sessions/${session.id}/swap`, {

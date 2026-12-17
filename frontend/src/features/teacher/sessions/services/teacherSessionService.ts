@@ -1,32 +1,12 @@
+import type { TeacherSessionRecord, TeachingSessionResponse } from '../types/teacherSessionTypes'
 import { formatLocalTimeRange } from '../../../../lib/date'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
-export type TeacherSessionDetails = {
-    className: string
-    date: string
-    timeRange: string
-    teachingWeek?: number
-    topic: string
-    outline?: string[]
-    materials?: { kind: string; name: string; size: string }[]
-}
+/** Nội dung mặc định backend gán khi tạo lớp; nghĩa là cô chưa nhập nội dung buổi. */
+export const UNSET_TOPIC = 'Chưa cập nhật nội dung'
 
-export type TeacherSessionRecord = TeacherSessionDetails & {
-    id: number
-    classId?: number
-    grade?: number
-    startsAt: string
-    endsAt: string
-}
-
-export type TeachingSessionResponse = {
-    id: number
-    class_name: string
-    grade?: number
-    topic: string
-    teaching_week: number | null
-    starts_at: string
-    ends_at: string
+export function teacherClassLabel(name: string, grade?: number) {
+    return grade == null ? name : `${name} · Khối ${grade}`
 }
 
 export function toTeacherSessionRecord(session: TeachingSessionResponse): TeacherSessionRecord {
@@ -50,6 +30,7 @@ export async function getTeacherSession(id: number, signal: AbortSignal): Promis
 
 export const scheduleSaveTimeout = 15_000
 
+/** Lịch lấy từ API điểm danh có đuôi +07:00, còn API điều chỉnh lịch chỉ nhận giờ trung tâm không kèm múi giờ. */
 export function sessionTimeSnapshot(session: TeacherSessionRecord) {
-    return { starts_at: session.startsAt, ends_at: session.endsAt }
+    return { starts_at: session.startsAt.slice(0, 19), ends_at: session.endsAt.slice(0, 19) }
 }

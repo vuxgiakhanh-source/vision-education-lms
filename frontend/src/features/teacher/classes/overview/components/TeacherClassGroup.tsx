@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import styles from './TeacherClassOverview.module.css'
 
-export function TeacherClassGroup({ grade, count, children }: { grade: number; count: number; children: ReactNode }) {
+export function TeacherClassGroup({ grade, count, action, children }: { grade: number; count: number; action?: ReactNode; children: ReactNode }) {
     const track = useRef<HTMLUListElement>(null)
     const [edges, setEdges] = useState({ start: true, end: true })
     const overflowing = !(edges.start && edges.end)
@@ -46,16 +46,17 @@ export function TeacherClassGroup({ grade, count, children }: { grade: number; c
                     <span className={styles.gradeIcon}><GraduationCap size={19} aria-hidden="true" /></span>
                     Khối {grade} <small>· {count} lớp</small>
                 </h2>
-                {overflowing && (
+                {(action || overflowing) && (
                     <div className={styles.scrollControls}>
-                        <button type="button" aria-label={`Xem lớp trước trong Khối ${grade}`} aria-controls={trackId}
+                        {action}
+                        {overflowing && <button type="button" aria-label={`Xem lớp trước trong Khối ${grade}`} aria-controls={trackId}
                             aria-disabled={edges.start} onClick={() => scrollClasses(-1)}>
                             <ChevronLeft size={18} aria-hidden="true" />
-                        </button>
-                        <button type="button" aria-label={`Xem lớp sau trong Khối ${grade}`} aria-controls={trackId}
+                        </button>}
+                        {overflowing && <button type="button" aria-label={`Xem lớp sau trong Khối ${grade}`} aria-controls={trackId}
                             aria-disabled={edges.end} onClick={() => scrollClasses(1)}>
                             <ChevronRight size={18} aria-hidden="true" />
-                        </button>
+                        </button>}
                     </div>
                 )}
             </div>

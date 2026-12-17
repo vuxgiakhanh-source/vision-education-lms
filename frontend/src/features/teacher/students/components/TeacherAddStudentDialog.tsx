@@ -1,87 +1,77 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { isAxiosError } from 'axios'
 import { GraduationCap, Info, Layers, Phone, Plus, School, UserPlus, UserRound, Users, X } from 'lucide-react'
-import { searchText } from '../../../../lib/text'
-import { useTeacherClassPreview } from '../../classes/components/TeacherClassPreviewProvider'
-import { useTeacherStudentPreview } from './TeacherStudentPreviewProvider'
 import { classGrades } from '../../classes/create/types/classSetup'
+import { createStudent, getStudentCreateOptions, type StudentCreateOptions } from '../services/studentCreateService'
 import s from './TeacherAddStudentDialog.module.css'
-
-const sampleSchools = ['THPT Nguyễn Trãi', 'THPT Lê Quý Đôn', 'THPT Trần Phú']
 
 export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null)
-    const { classes } = useTeacherClassPreview()
-    const { newStudents, setNewStudents } = useTeacherStudentPreview()
+    const savingRequest = useRef(false)
     const [grade, setGrade] = useState('')
     const [classId, setClassId] = useState('')
-    const schools = [...new Set([...sampleSchools, ...newStudents.map((student) => student.school)])]
-    const options = classes
-        .filter((c) => c.grade === Number(grade))
-        .map((c) => ({
-            ...c,
-            count: c.students + newStudents.filter((student) => student.classId === c.id).length,
-            limit: c.capacity ?? 85,
-        }))
+    const [lookups, setLookups] = useState<StudentCreateOptions | 'failed' | null>(null)
+    const [lookupRevision, setLookupRevision] = useState(0)
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState('')
+    const options = lookups && lookups !== 'failed' ? lookups : null
     useEffect(() => {
         dialog.current?.showModal()
     }, [])
+    useEffect(() => {
+        const controller = new AbortController()
+        getStudentCreateOptions(controller.signal).then(data => {
+            if (!controller.signal.aborted) setLookups(data)
+        }).catch(() => {
+            if (!controller.signal.aborted) setLookups('failed')
+        })
+        return () => controller.abort()
+    }, [lookupRevision])
 
-    function submit(event: FormEvent<HTMLFormElement>) {
+    async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        const form = event.currentTarget
-        const data = new FormData(form)
-        const value = (field: string) =>
-            String(data.get(field) ?? '')
-                .trim()
-                .replace(/\s+/g, ' ')
-        const phone = value('phone')
-        const target = options.find((c) => c.id === classId)
-        if (newStudents.some((student) => student.phone === phone)) {
-            const input = form.elements.namedItem('phone') as HTMLInputElement
-            input.setCustomValidity('Số điện thoại này đã được dùng cho một học sinh vừa thêm.')
-            input.reportValidity()
-            return
-        }
-        if (classId && (!target || target.count >= target.limit)) return
-        const school = schools.find((name) => searchText(name) === searchText(value('school'))) ?? value('school')
-        setNewStudents((previous) => [
-            {
+        if (savingRequest.current) return
+        const data = new FormData(event.currentTarget)
+        const value = (field: string) => String(data.get(field) ?? '').trim()
+        savingRequest.current = true
+        setSaving(true)
+        setError('')
+        try {
+            await createStudent({
                 name: value('name'),
-                phone,
-                guardian: value('guardian'),
-                school,
+                phone: value('phone'),
+                parent: value('guardian') || null,
+                school: value('school'),
                 grade: Number(grade),
-                classId,
-                meta: [target?.title ?? 'Chưa xếp lớp', 'Khối ' + grade, school].join(' · '),
-                present: 'Chưa có dữ liệu',
-                percent: 0,
-                score: '—',
-                other: '—',
-                alert: false,
-                note: 'Chưa có ghi chú',
-                records: [],
-            },
-            ...previous,
-        ])
-        onAdded()
-        dialog.current?.close()
+                class_id: classId ? Number(classId) : null,
+            })
+            onAdded()
+            dialog.current?.close()
+        } catch (err) {
+            const detail = isAxiosError<{ detail?: unknown }>(err) ? err.response?.data?.detail : undefined
+            setError(typeof detail === 'string' ? detail : 'Không lưu được học sinh. Vui lòng kiểm tra thông tin và thử lại.')
+        } finally {
+            savingRequest.current = false
+            setSaving(false)
+        }
     }
 
     return (
-        <dialog ref={dialog} className={s.dialog} aria-labelledby="new-student-title" onClose={onClose}>
+        <dialog ref={dialog} className={s.dialog} aria-labelledby="new-student-title" onClose={onClose}
+            onCancel={event => { if (savingRequest.current) event.preventDefault() }}>
             <form onSubmit={submit} autoComplete="off">
                 <div className={s.body}>
                     <header>
                         <UserPlus aria-hidden="true" />
                         <div>
                             <h2 id="new-student-title">Thêm học sinh mới</h2>
-                            <p>Bản xem thử · Hồ sơ sẽ mất khi tải lại trang. Chưa tạo tài khoản.</p>
+                            <p>Học sinh dùng số điện thoại để đăng nhập và phải đổi mật khẩu lần đầu.</p>
                         </div>
-                        <button type="button" aria-label="Đóng" onClick={() => dialog.current?.close()}>
+                        <button type="button" aria-label="Đóng" disabled={saving} onClick={() => dialog.current?.close()}>
                             <X />
                         </button>
                     </header>
-                    <fieldset>
+                    <fieldset disabled={saving}>
                         <legend>
                             <span>
                                 <UserRound />
@@ -111,10 +101,9 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                                         required
                                         type="tel"
                                         inputMode="numeric"
-                                        pattern="[0-9]{10}"
-                                        title="Nhập đủ 10 chữ số"
+                                        pattern="0[0-9]{9}"
+                                        title="Nhập 10 chữ số bắt đầu bằng 0"
                                         placeholder="Nhập số điện thoại"
-                                        onInput={(e) => e.currentTarget.setCustomValidity('')}
                                     />
                                 </span>
                             </label>
@@ -126,15 +115,15 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                                         name="guardian"
                                         type="tel"
                                         inputMode="numeric"
-                                        pattern="[0-9]{10}"
-                                        title="Nhập đủ 10 chữ số"
+                                        pattern="0[0-9]{9}"
+                                        title="Nhập 10 chữ số bắt đầu bằng 0"
                                         placeholder="Nhập số điện thoại phụ huynh"
                                     />
                                 </span>
                             </label>
                         </div>
                     </fieldset>
-                    <fieldset>
+                    <fieldset disabled={saving}>
                         <legend>
                             <span>
                                 <GraduationCap />
@@ -156,7 +145,7 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                                     />
                                 </span>
                                 <datalist id="student-schools">
-                                    {schools.map((name) => (
+                                    {options?.schools.map((name) => (
                                         <option key={name} value={name} />
                                     ))}
                                 </datalist>
@@ -187,20 +176,28 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                                 <span>
                                     <Users />
                                     <select
-                                        disabled={!grade}
+                                        disabled={!grade || !options}
                                         value={classId}
                                         onChange={(e) => setClassId(e.target.value)}
                                     >
                                         <option value="">Chọn lớp (không bắt buộc)</option>
-                                        {options.map((c) => (
-                                            <option key={c.id} value={c.id} disabled={c.count >= c.limit}>
-                                                {c.title} ({c.count}/{c.limit}){c.count >= c.limit ? ' · Đã đầy' : ''}
+                                        {options?.classes.filter(c => c.grade === Number(grade)).map(c => (
+                                            <option key={c.id} value={c.id} disabled={c.count >= c.capacity}>
+                                                {c.name} ({c.count}/{c.capacity}){c.count >= c.capacity ? ' · Đã đầy' : ''}
                                             </option>
                                         ))}
                                     </select>
                                 </span>
+                                {lookups === null && <small role="status">Đang tải danh sách lớp…</small>}
                             </label>
                         </div>
+                        {lookups === 'failed' && <p role="status">
+                            Không tải được danh sách lớp.{' '}
+                            <button type="button" className="underline" onClick={() => {
+                                setLookups(null)
+                                setLookupRevision(value => value + 1)
+                            }}>Thử lại</button>
+                        </p>}
                     </fieldset>
                     <aside>
                         <Info />
@@ -211,12 +208,13 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                     </aside>
                 </div>
                 <footer>
-                    <button type="button" onClick={() => dialog.current?.close()}>
+                    {error && <p role="alert" className={s.error}>{error}</p>}
+                    <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>
                         Hủy
                     </button>
-                    <button type="submit">
+                    <button type="submit" disabled={saving}>
                         <Plus />
-                        Thêm học sinh
+                        {saving ? 'Đang lưu…' : 'Thêm học sinh'}
                     </button>
                 </footer>
             </form>

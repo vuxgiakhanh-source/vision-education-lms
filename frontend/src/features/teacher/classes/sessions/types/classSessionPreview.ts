@@ -1,4 +1,4 @@
-import type { TeacherSessionRecord } from '../../../sessions/services/teacherSessionService'
+import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 
 export type ClassSessionPreview = TeacherSessionRecord & {
     owner: string

@@ -1,4 +1,5 @@
 export type StudentPreview = {
+    studentId?: number
     phone?: string
     name: string
     present: string

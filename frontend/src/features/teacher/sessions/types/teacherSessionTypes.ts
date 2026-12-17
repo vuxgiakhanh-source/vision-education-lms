@@ -12,3 +12,31 @@ export type TeachingSlot = {
     date: string
     shift: TeachingShift
 }
+
+export type TeacherSessionDetails = {
+    className: string
+    classId?: number
+    grade?: number
+    date: string
+    timeRange: string
+    teachingWeek?: number
+    topic: string
+    outline?: string[]
+    materials?: { kind: string; name: string; size: string }[]
+}
+
+export type TeacherSessionRecord = TeacherSessionDetails & {
+    id: number
+    startsAt: string
+    endsAt: string
+}
+
+export type TeachingSessionResponse = {
+    id: number
+    class_name: string
+    grade?: number
+    topic: string
+    teaching_week: number | null
+    starts_at: string
+    ends_at: string
+}

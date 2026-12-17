@@ -10,12 +10,12 @@ export function TeacherSearchResults({ query, close }: { query: string; close: (
         >
             {loading && (
                 <li role="status" className="px-3 py-2">
-                    Đang tìm lớp…
+                    Đang tìm…
                 </li>
             )}
             {failed && (
                 <li role="status" className="px-3 py-2">
-                    Chưa tải được lớp từ hệ thống.
+                    Chưa tải đủ dữ liệu từ hệ thống.
                 </li>
             )}
             {results.map((result) => (

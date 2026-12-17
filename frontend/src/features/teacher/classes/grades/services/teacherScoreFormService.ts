@@ -1,0 +1,34 @@
+import { isAxiosError } from 'axios'
+import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
+import type { Scores, Sheet } from '../../../../score-forms/ScoreEntry'
+
+export type ScoreRow = { id: number; name: string; present: boolean; absent: boolean; scores: Scores }
+export type TeacherSheet = Sheet & { rows: ScoreRow[]; version: number; marked_students: number }
+type Version = { version: number; first_item?: number }
+
+const url = (sid: number) => '/teacher/score-forms/' + sid
+
+export function scoreCorrectionUrl(sid: number, studentId: number) {
+    return url(sid) + '/students/' + studentId
+}
+
+export async function getScoreForm(sid: number, signal: AbortSignal) {
+    return (await authenticatedApi.get<TeacherSheet>(url(sid), { signal })).data
+}
+
+export function scoreFormLoadError(error: unknown) {
+    return isAxiosError(error) && error.response?.status === 404
+        ? 'Phiếu nhập điểm chưa khả dụng.' : 'Không tải được phiếu nhập điểm.'
+}
+
+export function addScoreItems(sid: number, data: Version & { titles: string[] }) {
+    return authenticatedApi.post(url(sid) + '/items', data)
+}
+
+export function closeScoreForm(sid: number, data: Version & { present: number[] }) {
+    return authenticatedApi.post(url(sid) + '/close', data)
+}
+
+export function deleteScoreForm(sid: number, data: Version & { confirmed_students: number }) {
+    return authenticatedApi.delete(url(sid), { data })
+}

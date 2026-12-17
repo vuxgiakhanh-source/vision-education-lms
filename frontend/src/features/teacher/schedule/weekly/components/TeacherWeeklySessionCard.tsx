@@ -1,3 +1,4 @@
+import { teacherClassLabel } from '../../../sessions/services/teacherSessionService'
 import { BookOpen } from 'lucide-react'
 import { formatDayMonth } from '../../../../../lib/date'
 import { teachingShifts } from '../../../sessions/types/teacherSessionTypes'
@@ -12,7 +13,7 @@ type Props = {
 
 export function TeacherWeeklySessionCard({ session, weekday, onSelect }: Props) {
     const { id, className, grade, date, shift, teachingWeek, topic } = session
-    const displayClassName = className.replace(/^\[DEMO(?:\s+[^\]]+)?\]\s*(?=\S)/i, '')
+    const displayClassName = teacherClassLabel(className.replace(/^\[DEMO(?:\s+[^\]]+)?\]\s*(?=\S)/i, ''), grade)
     return (
         <button
             type="button"

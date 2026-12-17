@@ -4,23 +4,32 @@ import { classStudentPreview, studentsWithoutClass } from './mock/teacherClassSt
 export const unassigned = 'Chưa xếp lớp'
 export const empty = { percent: null, score: '—', alert: false, note: '' }
 export type Row = {
+    birthDate?: string | null
+    absenceReason?: string
+    scoreWarning?: boolean
+    studyStatus?: 'Đang học' | 'Chưa xếp lớp' | 'Đã học xong' | 'Đã nghỉ học'
     profile?: StudentPreview
     id: string
     name: string
     group: string
+    classroom?: { id: string; grade: number }
     percent: number | null
     score: string
     alert: boolean
     note: string
 }
 export function studentRows(classes: ClassPreview[], newStudents: NewStudentPreview[], added: Row[]) {
-    const rows: Row[] = newStudents.map((student, index) => ({
-        ...empty,
-        profile: student,
-        name: student.name,
-        id: 'HS-M' + (newStudents.length - index),
-        group: classes.find((c) => c.id === student.classId)?.title ?? unassigned,
-    }))
+    const rows: Row[] = newStudents.map((student, index) => {
+        const classroom = classes.find(c => c.id === student.classId)
+        return {
+            ...empty,
+            profile: student,
+            name: student.name,
+            id: 'HS-M' + (newStudents.length - index),
+            group: classroom?.title ?? unassigned,
+            classroom,
+        }
+    })
     rows.push(...added)
     for (const c of classes) {
         const id = (i: number) => c.id.toUpperCase() + '-' + String(i + 1).padStart(3, '0')
@@ -31,10 +40,11 @@ export function studentRows(classes: ClassPreview[], newStudents: NewStudentPrev
                 profile: student,
                 id: id(i),
                 group: c.title,
+                classroom: c,
                 percent: student.present.includes('/') ? student.percent : null,
             }),
         )
-        c.addedStudents?.forEach((name, i) => rows.push({ ...empty, name, group: c.title, id: id(members.length + i) }))
+        c.addedStudents?.forEach((name, i) => rows.push({ ...empty, name, group: c.title, classroom: c, id: id(members.length + i) }))
     }
     for (const [grade, names] of Object.entries(studentsWithoutClass)) {
         names.forEach((name, i) => {
