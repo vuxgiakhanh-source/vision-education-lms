@@ -1,4 +1,5 @@
 import { isAxiosError } from 'axios'
+import type { ScheduleChange } from '../schemas/examSchedule'
 import { authenticatedApi } from '../../../../../auth/session/authenticatedApi'
 
 export type ExamSettingAction = 'room' | 'student' | 'cancel'
@@ -35,6 +36,10 @@ export async function grantExtraExamAttempt(
     await authenticatedApi.post(`/teacher/exams/${examId}/students/${studentId}/extra-attempt`, {
         previous_attempt_id: fields.previousAttemptId, minutes: fields.minutes,
     })
+}
+
+export async function updateExamSchedule(examId: number, fields: ScheduleChange) {
+    await authenticatedApi.put(`/teacher/exams/${examId}/schedule`, fields)
 }
 
 export async function applyExamSetting(examId: number, action: ExamSettingAction, fields: {

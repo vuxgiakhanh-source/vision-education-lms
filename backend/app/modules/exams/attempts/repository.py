@@ -55,6 +55,11 @@ class AttemptRepository:
             .where(Exam.id == exam_id, ExamParticipant.student_id == student_id)
         ).first()
 
+    def lock_start_window(self, exam_id: int):
+        # Shared across entrants, exclusive against a schedule change until the first attempt commits.
+        return self.db.execute(select(Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes)
+                               .where(Exam.id == exam_id).with_for_update(read=True)).first()
+
     def create_first_attempt_if_absent(
         self, *, exam_id: int, student_id: int, now: datetime, deadline_at: datetime,
         device_id: str | None, shuffle_seed: int,

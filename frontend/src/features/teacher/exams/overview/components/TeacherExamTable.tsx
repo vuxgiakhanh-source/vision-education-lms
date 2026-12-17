@@ -1,13 +1,15 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { CalendarDays, ClipboardCheck, Clock3, FileText, ListChecks, Search, Users } from 'lucide-react'
 import { formatDayMonthYear, formatLocalTimeRange } from '../../../../../lib/date'
 import { searchText } from '../../../../../lib/text'
+import { examClassLabels } from '../../examClasses'
 import { TeacherExamClassFilter, TeacherExamGroups } from './TeacherExamGroups'
-import { getTeacherAttendanceClasses, type TeacherAttendanceClass } from '../../../classes/attendance/services/teacherAttendanceService'
-import { listPublishedExams, type PublishedExam } from '../services/publishedExamService'
+import { useTeacherExamList } from '../useTeacherExamList'
+import type { ExamRow } from '../types/examRow'
+import { previewExams } from '../mock/teacherExamTable.mock'
 
 const statuses = [
     { value: 'open', label: 'Đang diễn ra' },
@@ -16,130 +18,27 @@ const statuses = [
     { value: 'cancelled', label: 'Đã hủy' },
 ] as const
 
-type ExamRow = {
-    id: number
-    title: string
-    audience: string
-    groups: string[]
-    date: string
-    time: string
-    durationMinutes: number
-    state: PublishedExam['state']
-    submitted: number
-    total: number
-}
-
-
-const previewExams: ExamRow[] = [
-    {
-        id: 1,
-        title: 'Thi thử THPTQG – Lần 1',
-        audience: 'Khối 12',
-        groups: ['12A', '12B', '12C'],
-        date: '25/11/2026',
-        time: '08:00 – 10:00',
-        durationMinutes: 120,
-        state: 'open',
-        submitted: 18,
-        total: 80,
-    },
-    {
-        id: 2,
-        title: 'Kiểm tra chương Đạo hàm',
-        audience: '12A, 12B',
-        groups: ['12A', '12B'],
-        date: '25/11/2026',
-        time: '14:00 – 15:00',
-        durationMinutes: 60,
-        state: 'open',
-        submitted: 11,
-        total: 60,
-    },
-    {
-        id: 3,
-        title: 'Kiểm tra 1 tiết – Hàm số',
-        audience: '11A',
-        groups: ['11A'],
-        date: '23/11/2026',
-        time: '09:30 – 10:15',
-        durationMinutes: 45,
-        state: 'upcoming',
-        submitted: 0,
-        total: 40,
-    },
-    {
-        id: 4,
-        title: 'Ôn tập giữa kỳ I',
-        audience: '10A, 10B',
-        groups: ['10A', '10B'],
-        date: '20/11/2026',
-        time: '07:30 – 08:30',
-        durationMinutes: 60,
-        state: 'ended',
-        submitted: 40,
-        total: 40,
-    },
-]
-
 export function TeacherExamTable({ preview, initialQuery, createdId }: {
     preview: boolean
     initialQuery: string
     createdId: number | null
 }) {
-    const [catalog, setCatalog] = useState<TeacherAttendanceClass[]>([])
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        void getTeacherAttendanceClasses(controller.signal).then(classes => {
-            if (!controller.signal.aborted) setCatalog(classes)
-        }).catch(() => {
-            // The exam list remains usable without the optional grade lookup.
-        })
-        return () => controller.abort()
-    }, [preview])
-
+    const { exams, catalog, failed, retry } = useTeacherExamList(preview)
     const [selectedStatus, setSelectedStatus] = useState('')
     const [selectedGroup, setSelectedGroup] = useState('')
     const [query, setQuery] = useState(initialQuery)
     const [selectedExam, setSelectedExam] = useState<number | null>(null)
-    const [exams, setExams] = useState<PublishedExam[] | null>(null)
-    const [failed, setFailed] = useState(false)
-    const [reload, setReload] = useState(0)
     const dialog = useRef<HTMLDialogElement>(null)
 
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        let inFlight = false
-        async function refresh() {
-            if (inFlight || document.visibilityState === 'hidden') return
-            inFlight = true
-            try {
-                const data = await listPublishedExams(controller.signal)
-                if (controller.signal.aborted) return
-                setExams(data)
-                setFailed(false)
-            } catch {
-                if (!controller.signal.aborted) setFailed(true)
-            } finally {
-                inFlight = false
-            }
-        }
-        void refresh()
-        const interval = window.setInterval(refresh, 15_000)
-        document.addEventListener('visibilitychange', refresh)
-        return () => {
-            controller.abort()
-            window.clearInterval(interval)
-            document.removeEventListener('visibilitychange', refresh)
-        }
-    }, [preview, reload])
-
+    const classLabels = examClassLabels((exams ?? []).flatMap(exam => exam.class_ids.map((id, index) => ({
+        class_id: id, class_name: exam.class_names[index],
+    }))), 'Giao riêng')
     const rows = preview ? previewExams : (exams ?? []).map((exam): ExamRow => ({
         id: exam.exam_id,
         title: exam.title,
         audience: exam.class_names.join(', ') || 'Giao riêng',
-        groups: exam.class_names,
+        classIds: exam.class_ids,
+        groups: exam.class_ids.map(id => classLabels.get(String(id))!),
         date: formatDayMonthYear(exam.opens_at.slice(0, 10)),
         time: formatLocalTimeRange(exam.opens_at, exam.closes_at),
         durationMinutes: exam.duration_minutes,
@@ -150,11 +49,11 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
     const justCreated = preview ? undefined : rows.find((row) => row.id === createdId)
     const ordered = justCreated ? [justCreated, ...rows.filter((row) => row.id !== justCreated.id)] : rows
     const dialogRow = rows.find((row) => row.id === selectedExam)
-    const groups = [...new Set(rows.flatMap((row) => row.groups))].sort()
+    const groups = preview ? [...new Set(rows.flatMap(row => row.groups))].sort() : [...classLabels.keys()]
     const normalizedQuery = searchText(query)
     const visible = ordered.filter(
         (row) =>
-            (!selectedGroup || row.groups.includes(selectedGroup) || row.audience === selectedGroup) &&
+            (!selectedGroup || (preview ? row.groups.includes(selectedGroup) : row.classIds?.includes(Number(selectedGroup)))) &&
             (!selectedStatus || row.state === selectedStatus) &&
             searchText(row.title).includes(normalizedQuery),
     )
@@ -180,7 +79,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                 </button>
             </header>
             <div className="room-filters">
-                <TeacherExamClassFilter groups={groups} catalog={catalog} value={selectedGroup} onChange={setSelectedGroup} />
+                <TeacherExamClassFilter labels={classLabels} groups={groups} catalog={catalog} value={selectedGroup} onChange={setSelectedGroup} />
                 <select
                     aria-label="Lọc kỳ thi theo trạng thái"
                     value={selectedStatus}
@@ -279,7 +178,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
             {!preview && failed && (
                 <div className="room-empty">
                     <p role="status">{exams ? 'Chưa cập nhật được danh sách kỳ thi.' : 'Chưa tải được danh sách kỳ thi.'}</p>
-                    <button type="button" className="room-outline mt-2" onClick={() => setReload((value) => value + 1)}>
+                    <button type="button" className="room-outline mt-2" onClick={retry}>
                         Thử lại
                     </button>
                 </div>

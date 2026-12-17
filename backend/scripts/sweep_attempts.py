@@ -14,8 +14,10 @@ import time
 
 from app.core.logger import logger
 from app.database.database import get_session_factory
-from app.modules.classes.attendance.repository import TeacherAttendanceRepository
-from app.modules.classes.attendance.service import TeacherAttendanceService
+from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
+from app.modules.classes.teacher.overview.repository import ClassOverviewRepository
+from app.modules.classes.teacher.overview.service import ClassOverviewService
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
 from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
@@ -29,6 +31,11 @@ def sweep_once() -> int:
 def finalize_attendance_once() -> int:
     with get_session_factory()() as db:
         return TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db)).finalize_due_attendance()
+
+
+def release_expired_classes_once() -> int:
+    with get_session_factory()() as db:
+        return ClassOverviewService(ClassOverviewRepository(db)).release_expired()
 
 
 def main() -> int:
@@ -50,6 +57,13 @@ def main() -> int:
                 logger.info("Đã chốt điểm danh {} buổi học.", closed)
         except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
             logger.error("Quét chốt điểm danh lỗi: {}: {}", type(exc).__name__, exc)
+            failed = True
+        try:
+            released = release_expired_classes_once()
+            if released:
+                logger.info("Đã trả học sinh của {} lớp hết hạn về Chưa xếp lớp.", released)
+        except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
+            logger.error("Quét lớp hết hạn lỗi: {}: {}", type(exc).__name__, exc)
             failed = True
         if not args.loop:
             return int(failed)

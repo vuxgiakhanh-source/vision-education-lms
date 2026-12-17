@@ -4,10 +4,8 @@ import { Check, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { getPaperScoring, type PaperScoring } from '../../../../scoring/services/paperScoringService'
 import { usePdfDocument } from '../../components/TeacherPdfPages'
-import {
-    changedPublishedAnswers, getSavedReviewPaper, reviewPaperError, saveReviewPaper, updatePublishedAnswers,
-    type AttachedExamPaper, type PaperAnswer, type SavedReviewPaper,
-} from '../../services/reviewPaperService'
+import { getSavedReviewPaper, type AttachedExamPaper } from '../../services/reviewPaperService'
+import { useReviewSave } from '../../useReviewSave'
 import { buildReviewScoring, restoreReviewPartScore, reviewPartScore, reviewTotalPoints, type ReviewPartScore } from '../../reviewScoring'
 import {
     canRestoreWorksheet, canUseSuggestions, emptyWorksheet, pdfPartScore, pdfPartScoreKey, readWorksheetSections,
@@ -37,20 +35,17 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
     const initialPaperId = useRef(savedPaperId)
     const savedWorksheet = useRef<AttachedExamPaper | null>(null)
     // Đề đã phát hành đang sửa đáp án: mã câu và phiên bản để gửi đúng đề.
-    const publishedPaper = useRef<SavedReviewPaper | null>(null)
+    const {
+        publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
+        setSavedMessage, showSaveError, savePublishedAnswers, saveDraft,
+    } = useReviewSave()
     const worksheetChanged = useRef(false)
     const worksheet = useRef<HTMLFormElement>(null)
     const reviewBody = useRef<HTMLDivElement>(null)
-    const saveErrorMessage = useRef<HTMLParagraphElement>(null)
-    const saveRequest = useRef<{ fingerprint: string; key: string } | null>(null)
-    const saveInProgress = useRef(false)
     const [restoring, setRestoring] = useState(savedPaperId !== null)
     const [mode, setMode] = useState<'review' | 'worksheet'>(published ? 'worksheet' : 'review')
     const [worksheetParts, setWorksheetParts] = useState<WorksheetPart[] | null>(null)
     const [partScores, setPartScores] = useState<Record<string, ReviewPartScore>>({})
-    const [saving, setSaving] = useState(false)
-    const [saveError, setSaveError] = useState('')
-    const [savedMessage, setSavedMessage] = useState('')
     const pdf = usePdfDocument(pdfUrl)
     const review = usePdfQuestionReview(sourceFileId, published)
     const { sections, sectionIndex, currentExam, detectedExams } = review
@@ -118,7 +113,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
             if (!controller.signal.aborted) setRestoring(false)
         })
         return () => controller.abort()
-    }, [published, sourceFileId])
+    }, [published, sourceFileId, publishedPaper, setSaveError])
 
     function openWorksheet() {
         setMode('worksheet')
@@ -186,49 +181,12 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
         requestAnimationFrame(() => worksheet.current?.lastElementChild?.querySelector('select')?.focus())
     }
 
-    function showSaveError(message: string) {
-        setSaveError(message)
-        requestAnimationFrame(() => saveErrorMessage.current?.focus())
-    }
-
-    async function savePublishedAnswers(form: HTMLFormElement) {
-        const paper = publishedPaper.current
-        if (!paper || saveInProgress.current) return
-        const data = new FormData(form)
-        let changed: Record<string, PaperAnswer>
-        try {
-            changed = changedPublishedAnswers(paper, Object.assign({}, ...paper.sections.map((section, index) =>
-                readPdfWorksheetAnswers(data, index + 1, section.questions, paper.answers))))
-        } catch (error) {
-            if (!(error instanceof Error)) throw error
-            showSaveError(error.message)
-            return
-        }
-        const count = Object.keys(changed).length
-        if (!count) {
-            setSavedMessage('Chưa có đáp án nào thay đổi.')
-            return
-        }
-        if (!window.confirm(`Đổi đáp án ${count} câu và chấm lại mọi bài đã nộp theo đáp án mới?`)) return
-        saveInProgress.current = true
-        setSaving(true)
-        setSaveError('')
-        try {
-            const saved = await updatePublishedAnswers(paper, changed)
-            publishedPaper.current = saved
-            setSavedMessage(saved.regraded ? `Đã lưu đáp án và chấm lại ${saved.regraded} bài đã nộp.` : 'Đã lưu đáp án.')
-        } catch (error) {
-            showSaveError(reviewPaperError(error, 'Chưa lưu được đáp án. Bấm Lưu thay đổi để thử lại.'))
-        } finally {
-            setSaving(false)
-            saveInProgress.current = false
-        }
-    }
-
     async function usePaper(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (published) {
-            await savePublishedAnswers(event.currentTarget)
+            const data = new FormData(event.currentTarget)
+            await savePublishedAnswers(paper => Object.assign({}, ...paper.sections.map((section, index) =>
+                readPdfWorksheetAnswers(data, index + 1, section.questions, paper.answers))))
             return
         }
         if (!onUsePaper || mode !== 'worksheet' || saveInProgress.current || preparingWorksheet) return
@@ -252,16 +210,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
             showSaveError(error.message)
             return
         }
-        // Gửi lại đúng phiếu cũ thì dùng lại khóa, để máy chủ không tạo hai đề.
-        const fingerprint = JSON.stringify({ paper, scoring })
-        const previous = saveRequest.current
-        const key = previous?.fingerprint === fingerprint ? previous.key : crypto.randomUUID()
-        saveRequest.current = { fingerprint, key }
-        saveInProgress.current = true
-        setSaving(true)
-        setSaveError('')
-        try {
-            const saved = await saveReviewPaper(paper, key, scoring)
+        await saveDraft(1, paper, scoring, saved => {
             const stored = Object.fromEntries(scoring.sections.map((item, index) =>
                 [pdfPartScoreKey(parts[index]), restoreReviewPartScore(item)]))
             setPartScores(previous => ({ ...previous, ...stored }))
@@ -270,12 +219,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
             setWorksheetParts(parts)
             worksheetChanged.current = false
             onUsePaper(attached, false)
-        } catch (error) {
-            showSaveError(reviewPaperError(error))
-        } finally {
-            setSaving(false)
-            saveInProgress.current = false
-        }
+        })
     }
 
     return (
@@ -374,7 +318,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                             )
                         ) : (
                             <>
-                                {saveError && <p ref={saveErrorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
+                                {saveError && <p ref={errorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
                                 {savedMessage && <p role="status" className="exam-review-note">{savedMessage}</p>}
                                 {!savedMessage && <p className="exam-review-note">{published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
                                 {!published && worksheetParts && canUseSuggestions(worksheetSuggestions) && <button className="exam-button" type="button" disabled={saving} onClick={applySuggestions}>Dùng gợi ý</button>}

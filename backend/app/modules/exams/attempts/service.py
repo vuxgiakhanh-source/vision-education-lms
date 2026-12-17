@@ -119,7 +119,10 @@ class AttemptService:
 
         attempt = self.repo.get_current_attempt(exam_id, student_id)
         if attempt is None:
-            if not can_enter(now, exam.opens_at, exam.closes_at):
+            exam = self.repo.lock_start_window(exam_id)
+            now = self.now_fn()
+            if not exam or exam.status != "published" or not can_enter(now, exam.opens_at, exam.closes_at):
+                self.db.rollback()
                 raise NotAllowedToEnter("Ngoài khung giờ vào phòng thi.")
             self.repo.create_first_attempt_if_absent(
                 exam_id=exam_id, student_id=student_id, now=now,

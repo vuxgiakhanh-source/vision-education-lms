@@ -1,6 +1,6 @@
 import { Pencil } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import { questionKindLabel } from '../../components/reviewParts'
+import { questionKindLabel } from '../../components/TeacherReviewPartOptions'
 import { TeacherPdfQuestionImage, type PdfQuestionPosition, type usePdfDocument } from '../../components/TeacherPdfPages'
 import type { PdfReviewQuestion } from '../../../services/sourceFileService'
 

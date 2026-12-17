@@ -4,6 +4,7 @@ import { Ban, BarChart3, CalendarDays, Clock, Eye, FileText, Pencil, RotateCcw, 
 import { formatDayMonthYear, formatLocalDateTimeRange } from '../../../../../../lib/date'
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
 import { TeacherAddExamStudentDialog } from './TeacherAddExamStudentDialog'
+import { TeacherExamScheduleDialog } from './TeacherExamScheduleDialog'
 import { TeacherExamSettingsDialog } from './TeacherExamSettingsDialog'
 import { TeacherExtraExamAttemptDialog } from './TeacherExtraExamAttemptDialog'
 import type { ExamSettingAction } from '../services/teacherExamSettingsService'
@@ -24,7 +25,7 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
 }) {
     const doing = students.filter(student => student.attempt_id != null &&
         (student.state === 'in_progress' || student.state === 'disconnected'))
-    const [active, setActive] = useState<ExamSettingAction | 'add-student' | 'extra-attempt' | null>(() =>
+    const [active, setActive] = useState<ExamSettingAction | 'schedule' | 'add-student' | 'extra-attempt' | null>(() =>
         exam.state !== 'cancelled' && doing.some(student => student.student_id === initialStudent &&
             Date.parse(student.deadline_at ?? '') > Date.parse(serverNow)) ? 'student' : null,
     )
@@ -32,6 +33,9 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
     const canExtendStudent = exam.state !== 'cancelled' && doing.some(student =>
         Date.parse(student.deadline_at ?? '') > Date.parse(serverNow),
     )
+    const scheduleBlock = exam.state === 'ended' || exam.state === 'cancelled'
+        ? 'Kỳ thi đã kết thúc hoặc bị hủy.'
+        : students.some(student => student.attempt_id != null) ? 'Đã có học sinh bắt đầu làm bài.' : ''
     const canControl = exam.state === 'open' || exam.state === 'ended'
     const finished = students.filter(student => student.attempt_id != null &&
         (student.state === 'submitted' || student.state === 'auto_submitted'))
@@ -51,7 +55,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                 <div className={styles.row}>
                     <SettingsIcon><CalendarDays /></SettingsIcon>
                     <div><h3>Lịch thi</h3><p>{schedule} · {exam.duration_minutes} phút/em</p></div>
-                    <button type="button" className={styles.action} disabled title="Chưa hỗ trợ chỉnh lịch sau khi phát hành">
+                    <button type="button" className={styles.action} disabled={!!scheduleBlock}
+                        title={scheduleBlock || undefined} onClick={() => setActive('schedule')}>
                         <Pencil size={17} aria-hidden="true" />Chỉnh lịch thi
                     </button>
                 </div>
@@ -113,6 +118,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                 onClose={() => setActive(null)} onComplete={complete} />
                 : active === 'extra-attempt' ? <TeacherExtraExamAttemptDialog examId={examId} exam={exam}
                     students={finished} onClose={() => setActive(null)} onComplete={complete} />
+                : active === 'schedule' ? <TeacherExamScheduleDialog examId={examId} exam={exam}
+                    serverNow={serverNow} blocked={scheduleBlock} onClose={() => setActive(null)} onComplete={complete} />
                 : active && <TeacherExamSettingsDialog action={active} examId={examId} exam={exam} doing={doing}
                     serverNow={serverNow} initialStudent={initialStudent} onClose={() => setActive(null)} onComplete={complete} />}
         </div>

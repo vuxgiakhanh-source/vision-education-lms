@@ -1,4 +1,4 @@
-import { partGroups, partLabel } from '../../components/reviewParts'
+import { partGroups, partLabel } from '../../components/TeacherReviewPartOptions'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from '../../components/TeacherReviewSectionScoring'
 import type { ReviewPartScore, ReviewPartScoring } from '../../reviewScoring'
 import type { DocxReviewQuestion, DocxReviewResult } from '../../../services/sourceFileService'

@@ -1,4 +1,4 @@
-import { ReviewPartOptions } from '../../components/reviewParts'
+import { TeacherReviewPartOptions } from '../../components/TeacherReviewPartOptions'
 import type { ReviewPartScore, ReviewPartScoring } from '../../reviewScoring'
 import type { usePdfDocument } from '../../components/TeacherPdfPages'
 import { TeacherReviewQuestionStrip } from '../../components/TeacherReviewQuestionStrip'
@@ -42,7 +42,7 @@ export function TeacherPdfQuestionReview({ review, document, partScore, workshee
                 <label>
                     Phần
                     <select value={sectionIndex} onChange={event => review.selectSection(Number(event.target.value))}>
-                        <ReviewPartOptions parts={review.sections} kindOf={review.sectionKind} />
+                        <TeacherReviewPartOptions parts={review.sections} kindOf={review.sectionKind} />
                     </select>
                 </label>
                 {partScore && <TeacherReviewSectionPoints points={partScore.score.points}

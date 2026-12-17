@@ -41,6 +41,9 @@ class MonitorRepository:
         )
         return self.db.scalar(statement.with_for_update() if for_update else statement)
 
+    def has_attempt(self, exam_id: int) -> bool:
+        return self.db.scalar(select(ExamAttempt.id).where(ExamAttempt.exam_id == exam_id).limit(1)) is not None
+
     def owns_attempt(self, attempt_id: int, teacher_id: int, exam_id: int | None = None) -> bool:
         """Lượt thi thuộc một kỳ thi do giáo viên này tạo (và đúng kỳ thi trên đường dẫn, nếu có)."""
         statement = (
@@ -96,11 +99,11 @@ class MonitorRepository:
             return {}
         return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(ids))).tuples().all())
 
-    def _result_class_name(self, student_id: InstrumentedAttribute[int]):
+    def _result_class(self, student_id: InstrumentedAttribute[int], *, by_id: bool):
         enrolled_class = aliased(Class)
         # Đề giao theo tài khoản có thể thiếu lớp đã chốt. Chỉ suy ra từ ghi danh nếu có đúng một lớp.
         single_class_at_open = (
-            select(func.min(enrolled_class.name))
+            select(func.min(enrolled_class.id if by_id else enrolled_class.name))
             .select_from(ClassEnrollment)
             .join(enrolled_class, enrolled_class.id == ClassEnrollment.class_id)
             .where(
@@ -113,6 +116,8 @@ class MonitorRepository:
             .correlate(ExamAttempt, ExamParticipant, Exam)
             .scalar_subquery()
         )
+        if by_id:
+            return func.coalesce(Class.id, single_class_at_open).label("class_id")
         return func.coalesce(Class.name, single_class_at_open).label("class_name")
 
     def list_submitted_results(self, exam_id: int) -> list[Row]:
@@ -125,7 +130,8 @@ class MonitorRepository:
         return list(self.db.execute(
             select(
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.attempt_no, ExamAttempt.student_id, User.full_name,
-                self._result_class_name(ExamAttempt.student_id), Student.date_of_birth,
+                self._result_class(ExamAttempt.student_id, by_id=False),
+                self._result_class(ExamAttempt.student_id, by_id=True), Student.date_of_birth,
                 ExamAttempt.submitted_at, ExamAttempt.score, ExamAttempt.max_score,
                 (~has_newer).label("is_current"),
             )
@@ -151,7 +157,8 @@ class MonitorRepository:
         )
         return list(self.db.execute(
             select(
-                User.full_name, self._result_class_name(ExamParticipant.student_id), Student.date_of_birth,
+                User.full_name, self._result_class(ExamParticipant.student_id, by_id=False),
+                self._result_class(ExamParticipant.student_id, by_id=True), Student.date_of_birth,
                 case((ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.score)).label("score"),
             )
             .select_from(ExamParticipant)
@@ -258,7 +265,7 @@ class MonitorRepository:
             select(
                 ExamParticipant.student_id,
                 User.full_name,
-                Class.name.label("class_name"),
+                ExamParticipant.class_id, Class.name.label("class_name"),
                 ExamAttempt.id.label("attempt_id"),
                 ExamAttempt.attempt_no,
                 ExamAttempt.status,

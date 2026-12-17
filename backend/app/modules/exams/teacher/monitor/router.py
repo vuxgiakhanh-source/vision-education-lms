@@ -35,6 +35,7 @@ from .schemas import (
     MonitorResponse,
     ReasonOnly,
     ResultsVisibilityRequest,
+    ScheduleChange,
     StudentRow,
     TeacherExamItem,
 )
@@ -215,6 +216,12 @@ def decide_late_submission(
 @exam_monitor_router.post("/{exam_id}/cancel")
 def cancel_exam(exam_id: ExamId, request: ReasonOnly, teacher_id: TeacherId, service: Control) -> ActionResult:
     service.cancel_exam(exam_id, teacher_id=teacher_id, reason=request.reason)
+    return ActionResult()
+
+
+@exam_monitor_router.put("/{exam_id}/schedule")
+def reschedule(exam_id: ExamId, request: ScheduleChange, teacher_id: TeacherId, service: Control) -> ActionResult:
+    service.reschedule(exam_id, teacher_id=teacher_id, **request.model_dump())
     return ActionResult()
 
 

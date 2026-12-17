@@ -52,6 +52,44 @@ def teacher_service(db: Session, clock: Clock) -> TeacherControlService:
     return TeacherControlService(AttemptService(AttemptRepository(db), now_fn=clock))
 
 
+def test_reschedule_published_exam(engine, world):
+    clock = Clock(OPENS - timedelta(hours=1))
+    fields = dict(version=1, previous_close=CLOSES, opens_at=OPENS + timedelta(days=1),
+                  closes_at=CLOSES + timedelta(days=1), duration_minutes=60)
+    with Session(engine) as db:
+        control = teacher_service(db, clock)
+        with pytest.raises(ExamNotFound):
+            control.reschedule(world["exam"], teacher_id=-1, **fields)
+        with pytest.raises(InvalidTeacherAction):
+            control.reschedule(world["exam"], teacher_id=world["teacher"], **dict(fields, duration_minutes=121))
+        control.reschedule(world["exam"], teacher_id=world["teacher"], **fields)
+        with pytest.raises(InvalidTeacherAction):
+            control.reschedule(world["exam"], teacher_id=world["teacher"], **fields)
+    with pytest.raises(NotAllowedToEnter):
+        start_attempt(engine, world, Clock(OPENS))
+    view = start_attempt(engine, world, Clock(fields["opens_at"]))
+    assert view.deadline_at == fields["opens_at"] + timedelta(minutes=60)
+    with Session(engine) as db, pytest.raises(InvalidTeacherAction):
+        teacher_service(db, clock).reschedule(world["exam"], teacher_id=world["teacher"],
+            **dict(fields, version=2, previous_close=fields["closes_at"], duration_minutes=50))
+
+
+def test_reschedule_races_first_start(engine, world):
+    def race(service, i):
+        if i:
+            return service.start(world["exam"], world["students"][0])
+        return TeacherControlService(service).reschedule(world["exam"], teacher_id=world["teacher"],
+            version=1, previous_close=CLOSES, opens_at=OPENS + timedelta(days=1),
+            closes_at=CLOSES + timedelta(days=1), duration_minutes=60)
+    results = run_parallel(engine, Clock(OPENS), 2, race)
+    assert len(oks(results)) == 1
+    assert isinstance(errs(results)[0], (InvalidTeacherAction, NotAllowedToEnter))
+    with Session(engine) as db:
+        exam = db.get(Exam, world["exam"])
+        attempt = db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == exam.id))
+        assert (attempt is None) == (exam.opens_at > OPENS)
+
+
 def events_of(engine, attempt_id: int) -> list[ExamAttemptEvent]:
     with Session(engine) as db:
         return list(db.scalars(select(ExamAttemptEvent).where(ExamAttemptEvent.attempt_id == attempt_id).order_by(ExamAttemptEvent.id)))

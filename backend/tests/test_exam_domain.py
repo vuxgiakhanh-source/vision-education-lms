@@ -11,7 +11,9 @@ from app.modules.exams.domain.answer_key import missing_questions
 from app.modules.exams.domain.deadline import (
     can_enter,
     compute_deadline,
+    duration_fits,
     grace_floor,
+    normalize_exam_time,
     is_within_grace,
 )
 from app.modules.exams.domain.grading import DEFAULT_SCORING, grade, normalize_short
@@ -28,6 +30,22 @@ from app.modules.exams.domain.shuffle import (
     options_are_shufflable,
     order_section,
 )
+
+
+def test_exam_time_uses_vietnam_wall_clock_and_database_precision():
+    expected = datetime(2026, 12, 17, 8, 30)
+    assert normalize_exam_time(datetime.fromisoformat("2026-12-17T01:30:00.999+00:00")) == expected
+    assert normalize_exam_time(expected) == expected
+    with pytest.raises(ValueError):
+        normalize_exam_time(datetime(999, 12, 31))
+
+
+def test_duration_fits_across_midnight():
+    start = datetime(2026, 12, 31, 23, 30)
+    end = datetime(2027, 1, 1, 0, 30)
+    assert duration_fits(start, end, 60)
+    assert not duration_fits(start, end, 61)
+    assert not duration_fits(start, end, 0)
 
 
 def at(hh: int, mm: int, ss: int = 0) -> datetime:

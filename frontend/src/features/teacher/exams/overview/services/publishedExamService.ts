@@ -9,6 +9,7 @@ export type PublishedExam = {
     duration_minutes: number
     participants: number
     submitted_students: number
+    class_ids: number[]
     class_names: string[]
 }
 
@@ -21,6 +22,7 @@ export type ExamMonitorStudent = {
     student_id: number
     full_name: string
     state: 'not_started' | 'in_progress' | 'disconnected' | 'submitted' | 'auto_submitted'
+    class_id: number | null
     class_name: string | null
     attempt_id: number | null
     deadline_at: string | null
@@ -32,6 +34,7 @@ export type ExamMonitorStudent = {
 
 export type ExamMonitorInfo = Pick<PublishedExam, 'title' | 'state' | 'opens_at' | 'closes_at' | 'class_names'> & {
     paper_id: number
+    version: number
     duration_minutes: number
     description: string | null
     show_correct_answers: boolean

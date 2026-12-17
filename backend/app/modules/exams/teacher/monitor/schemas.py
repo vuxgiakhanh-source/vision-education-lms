@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
 
 from app.core.clock import CENTER_TZ, to_center_iso
+from app.modules.exams.domain.deadline import normalize_exam_time
 from app.modules.exams.student.room.schemas import StudentPaper
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -30,12 +31,14 @@ class TeacherExamItem(_CenterTime):
     started: int
     finished: int
     submitted_students: int
+    class_ids: list[int]
     class_names: list[str]
 
 
 class StudentRow(_CenterTime):
     student_id: int
     full_name: str
+    class_id: int | None = None
     class_name: str | None = None
     state: str
     attempt_id: int | None
@@ -62,6 +65,7 @@ class StudentRow(_CenterTime):
 
 
 class ExamMonitorInfo(_CenterTime):
+    version: int
     title: str
     state: ExamState
     opens_at: datetime
@@ -82,6 +86,7 @@ class MonitorResponse(_CenterTime):
 
 
 class ExamResultExportRow(_CenterTime):
+    class_id: int | None
     full_name: str
     class_name: str | None
     date_of_birth: date | None
@@ -163,6 +168,19 @@ class LateDecisionRequest(BaseModel):
     official_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     accept: bool
     reason: Reason
+
+
+class ScheduleChange(BaseModel):
+    version: int = Field(gt=0, strict=True)
+    previous_close: datetime
+    opens_at: datetime
+    closes_at: datetime
+    duration_minutes: int = Field(gt=0, le=2147483647, strict=True)
+
+    @field_validator("opens_at", "closes_at", "previous_close")
+    @classmethod
+    def center_time(cls, value: datetime) -> datetime:
+        return normalize_exam_time(value)
 
 
 class ResultsVisibilityRequest(BaseModel):

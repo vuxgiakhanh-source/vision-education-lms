@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.clock import center_local_now
 from app.models.exam import Exam
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
+from app.modules.exams.domain.deadline import duration_fits
 from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.integrity import FLAGGED, OK, assess
@@ -83,6 +84,7 @@ class StudentStatus:
     fullscreen_exit_count: int
     offline_count: int
     extra_attempt_reason: str | None
+    class_id: int | None = None
     class_name: str | None = None
     receipt_code: str | None = None
     content_digest: str | None = None
@@ -128,6 +130,7 @@ class MonitorService:
             class_ids = (exam.audience or {}).get("class_ids", [])
             names = self.repo.list_class_names(set(class_ids))
             info = ExamMonitorInfo(
+                version=exam.version,
                 title=exam.title, state=_exam_state(exam.status, exam.opens_at, exam.closes_at, now),
                 opens_at=exam.opens_at, closes_at=exam.closes_at, duration_minutes=exam.duration_minutes,
                 class_names=[names.get(key, f"Lớp #{key}") for key in class_ids],
@@ -144,7 +147,7 @@ class MonitorService:
             integrity = assess(**counters)
             students.append(
                 StudentStatus(
-                    student_id=row.student_id, full_name=row.full_name, class_name=row.class_name,
+                    student_id=row.student_id, full_name=row.full_name, class_id=row.class_id, class_name=row.class_name,
                     state=state, attempt_id=row.attempt_id,
                     attempt_no=row.attempt_no, answered=answered_count(row.answers), current_item=row.current_item,
                     started_at=row.started_at, deadline_at=row.deadline_at, last_seen_at=row.last_seen_at,
@@ -174,6 +177,7 @@ class MonitorService:
                 closes_at=row.closes_at, duration_minutes=row.duration_minutes, results_visible_at=row.results_visible_at,
                 participants=row.participants, started=row.started, finished=row.finished,
                 submitted_students=row.submitted_students,
+                class_ids=(row.audience or {}).get("class_ids", []),
                 class_names=[class_names.get(class_id, f"Lớp #{class_id}") for class_id in
                              (row.audience or {}).get("class_ids", [])],
             ))
@@ -346,6 +350,29 @@ class TeacherControlService:
             self.db.rollback()
             raise
         return new_deadline
+
+    def reschedule(self, exam_id: int, *, teacher_id: int, version: int, previous_close: datetime,
+                   opens_at: datetime, closes_at: datetime, duration_minutes: int) -> None:
+        with self.db.begin():
+            # First read locks the exam before taking a snapshot of its attempts.
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            now = self.now_fn()
+            if exam.status != "published" or not exam.closes_at or exam.closes_at <= now:
+                raise InvalidTeacherAction("Chỉ đổi lịch kỳ thi đã phát hành và chưa kết thúc.")
+            if exam.version != version or exam.closes_at != previous_close:
+                raise InvalidTeacherAction("Lịch thi đã thay đổi. Hãy tải lại trước khi sửa.")
+            if self.monitor.has_attempt(exam_id):
+                raise InvalidTeacherAction("Đã có học sinh bắt đầu làm bài. Không thể đổi lịch.")
+            if opens_at != exam.opens_at and opens_at < now.replace(second=0, microsecond=0):
+                raise InvalidTeacherAction("Giờ mở mới không được ở quá khứ.")
+            if closes_at <= now or not duration_fits(opens_at, closes_at, duration_minutes):
+                raise InvalidTeacherAction("Giờ đóng phải ở tương lai và đủ thời gian làm bài.")
+            exam.opens_at, exam.closes_at = opens_at, closes_at
+            exam.duration_minutes = duration_minutes
+            exam.schedule_inputs = None
+            exam.version += 1
 
     def extend_exam(self, exam_id: int, *, minutes: int, teacher_id: int, reason: str) -> int:
         """Gia hạn cả phòng: dời giờ đóng phòng và hạn của mọi em đang làm. Trả số lượt đã gia hạn."""

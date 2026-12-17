@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from pydantic import ValidationError
 
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +11,7 @@ from app.modules.exams.teacher.imports.schemas import DocxReviewResponse
 from app.modules.exams.teacher.imports.service import ExamImportService
 from app.modules.exams.teacher.papers.repository import PaperRepository
 from app.modules.exams.domain.answer_key import missing_questions
+from app.modules.exams.domain.deadline import duration_fits
 from .exceptions import (
     DraftConflictError,
     DraftGoneError,
@@ -171,7 +170,7 @@ class ExamDraftService:
                 problems.append("giờ đóng phòng đã qua")
             if not exam.duration_minutes:
                 problems.append("chưa có thời lượng làm bài")
-            elif exam.opens_at and exam.closes_at and exam.closes_at - exam.opens_at < timedelta(minutes=exam.duration_minutes):
+            elif exam.opens_at and exam.closes_at and not duration_fits(exam.opens_at, exam.closes_at, exam.duration_minutes):
                 problems.append("thời lượng làm bài dài hơn khung mở phòng")
 
             missing: list[str] = []

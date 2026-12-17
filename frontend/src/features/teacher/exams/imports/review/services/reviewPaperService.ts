@@ -39,7 +39,7 @@ export async function getSavedReviewPaper(id: number | null, sourceFileId: numbe
     return data.source_file_id === sourceFileId ? data : null
 }
 
-type ReviewPaper = {
+export type ReviewPaper = {
     title: string
     source_file_id: number
     sections: { title: string; questions: ReviewPaperQuestion[] }[]

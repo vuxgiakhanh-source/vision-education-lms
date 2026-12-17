@@ -4,8 +4,26 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from app.core.clock import CENTER_TZ
+
 DEFAULT_GRACE_SECONDS = 30
 EARLY_ENTRY_MINUTES = 10
+
+
+def normalize_exam_time(value: datetime) -> datetime:
+    """Giờ Việt Nam, chính xác đến giây như cột DATETIME của kỳ thi."""
+    try:
+        if value.tzinfo is not None:
+            value = value.astimezone(CENTER_TZ)
+    except OverflowError as exc:
+        raise ValueError("Thời gian nằm ngoài khoảng lưu trữ.") from exc
+    if value.year < 1000:
+        raise ValueError("Thời gian nằm ngoài khoảng lưu trữ.")
+    return value.replace(tzinfo=None, microsecond=0)
+
+
+def duration_fits(opens_at: datetime, closes_at: datetime, duration_minutes: int) -> bool:
+    return duration_minutes > 0 and closes_at - opens_at >= timedelta(minutes=duration_minutes)
 
 
 def can_enter(now: datetime, opens_at: datetime, closes_at: datetime) -> bool:

@@ -1,7 +1,7 @@
 import { Pencil } from 'lucide-react'
 import { useId, useState } from 'react'
 import { MathFormula } from '../../../../../../../lib/math'
-import { questionKindLabel } from '../../components/reviewParts'
+import { questionKindLabel } from '../../components/TeacherReviewPartOptions'
 import type { DocxReviewBlock, DocxReviewQuestion } from '../../../services/sourceFileService'
 import { docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from '../docxPaper'
 import { TeacherDocxBlocks } from './TeacherDocxBlocks'

@@ -12,6 +12,7 @@ function gradeOf(name: string, catalog: Catalog) {
 }
 
 function shortName(name: string) {
+    if (name.includes(' · #')) return name
     return name.trim().match(/(?:^|\s)((?:10|11|12)[a-z]\d{0,2})(?=\s|$)/i)?.[1] ?? name.trim()
 }
 
@@ -48,7 +49,7 @@ export function TeacherExamGroups({
         !whole &&
         groups.length <= 2 &&
         new Set(labels).size === groups.length &&
-        labels.every((l) => l.length <= (groups.length === 1 ? 8 : 4))
+        labels.every((l) => l.length <= (groups.length === 1 ? 8 : 4) || (groups.length === 1 && l.includes(' · #')))
     const summary = whole ? 'Khối ' + grade : groups.length + ' lớp'
     return (
         <>
@@ -91,11 +92,13 @@ export function TeacherExamGroups({
 }
 
 export function TeacherExamClassFilter({
+    labels,
     groups,
     catalog,
     value,
     onChange,
 }: {
+    labels: Map<string, string>
     groups: string[]
     catalog: Catalog
     value: string
@@ -107,7 +110,8 @@ export function TeacherExamClassFilter({
     const input = useRef<HTMLInputElement>(null)
     const [query, setQuery] = useState('')
     const [active, setActive] = useState(0)
-    const options = ['', ...groups].filter((name) => searchText(name || 'Tất cả lớp').includes(searchText(query)))
+    const label = (key: string) => labels.get(key) ?? (key || 'Tất cả lớp')
+    const options = ['', ...groups].filter((name) => searchText(label(name)).includes(searchText(query)))
     function choose(name: string) {
         onChange(name)
         menu.current?.hidePopover()
@@ -141,7 +145,7 @@ export function TeacherExamClassFilter({
                 className="room-filter-trigger"
                 ref={trigger}
                 popoverTarget={id}
-                aria-label={'Lọc kỳ thi theo lớp hoặc khối: ' + (value || 'Tất cả lớp')}
+                aria-label={'Lọc kỳ thi theo lớp hoặc khối: ' + (label(value))}
                 onKeyDown={(e) => {
                     if (e.key === 'ArrowDown') {
                         e.preventDefault()
@@ -149,7 +153,7 @@ export function TeacherExamClassFilter({
                     }
                 }}
             >
-                <span>{value || 'Tất cả lớp'}</span>
+                <span>{label(value)}</span>
                 <ChevronDown size={16} aria-hidden="true" />
             </button>
             <div
@@ -198,8 +202,8 @@ export function TeacherExamClassFilter({
                             onMouseMove={() => setActive(i)}
                             onClick={() => choose(name)}
                         >
-                            <i data-grade={gradeOf(name, catalog)} />
-                            <span>{name || 'Tất cả lớp'}</span>
+                            <i data-grade={gradeOf(label(name), catalog)} />
+                            <span>{label(name)}</span>
                             {name === value && <Check size={16} aria-hidden="true" />}
                         </div>
                     ))}

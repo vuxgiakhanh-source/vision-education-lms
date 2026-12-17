@@ -1,3 +1,4 @@
+import { examClassKey, examClassLabels } from '../../examClasses'
 import Link from 'next/link'
 import { ArrowRight, ChartNoAxesCombined } from 'lucide-react'
 import type { ExamMonitorStudent } from '../../overview/services/publishedExamService'
@@ -12,22 +13,23 @@ export function TeacherExamProgress({ examId, students, description }: {
     description: string | null
 }) {
     const total: Counts = { submitted: 0, in_progress: 0, not_started: 0 }
-    const byClass = new Map<string | null, Counts>()
+    const labels = examClassLabels(students, 'Giao riêng')
+    const byClass = new Map<string, Counts>()
     const submitted: ExamMonitorStudent[] = []
     let disconnected = 0
 
     for (const student of students) {
         const group = examStudentGroup(student.state)
         total[group]++
-        const className = student.class_name ?? null
-        const counts = byClass.get(className) ?? { submitted: 0, in_progress: 0, not_started: 0 }
+        const classKey = examClassKey(student)
+        const counts = byClass.get(classKey) ?? { submitted: 0, in_progress: 0, not_started: 0 }
         counts[group]++
-        byClass.set(className, counts)
+        byClass.set(classKey, counts)
         if (student.state === 'disconnected') disconnected++
         if (group === 'submitted') submitted.push(student)
     }
 
-    const classes = [...byClass].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : a.localeCompare(b, 'vi', { numeric: true }))
+    const classes = [...labels.keys()]
     const recent = submitted.filter(student => student.submitted_at !== null)
         .sort((a, b) => (b.submitted_at ?? '').localeCompare(a.submitted_at ?? ''))
         .slice(0, 3)
@@ -77,11 +79,12 @@ export function TeacherExamProgress({ examId, students, description }: {
                                     ))}</tr>
                                 </thead>
                                 <tbody>
-                                    {classes.map(([name, counts]) => {
-                                        const label = name ?? 'Giao riêng'
+                                    {classes.map(id => {
+                                        const label = labels.get(id)
+                                        const counts = byClass.get(id)!
                                         const assigned = counts.submitted + counts.in_progress + counts.not_started
                                         return (
-                                            <tr key={name === null ? 'individual' : `class:${name}`}>
+                                            <tr key={id}>
                                                 <th scope="row">{label}</th>
                                                 <td>{assigned}</td>
                                                 <td>{counts.in_progress}</td>

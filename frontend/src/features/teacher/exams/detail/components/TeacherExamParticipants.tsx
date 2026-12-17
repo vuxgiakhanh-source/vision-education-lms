@@ -1,3 +1,4 @@
+import { examClassKey, examClassLabels } from '../../examClasses'
 import { TeacherAttemptDialog } from './TeacherAttemptDialog'
 import type { AttemptAction } from '../services/teacherAttemptService'
 import { useState } from 'react'
@@ -38,11 +39,10 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
     const changed = !canExtend || !current || (action?.kind === 'reopen'
         ? current.state !== 'auto_submitted' : examStudentGroup(current.state) !== 'in_progress')
     const list = students
-    const classes = [...new Set(list.flatMap(student => student.class_name ? [student.class_name] : []))]
-        .sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
+    const classes = examClassLabels(list, 'Giao riêng')
     const normalizedQuery = searchText(query.trim())
     const matching = list.filter(student =>
-        (!selectedClass || (student.class_name ?? 'Giao riêng') === selectedClass) &&
+        (!selectedClass || examClassKey(student) === selectedClass) &&
         searchText(student.full_name).includes(normalizedQuery),
     )
     const counts = { all: matching.length, in_progress: 0, submitted: 0, not_started: 0 }
@@ -59,8 +59,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
             <div className={styles.filters}>
                 <select aria-label="Lọc học sinh theo lớp" value={selectedClass} onChange={event => setSelectedClass(event.target.value)}>
                     <option value="">Tất cả lớp</option>
-                    {classes.map(name => <option key={name}>{name}</option>)}
-                    {list.some(student => !student.class_name) && <option>Giao riêng</option>}
+                    {[...classes].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
                 <label className={styles.search}>
                     <Search size={18} aria-hidden="true" />
@@ -100,7 +99,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
                                                 {student.full_name}
                                             </span>
                                         </th>
-                                        <td>{student.class_name ?? 'Giao riêng'}</td>
+                                        <td>{classes.get(examClassKey(student))}</td>
                                         <td><span className={styles.studentState} data-state={student.state}
                                             title={student.state === 'disconnected' ? 'Chưa có cập nhật gần đây' : undefined}>
                                             <StateIcon size={16} aria-hidden="true" />{label}

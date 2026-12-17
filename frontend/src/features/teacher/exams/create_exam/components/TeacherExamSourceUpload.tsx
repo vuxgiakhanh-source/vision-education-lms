@@ -1,13 +1,11 @@
 'use client'
 
-import { isAxiosError } from 'axios'
 import { CloudUpload, Eye, FileText, FileUp, FolderOpen, Trash2 } from 'lucide-react'
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../../imports/services/sourceFileService'
+import { useImperativeHandle, useRef, type Ref } from 'react'
+import { useTeacherExamSource } from '../useTeacherExamSource'
+import type { ExamSourceInfo } from '../../imports/services/sourceFileService'
 import type { AttachedExamPaper } from '../../imports/review/services/reviewPaperService'
 
-const MAX_SOURCE_BYTES = 50_000_000
-const fileTooLargeMessage = 'Tệp đề vượt quá giới hạn 50 MB.'
 const fileNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 })
 
 function formatFileSize(bytes: number) {
@@ -36,102 +34,20 @@ export function TeacherExamSourceUpload({
     const input = useRef<HTMLInputElement>(null)
     const chooseButton = useRef<HTMLButtonElement>(null)
     const previewButton = useRef<HTMLButtonElement>(null)
-    const upload = useRef<AbortController | null>(null)
-    const [currentFile, setCurrentFile] = useState<{ file: File; source: ExamSourceInfo } | null>(null)
-    const [restored, setRestored] = useState<{ id: number; source: ExamSourceInfo | 'failed' } | null>(null)
-    const [revision, setRevision] = useState(0)
-    const current = currentFile?.source.source_file_id === sourceFileId ? currentFile : null
-    const loaded = restored?.id === sourceFileId ? restored.source : null
-    const source = current?.source ?? (loaded === 'failed' ? null : loaded)
     const selectedPaper = attachedPaper?.sourceFileId === sourceFileId ? attachedPaper : null
-    const [uploadingName, setUploadingName] = useState('')
-    const [errorMessage, setErrorMessage] = useState('')
-    const uploading = Boolean(uploadingName)
-    const [opening, setOpening] = useState(false)
-    const busy = uploading || opening
+    const {
+        source, loadFailed, uploading, uploadingName, opening, busy, errorMessage,
+        uploadFiles, removeFile, openReview, retrySource,
+    } = useTeacherExamSource({ sourceFileId, onReview, onSourceChange })
 
-    useEffect(() => () => upload.current?.abort(), [])
-
-    useEffect(() => {
-        if (!sourceFileId || current) return
-        const controller = new AbortController()
-        void getExamSource(sourceFileId, controller.signal).then(
-            (source) => { if (!controller.signal.aborted) setRestored({ id: sourceFileId, source }) },
-            () => { if (!controller.signal.aborted) setRestored({ id: sourceFileId, source: 'failed' }) },
-        )
-        return () => controller.abort()
-    }, [sourceFileId, current, revision])
-
-    async function uploadFiles(files: FileList | null) {
-        if (!files?.length || upload.current) return
-        if (files.length !== 1) {
-            setErrorMessage('Chọn một tệp đề mỗi lần.')
-            return
-        }
-
-        const file = files[0]
-        if (file.size > MAX_SOURCE_BYTES) {
-            setErrorMessage(fileTooLargeMessage)
-            return
-        }
-
-        const controller = new AbortController()
-        upload.current = controller
-        setUploadingName(file.name)
-        setErrorMessage('')
-
-        try {
-            const source = await uploadExamSource(file, controller.signal)
-            if (!controller.signal.aborted) {
-                setCurrentFile({ file, source: { ...source, original_name: file.name, size_bytes: file.size } })
-                onSourceChange(source.source_file_id)
-                if (!sourceFileId) requestAnimationFrame(() => previewButton.current?.focus())
-            }
-        } catch (error) {
-            if (controller.signal.aborted) return
-            const response = isAxiosError<{ detail?: unknown }>(error) ? error.response : undefined
-            const detail = response?.data?.detail
-            if (response?.status === 413) setErrorMessage(fileTooLargeMessage)
-            else if (typeof detail === 'string') setErrorMessage(detail)
-            else setErrorMessage('Chưa tải được tệp đề. Hãy thử lại.')
-        } finally {
-            upload.current = null
-            if (!controller.signal.aborted) setUploadingName('')
-        }
+    function focusPreview() {
+        previewButton.current?.focus()
     }
 
-    function removeFile() {
+    function removeSource() {
         if (!confirmDiscardReview()) return
-        onSourceChange(null)
-        setCurrentFile(null)
-        setRestored(null)
-        setErrorMessage('')
+        removeFile()
         requestAnimationFrame(() => chooseButton.current?.focus())
-    }
-
-    async function openReview() {
-        if (!sourceFileId || upload.current) return
-        if (current) {
-            onReview(current.file, current.source)
-            return
-        }
-        const controller = new AbortController()
-        upload.current = controller
-        setOpening(true)
-        setErrorMessage('')
-        try {
-            const reviewSource = source ?? await getExamSource(sourceFileId, controller.signal)
-            const file = await getExamSourceFile(reviewSource, controller.signal)
-            if (!controller.signal.aborted) {
-                setCurrentFile({ file, source: reviewSource })
-                onReview(file, reviewSource)
-            }
-        } catch {
-            if (!controller.signal.aborted) setErrorMessage('Chưa mở được tệp đề. Hãy thử xem lại.')
-        } finally {
-            upload.current = null
-            if (!controller.signal.aborted) setOpening(false)
-        }
     }
 
     useImperativeHandle(openReviewRef, () => openReview)
@@ -153,7 +69,7 @@ export function TeacherExamSourceUpload({
                 onDrop={(event) => {
                     event.preventDefault()
                     delete event.currentTarget.dataset.dragging
-                    void uploadFiles(event.dataTransfer.files)
+                    void uploadFiles(event.dataTransfer.files, focusPreview)
                 }}
             >
                 <CloudUpload aria-hidden="true" />
@@ -181,7 +97,7 @@ export function TeacherExamSourceUpload({
                 accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 hidden
                 onChange={(event) => {
-                    void uploadFiles(event.currentTarget.files)
+                    void uploadFiles(event.currentTarget.files, focusPreview)
                     event.currentTarget.value = ''
                 }}
             />
@@ -194,7 +110,7 @@ export function TeacherExamSourceUpload({
                         <p id="exam-event-file-meta">
                             {source
                                 ? `${formatFileSize(source.size_bytes)} · ${selectedPaper ? 'Đã chọn cho kỳ thi' : 'Chờ duyệt'}`
-                                : loaded === 'failed' ? 'Chưa đọc được thông tin tệp.' : 'Đang lấy thông tin tệp…'}
+                                : loadFailed ? 'Chưa đọc được thông tin tệp.' : 'Đang lấy thông tin tệp…'}
                         </p>
                         {selectedPaper && (
                             <p className="exam-review-note">
@@ -204,11 +120,8 @@ export function TeacherExamSourceUpload({
                         )}
                     </div>
                     <div className="exam-upload-file-actions" role="group" aria-label="Thao tác với tệp đề thi">
-                        {loaded === 'failed' && !source && (
-                            <button className="exam-button" type="button" disabled={busy} onClick={() => {
-                                setRestored(null)
-                                setRevision(value => value + 1)
-                            }}>Thử lại</button>
+                        {loadFailed && (
+                            <button className="exam-button" type="button" disabled={busy} onClick={retrySource}>Thử lại</button>
                         )}
                         <button
                             ref={previewButton}
@@ -242,7 +155,7 @@ export function TeacherExamSourceUpload({
                             aria-label="Bỏ tệp"
                             title="Bỏ tệp"
                             disabled={busy}
-                            onClick={removeFile}
+                            onClick={removeSource}
                         >
                             <Trash2 aria-hidden="true" />
                         </button>

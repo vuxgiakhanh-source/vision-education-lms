@@ -44,7 +44,7 @@ export function partLabel(part: ReviewPart, position: number, kind?: PdfQuestion
 }
 
 // Các <option> của ô chọn phần, gom vào <optgroup> "Đề n" khi tệp có nhiều đề. Giá trị là chỉ số phần trong `parts`.
-export function ReviewPartOptions<T extends ReviewPart>({ parts, kindOf }: {
+export function TeacherReviewPartOptions<T extends ReviewPart>({ parts, kindOf }: {
     parts: T[]
     kindOf?: (index: number) => PdfQuestionKind
 }) {

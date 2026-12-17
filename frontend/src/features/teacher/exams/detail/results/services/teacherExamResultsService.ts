@@ -7,6 +7,7 @@ export type TeacherExamResult = ExamScore & {
     attempt_no: number
     student_id: number
     full_name: string
+    class_id: number | null
     class_name: string | null
     date_of_birth: string | null
     submitted_at: string | null
@@ -19,7 +20,7 @@ export type TeacherExamResultReview = ExamReviewData & {
     source_file_id: number | null
 }
 
-export type TeacherExamResultExportRow = Pick<TeacherExamResult, 'full_name' | 'class_name' | 'date_of_birth' | 'score'>
+export type TeacherExamResultExportRow = Pick<TeacherExamResult, 'full_name' | 'class_id' | 'class_name' | 'date_of_birth' | 'score'>
 
 export async function getTeacherExamResultExport(examId: number) {
     return (await authenticatedApi.get<TeacherExamResultExportRow[]>(`/teacher/exams/${examId}/results/export`)).data

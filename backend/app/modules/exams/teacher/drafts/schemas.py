@@ -4,7 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator, model_validator
 
-from app.core.clock import CENTER_TZ, to_center_iso
+from app.core.clock import to_center_iso
+from app.modules.exams.domain.deadline import normalize_exam_time
 
 
 MAX_SIGNED_INT = 2_147_483_647
@@ -59,18 +60,7 @@ class ExamDraftFields(BaseModel):
     @field_validator("opens_at", "closes_at")
     @classmethod
     def normalize_center_time(cls, value: datetime | None) -> datetime | None:
-        if value is None:
-            return None
-        # Giờ không có offset được hiểu là giờ Việt Nam.
-        if value.tzinfo is not None:
-            try:
-                value = value.astimezone(CENTER_TZ)
-            except OverflowError as exc:
-                raise ValueError("Thời gian nằm ngoài khoảng lưu trữ.") from exc
-        if value.year < 1000:
-            raise ValueError("Thời gian nằm ngoài khoảng lưu trữ.")
-        # Cột MySQL DATETIME hiện lưu đến giây.
-        return value.replace(tzinfo=None, microsecond=0)
+        return normalize_exam_time(value) if value is not None else None
 
     @model_validator(mode="after")
     def validate_window(self) -> Self:
