@@ -1,0 +1,58 @@
+from sqlalchemy.exc import IntegrityError
+
+from app.core.security import hash_password
+
+from .. import INITIAL_STUDENT_PASSWORD
+from .exceptions import LoginPhoneTaken, StudentAccountNotFound
+from .repository import StudentAccountRepository
+from .schemas import StudentAccount
+
+
+class StudentAccountService:
+    def __init__(self, repository: StudentAccountRepository):
+        self.repository = repository
+
+    def _account(self, student_id: int, *, lock: bool = False):
+        account = self.repository.find(student_id, lock=lock)
+        if account is None:
+            raise StudentAccountNotFound("Không tìm thấy tài khoản học sinh.")
+        return account
+
+    def get(self, student_id: int) -> StudentAccount:
+        return StudentAccount.model_validate(self._account(student_id))
+
+    def change_phone(self, student_id: int, phone: str) -> StudentAccount:
+        try:
+            with self.repository.transaction():
+                account = self._account(student_id, lock=True)
+                if phone != account.phone_number:
+                    if self.repository.has_other_phone(phone, student_id):
+                        raise LoginPhoneTaken("Số điện thoại đã tồn tại")
+                    account.phone_number = phone
+                    account.access_version += 1
+                return StudentAccount.model_validate(account)
+        except IntegrityError as error:
+            # A simultaneous insert or phone change can win the unique constraint after our precheck.
+            with self.repository.transaction():
+                if self.repository.has_other_phone(phone, student_id):
+                    raise LoginPhoneTaken("Số điện thoại đã tồn tại") from error
+            raise
+
+    def reset_password(self, student_id: int) -> StudentAccount:
+        digest = hash_password(INITIAL_STUDENT_PASSWORD)
+        with self.repository.transaction():
+            account = self._account(student_id, lock=True)
+            account.hashed_password = digest
+            account.must_change_password = True
+            account.failed_login_count = 0
+            account.last_failed_login_at = None
+            account.access_version += 1
+            return StudentAccount.model_validate(account)
+
+    def set_active(self, student_id: int, active: bool) -> StudentAccount:
+        with self.repository.transaction():
+            account = self._account(student_id, lock=True)
+            if account.is_active and not active:
+                account.access_version += 1
+            account.is_active = active
+            return StudentAccount.model_validate(account)

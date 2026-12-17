@@ -1,6 +1,5 @@
 import hashlib
 import re
-import secrets
 from collections import Counter, defaultdict
 from io import BytesIO
 from zipfile import ZipFile
@@ -13,9 +12,11 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
 from app.core.security import hash_password
-from .exceptions import ImportProblem
+from app.models.student import StudentImportReceipt
+from .. import INITIAL_STUDENT_PASSWORD
+from .exceptions import ImportProblem, StudentClassUnavailable, StudentPhoneTaken
 from .repository import ImportRepository
-from .schemas import ImportResult, StudentLine
+from .schemas import CreateStudentRequest, ImportResult, StudentClassOption, StudentCreateOptions, StudentLine
 
 HEADERS = ["Họ và tên", "SĐT học sinh", "SĐT phụ huynh", "Trường", "Khối", "Lớp"]
 LIMIT = 500
@@ -96,6 +97,45 @@ class ImportService:
     def __init__(self, repo: ImportRepository):
         self.repo = repo
 
+    def create_options(self) -> StudentCreateOptions:
+        now = center_local_now()
+        with self.repo.transaction():
+            groups = self.repo.classes(now)
+            counts = self.repo.counts([group.id for group in groups], now)
+            return StudentCreateOptions(
+                schools=self.repo.schools(),
+                classes=[StudentClassOption(id=group.id, name=group.name, grade=group.grade,
+                                            count=counts.get(group.id, 0), capacity=group.default_capacity)
+                         for group in groups],
+            )
+
+    def create_student(self, request: CreateStudentRequest) -> int:
+        row = StudentLine(line=1, name=request.name, phone=request.phone, school=request.school,
+                          parent=request.parent or "", grade=str(request.grade), classroom="",
+                          class_id=request.class_id)
+        digest = hash_password(INITIAL_STUDENT_PASSWORD)
+        try:
+            with self.repo.transaction():
+                # Khóa cùng dòng lớp với luồng nhập Excel và chuyển lớp cố định.
+                group = self.repo.lock_class(request.class_id) if request.class_id is not None else None
+                now = center_local_now()
+                if self.repo.existing([request.phone]):
+                    raise StudentPhoneTaken
+                if request.class_id is not None:
+                    if (group is None or group.grade != request.grade or group.starts_at > now
+                            or (group.ends_at is not None and group.ends_at <= now)):
+                        raise StudentClassUnavailable("Lớp đã chọn không còn hoạt động hoặc không thuộc khối này.")
+                    if self.repo.counts([group.id], now).get(group.id, 0) >= group.default_capacity:
+                        raise StudentClassUnavailable("Lớp đã đủ sĩ số.")
+                student_id, = self.repo.insert([row], [digest], now)
+        except IntegrityError as exc:
+            # Sau rollback, kiểm tra trường hợp request khác vừa tạo cùng số điện thoại.
+            with self.repo.transaction():
+                if self.repo.existing([request.phone]):
+                    raise StudentPhoneTaken from exc
+            raise
+        return student_id
+
     def template(self):
         with self.repo.transaction():
             groups = self.repo.classes(center_local_now())
@@ -146,11 +186,27 @@ class ImportService:
             if len(members) > free:
                 for member, _ in members:
                     member.errors.append(f"Lớp còn {free} chỗ, file có {len(members)} em")
-        return hashlib.sha256(repr([r.model_dump() for r in rows]).encode()).hexdigest()
+        return self._digest(rows)
 
-    def process(self, data: bytes, fingerprint: str | None):
+    @staticmethod
+    def _digest(rows: list[StudentLine]) -> str:
+        return hashlib.sha256(repr([row.model_dump() for row in rows]).encode()).hexdigest()
+
+    @staticmethod
+    def _recover(rows: list[StudentLine], fingerprint: str | None, receipt: StudentImportReceipt) -> ImportResult:
+        if fingerprint is not None and fingerprint != receipt.fingerprint:
+            raise ImportProblem("Dữ liệu đã thay đổi hoặc có lỗi. Hãy kiểm tra lại file.")
+        for row, class_id in zip(rows, receipt.class_ids, strict=True):
+            row.class_id = class_id
+        return ImportResult(rows=rows, fingerprint=receipt.fingerprint, passwords=[INITIAL_STUDENT_PASSWORD] * len(rows))
+
+    def process(self, data: bytes, fingerprint: str | None, teacher_id: int) -> ImportResult:
         rows = read_rows(data)
+        input_digest = self._digest(rows)
         with self.repo.transaction():
+            receipt = self.repo.receipt(teacher_id, input_digest)
+            if receipt is not None:
+                return self._recover(rows, fingerprint, receipt)
             digest = self.validate(rows, center_local_now())
         result = ImportResult(rows=rows, fingerprint=digest)
         if fingerprint is None:
@@ -158,14 +214,20 @@ class ImportService:
         if fingerprint != digest or any(r.errors for r in rows):
             raise ImportProblem("Dữ liệu đã thay đổi hoặc có lỗi. Hãy kiểm tra lại file.")
         # Băm trước khi khóa lớp để không giữ connection trong lúc chạy bcrypt.
-        passwords = [secrets.token_urlsafe(12) for _ in rows]
+        passwords = [INITIAL_STUDENT_PASSWORD] * len(rows)
         hashes = [hash_password(password) for password in passwords]
         try:
             with self.repo.transaction():
+                # Kiểm tra lại sau khóa vì một lượt gửi khác có thể đã lưu trong lúc băm mật khẩu.
+                self.repo.lock_importer(teacher_id)
+                receipt = self.repo.receipt(teacher_id, input_digest)
+                if receipt is not None:
+                    return self._recover(rows, fingerprint, receipt)
                 now = center_local_now()
                 if self.validate(rows, now, lock=True) != digest:
                     raise ImportProblem("Sĩ số, lớp hoặc tài khoản đã thay đổi. Hãy kiểm tra lại.")
                 self.repo.insert(rows, hashes, now)
+                self.repo.record_import(teacher_id, input_digest, digest, rows)
         except IntegrityError as exc:
             raise ImportProblem("Không thể lưu danh sách. Hãy kiểm tra lại số điện thoại trùng.") from exc
         result.passwords = passwords

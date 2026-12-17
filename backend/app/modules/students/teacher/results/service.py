@@ -1,0 +1,73 @@
+from itertools import chain
+from decimal import Decimal, ROUND_HALF_UP
+
+from .repository import StudentResultsRepository
+from .schemas import AttemptResult, StudentResults
+
+
+def rounded(value: Decimal) -> float:
+    return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def needs_attention(average: float | None) -> bool:
+    return average is not None and average < 5
+
+
+class StudentResultsService:
+    def __init__(self, repository: StudentResultsRepository):
+        self.repo = repository
+
+    def enrich_directory(self, teacher_id: int, students: list[dict]):
+        archived = {s["id"]: s["classroom_id"] for s in students
+                    if s.get("_archived")}
+        totals = {}
+        for row in chain(self.repo.scores(teacher_id), self.repo.classroom_scores(teacher_id)):
+            if row.student_id in archived:
+                if row.class_id != archived[row.student_id]:
+                    continue
+            elif not row.current_grade:
+                continue
+            total, count = totals.get(row.student_id, (Decimal(0), 0))
+            totals[row.student_id] = total + (row.score if hasattr(row, "session_id") else row.score * 10 / row.max_score), count + 1
+        for student in students:
+            total, count = totals.get(student["id"], (0, 0))
+            average = rounded(total / count) if count else None
+            score_warning = needs_attention(average)
+            attendance = student.get("attendance")
+            absence_warning = attendance is not None and attendance.absence_warning
+            student.update(average_score=average, score_warning=score_warning,
+                           needs_attention=score_warning or absence_warning)
+        return students
+
+    def get(self, teacher_id: int, student_id: int) -> StudentResults | None:
+        if not self.repo.has_student(student_id):
+            return None
+        attempts = []
+        scores = []
+        for row in self.repo.history(teacher_id, student_id):
+            valid = row.status != "in_progress" and row.submitted_at is not None
+            value = None
+            if valid and row.score is not None and row.max_score and row.max_score > 0:
+                value = row.score * 10 / row.max_score
+                if row.latest and row.current_grade:
+                    scores.append(value)
+            attempts.append(AttemptResult(
+                current_grade=row.current_grade, class_id=row.class_id, class_name=row.class_name, grade=row.grade,
+                exam_id=row.exam_id, title=row.title, status=row.status, attempt_no=row.attempt_no,
+                started_at=row.started_at, submitted_at=row.submitted_at, latest=row.latest,
+                score=row.score if valid else None, max_score=row.max_score if valid else None,
+                normalized=rounded(value) if value is not None else None,
+            ))
+        for row in self.repo.classroom_scores(teacher_id, student_id):
+            if row.current_grade:
+                scores.append(row.score)
+            attempts.append(AttemptResult(
+                current_grade=row.current_grade, class_id=row.class_id, class_name=row.class_name, grade=row.grade,
+                exam_id=row.id, title=row.title, status="submitted", attempt_no=1,
+                started_at=row.opens_at, submitted_at=row.submitted_at, latest=True,
+                score=row.score, max_score=10, normalized=rounded(row.score),
+            ))
+        attempts.sort(key=lambda row: row.started_at, reverse=True)
+        average = rounded(sum(scores) / len(scores)) if scores else None
+        return StudentResults(average=average, highest=rounded(max(scores)) if scores else None,
+                              counted=len(scores), needs_attention=needs_attention(average), attempts=attempts)

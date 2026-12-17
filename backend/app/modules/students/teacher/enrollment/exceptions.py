@@ -1,0 +1,2 @@
+class EnrollmentConflict(Exception):
+    pass

@@ -1,0 +1,2 @@
+class MaterialNotFound(Exception):
+    pass

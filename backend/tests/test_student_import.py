@@ -9,11 +9,18 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.clock import center_local_now
 from app.core.enums.user_role import UserRole
-from app.core.security import create_access_token, verify_password
+from app.core.security import create_access_token, hash_password, verify_password
 from app.database.database import get_session_factory
 from app.main import app
-from app.models.classroom import Class
+from app.models.classroom import Class, ClassEnrollment
+from app.models.exam import Exam, ExamParticipant
+from app.models.exam_attempt import ExamAttempt
+from app.models.exam_paper import ExamPaper
+from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
+from app.models.student import Student
 from app.models.user import User
+from app.modules.auth.session.repository import SessionRepository
+from app.modules.auth.session.service import SessionService
 
 URL = "/teacher/students/imports"
 VALID = ["[TEST] Minh", "0912222333", None, "THPT A", 12, "12A"]
@@ -58,18 +65,32 @@ def test_create_with_and_without_class(api):
     rows = [VALID, ["[TEST] Lan", "0900000002", "0900000003", "THPT B", 11, None]]
     preview = upload(client, rows).json()
     assert not any(r["errors"] for r in preview["rows"])
+    assert preview["passwords"] is None
     assert client.get("/teacher/students").json() == []
     response = upload(client, rows, preview["fingerprint"])
     assert response.status_code == 200
+    assert response.json()["passwords"] == ["1", "1"]
     with factory() as db:
-        user = db.scalar(select(User).where(User.phone_number == VALID[1]))
-        assert user.must_change_password and verify_password(response.json()["passwords"][0], user.hashed_password)
+        users = db.scalars(select(User).where(User.phone_number.in_([row[1] for row in rows]))).all()
+        assert len(users) == 2
+        assert all(user.must_change_password and verify_password("1", user.hashed_password) for user in users)
+        assert users[0].hashed_password != users[1].hashed_password
     saved = {r["phone_number"]: r for r in client.get("/teacher/students").json()}
     assert saved[VALID[1]]["classroom"] == "12A"
     assert saved["0900000002"]["classroom"] is None
     assert saved["0900000002"]["parent_phone"] == "0900000003"
-    assert upload(client, rows, preview["fingerprint"]).status_code == 409
-    assert "đã có" in str(upload(client, rows).json()["rows"][0]["errors"])
+    assert upload(client, rows, preview["fingerprint"]).json() == response.json()
+    assert upload(client, rows).json() == response.json()
+    assert upload(client, rows, "another-fingerprint").status_code == 409
+    edited = [["Minh đã sửa", *VALID[1:]], rows[1]]
+    assert upload(client, edited, preview["fingerprint"]).status_code == 409
+    with factory.begin() as db:
+        db.add(User(id=100, full_name="Giáo viên khác", role=UserRole.TEACHER, phone_number="100",
+                    hashed_password="unused", must_change_password=False))
+    with TestClient(app, headers=auth(100)) as other_teacher:
+        assert upload(other_teacher, rows, preview["fingerprint"]).status_code == 409
+        assert upload(other_teacher, rows).json()["passwords"] is None
+    assert len(client.get("/teacher/students").json()) == 2
 
 
 def test_invalid_and_stale_file(api):
@@ -89,3 +110,250 @@ def test_invalid_and_stale_file(api):
         db.get(Class, 1).default_capacity = 0
     assert upload(client, [VALID], digest).status_code == 409
     assert client.get("/teacher/students").json() == []
+
+
+def test_create_student_manually(api):
+    client, factory = api
+    url = "/teacher/students"
+    request = {"name": "[TEST] An", "phone": "0900000004", "school": "THPT A",
+               "grade": 12, "class_id": 1}
+
+    assert client.post(url, json=request, headers=auth(2)).status_code == 403
+    assert client.post(url, json={**request, "phone": "123"}).status_code == 422
+    assert client.post(url, json={**request, "grade": 11}).status_code == 409
+    assert client.get(url).json() == []
+
+    created = client.post(url, json=request)
+    assert created.status_code == 201
+    with factory() as db:
+        user = db.get(User, created.json()["id"])
+        assert user.must_change_password and verify_password("1", user.hashed_password)
+    duplicate = client.post(url, json=request)
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == "Số điện thoại đã tồn tại"
+
+    another = {**request, "phone": "0900000005"}
+    assert client.post(url, json=another).status_code == 409
+    assert client.post(url, json={**another, "class_id": None}).status_code == 201
+    directory = {row["phone_number"]: row["classroom"] for row in client.get(url).json()}
+    assert directory == {"0900000004": "12A", "0900000005": None}
+
+
+def test_teacher_student_results(api):
+    client, factory = api
+    now = center_local_now()
+    with factory.begin() as db:
+        db.add(Student(user_id=2, grade=12))
+        db.add(User(id=3, full_name="[TEST] Teacher B", role=UserRole.TEACHER, phone_number="0900000003",
+                    hashed_password="unused", must_change_password=False))
+        db.flush()
+        db.add(ExamPaper(id=1, created_by=1, title='[TEST] Paper', kind='structured', structure={}, structure_hash='abc', created_at=now))
+        db.flush()
+        for i, points in enumerate([[18, 12], [0], [20, None], [20], [20], [None], [5]], 1):
+            db.add(Exam(id=i, title=f'[TEST] Toán {i}', created_by=3 if i == 5 else 1,
+                        status='cancelled' if i == 4 else 'published', paper_id=1, created_at=now,
+                        opens_at=now-timedelta(days=3), closes_at=now+timedelta(days=1), duration_minutes=60))
+            db.flush()
+            db.add(ExamParticipant(exam_id=i, student_id=2, added_via='student'))
+            for j, point in enumerate(points, 1):
+                active = point is None and i == 3
+                db.add(ExamAttempt(exam_id=i, student_id=2, attempt_no=j,
+                                   started_at=now-timedelta(hours=5-j), deadline_at=now, answers={}, score=point,
+                                   max_score=0 if i == 7 else 20, status='in_progress' if active else 'auto_submitted' if i == 2 else 'submitted',
+                                   submitted_at=None if active else now))
+
+    url = "/teacher/students/2/results"
+    assert client.get(url, headers=auth(2)).status_code == 403
+    assert client.get("/teacher/students/999/results").status_code == 404
+    data = client.get(url).json()
+    assert data["average"] == 3 and data["highest"] == 6 and data["counted"] == 2
+    assert data["needs_attention"]
+    assert {a["exam_id"] for a in data["attempts"]} == {1, 2, 3, 6, 7}
+    assert len(data["attempts"]) == 7
+    row = client.get("/teacher/students").json()[0]
+    assert row["average_score"] == 3 and row["needs_attention"]
+    with factory.begin() as db:
+        db.add(User(id=4, full_name="[TEST] Lan", role=UserRole.STUDENT, phone_number="0900000004",
+                    hashed_password="unused"))
+        db.flush()
+        db.add(Student(user_id=4, grade=12))
+    empty = client.get("/teacher/students/4/results").json()
+    assert empty["average"] is None and empty["attempts"] == [] and not empty["needs_attention"]
+    directory = {row["id"]: row for row in client.get("/teacher/students").json()}
+    assert directory[4]["attendance"] is None and not directory[4]["needs_attention"]
+    assert directory[2]["score_warning"] and directory[2]["needs_attention"]
+    with factory.begin() as db:
+        for sid in range(1, 5):
+            start = now - timedelta(days=6-sid)
+            db.add(ClassSession(id=sid, class_id=1, teaching_week=sid, topic="[TEST] Toán",
+                                starts_at=start, ends_at=start + timedelta(hours=1),
+                                attendance_closed_at=start + timedelta(hours=1)))
+            db.flush()
+            db.add(SessionAbsence(session_id=sid, student_id=2, pending=sid == 4))
+    rows = client.get("/teacher/students").json()
+    assert sum(row["needs_attention"] for row in rows) == 1
+    both = next(row for row in rows if row["id"] == 2)
+    assert both["attendance"]["percent"] == 0 and both["attendance"]["recent_total"] == 3
+    assert both["attendance"]["absence_warning"] and both["score_warning"]
+    assert client.get(url, headers=auth(3)).json()["average"] == 10
+    with factory.begin() as db:
+        db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == 2)).score = 8
+    updated = client.get(url).json()
+    assert updated["average"] == 5 and not updated["needs_attention"]
+    row = next(row for row in client.get("/teacher/students").json() if row["id"] == 2)
+    assert not row["score_warning"] and row["needs_attention"]
+    with factory.begin() as db:
+        db.delete(db.get(SessionAbsence, (1, 2)))
+        db.add(SessionAttendance(session_id=1, student_id=2))
+    row = next(row for row in client.get("/teacher/students").json() if row["id"] == 2)
+    assert row["attendance"]["percent"] == 33 and not row["needs_attention"]
+
+
+def test_teacher_placement_withdrawal_and_resume(api):
+    client, factory = api
+    url = "/teacher/students/2/enrollment"
+    with factory.begin() as db:
+        db.add(Student(user_id=2, grade=12))
+        db.add(Class(id=3, name="[TEST] 11A", grade=11, starts_at=center_local_now()))
+    assert client.get(url, headers=auth(2)).status_code == 403
+    assert client.get("/teacher/students/1/enrollment").status_code == 404
+    options = client.get(url).json()
+    assert options["permanent"]["current_class"] is None
+    assert [c["class_id"] for c in options["permanent"]["options"]] == [1]
+    assign = dict(action="assign", version=0, enrollment_id=None, class_id=1)
+    assert client.post(url, headers=auth(2), json=assign).status_code == 403
+    assert client.post(url, json=dict(assign, class_id=3)).status_code == 409
+    assert client.post(url, json=assign).status_code == 204
+    assert client.post(url, json=assign).status_code == 409
+    current = client.get(url).json()
+    enrollment = current["permanent"]["current_enrollment_id"]
+    withdraw = dict(action="withdraw", version=1, enrollment_id=enrollment)
+    assert client.post(url, json=dict(withdraw, enrollment_id=None)).status_code == 409
+    assert client.post(url, json=withdraw).status_code == 204
+    assert client.get("/teacher/students").json()[0]["withdrawn_at"]
+    assert client.post(url, json=dict(assign, version=2)).status_code == 409
+    assert client.post(url, json=dict(action="resume", version=2, enrollment_id=None)).status_code == 204
+    assert client.post(url, json=assign).status_code == 409
+    assert client.post(url, json=dict(assign, version=3)).status_code == 204
+    with factory() as db:
+        assert db.get(User, 2).is_active
+        assert db.get(Student, 2).withdrawn_at is None
+        assert db.get(ClassEnrollment, enrollment).ends_at is not None
+        assert len(db.scalars(select(ClassEnrollment)).all()) == 2
+
+
+def test_profile_persists_without_changing_login_or_class(api):
+    client, factory = api
+    with factory.begin() as db:
+        db.add(Student(user_id=2, grade=12))
+    url = "/teacher/students/2/profile"
+    initial = client.get(url).json()
+    assert initial["profile_version"] == 0
+    assert client.get(url, headers=auth(2)).status_code == 403
+    assert client.put(url, headers=auth(2), json=initial).status_code == 403
+    assert client.get("/teacher/students/1/profile").status_code == 404
+    assert client.put("/teacher/students/999/profile", json=initial).status_code == 404
+    edited = dict(initial, full_name=" [TEST] An ", school_name=" THPT A ", date_of_birth="2008-02-29",
+                  parent_phone="0900000010", teacher_note="  Dòng một\nDòng hai  ")
+    saved = client.put(url, json=edited)
+    assert saved.status_code == 200
+    current = client.get(url).json()
+    assert saved.json() == current == dict(edited, full_name="[TEST] An", school_name="THPT A",
+                                          teacher_note="Dòng một\nDòng hai", profile_version=1)
+    assert client.put(url, json=dict(edited, full_name="[TEST] Cũ")).status_code == 409
+    assert client.get(url).json() == current
+    row, = client.get("/teacher/students").json()
+    assert row["full_name"] == "[TEST] An" and row["parent_phone"] == "0900000010"
+    assert row["grade"] == 12 and row["phone_number"] == "2" and "teacher_note" not in row
+    assert client.put(url, json=current).json() == current
+    cleared = dict(current, date_of_birth=None, parent_phone=None, teacher_note=None)
+    assert client.put(url, json=cleared).status_code == 200
+    assert client.get(url).json() == dict(cleared, profile_version=2)
+
+
+def test_invalid_profile_never_partially_updates(api):
+    client, factory = api
+    with factory.begin() as db:
+        db.add(Student(user_id=2, grade=11, school_name="THPT A"))
+    url = "/teacher/students/2/profile"
+    initial = client.get(url).json()
+    for changes in ({"full_name": "  "}, {"school_name": None}, {"parent_phone": "123"},
+                    {"date_of_birth": "2099-01-01"}, {"date_of_birth": "2009-02-29"},
+                    {"teacher_note": "x" * 2001}, {"grade": 10}, {"phone_number": "0900000001"}):
+        body = {**initial, "full_name": "[TEST] Sửa", **changes}
+        assert client.put(url, json=body).status_code == 422
+    assert client.get(url).json() == initial
+
+
+def test_teacher_manages_student_login_and_invalidates_old_sessions(api):
+    client, factory = api
+    account_url = "/teacher/students/2/account"
+    with factory.begin() as db:
+        db.get(User, 2).phone_number = "0900000002"
+        db.get(User, 2).hashed_password = hash_password("PreviousPassword")
+        db.add(Student(user_id=2, grade=12))
+    with factory() as db:
+        session = SessionService(SessionRepository(db)).start(2, UserRole.STUDENT, 0)
+
+    assert client.get(account_url, headers=auth(2)).status_code == 403
+    assert client.post("/teacher/students/1/account/reset-password").status_code == 404
+    assert client.get(account_url).json()["is_active"] is True
+    assert client.post(account_url + "/reset-password").json()["must_change_password"] is True
+    assert client.put("/change-password", headers=auth(2), json={"new_password": "OtherPassword"}).status_code == 401
+    client.cookies.set("lms_refresh", session.raw_token)
+    assert client.post("/auth/refresh").status_code == 401
+
+    def login(phone):
+        return client.post("/login", json={"phone_number": phone, "password": "1", "remember": False})
+
+    initial = login("0900000002")
+    assert initial.status_code == 200 and initial.json()["must_change_password"] is True
+    old_access = {"Authorization": "Bearer " + initial.json()["access_token"]}
+    assert client.put(account_url + "/phone", json={"phone_number": "0900000003"}).json()["phone_number"] == "0900000003"
+    assert login("0900000002").status_code == 401
+    assert client.get("/me", headers=old_access).status_code == 401
+    changed = login("0900000003")
+    assert changed.status_code == 200
+    changed_access = {"Authorization": "Bearer " + changed.json()["access_token"]}
+    assert client.put(account_url + "/active", json={"is_active": False}).json()["is_active"] is False
+    assert client.get("/me", headers=changed_access).json()["detail"]["code"] == "ACCOUNT_LOCKED"
+    assert client.put(account_url + "/active", json={"is_active": True}).json()["is_active"] is True
+    assert client.get("/me", headers=changed_access).status_code == 401
+    assert login("0900000003").status_code == 200
+
+
+def test_student_history_counts_makeup_once_and_shows_moves(api):
+    client, factory = api
+    now = center_local_now()
+    switched_at = now - timedelta(days=9)
+    with factory.begin() as db:
+        db.get(Class, 1).starts_at = now - timedelta(days=40)
+        db.add(Class(id=2, name="12B", grade=12, starts_at=now - timedelta(days=40)))
+        db.add(Student(user_id=2, grade=12))
+        db.flush()
+        db.add_all([
+            ClassEnrollment(student_id=2, class_id=1, starts_at=now - timedelta(days=40), ends_at=switched_at),
+            ClassEnrollment(student_id=2, class_id=2, starts_at=switched_at),
+        ])
+        for sid, group, week, days in [(11, 1, 1, 22), (12, 2, 1, 21), (13, 1, 2, 15), (14, 2, 3, 8), (15, 2, 4, 1)]:
+            starts = now - timedelta(days=days)
+            db.add(ClassSession(id=sid, class_id=group, teaching_week=week, topic="[TEST] Toán", starts_at=starts,
+                                ends_at=starts + timedelta(hours=1), attendance_closed_at=starts + timedelta(hours=1)))
+        db.flush()
+        db.add(SessionAttendance(session_id=12, student_id=2))
+        db.add_all(SessionAbsence(session_id=sid, student_id=2) for sid in [11, 13, 14, 15])
+        db.add(SessionsTransfer(student_id=2, original_session_id=11, replacement_sessions_id=12))
+
+    url = "/teacher/students/2/attendance"
+    assert client.get(url, headers=auth(2)).status_code == 403
+    assert client.get("/teacher/students/8/attendance").status_code == 404
+    response = client.get(url)
+    assert response.status_code == 200, response.text
+    history = response.json()
+    assert (history["present"], history["absent"], history["percent"]) == (1, 3, 25)
+    assert history["absence_warning"] and history["recent_total"] == 4
+    summary = client.get("/teacher/students").json()[0]
+    assert summary["attendance"] == {k: v for k, v in history.items() if k not in ("sessions", "moves")}
+    assert summary["needs_attention"] and not summary["score_warning"]
+    assert [row["session_id"] for row in history["sessions"]] == [15, 14, 13, 12, 11]
+    assert [move["kind"] for move in history["moves"]] == ["permanent", "temporary"]

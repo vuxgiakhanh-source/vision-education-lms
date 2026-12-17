@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
-from app.models.student import Student
+from app.models.student import Student, StudentImportReceipt
 from app.models.user import User
 from app.modules.schedule.student.permanent_transfers.repository import PermanentTransferRepository
 from .schemas import StudentLine
@@ -16,6 +16,16 @@ class ImportRepository:
     def transaction(self):
         return self.db.begin()
 
+    def lock_importer(self, teacher_id: int):
+        self.db.scalar(select(User.id).where(User.id == teacher_id).with_for_update())
+
+    def receipt(self, teacher_id: int, input_digest: str) -> StudentImportReceipt | None:
+        return self.db.get(StudentImportReceipt, (teacher_id, input_digest))
+
+    def record_import(self, teacher_id: int, input_digest: str, fingerprint: str, rows: list[StudentLine]):
+        self.db.add(StudentImportReceipt(teacher_id=teacher_id, input_digest=input_digest, fingerprint=fingerprint,
+                                         class_ids=[row.class_id for row in rows]))
+
     def classes(self, now, lock=False):
         query = select(Class).where(Class.starts_at <= now, or_(Class.ends_at.is_(None), Class.ends_at > now))
         query = query.order_by(Class.id)
@@ -23,6 +33,9 @@ class ImportRepository:
 
     def counts(self, ids, now):
         return PermanentTransferRepository(self.db).get_enrollment_counts(ids, now)
+
+    def lock_class(self, class_id: int):
+        return self.db.scalar(select(Class).where(Class.id == class_id).with_for_update())
 
     def schools(self):
         return list(self.db.scalars(select(Student.school_name).where(Student.school_name.is_not(None))
@@ -41,17 +54,6 @@ class ImportRepository:
                                 parent_phone=row.parent or None)
                         for user, row in zip(users, rows, strict=True))
         self.db.flush()
-        self.db.add_all(ClassEnrollment(student_id=user.id, class_id=row.class_id, starts_at=now)
+        self.db.add_all(ClassEnrollment(student_id=user.id, class_id=row.class_id, starts_at=now.replace(microsecond=0))
                         for user, row in zip(users, rows, strict=True) if row.class_id)
-
-    def directory(self, now):
-        current = (select(Class.name).select_from(ClassEnrollment).join(Class, Class.id == ClassEnrollment.class_id)
-                   .where(ClassEnrollment.student_id == Student.user_id, ClassEnrollment.starts_at <= now,
-                          or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > now))
-                   .order_by(ClassEnrollment.starts_at.desc(), ClassEnrollment.id.desc())
-                   .correlate(Student).limit(1).scalar_subquery())
-        query = (select(User.id, User.full_name, User.phone_number, Student.parent_phone,
-                        Student.school_name, Student.grade, current.label("classroom"))
-                 .select_from(Student).join(User, User.id == Student.user_id)
-                 .order_by(User.id.desc()))
-        return [dict(row) for row in self.db.execute(query).mappings()]
+        return [user.id for user in users]
