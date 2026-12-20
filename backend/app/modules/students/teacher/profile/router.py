@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Response
+from fastapi import APIRouter, Depends, Path, Request, Response
 
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
@@ -34,5 +34,7 @@ def get_profile(student_id: StudentId, service: ProfileService, response: Respon
 
 
 @router.put("")
-def update_profile(student_id: StudentId, data: StudentProfile, service: ProfileService) -> StudentProfile:
-    return service.update(student_id, data)
+def update_profile(student_id: StudentId, data: StudentProfile, service: ProfileService, request: Request) -> StudentProfile:
+    saved, renamed = service.update(student_id, data)
+    request.state.profile_renamed = renamed
+    return saved

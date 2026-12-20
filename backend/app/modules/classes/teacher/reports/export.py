@@ -7,6 +7,29 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 
+def month_summary(data) -> bytes:
+    """Bảng tổng hợp tháng của một lớp."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Tổng hợp"
+    sheet.append(["Mã HS", "Họ tên", "Lớp", "Có mặt", "Vắng", "Điểm TB", "Bài chưa nộp"])
+    for row in data["students"]:
+        sheet.append([f"HS{row['id']}", row["name"], row["classroom"], row["present"], row["absent"],
+                      row["score"], row["missing"]])
+        for col in (2, 3):
+            sheet.cell(sheet.max_row, col).data_type = "s"
+    for col, width in zip("ABCDEFG", (14, 36, 24, 14, 14, 14, 18)):
+        sheet.column_dimensions[col].width = width
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="184482")
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    output = BytesIO()
+    book.save(output)
+    return output.getvalue()
+
+
 def excel(title, tables):
     book = Workbook()
     book.remove(book.active)

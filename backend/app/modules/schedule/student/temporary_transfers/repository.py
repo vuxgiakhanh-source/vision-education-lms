@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, SessionTransaction, aliased
 
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
+from app.models.student import Student
 
 from ..repository import ScheduleWeekProgress
 
@@ -19,12 +20,18 @@ class TemporaryTransferRepository:
     def transaction(self) -> SessionTransaction:
         return self.db.begin()
 
-    def lock_sessions(self, session_ids: Sequence[int]) -> None:
+    def without_pending(self, ids):
+        pending = exists().where(SessionsTransfer.student_id == Student.user_id,
+                                 SessionsTransfer.requires_confirmation.is_(True),
+                                 SessionsTransfer.superseded_at.is_(None))
+        return self.db.scalars(select(Student.user_id).where(Student.user_id.in_(ids), ~pending)).all()
+
+    def lock_sessions(self, session_ids: Sequence[int], *, shared: bool = False) -> None:
         statement = (
             select(ClassSession)
             .where(ClassSession.id.in_(session_ids))
             .order_by(ClassSession.id)
-            .with_for_update()
+            .with_for_update(read=shared)
         )
         self.db.scalars(statement).all()
 
@@ -38,6 +45,25 @@ class TemporaryTransferRepository:
         key = (session_id, student_id)
         if self.db.get(SessionAttendance, key) is None and self.db.get(SessionAbsence, key) is None:
             self.db.add(SessionAbsence(session_id=session_id, student_id=student_id))
+
+    def group_lessons(self, ids, original_id, current_id):
+        attended = set(self.db.scalars(select(SessionAttendance.student_id).where(
+            SessionAttendance.session_id == current_id, SessionAttendance.student_id.in_(ids))))
+        return self.db.get(ClassSession, original_id), self.db.get(ClassSession, current_id), attended
+
+    def set_group(self, ids, original_id, target_id):
+        existing = {row.student_id: row for row in self.db.scalars(select(SessionsTransfer).where(
+            SessionsTransfer.student_id.in_(ids), SessionsTransfer.original_session_id == original_id))}
+        for uid in ids:
+            row = existing.get(uid)
+            if row is None:
+                row = SessionsTransfer(student_id=uid, original_session_id=original_id)
+                self.db.add(row)
+            row.replacement_sessions_id = None if original_id == target_id else target_id
+            row.superseded_at = None
+            row.requires_confirmation = False
+            row.attendance_addition = None
+            row.attendance_addition_undo = None
 
     def set_replacement(
         self, student_id: int, original_session_id: int, replacement_session_id: int | None,

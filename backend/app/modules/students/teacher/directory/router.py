@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request
 
 from app.core.dependencies import require_teacher_access
+from app.core.responses import private_json
 from app.database.database import DbSession
 from app.modules.classes.teacher.attendance.router import get_teacher_attendance_service
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
@@ -13,9 +14,8 @@ router = APIRouter(prefix="/teacher/students")
 
 
 @router.get("")
-def directory(db: DbSession, response: Response, teacher_id: int = Depends(require_teacher_access),
+def directory(db: DbSession, request: Request, teacher_id: int = Depends(require_teacher_access),
               attendance: TeacherAttendanceService = Depends(get_teacher_attendance_service)):
-    response.headers["Cache-Control"] = "no-store"
     service = StudentDirectoryService(StudentDirectoryRepository(db), attendance,
                                       StudentResultsService(StudentResultsRepository(db)))
-    return service.directory(teacher_id)
+    return private_json(request, service.directory(teacher_id))

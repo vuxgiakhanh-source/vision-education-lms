@@ -1,8 +1,9 @@
+import asyncio
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from threading import Event
+from threading import Barrier, Event
 from uuid import uuid4
 
 import pytest
@@ -11,6 +12,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import clock
+from app.core.dependencies import LoginIdentity
+from app.core.realtime import notify_change, shared_tick
 from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
 from app.database.database import engine as mysql_engine, get_session_factory
@@ -22,6 +25,8 @@ from app.models.user import User
 from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
 from app.modules.classes.teacher.attendance import router as attendance_router
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
+from app.modules.dashboard.student.attendance.repository import StudentAttendanceRepository
+from app.modules.dashboard.student.attendance import router as student_attendance_router
 from app.modules.schedule.student.repository import ScheduleRepository
 from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
 
@@ -231,6 +236,10 @@ def test_background_finalization_persists_only_unmarked_absences_and_counts(atte
     assert next(row for row in roster if row["student_id"] == regular)["absent"]
     assert client.put(f"/student/attendance/{origin}/check-in", headers=student_headers).status_code == 409
     assert client.get(totals, headers=student_headers).json() == {"present": 0, "absent": 1}
+    from app.modules.dashboard.student.attendance.router import _read_totals
+    grouped = _read_totals(factory, {regular, moved, pending, historical})
+    for uid, result in grouped.items():
+        assert result.model_dump() == client.get(totals, headers=auth(uid)).json()
     assert sum(row["absent"] for row in client.get(weekly_totals, headers=headers).json()) == 2
     with factory() as db:
         assert db.get(SessionAbsence, (origin, regular)).pending is True
@@ -244,7 +253,10 @@ def test_background_finalization_persists_only_unmarked_absences_and_counts(atte
         assert db.get(SessionAbsence, (origin, regular)).pending is False
         assert db.get(SessionAbsence, (origin, moved)) is None
         assert db.get(SessionAbsence, (origin, late)) is None
-    weekly = client.get(weekly_totals, headers=headers).json()
+    response = client.get(weekly_totals, headers=headers)
+    assert response.headers["cache-control"] == "no-store"
+    assert client.get(weekly_totals, headers=student_headers).status_code == 403
+    weekly = response.json()
     assert {row["grade"] for row in weekly} == {12}
     assert sum(row["present"] for row in weekly) == 1 and sum(row["absent"] for row in weekly) == 3
     assert client.get(totals, headers=auth(historical)).json() == {"present": 1, "absent": 0}
@@ -394,6 +406,252 @@ def test_teacher_attendance_stream_sends_current_roster_and_checks_role(attendan
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["x-accel-buffering"] == "no"
     assert json.loads(response.text.removeprefix("data: ")) == client.get(attendance(origin), headers=headers).json()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("access_version", 1), ("is_active", False),
+    ("must_change_password", True), ("role", UserRole.STUDENT),
+])
+def test_attendance_stream_stops_after_revocation(attendance_world, monkeypatch, field, value):
+    _, factory, (teacher, _, _, regular, *_), (origin, *_), _ = attendance_world
+    identity = LoginIdentity(teacher, 0, UserRole.TEACHER, False)
+    monkeypatch.setattr(attendance_router, "stream_checks", 1)
+    monkeypatch.setattr(attendance_router, "stream_check_interval", 0)
+
+    async def exercise():
+        response = await attendance_router.stream_attendance(identity, origin, factory)
+        stream = response.body_iterator
+        assert (await anext(stream)).startswith("data: ")
+        with factory.begin() as db:
+            setattr(db.get(User, teacher), field, value)
+            db.add(SessionAttendance(session_id=origin, student_id=regular))
+        assert await anext(stream, None) is None
+
+    asyncio.run(exercise())
+
+
+def test_attendance_notification_only_wakes_matching_session_once():
+    async def exercise():
+        calls = []
+        topic = ("attendance", 42)
+        tabs = [asyncio.create_task(shared_tick("teacher", lambda: calls.append(1), 10, topic=topic))
+                for _ in range(3)]
+        await asyncio.sleep(0)
+        notify_change(("attendance", 43))
+        await asyncio.sleep(0.12)
+        assert not calls
+        for _ in range(10):
+            notify_change(topic)
+        await asyncio.wait_for(asyncio.gather(*tabs), 2)
+        assert calls == [1]
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_batch_check_in_filters_students_individually(attendance_world):
+    _, factory, (_, moved, pending, regular, late, historical), (origin, target, *_), enrollment = attendance_world
+    ids = [moved, pending, regular, late, historical, pending]
+    with factory.begin() as db:
+        db.get(ClassEnrollment, enrollment).completed_through_teaching_week = 0
+    with factory() as db:
+        service = student_attendance_router.get_student_attendance_service(db)
+        assert list(service.check_in_batch(ids, origin)) == [pending]
+        assert service.check_in_batch(ids, origin) == {}
+        assert list(service.check_in_batch(ids, target)) == [moved]
+        assert service.check_in(regular, origin).lesson.state == "present"
+    with factory() as db:
+        assert set(db.scalars(select(SessionAttendance.student_id).where(
+            SessionAttendance.session_id == origin))) == {historical, regular, pending}
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_score_submissions_serialize_per_student_and_advance_version(attendance_world):
+    from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
+
+    client, factory, (teacher, _, _, regular, _, historical), (sid, *_), _ = attendance_world
+    with factory.begin() as db:
+        db.add(SessionAttendance(session_id=sid, student_id=regular))
+        db.add(ScoreForm(session_id=sid, teacher_id=teacher))
+        db.flush()
+        item = ScoreItem(session_id=sid, title="Test")
+        db.add(item)
+        db.flush()
+        item_id = item.id
+    ready = Barrier(3, timeout=10)
+
+    def send(uid, score):
+        ready.wait()
+        return client.put(f"/student/score-forms/{sid}", headers=auth(uid), json={
+            "items": [item_id], "previous": [None], "scores": [score],
+        }).status_code
+
+    try:
+        with ThreadPoolExecutor(max_workers=3) as workers:
+            results = list(workers.map(send, [regular, regular, historical], [7, 8, 9]))
+        assert sorted(results[:2]) == [204, 409]
+        assert results[2] == 204
+        with factory() as db:
+            assert db.get(ScoreForm, sid).version == 3
+            assert db.get(ScoreMark, (item_id, regular)).score == (7 if results[0] == 204 else 8)
+            assert db.get(ScoreMark, (item_id, historical)).score == 9
+    finally:
+        with factory.begin() as db:
+            db.execute(delete(ScoreMark).where(ScoreMark.item_id == item_id))
+            db.execute(delete(ScoreItem).where(ScoreItem.id == item_id))
+            db.execute(delete(ScoreForm).where(ScoreForm.session_id == sid))
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_batch_auth_never_shares_permissions_or_results(attendance_world, monkeypatch):
+    import httpx
+    from app.modules.dashboard.student.attendance.service import StudentAttendanceService
+
+    _, factory, (teacher, moved, pending, regular, late, historical), (origin, *_), _ = attendance_world
+    stale = create_access_token({"id": regular, "access_version": 99}, timedelta(minutes=5))
+    with factory.begin() as db:
+        db.get(User, late).is_active = False
+        db.add(SessionAbsence(session_id=origin, student_id=pending, pending=False))
+    batches = []
+    original = StudentAttendanceService.check_in_batch
+
+    def track(service, ids, sid):
+        batches.append(set(ids))
+        return original(service, ids, sid)
+
+    monkeypatch.setattr(StudentAttendanceService, "check_in_batch", track)
+    monkeypatch.setattr(student_attendance_router, "BATCH_SECONDS", 0.2)
+
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as api:
+            headers = [auth(i) for i in (regular, regular, moved, pending, late, teacher, historical)]
+            headers.extend([{"Authorization": f"Bearer {stale}"}, {"Authorization": "Bearer invalid"}])
+            replies = await asyncio.gather(*(api.put(f"/student/attendance/{origin}/check-in", headers=h)
+                                             for h in headers))
+            assert [r.status_code for r in replies] == [200, 200, 409, 409, 403, 403, 200, 401, 401]
+
+    asyncio.run(exercise())
+    assert batches == [{regular, moved, pending, historical}]
+    with factory() as db:
+        assert set(db.scalars(select(SessionAttendance.student_id).where(
+            SessionAttendance.session_id == origin))) == {historical, regular}
+
+
+def test_last_disconnect_skips_pending_read_and_allows_immediate_reconnect():
+    async def exercise():
+        calls = []
+        tabs = [asyncio.create_task(shared_tick("roster", lambda: calls.append("old"), 0.03))
+                for _ in range(5)]
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        for tab in tabs:
+            tab.cancel()
+        await asyncio.gather(*tabs, return_exceptions=True)
+        await shared_tick("roster", lambda: calls.append("new"), 0)
+        await asyncio.sleep(0.05)
+        assert calls == ["new"]
+
+    asyncio.run(exercise())
+
+
+def test_new_attendance_tab_cannot_join_read_started_before_correction():
+    started = Event()
+    release = Event()
+
+    def slow_read():
+        started.set()
+        assert release.wait(timeout=5)
+        return "old"
+
+    async def exercise():
+        old = asyncio.create_task(shared_tick("roster", slow_read, 0))
+        try:
+            assert await asyncio.to_thread(started.wait, 3)
+            new = await asyncio.wait_for(shared_tick("roster", lambda: "corrected", 0), timeout=2)
+            assert new == "corrected"
+        finally:
+            release.set()
+            assert await old == "old"
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_check_in_checks_transfer_progress_and_skips_lookup_without_it(attendance_world):
+    from sqlalchemy import event
+
+    client, factory, (_, _, _, regular, *_), (origin, target, *_), enrollment_id = attendance_world
+    with factory.begin() as db:
+        db.get(ClassEnrollment, enrollment_id).completed_through_teaching_week = 0
+        previous = db.get(ClassSession, target)
+        previous.starts_at = START - timedelta(days=1)
+        previous.ends_at = previous.starts_at + timedelta(hours=1)
+        previous.teaching_week = 2
+        db.add(SessionAttendance(session_id=target, student_id=regular))
+
+    path = f"/student/attendance/{origin}/check-in"
+    assert client.put(path, headers=auth(regular)).status_code == 409
+    with factory.begin() as db:
+        assert db.get(SessionAttendance, (origin, regular)) is None
+        db.delete(db.get(SessionAttendance, (target, regular)))
+        db.get(ClassEnrollment, enrollment_id).completed_through_teaching_week = None
+
+    engine = factory.kw["bind"]
+    reads = []
+
+    def count_reads(conn, cursor, statement, *args):
+        if statement.lstrip().upper().startswith("SELECT"):
+            reads.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count_reads)
+    try:
+        assert client.put(path, headers=auth(regular)).status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", count_reads)
+    # Identity, student lock, lesson lock, state with progress, then assigned session ID.
+    assert len(reads) == 5
+
+
+def test_attendance_tabs_share_reads_and_receive_new_check_in(attendance_world, monkeypatch):
+    _, factory, (teacher, _, _, regular, *_), (origin, *_), _ = attendance_world
+    identity = LoginIdentity(teacher, 0, UserRole.TEACHER, False)
+    monkeypatch.setattr(attendance_router, "stream_checks", 2)
+    monkeypatch.setattr(attendance_router, "stream_check_interval", 0.01)
+    calls = []
+    original = TeacherAttendanceService.get_attendance
+
+    def count(service, sid, **kwargs):
+        calls.append(sid)
+        return original(service, sid, **kwargs)
+
+    monkeypatch.setattr(TeacherAttendanceService, "get_attendance", count)
+
+    async def exercise():
+        tabs = await asyncio.gather(*(attendance_router.stream_attendance(identity, origin, factory)
+                                      for _ in range(5)))
+        streams = [tab.body_iterator for tab in tabs]
+        initial = await asyncio.gather(*(anext(stream) for stream in streams))
+        assert len(set(initial)) == 1
+        assert calls == [origin]
+        await streams.pop().aclose()
+        with factory.begin() as db:
+            db.add(SessionAttendance(session_id=origin, student_id=regular))
+        updates = await asyncio.gather(*(anext(stream) for stream in streams))
+        assert len(set(updates)) == 1 and updates != initial[:4]
+        rows = json.loads(updates[0].removeprefix("data: "))["students"]
+        assert next(row for row in rows if row["student_id"] == regular)["present"]
+        assert await asyncio.gather(*(anext(stream, None) for stream in streams)) == [None] * 4
+        assert calls == [origin] * 3
+
+    asyncio.run(exercise())
 
 
 def test_birth_dates_are_only_returned_for_duplicate_names_in_the_same_roster(attendance_world):
@@ -888,6 +1146,136 @@ def test_teacher_can_transfer_an_absent_student_and_keep_the_source_row(attendan
     target_row = next(row for row in client.get(target_path, headers=headers).json()["students"] if row["student_id"] == regular)
     assert original_row["assignment"] == "transferred_out" and original_row["absent"] and original_row["destination"]
     assert target_row["assignment"] == "transferred_in" and target_row["present"]
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_duplicate_student_requests_create_one_presence(attendance_world):
+    client, factory, (_, _, _, regular, *_), (origin, *_), _ = attendance_world
+    url = f"/student/attendance/{origin}/check-in"
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        requests = [pool.submit(client.put, url, headers=auth(regular)) for _ in range(6)]
+        for request in requests:
+            assert request.result().json()["lesson"]["state"] == "present"
+    with factory() as db:
+        assert db.get(SessionAttendance, (origin, regular)) is not None
+        assert db.get(SessionAbsence, (origin, regular)) is None
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+@pytest.mark.parametrize("check_first", [True, False])
+def test_student_check_in_races_transfer(attendance_world, monkeypatch, check_first):
+    client, factory, (_, _, _, regular, *_), (origin, target, *_), enrollment = attendance_world
+    locked, competing = Event(), Event()
+    original = ScheduleRepository.lock_student_grade
+
+    def lock(repo, uid):
+        if locked.is_set():
+            competing.set()
+            return original(repo, uid)
+        grade = original(repo, uid)
+        locked.set()
+        assert competing.wait(5)
+        return grade
+
+    monkeypatch.setattr(ScheduleRepository, "lock_student_grade", lock)
+
+    def check():
+        return client.put(f"/student/attendance/{origin}/check-in", headers=auth(regular))
+
+    def transfer():
+        return client.put(f"/schedule/temporary-transfers/{origin}", headers=auth(regular), json={
+            "expected_enrollment_id": enrollment, "expected_current_session_id": origin, "target_session_id": target,
+            "expected_target_starts_at": (START + timedelta(minutes=10)).isoformat(),
+            "expected_target_ends_at": (START + timedelta(hours=2, minutes=10)).isoformat(),
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(check if check_first else transfer)
+        assert locked.wait(5)
+        second = pool.submit(transfer if check_first else check)
+        assert first.result().status_code == 200
+        assert second.result().status_code == 409
+    with factory() as db:
+        assert (db.get(SessionAttendance, (origin, regular)) is not None) == check_first
+        assert (db.get(SessionsTransfer, (regular, origin)) is not None) != check_first
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_different_students_share_lesson_lock(attendance_world, monkeypatch):
+    client, factory, (_, _, pending, regular, *_), (origin, *_), _ = attendance_world
+    both_locked = Barrier(2)
+    original = StudentAttendanceRepository.lock_lesson
+
+    def lock(repo, sid):
+        lesson = original(repo, sid)
+        both_locked.wait(timeout=5)
+        return lesson
+
+    monkeypatch.setattr(StudentAttendanceRepository, "lock_lesson", lock)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(client.put, f"/student/attendance/{origin}/check-in", headers=auth(uid))
+                    for uid in (regular, pending)]
+        assert [r.result().status_code for r in requests] == [200, 200]
+    with factory() as db:
+        assert all(db.get(SessionAttendance, (origin, uid)) for uid in (regular, pending))
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+@pytest.mark.parametrize("check_first", [True, False])
+def test_check_in_and_end_of_lesson_snapshot(attendance_world, monkeypatch, check_first):
+    client, factory, (teacher, _, _, regular, *_), (origin, *_), _ = attendance_world
+    end = START + timedelta(hours=2)
+    holding, competing = Event(), Event()
+    record = StudentAttendanceRepository.record_presence
+    finalize = TeacherAttendanceService._finalize_if_ended
+    lock_lesson = StudentAttendanceRepository.lock_lesson
+    get_session = TeacherAttendanceRepository.get_session
+
+    def pause_first():
+        holding.set()
+        assert competing.wait(5)
+
+    def mark(repo, *args):
+        pause_first()
+        return record(repo, *args)
+
+    def close(service, *args):
+        pause_first()
+        return finalize(service, *args)
+
+    def wait_for_close(repo, sid):
+        competing.set()
+        return lock_lesson(repo, sid)
+
+    def wait_for_mark(repo, sid, *, lock=False, viewer=None):
+        competing.set()
+        return get_session(repo, sid, lock=lock, viewer=viewer)
+
+    if check_first:
+        monkeypatch.setattr(StudentAttendanceRepository, "record_presence", mark)
+        monkeypatch.setattr(TeacherAttendanceRepository, "get_session", wait_for_mark)
+    else:
+        monkeypatch.setattr(clock, "center_local_now", lambda: end)
+        monkeypatch.setattr(TeacherAttendanceService, "_finalize_if_ended", close)
+        monkeypatch.setattr(StudentAttendanceRepository, "lock_lesson", wait_for_close)
+
+    check = (f"/student/attendance/{origin}/check-in", auth(regular))
+    finish = (f"{attendance(origin)}/close", auth(teacher))
+    first, second = (check, finish) if check_first else (finish, check)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(client.put, first[0], headers=first[1])
+        assert holding.wait(5)
+        monkeypatch.setattr(clock, "center_local_now", lambda: end)
+        two = pool.submit(client.put, second[0], headers=second[1])
+        assert (one.result().status_code, two.result().status_code) == ((200, 204) if check_first else (204, 409))
+    with factory() as db:
+        assert db.get(ClassSession, origin).attendance_closed_at == end
+        assert (db.get(SessionAttendance, (origin, regular)) is not None) == check_first
+        assert (db.get(SessionAbsence, (origin, regular)) is not None) != check_first
 
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")

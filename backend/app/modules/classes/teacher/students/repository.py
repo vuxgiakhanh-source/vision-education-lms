@@ -41,7 +41,7 @@ class ClassStudentsRepository:
                        User.full_name, User.phone_number).join(User, Student.user_id == User.id).where(
             Student.grade == grade, Student.withdrawn_at.is_(None), self._unplaced(now),
         ).order_by(User.full_name, User.id)
-        return self.db.execute(query).mappings().all()
+        return [dict(row) for row in self.db.execute(query).mappings()]
 
     def members(self, classroom, now):
         # Lớp đã kết thúc: giữ danh sách của lúc kết thúc để cô xem lại điểm danh và điểm số.

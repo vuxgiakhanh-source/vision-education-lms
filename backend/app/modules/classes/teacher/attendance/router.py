@@ -1,4 +1,3 @@
-import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -7,9 +6,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
-from starlette.concurrency import run_in_threadpool
 
-from app.core.dependencies import require_teacher_access
+from app.core.dependencies import LoginIdentity, get_login_identity, require_teacher_access
+from app.core.realtime import event_stream, shared_tick
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession, get_session_factory
 from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
@@ -23,6 +22,7 @@ from .schemas import (
 )
 from .service import TeacherAttendanceService
 
+stream_join_interval = 0.05
 stream_check_interval = 0.75
 # Cùng giới hạn với ô chọn tháng ở giao diện (2000-01 đến 2099-12).
 MONTH_PATTERN = r"^20\d{2}-(0[1-9]|1[0-2])$"
@@ -48,9 +48,11 @@ def get_teacher_attendance_service(db: DbSession) -> TeacherAttendanceService:
 
 @teacher_attendance_router.get("/students/{student_id}/attendance")
 def get_student_attendance_history(
+    response: Response,
     student_id: Annotated[int, Path(gt=0)],
     service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
 ) -> StudentAttendanceHistory:
+    response.headers["Cache-Control"] = "no-store"
     return service.get_student_history(student_id)
 
 
@@ -63,8 +65,10 @@ def get_attendance_classes(
 
 @teacher_attendance_router.get("/classes/attendance/weekly-totals")
 def get_weekly_attendance_totals(
+    response: Response,
     service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
 ) -> list[AttendanceClassTotals]:
+    response.headers["Cache-Control"] = "no-store"
     return service.get_weekly_totals()
 
 
@@ -120,24 +124,29 @@ def save_attendance_student_note(
 
 
 @teacher_attendance_router.get("/sessions/{session_id}/attendance/stream")
-def stream_attendance(
+async def stream_attendance(
+    identity: Annotated[LoginIdentity, Depends(get_login_identity)],
     session_id: Annotated[int, Path(gt=0)],
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
 ) -> StreamingResponse:
     def snapshot() -> str:
         # Each read gets a fresh transaction, even when the last write used another worker.
         with session_factory() as db:
-            return get_teacher_attendance_service(db).get_attendance(session_id).model_dump_json()
+            viewer = (identity.user_id, identity.access_version)
+            return get_teacher_attendance_service(db).get_attendance(session_id, viewer=viewer).model_dump_json()
 
-    first = snapshot()
+    # Keep the first read separate so a newly opened tab cannot join a poll
+    # started before its latest edit. Identical tabs then follow the same ticks.
+    key = ("attendance", session_factory, identity.user_id, identity.access_version, session_id)
+    first = await shared_tick((key, "initial"), snapshot, stream_join_interval)
 
     async def snapshots() -> AsyncIterator[str]:
         previous = first
         yield f"data: {first}\n\n"
         for step in range(1, stream_checks + 1):
-            await asyncio.sleep(stream_check_interval)
             try:
-                current = await run_in_threadpool(snapshot)
+                current = await shared_tick(key, snapshot, stream_check_interval,
+                                            topic=("attendance", session_factory, session_id))
             except AttendanceSessionNotFoundError:
                 return
             if current != previous:
@@ -146,8 +155,7 @@ def stream_attendance(
             elif step % 12 == 0:
                 yield ": keep-alive\n\n"
 
-    return StreamingResponse(snapshots(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return event_stream(snapshots())
 
 
 @teacher_attendance_router.get("/sessions/{session_id}/attendance/addition-candidates")

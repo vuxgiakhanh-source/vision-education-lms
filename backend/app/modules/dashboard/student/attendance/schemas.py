@@ -10,6 +10,7 @@ class StudentAttendanceLesson(BaseModel):
     id: int
     topic: str
     class_name: str | None
+    grade: int | None = None
     teaching_week: int | None
     starts_at: str
     ends_at: str
@@ -24,3 +25,7 @@ class StudentAttendanceResponse(BaseModel):
 class StudentAttendanceTotals(BaseModel):
     present: int
     absent: int
+
+
+class AttendanceOverview(StudentAttendanceResponse):
+    totals: StudentAttendanceTotals

@@ -3,9 +3,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-# scored: đã nộp và có điểm; ungraded: đã nộp nhưng chưa có điểm; in_progress: đang làm;
-# open: chưa làm nhưng kỳ thi chưa đóng; missing: kỳ thi đã đóng mà không nộp; not_assigned: em không được giao.
-CellStatus = Literal["scored", "ungraded", "in_progress", "open", "missing", "not_assigned"]
+from app.modules.exams.domain.result import ResultStatus
+
+# not_assigned: em không được giao. Các trạng thái khác xem `ResultStatus`.
+CellStatus = ResultStatus | Literal["not_assigned"]
 
 
 class GradeExam(BaseModel):
@@ -18,7 +19,7 @@ class GradeExam(BaseModel):
 class GradeCell(BaseModel):
     exam_id: int
     status: CellStatus
-    score: float | None = None  # thang 10
+    score: float | None = None  # Thang 10. Bỏ thi là 0; None thì không tính vào trung bình.
 
 
 class GradeStudent(BaseModel):

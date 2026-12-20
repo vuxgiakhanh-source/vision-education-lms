@@ -3,7 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.security import hash_password
 
 from .. import INITIAL_STUDENT_PASSWORD
-from .exceptions import LoginPhoneTaken, StudentAccountNotFound
+from .exceptions import LoginPhoneChanged, LoginPhoneTaken, StudentAccountNotFound
 from .repository import StudentAccountRepository
 from .schemas import StudentAccount
 
@@ -21,10 +21,12 @@ class StudentAccountService:
     def get(self, student_id: int) -> StudentAccount:
         return StudentAccount.model_validate(self._account(student_id))
 
-    def change_phone(self, student_id: int, phone: str) -> StudentAccount:
+    def change_phone(self, student_id: int, phone: str, expected_phone: str | None = None) -> StudentAccount:
         try:
             with self.repository.transaction():
                 account = self._account(student_id, lock=True)
+                if expected_phone is not None and expected_phone != account.phone_number:
+                    raise LoginPhoneChanged("Số đăng nhập đã thay đổi. Hãy kiểm tra lại trước khi lưu.")
                 if phone != account.phone_number:
                     if self.repository.has_other_phone(phone, student_id):
                         raise LoginPhoneTaken("Số điện thoại đã tồn tại")

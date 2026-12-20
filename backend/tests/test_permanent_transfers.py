@@ -152,6 +152,32 @@ def get_temporary_choice(client, headers, session_id):
     }
 
 
+def test_group_transfer_and_attendance_snapshot(schedule_engine, seed, open_api):
+    from app.modules.schedule.student.permanent_transfers.router import _move_group
+    from app.modules.schedule.student.permanent_transfers.schemas import ConfirmPermanentTransferRequest
+
+    ids = seed(schedule_engine, students=2)
+    factory = sessionmaker(bind=schedule_engine)
+    with open_api(schedule_engine) as client:
+        requests = {
+            uid: ConfirmPermanentTransferRequest.model_validate(get_choice(client, auth(uid), ids["target"])[1])
+            for uid in ids["students"]
+        }
+        moved = _move_group(factory, requests, ids["target"])
+        assert set(moved) == set(ids["students"])
+        assert len({row.enrollment_id for row in moved.values()}) == 2
+        assert _move_group(factory, requests, ids["target"]) == {}
+        for uid in moved:
+            headers = auth(uid)
+            base = "/student/attendance/"
+            result = client.get(base + "overview", headers=headers)
+            assert result.status_code == 200, result.text
+            assert result.json() == {
+                **client.get(base + "current", headers=headers).json(),
+                "totals": client.get(base + "totals", headers=headers).json(),
+            }
+
+
 def test_join_ongoing_session_and_retire_old_planned_transfer(schedule_engine, seed, open_api):
     ids = seed(schedule_engine)
     student_id = ids["students"][0]

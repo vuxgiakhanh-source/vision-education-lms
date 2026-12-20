@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.dependencies import LoginIdentity, get_login_identity
+from app.core.dependencies import LoginIdentity, get_login_identity, live_identity
 from app.core.enums.user_role import UserRole
 from app.database.database import get_session_factory
 from app.main import app
@@ -78,6 +78,7 @@ def schedule_api(sqlite_engine):
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[get_login_identity] = lambda: LoginIdentity(1, 0, UserRole.STUDENT, False)
+    app.dependency_overrides[live_identity] = app.dependency_overrides[get_login_identity]
     try:
         with TestClient(app) as client:
             yield client, engine
@@ -324,6 +325,16 @@ def test_moved_target_requires_confirmation_with_new_times(schedule_api):
     assert weekly.status_code == 200, weekly.text
     assert weekly.json()["transferred_session_ids"] == [1]
     assert weekly.json()["my_session_ids"] == [10, 4]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(clock, "center_local_now", lambda: now)
+        params = {"week_start": "2026-11-23"}
+        overview = client.get("/schedule/overview", params=params)
+        assert overview.status_code == 200, overview.text
+        assert overview.json() == {
+            "week": client.get("/schedule/weekly", params=params).json(),
+            "upcoming": client.get("/schedule/upcoming").json(),
+            "pending": client.get("/schedule/temporary-transfers/pending").json(),
+        }
     with Session(engine) as db:
         assert db.get(SessionsTransfer, (1, 1)).replacement_sessions_id == 10
 

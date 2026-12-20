@@ -1,12 +1,12 @@
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, literal, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from app.modules.classes.score_forms.repository import forms_ready, posted_scores
 from app.models.classroom import Class
-
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.student import Student
+from app.modules.classes.repository import must_take_exam
+from app.modules.classes.score_forms.repository import forms_ready, posted_scores
 
 
 class StudentResultsRepository:
@@ -41,7 +41,7 @@ class StudentResultsRepository:
         if not forms_ready(self.db):
             return []
         grades = posted_scores(teacher_id).subquery()
-        query = select(grades, Class.name.label("class_name"), Class.grade, and_(
+        query = select(grades, literal(10).label("max_score"), Class.name.label("class_name"), Class.grade, and_(
             Class.grade == Student.grade,
             or_(Student.promoted_at.is_(None), grades.c.opens_at >= Student.promoted_at)
         ).label("current_grade")).join(Class, Class.id == grades.c.class_id).join(
@@ -49,6 +49,25 @@ class StudentResultsRepository:
         if student_id is not None:
             query = query.where(grades.c.student_id == student_id)
         return self.db.execute(query)
+
+    def missed_exams(self, teacher_id: int, now, student_id: int | None = None):
+        """Kỳ thi đã đóng mà em không vào làm. Mỗi kỳ tính 0 điểm."""
+        current = and_(
+            or_(Student.promoted_at.is_(None), Exam.opens_at >= Student.promoted_at),
+            or_(Class.grade.is_(None), Class.grade == Student.grade),
+        )
+        attempted = exists().where(ExamAttempt.exam_id == Exam.id, ExamAttempt.student_id == ExamParticipant.student_id)
+        query = select(
+            current.label("current_grade"), ExamParticipant.class_id, Class.name.label("class_name"), Class.grade,
+            ExamParticipant.student_id, Exam.id.label("exam_id"), Exam.title, Exam.opens_at,
+        ).select_from(ExamParticipant).join(Exam, Exam.id == ExamParticipant.exam_id).join(
+            Student, Student.user_id == ExamParticipant.student_id,
+        ).outerjoin(Class, Class.id == ExamParticipant.class_id).where(
+            Exam.created_by == teacher_id, Exam.status == "published", Exam.closes_at <= now, ~attempted, must_take_exam(),
+        )
+        if student_id is not None:
+            query = query.where(ExamParticipant.student_id == student_id)
+        return self.db.execute(query).all()
 
     def scores(self, teacher_id: int):
         query = self._attempts(teacher_id).where(

@@ -8,8 +8,8 @@ from app.models.exam import Exam, ExamParticipant as Participant
 from app.models.exam_attempt import ExamAttempt as Attempt
 from app.models.student import Student
 from app.models.schedule import ClassSession, SessionAttendanceNote
-from app.modules.classes.teacher.grades.repository import assigned_to_class
 from app.models.user import User
+from app.modules.classes.repository import assigned_to_class, must_take_exam
 from app.modules.classes.score_forms.repository import forms_ready, posted_scores
 
 
@@ -42,7 +42,7 @@ class ReportRepository:
         ).order_by(ClassSession.starts_at)).all()
 
     def lessons(self, class_id, start, end, session_id):
-        query = select(ClassSession).where(ClassSession.class_id == class_id, ClassSession.status == 'scheduled')
+        query = select(ClassSession).where(ClassSession.class_id == class_id, ClassSession.status == "scheduled")
         if session_id is not None:
             query = query.where(ClassSession.id == session_id)
         else:
@@ -64,24 +64,41 @@ class ReportRepository:
         query = query.where(Enrollment.class_id == class_id)
         return self.db.execute(query.order_by(Enrollment.starts_at, Enrollment.id)).all()
 
-    def exams(self, teacher_id, start, end, class_id, session_id=None):
+    def exams(self, teacher_id, start, end, class_id, session_id=None, *, summary_at=None):
         # A direct assignment belongs to the class the student attended when the exam opened.
-        newer = aliased(Attempt)
+        # Read the last entry of (exam_id, student_id, attempt_no), then join by primary key.
+        # A newer ungraded attempt must still hide the previous score.
+        candidate = aliased(Attempt)
+        latest_id = (
+            select(candidate.id)
+            .where(candidate.exam_id == Participant.exam_id, candidate.student_id == Participant.student_id)
+            .order_by(candidate.attempt_no.desc())
+            .limit(1)
+            .correlate(Participant)
+            .scalar_subquery()
+        )
         query = select(Exam.id, Exam.title, Attempt.status, Exam.opens_at, Exam.closes_at, Participant.student_id,
-                       Attempt.score, Attempt.max_score, Attempt.submitted_at).select_from(Exam).join(
-            Participant, Participant.exam_id == Exam.id).outerjoin(Attempt, and_(
-                Attempt.exam_id == Exam.id, Attempt.student_id == Participant.student_id,
-                ~select(newer.id).where(newer.exam_id == Attempt.exam_id, newer.student_id == Attempt.student_id,
-                                        newer.attempt_no > Attempt.attempt_no).exists()
-            )).where(Exam.created_by == teacher_id, Exam.status == 'published',
+                       Attempt.score, Attempt.max_score, Attempt.submitted_at,
+                       must_take_exam().label("must_take")).select_from(Exam).join(
+            Participant, Participant.exam_id == Exam.id).outerjoin(
+                Attempt, and_(Attempt.id == latest_id, Attempt.student_id == Participant.student_id)
+            ).where(Exam.created_by == teacher_id, Exam.status == "published",
                      Exam.opens_at >= start, Exam.opens_at < end)
         query = query.where(assigned_to_class(class_id))
+        if summary_at is not None:
+            # Only a submitted score or a closed exam without an attempt affects the summary.
+            query = query.where(or_(
+                and_(Attempt.id.is_(None), Exam.closes_at <= summary_at),
+                and_(Attempt.submitted_at.is_not(None), Attempt.score.is_not(None)),
+            ))
         online = self.db.execute(query.order_by(Exam.opens_at, Exam.id)).all()
         if not forms_ready(self.db):
             return online
         forms = posted_scores(teacher_id).subquery()
-        grades = select(forms).where(forms.c.class_id == class_id, forms.c.opens_at >= start, forms.c.opens_at < end)
+        grades = select(forms).where(forms.c.class_id == class_id)
         if session_id is not None:
+            # Bài làm ở ca đổi sang có giờ khác buổi gốc, nên lọc theo buổi chứ không theo giờ.
             grades = grades.where(forms.c.session_id == session_id)
+        else:
+            grades = grades.where(forms.c.opens_at >= start, forms.c.opens_at < end)
         return online + self.db.execute(grades.order_by(forms.c.opens_at, forms.c.id.desc())).all()
-

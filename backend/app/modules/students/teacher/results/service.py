@@ -1,5 +1,8 @@
-from itertools import chain
 from decimal import Decimal, ROUND_HALF_UP
+from itertools import chain
+
+from app.core.clock import center_local_now
+from app.modules.exams.domain.result import MISSED_SCORE, on_ten_scale
 
 from .repository import StudentResultsRepository
 from .schemas import AttemptResult, StudentResults
@@ -21,14 +24,17 @@ class StudentResultsService:
         archived = {s["id"]: s["classroom_id"] for s in students
                     if s.get("_archived")}
         totals = {}
-        for row in chain(self.repo.scores(teacher_id), self.repo.classroom_scores(teacher_id)):
+        missed = self.repo.missed_exams(teacher_id, center_local_now())
+        scored = chain(self.repo.scores(teacher_id), self.repo.classroom_scores(teacher_id))
+        for row, score in chain(((row, MISSED_SCORE) for row in missed),
+                                ((row, on_ten_scale(row.score, row.max_score)) for row in scored)):
             if row.student_id in archived:
                 if row.class_id != archived[row.student_id]:
                     continue
             elif not row.current_grade:
                 continue
             total, count = totals.get(row.student_id, (Decimal(0), 0))
-            totals[row.student_id] = total + (row.score if hasattr(row, "session_id") else row.score * 10 / row.max_score), count + 1
+            totals[row.student_id] = total + score, count + 1
         for student in students:
             total, count = totals.get(student["id"], (0, 0))
             average = rounded(total / count) if count else None
@@ -48,7 +54,7 @@ class StudentResultsService:
             valid = row.status != "in_progress" and row.submitted_at is not None
             value = None
             if valid and row.score is not None and row.max_score and row.max_score > 0:
-                value = row.score * 10 / row.max_score
+                value = on_ten_scale(row.score, row.max_score)
                 if row.latest and row.current_grade:
                     scores.append(value)
             attempts.append(AttemptResult(
@@ -57,6 +63,15 @@ class StudentResultsService:
                 started_at=row.started_at, submitted_at=row.submitted_at, latest=row.latest,
                 score=row.score if valid else None, max_score=row.max_score if valid else None,
                 normalized=rounded(value) if value is not None else None,
+            ))
+        for row in self.repo.missed_exams(teacher_id, center_local_now(), student_id):
+            if row.current_grade:
+                scores.append(MISSED_SCORE)
+            attempts.append(AttemptResult(
+                current_grade=row.current_grade, class_id=row.class_id, class_name=row.class_name, grade=row.grade,
+                exam_id=row.exam_id, title=row.title, status="missing", attempt_no=0,
+                started_at=row.opens_at, submitted_at=None, latest=True, score=None, max_score=None,
+                normalized=rounded(MISSED_SCORE),
             ))
         for row in self.repo.classroom_scores(teacher_id, student_id):
             if row.current_grade:

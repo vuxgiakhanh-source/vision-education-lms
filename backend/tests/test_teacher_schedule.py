@@ -86,6 +86,7 @@ def test_upcoming_excludes_ongoing_and_cancelled_sessions(teacher_api, monkeypat
 
 def test_detail_reads_times_and_hides_cancelled_sessions(teacher_api):
     detail = teacher_api.get("/teacher/sessions/2", headers=authorization())
+    assert detail.headers["cache-control"] == "no-store"
     assert detail.status_code == 200
     assert detail.json()["class_id"] == 2
     assert detail.json()["ends_at"] == "2026-11-23T02:00:00"

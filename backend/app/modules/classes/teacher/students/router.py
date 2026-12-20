@@ -1,10 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request
 from pydantic import PositiveInt
 
 from app.core import clock
 from app.core.dependencies import require_teacher_access
+from app.core.responses import private_json
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 from app.modules.classes.teacher.attendance.router import get_teacher_attendance_service
@@ -33,10 +34,9 @@ Service = Annotated[ClassStudentsService, Depends(get_service)]
 
 
 @router.get("")
-def roster(class_id: PositiveInt, service: Service, db: DbSession, response: Response,
+def roster(class_id: PositiveInt, service: Service, db: DbSession, request: Request,
            teacher_id: Annotated[int, Depends(require_teacher_access)],
            attendance: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)]):
-    response.headers["Cache-Control"] = "no-store"
     data = service.roster(class_id)
     if data["members"]:
         summaries = attendance.directory_summaries(clock.center_local_now(), data["members"])
@@ -46,7 +46,7 @@ def roster(class_id: PositiveInt, service: Service, db: DbSession, response: Res
         for member in data["members"]:
             member.pop("promoted_at")
             member.pop("_archived")
-    return data
+    return private_json(request, data)
 
 
 @router.post("", status_code=204)

@@ -66,7 +66,10 @@ def build_month_workbook(report: MonthAttendance) -> bytes:
                 continue
             if data.status in FILLS:
                 target.fill = FILLS[data.status]
-            remarks = [f"Học buổi: {data.destination}" if data.status == "moved" and data.destination else None, data.note]
+            destination = f"Học buổi: {data.destination}" if data.status == "moved" and data.destination else None
+            if destination and data.moved_result:
+                destination += f" · {LABELS[data.moved_result]}"
+            remarks = [destination, data.note]
             text = "\n".join(remark for remark in remarks if remark)
             if text:
                 target.comment = Comment(text, "Vision Education")

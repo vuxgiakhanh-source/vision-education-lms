@@ -1,14 +1,18 @@
+import asyncio
+import json
 from datetime import timedelta
 from io import BytesIO
 
 from openpyxl import load_workbook
-from app.models.schedule import ClassSession, SessionAttendanceNote, SessionAttendance
+from app.models.schedule import ClassSession, SessionAttendanceNote, SessionAttendance, SessionsTransfer
+from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from app.core.clock import center_local_now
+from app.core.changes import topics_for
 from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
 from app.database.database import get_session_factory
@@ -21,6 +25,13 @@ from app.models.student import Student
 from app.models.user import User
 
 URL = "/teacher/classes/1/grades"
+
+
+def test_report_refresh_keeps_student_notifications_private():
+    assert topics_for("/student/attendance/{session_id}/check-in", actor=42) == ("reports", "attendance-42")
+    assert "reports" in topics_for("/student/exams/{exam_id}/start", actor=42)
+    assert topics_for("/student/exams/attempts/{attempt_id}/submit", actor=42) == ("monitor", "reports", "scores-42")
+    assert "reports" not in topics_for("/student/exams/attempts/{attempt_id}/answers", actor=42)
 
 
 def auth(uid):
@@ -156,6 +167,76 @@ def test_delete_score_form_guards(api):
         assert db.get(SessionAttendance, (1, 2)) is not None
 
 
+def test_teacher_tabs_share_poll_and_survive_disconnect():
+    from app.core.realtime import shared_tick
+
+    async def exercise():
+        calls = []
+
+        def read():
+            calls.append(1)
+            return 42
+
+        tabs = [asyncio.create_task(shared_tick(("teacher", 1), read, 0.01)) for _ in range(10)]
+        await asyncio.sleep(0)
+        tabs[0].cancel()
+        results = await asyncio.gather(*tabs, shared_tick(("teacher", 2), read, 0), return_exceptions=True)
+        assert isinstance(results[0], asyncio.CancelledError)
+        assert results[1:] == [42] * 10
+        assert len(calls) == 2
+        assert await shared_tick(("teacher", 1), read, 0) == 42
+        assert len(calls) == 3
+
+    asyncio.run(exercise())
+
+
+def test_score_stream_access_and_payload(api, monkeypatch):
+    client, factory = api
+    monkeypatch.setattr("app.core.realtime.TICKS", 0)
+    student = "/student/score-forms/stream"
+    teacher = "/teacher/score-forms/1/stream"
+    assert client.get(student).status_code == 403
+    assert client.get(teacher, headers=auth(2)).status_code == 403
+    assert client.get(teacher).status_code == 404
+    with factory.begin() as db:
+        now = center_local_now()
+        db.add(ClassSession(id=1, class_id=1, teaching_week=1, topic="Test",
+                            starts_at=now, ends_at=now + timedelta(hours=1)))
+        db.flush()
+        db.add(SessionAttendance(session_id=1, student_id=2))
+    assert client.post("/teacher/score-forms/1/items", json={"version": 0, "titles": ["A"]}).status_code == 204
+    monkeypatch.setattr("app.modules.classes.score_forms.router.STREAM_SECONDS", 0)
+    monkeypatch.setattr("app.modules.classes.score_forms.router.BATCH_SECONDS", 0)
+    response = client.get(teacher)
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert json.loads(response.text.removeprefix("data: ")) == client.get("/teacher/score-forms/1").json()
+
+    # A revoked teacher session must not receive the next version of the grade sheet.
+    from app.modules.classes.score_forms.router import service
+    from app.modules.classes.score_forms.exceptions import FormUnavailable
+    with factory() as db:
+        with pytest.raises(FormUnavailable):
+            service(db).view(1, teacher=1, access_version=99)
+
+    def read(uid):
+        response = client.get(student, headers=auth(uid))
+        assert response.headers["content-type"].startswith("text/event-stream")
+        return json.loads(response.text.removeprefix("data: "))
+
+    data = read(2)
+    assert data == client.get("/student/score-forms", headers=auth(2)).json()
+    assert set(data[0]) == {"id", "starts_at", "name", "closed_at", "last_item"}
+    assert read(3) == []
+    from app.modules.classes.score_forms.router import _read_batch
+    state, lists = _read_batch(factory, [(2, None), (3, None)])
+    assert list(state) == [2]
+    assert list(lists) == [(2, 0)]
+    assert _read_batch(factory, [(2, state[2])])[1] == {}
+    with factory.begin() as db:
+        db.delete(db.get(SessionAttendance, (1, 2)))
+    assert _read_batch(factory, [(2, state[2])]) == ({}, {})
+
+
 def test_score_form(api):
     client, factory = api
     now = center_local_now()
@@ -190,7 +271,7 @@ def test_score_form(api):
     assert client.put(teacher + "/students/2", json=change).status_code == 204
     assert client.get(student, headers=auth(2)).json()["scores"] == [8, 9]
     rows = {s["id"]: s for s in client.get(URL).json()["students"]}
-    assert rows[2]["average"] == 8 and rows[3]["average"] is None
+    assert rows[2]["average"] == 8 and rows[3]["average"] == 0
     report = "/teacher/reports/classes"
     params = {"month": start.strftime("%Y-%m"), "class_id": 1}
     for path in [report + "/1/sessions/1/grades", report]:
@@ -213,6 +294,39 @@ def test_score_form(api):
     assert len(client.get(URL).json()["exams"]) == 2
 
 
+def test_month_summary_matches_matrix_with_retake_missing_and_active_attempt(api):
+    client, factory = api
+    with factory.begin() as db:
+        opened = db.get(Exam, 1).opens_at
+        for uid in range(10, 30):
+            db.add(User(id=uid, full_name=f"Student {uid}", role=UserRole.STUDENT,
+                        phone_number=f"09000000{uid}", hashed_password="unused", must_change_password=False))
+        db.flush()
+        db.add_all(Student(user_id=uid, grade=12) for uid in range(10, 30))
+        db.flush()
+        db.add_all(ClassEnrollment(student_id=uid, class_id=1, starts_at=opened) for uid in range(10, 30))
+    url = "/teacher/reports/classes"
+    params = {"month": opened.strftime("%Y-%m"), "class_id": 1}
+    full = client.get(url, params=params).json()
+    assert full["cells"] and full["exams"]
+    params["summary"] = True
+    for encoding in ("gzip", "gzip;q=0"):
+        response = client.get(url, params=params, headers={"Accept-Encoding": encoding})
+        assert response.status_code == 200
+        assert response.headers.get("content-encoding") == ("gzip" if encoding == "gzip" else None)
+        assert response.json() == {key: full[key] for key in ("current", "previous", "trend")}
+    assert client.get(url, params=params, headers=auth(2)).status_code == 403
+    for path in ("/teacher/students", "/teacher/classes/1/students"):
+        compressed = client.get(path, headers={"Accept-Encoding": "gzip"})
+        plain = client.get(path, headers={"Accept-Encoding": "identity"})
+        assert compressed.status_code == plain.status_code == 200
+        assert compressed.headers["cache-control"] == "no-store"
+        assert compressed.headers["content-encoding"] == "gzip"
+        assert "content-encoding" not in plain.headers
+        assert compressed.json() == plain.json()
+        assert client.get(path, headers=auth(2)).status_code == 403
+
+
 def test_class_grades_matrix(api):
     client, _ = api
     data = client.get(URL).json()
@@ -228,7 +342,7 @@ def test_class_grades_matrix(api):
 
     binh = {c["exam_id"]: c["status"] for c in rows["[TEST] Bình"]["cells"]}
     assert binh == {1: "missing", 2: "not_assigned"}
-    assert rows["[TEST] Bình"]["average"] is None
+    assert rows["[TEST] Bình"]["average"] == 0 and rows["[TEST] Bình"]["needs_attention"]
 
 
 def test_class_grades_access_and_missing_class(api):
@@ -246,4 +360,92 @@ def test_low_average_needs_attention(api):
                            status="auto_submitted", submitted_at=center_local_now()))
     binh = next(s for s in client.get(URL).json()["students"] if s["full_name"] == "[TEST] Bình")
     assert {c["exam_id"]: c["status"] for c in binh["cells"]} == {1: "missing", 2: "scored"}
-    assert binh["average"] == 3.0 and binh["needs_attention"]
+    assert binh["average"] == 1.5 and binh["needs_attention"]
+
+
+def screens(client, class_id, student_id, month):
+    """Điểm trung bình của một em ở năm màn: bảng điểm, danh sách lớp, danh sách học sinh, hồ sơ và báo cáo tháng."""
+    def pick(rows):
+        return next(row for row in rows if row["id"] == student_id)
+    grades = client.get(f"/teacher/classes/{class_id}/grades").json()["students"]
+    roster = client.get(f"/teacher/classes/{class_id}/students").json()["members"]
+    report = client.get("/teacher/reports/classes", params={"month": month, "class_id": class_id}).json()
+    summary = client.get("/teacher/reports/classes", params={
+        "month": month, "class_id": class_id, "summary": True,
+    })
+    assert summary.status_code == 200, summary.text
+    assert summary.json() == {key: report[key] for key in ("current", "previous", "trend")}
+    return [pick(grades)["average"], pick(roster)["average_score"],
+            pick(client.get("/teacher/students").json())["average_score"],
+            client.get(f"/teacher/students/{student_id}/results").json()["average"],
+            pick(report["current"]["students"])["score"]]
+
+
+def test_missed_exam_counts_as_zero_on_every_screen(api):
+    client, factory = api
+    with factory.begin() as db:
+        month = db.get(Exam, 1).opens_at.strftime("%Y-%m")
+    assert screens(client, 1, 3, month) == [0, 0, 0, 0, 0]
+    results = client.get("/teacher/students/3/results").json()
+    assert [(a["title"], a["status"], a["normalized"]) for a in results["attempts"]] == [("[TEST] Kỳ 1", "missing", 0)]
+    assert results["counted"] == 1 and results["needs_attention"]
+
+
+def test_missed_exam_is_ignored_when_the_student_was_not_studying(api):
+    client, factory = api
+    with factory.begin() as db:
+        opened = db.get(Exam, 1).opens_at
+        month = opened.strftime("%Y-%m")
+        # Bình nghỉ học trước giờ mở đề rồi quay lại sau đó.
+        enrollment = db.query(ClassEnrollment).filter_by(student_id=3).one()
+        enrollment.ends_at = opened - timedelta(hours=1)
+        db.add(ClassEnrollment(student_id=3, class_id=1, starts_at=opened + timedelta(hours=1)))
+    assert screens(client, 1, 3, month) == [None] * 5
+    cells = next(s for s in client.get(URL).json()["students"] if s["id"] == 3)["cells"]
+    assert cells[0] == {"exam_id": 1, "status": "missing", "score": None}
+
+
+@pytest.fixture
+def swapped_lesson(api):
+    """An (lớp 12A) đổi ca tạm sang 12B, làm bài trên phiếu của 12B được 6 điểm."""
+    client, factory = api
+    start = center_local_now() - timedelta(hours=5)
+    with factory.begin() as db:
+        for sid in (1, 2):
+            db.add(ClassSession(id=sid, class_id=sid, teaching_week=1, topic="Test", ends_at=start + timedelta(hours=sid + 1),
+                                starts_at=start + timedelta(hours=sid)))
+        db.flush()
+        db.add(SessionsTransfer(student_id=2, original_session_id=1, replacement_sessions_id=2))
+        db.add(SessionAttendance(session_id=2, student_id=2))
+        db.add(ScoreForm(session_id=2, teacher_id=1, closed_at=center_local_now()))
+        db.flush()
+        db.add(ScoreItem(id=9, session_id=2, title="KT"))
+        db.flush()
+        db.add(ScoreMark(student_id=2, item_id=9, score=6))
+    return client, factory, (start + timedelta(hours=1)).strftime("%Y-%m")
+
+
+def test_score_of_a_swapped_lesson_belongs_to_the_home_class(swapped_lesson):
+    client, _, month = swapped_lesson
+    data = client.get(URL).json()
+    assert [exam["title"] for exam in data["exams"]][-1] == "KT · [TEST] 12B"
+    cells = {s["id"]: s["cells"][-1] for s in data["students"]}
+    assert cells[2] == {"exam_id": -9, "status": "scored", "score": 6}
+    assert cells[3]["status"] == "not_assigned"
+    assert [exam["id"] for exam in client.get("/teacher/classes/2/grades").json()["exams"]] == [4]
+    session = client.get("/teacher/reports/classes/1/sessions/1/grades").json()
+    assert session["cells"]["2"][-1] == {"exam_id": -9, "status": "scored", "score": 6}
+    assert screens(client, 1, 2, month)[:4] == [6.5] * 4
+
+
+@pytest.mark.parametrize("attended", [True, False])
+def test_report_counts_the_lesson_the_student_swapped_to(swapped_lesson, attended):
+    client, factory, month = swapped_lesson
+    if not attended:
+        with factory.begin() as db:
+            db.delete(db.get(SessionAttendance, (2, 2)))
+    def counts(class_id):
+        rows = client.get("/teacher/reports/classes", params={"month": month, "class_id": class_id}).json()
+        return {s["id"]: (s["present"], s["absent"]) for s in rows["current"]["students"]}
+    assert counts(1)[2] == ((1, 0) if attended else (0, 1))
+    assert 2 not in counts(2)

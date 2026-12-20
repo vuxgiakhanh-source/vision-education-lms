@@ -1,7 +1,10 @@
-from sqlalchemy import and_, delete, func, inspect, select
+from sqlalchemy import and_, case, delete, func, inspect, select, update
+from sqlalchemy.orm import aliased
 
+from app.core.enums.user_role import UserRole
+from app.models.user import User
 from app.models.classroom import Class
-from app.models.schedule import ClassSession as Lesson, SessionAttendance as Present
+from app.models.schedule import ClassSession as Lesson, SessionAbsence, SessionAttendance as Present, SessionsTransfer as Transfer
 from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
 
 
@@ -16,13 +19,23 @@ def forms_ready(db):
 def posted_scores(teacher_id):
     # Negative IDs keep classroom assignments distinct from online exams in existing grade matrices.
     # Only confirmed attendance counts. Corrections to attendance therefore also correct the average.
+    # Em đổi ca tạm làm bài ở lớp khác: điểm thuộc buổi gốc, nên vẫn nằm trong bảng điểm và báo cáo của lớp em.
+    origin = select(func.min(Transfer.original_session_id)).where(
+        Transfer.student_id == Present.student_id, Transfer.replacement_sessions_id == Lesson.id,
+        Transfer.superseded_at.is_(None), Transfer.requires_confirmation.is_(False),
+    ).correlate(Present, Lesson).scalar_subquery()
+    home = aliased(Lesson)
+    title = case((home.class_id != Lesson.class_id, ScoreItem.title.concat(" · ").concat(Class.name)),
+                 else_=ScoreItem.title)
     return select(
-        (-ScoreItem.id).label("id"), ScoreItem.title, Lesson.class_id, Lesson.id.label("session_id"),
+        (-ScoreItem.id).label("id"), title.label("title"), home.class_id, home.id.label("session_id"),
         Lesson.starts_at.label("opens_at"), Lesson.ends_at.label("closes_at"), Present.student_id,
         func.coalesce(ScoreMark.score, 0).label("score"), ScoreForm.closed_at.label("submitted_at"),
     ).select_from(ScoreForm).join(Lesson, Lesson.id == ScoreForm.session_id).join(
         ScoreItem, ScoreItem.session_id == Lesson.id
-    ).join(Present, Present.session_id == Lesson.id).outerjoin(ScoreMark, and_(
+    ).join(Class, Class.id == Lesson.class_id).join(Present, Present.session_id == Lesson.id).join(
+        home, home.id == func.coalesce(origin, Lesson.id)
+    ).outerjoin(ScoreMark, and_(
         ScoreMark.item_id == ScoreItem.id, ScoreMark.student_id == Present.student_id
     )).where(ScoreForm.closed_at.is_not(None), ScoreForm.teacher_id == teacher_id, Lesson.status == "scheduled")
 
@@ -37,12 +50,40 @@ class ScoreFormRepository:
     def ready(self):
         return forms_ready(self.db)
 
-    def student_forms(self, uid):
-        return self.db.execute(select(Lesson.id, Lesson.starts_at, Class.name, ScoreForm.closed_at)
+    def teacher_active(self, uid, version):
+        return self.db.scalar(select(User.id).where(
+            User.id == uid, User.role == UserRole.TEACHER, User.access_version == version,
+            User.is_active.is_(True), User.must_change_password.is_(False),
+        )) is not None
+
+    def first_item_id(self, sid):
+        return self.db.scalar(select(func.min(ScoreItem.id)).where(ScoreItem.session_id == sid))
+
+    def attendance_state(self, sid):
+        present = select(Present.student_id).where(Present.session_id == sid)
+        absent = select(SessionAbsence.student_id, SessionAbsence.pending).where(SessionAbsence.session_id == sid)
+        return frozenset(self.db.scalars(present)), frozenset(self.db.execute(absent))
+
+    def open_by_student(self, students):
+        rows = self.db.execute(select(Present.student_id, Lesson.id, func.max(ScoreItem.id))
+            .select_from(ScoreForm).join(Lesson, Lesson.id == ScoreForm.session_id)
+            .join(Present, Present.session_id == Lesson.id).join(ScoreItem, ScoreItem.session_id == Lesson.id)
+            .where(ScoreForm.closed_at.is_(None), Lesson.status == "scheduled", Present.student_id.in_(students))
+            .group_by(Present.student_id, Lesson.id))
+        result = {}
+        for uid, sid, last_item in rows:
+            result.setdefault(uid, {})[sid] = last_item
+        return result
+
+    def student_forms(self, students):
+        return self.db.execute(select(Present.student_id, User.access_version, Lesson.id, Lesson.starts_at, Class.name, ScoreForm.closed_at,
+            select(func.max(ScoreItem.id)).where(ScoreItem.session_id == Lesson.id).scalar_subquery().label("last_item"))
             .select_from(ScoreForm).join(Lesson, Lesson.id == ScoreForm.session_id)
             .join(Class, Class.id == Lesson.class_id).join(Present, Present.session_id == Lesson.id)
-            .where(Present.student_id == uid, Lesson.status == "scheduled")
-            .order_by(ScoreForm.closed_at.is_not(None), Lesson.starts_at.desc())).all()
+            .join(User, User.id == Present.student_id)
+            .where(Present.student_id.in_(students), Lesson.status == "scheduled",
+                   User.is_active.is_(True), User.role == UserRole.STUDENT, User.must_change_password.is_(False))
+            .order_by(ScoreForm.closed_at.is_not(None), Lesson.starts_at.desc(), Lesson.id.desc())).all()
 
     def form(self, sid):
         return self.db.get(ScoreForm, sid)
@@ -58,6 +99,19 @@ class ScoreFormRepository:
 
     def present(self, sid, uid):
         return self.db.get(Present, (sid, uid)) is not None
+
+    def lock_submission(self, sid, uid):
+        # Form edits and closing take an exclusive lesson lock. Serialize
+        # duplicate submissions on the student's attendance row before any
+        # snapshot read, including when the first mark does not yet exist.
+        lesson = self.db.scalar(select(Lesson.id).where(
+            Lesson.id == sid, Lesson.status == "scheduled",
+        ).with_for_update(read=True))
+        return lesson is not None and self.db.get(Present, (sid, uid), with_for_update=True) is not None
+
+    def advance_version(self, sid):
+        self.db.execute(update(ScoreForm).where(ScoreForm.session_id == sid)
+                        .values(version=ScoreForm.version + 1).execution_options(synchronize_session=False))
 
     def add_items(self, sid, teacher, titles, form):
         if form is None:

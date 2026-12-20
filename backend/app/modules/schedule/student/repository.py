@@ -1,7 +1,8 @@
 from collections.abc import Sequence
 from datetime import datetime
+from functools import lru_cache
 from typing import NamedTuple
-from sqlalchemy import Row, and_, exists, func, or_, select
+from sqlalchemy import Row, and_, bindparam, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
@@ -48,6 +49,19 @@ class ScheduleRepository:
             .scalar()
         )
 
+    def lock_grades(self, ids):
+        return dict(self.db.execute(select(Student.user_id, Student.grade)
+                                    .where(Student.user_id.in_(ids)).order_by(Student.user_id)
+                                    .with_for_update()).all())
+
+    def lock_enrollments(self, ids, student_ids, now):
+        return {row.student_id: row for row in self.db.scalars(
+            select(ClassEnrollment).where(ClassEnrollment.id.in_(ids), ClassEnrollment.student_id.in_(student_ids),
+                                          ClassEnrollment.starts_at <= now,
+                                          or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > now))
+            .order_by(ClassEnrollment.id).with_for_update()
+        )}
+
     def lock_student_grade(self, student_id: int) -> int | None:
         return self.db.scalar(
             select(Student.grade).where(Student.user_id == student_id).with_for_update()
@@ -64,12 +78,13 @@ class ScheduleRepository:
         return set(self.db.scalars(statement))
 
     def get_student_transfers_for_sessions(
-        self, student_id: int, session_ids: list[int], progress: ScheduleWeekProgress | None
+        self, student_id: int | set[int], session_ids: list[int], progress: ScheduleWeekProgress | None
     ):
+        ids = {student_id} if isinstance(student_id, int) else student_id
         statement = (
             select(SessionsTransfer)
             .where(
-                SessionsTransfer.student_id == student_id,
+                SessionsTransfer.student_id.in_(ids),
                 SessionsTransfer.replacement_sessions_id.in_(
                     select(ClassSession.id).where(ClassSession.status == "scheduled")
                 ),
@@ -82,6 +97,7 @@ class ScheduleRepository:
             )
         )
         if progress is not None:
+            assert isinstance(student_id, int)
             completed_originals = (
                 select(ClassSession.id)
                 .join(ClassEnrollment, self._session_matches_enrollment(student_id, None))
@@ -142,8 +158,19 @@ class ScheduleRepository:
     def get_current_schedule_progress(
         self, student_id: int, grade: int, now: datetime
     ) -> ScheduleWeekProgress | None:
-        statement = (
-            select(ClassEnrollment.id, self._max_attended_teaching_week(student_id, grade, now).scalar_subquery())
+        row = self.db.execute(self._progress_query(), {
+            "uid": student_id, "student_grade": grade, "at_time": now,
+        }).first()
+        if row is None or row[1] is None:
+            return None
+        return ScheduleWeekProgress(*row)
+
+    @classmethod
+    @lru_cache(maxsize=1)
+    def _progress_query(cls):
+        student_id, grade, now = bindparam("uid"), bindparam("student_grade"), bindparam("at_time")
+        return (
+            select(ClassEnrollment.id, cls._max_attended_teaching_week(student_id, grade, now).scalar_subquery())
             .where(
                 ClassEnrollment.student_id == student_id,
                 ClassEnrollment.completed_through_teaching_week.is_not(None),
@@ -153,13 +180,10 @@ class ScheduleRepository:
             .order_by(ClassEnrollment.starts_at.desc(), ClassEnrollment.id.desc())
             .limit(1)
         )
-        row = self.db.execute(statement).first()
-        if row is None or row[1] is None:
-            return None
-        return ScheduleWeekProgress(*row)
 
-    def _max_attended_teaching_week(self, student_id: int, grade: int, now: datetime):
-        return self._attendance_for_grade(student_id, grade, ClassSession, now).with_only_columns(
+    @classmethod
+    def _max_attended_teaching_week(cls, student_id: int, grade: int, now: datetime):
+        return cls._attendance_for_grade(student_id, grade, ClassSession, now).with_only_columns(
             func.max(ClassSession.teaching_week)
         )
 
@@ -188,24 +212,42 @@ class ScheduleRepository:
             ClassSession.teaching_week > progress.completed_week,
         )
 
-    def _session_matches_enrollment(self, student_id: int, progress: ScheduleWeekProgress | None):
+    @classmethod
+    def _session_matches_enrollment(cls, student_id: int, progress: ScheduleWeekProgress | None):
         conditions = [
             ClassEnrollment.student_id == student_id,
             enrollment_covers_session(),
         ]
         if progress is not None:
-            conditions.append(self._above_current_progress(progress))
+            conditions.append(cls._above_current_progress(progress))
         return and_(*conditions)
 
     def get_first_unfinished_assignment(
         self, *, student_id: int, grade: int, now: datetime, end_exclusive: bool = False, makeup: bool = False
     ) -> SessionAssignment | None:
+        progress = self.get_current_schedule_progress(student_id, grade, now)
+        params = dict(uid=student_id, student_grade=grade, at_time=now)
+        if progress is not None:
+            params.update(progress._asdict())
+        statement = self._assignment_query(progress is not None, end_exclusive, makeup)
+        row = self.db.execute(statement, params).first()
+        return SessionAssignment(*row) if row is not None else None
+
+    @classmethod
+    @lru_cache(maxsize=8)
+    def _assignment_query(cls, has_progress: bool, end_exclusive: bool, makeup: bool, *,
+                          check_in: bool = False, batch: bool = False):
+        # Reuse only the SQL expression. Bind fresh values and read the current schedule on every call.
+        student_id, grade, now = bindparam("uid"), bindparam("student_grade"), bindparam("at_time")
+        if batch:
+            student_id, grade = Student.user_id, Student.grade
+        progress = ScheduleWeekProgress(bindparam("enrollment_id"), bindparam("completed_week")) if has_progress else None
         current_session = aliased(ClassSession)
         replacement = aliased(ClassSession)
         attended_session = aliased(ClassSession)
-        progress = self.get_current_schedule_progress(student_id, grade, now)
         has_attended_teaching_week = (
-            self._attendance_for_grade(student_id, grade, attended_session, now)
+            cls._attendance_for_grade(student_id, grade, attended_session, now)
+            .correlate(Student, current_session, ClassSession)
             .where(
                 or_(
                     attended_session.id == current_session.id,
@@ -214,10 +256,11 @@ class ScheduleRepository:
             )
             .exists()
         )
+        columns = (current_session.id,) if check_in else (ClassSession, current_session, ClassEnrollment.id)
         statement = (
-            select(ClassSession, current_session, ClassEnrollment.id)
+            select(*columns).select_from(ClassSession)
             .join(Class, ClassSession.class_id == Class.id)
-            .join(ClassEnrollment, self._session_matches_enrollment(student_id, progress))
+            .join(ClassEnrollment, cls._session_matches_enrollment(student_id, progress))
             .outerjoin(
                 SessionsTransfer,
                 and_(
@@ -265,5 +308,47 @@ class ScheduleRepository:
             statement = statement.where(
                 current_session.ends_at > now if end_exclusive else current_session.ends_at >= now,
             ).order_by(current_session.starts_at, current_session.id, ClassSession.id)
-        row = self.db.execute(statement.limit(1)).first()
-        return SessionAssignment(*row) if row is not None else None
+        if batch:
+            statement = statement.correlate(Student)
+        return statement.limit(1)
+
+    @classmethod
+    def batch_check_in_session(cls):
+        return cls._assignment_query(False, True, False, check_in=True, batch=True).scalar_subquery()
+
+    def simple_assignments(self, ids, now, *, end_exclusive, details=False, upcoming=False):
+        # The individual path handles progress after transfers and attendance at a current lesson.
+        progress = exists().where(ClassEnrollment.student_id == Student.user_id,
+                                  ClassEnrollment.completed_through_teaching_week.is_not(None))
+        present = exists().where(SessionAttendance.student_id == Student.user_id)
+        ongoing = select(SessionAttendance.session_id).join(ClassSession).where(
+            SessionAttendance.student_id == Student.user_id, ClassSession.status == "scheduled",
+            ClassSession.starts_at <= now, ClassSession.ends_at > now,
+        ).exists()
+        first = self._assignment_query(False, end_exclusive, False, check_in=True, batch=True)
+        columns = [Student.user_id, Student.grade, first.scalar_subquery().label("current_id")]
+        if details:
+            columns.extend([first.with_only_columns(ClassSession.id).scalar_subquery().label("original_id"),
+                            first.with_only_columns(ClassEnrollment.id).scalar_subquery().label("enrollment_id")])
+        future_entry = select(SessionAbsence.session_id).join(ClassSession).where(
+            SessionAbsence.student_id == Student.user_id, ClassSession.starts_at > now,
+            SessionAbsence.pending.is_(False),
+        ).exists()
+        return self.db.execute(select(*columns).where(
+            Student.user_id.in_(ids), ~and_(progress, present), True if upcoming else ~ongoing, ~future_entry,
+        ), {"at_time": now}).all()
+
+    def assignment_lessons(self, rows):
+        ids = {row.current_id for row in rows if row.current_id is not None}
+        return {session.id: (session, name, grade) for session, name, grade in self.db.execute(
+            select(ClassSession, Class.name, Class.grade).join(Class, Class.id == ClassSession.class_id)
+            .where(ClassSession.id.in_(ids)))}
+
+    def check_in_session_id(self, student_id: int, grade: int, now: datetime, *, has_progress: bool) -> int | None:
+        if has_progress:
+            assignment = self.get_first_unfinished_assignment(
+                student_id=student_id, grade=grade, now=now, end_exclusive=True,
+            )
+            return assignment.current.id if assignment else None
+        query = self._assignment_query(False, True, False, check_in=True)
+        return self.db.scalar(query, dict(uid=student_id, student_grade=grade, at_time=now))

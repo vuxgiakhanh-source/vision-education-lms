@@ -12,6 +12,7 @@ class StudentAccount(BaseModel):
 
 
 class ChangeLoginPhone(BaseModel):
+    expected_phone: str | None = None
     phone_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^0[0-9]{9}$")]
 
 

@@ -4,7 +4,7 @@ from app.core import clock
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
 from .repository import WeeklyScheduleRepository
-from .schemas import WeeklyScheduleResponse
+from .schemas import WeeklyScheduleResponse, WeeklySessionResponse
 
 
 class WeeklyScheduleService:
@@ -16,7 +16,47 @@ class WeeklyScheduleService:
         self.repository = repository
         self.schedule_repository = schedule_repository
 
-    def get_weekly_sessions(self, user_id: int, selected_date: date) -> WeeklyScheduleResponse:
+    def read_group(self, ids: set[int], monday: date, weeks: int) -> dict[int, WeeklyScheduleResponse]:
+        start = datetime.combine(monday, time.min)
+        end = start + timedelta(weeks=weeks)
+        now = clock.center_local_now()
+        groups = {}
+        for uid, grade in self.repository.single_grade_students(ids, start, end):
+            groups.setdefault(grade, set()).add(uid)
+
+        results = {}
+        for grade, students in groups.items():
+            sessions = [WeeklySessionResponse.model_validate(row)
+                        for row in self.repository.get_sessions_in_range(grade, start, end)]
+            session_ids = [s.id for s in sessions]
+            teaching_weeks = {s.teaching_week for s in sessions if s.teaching_week is not None}
+            enrolled = set(self.repository.enrolled_sessions(students, session_ids))
+            originals = set()
+            for transfer in self.schedule_repository.get_student_transfers_for_sessions(students, session_ids, None):
+                originals.add((transfer.student_id, transfer.original_session_id))
+                enrolled.add((transfer.student_id, transfer.replacement_sessions_id))
+            present = set()
+            completed = set()
+            for uid, sid, week in self.repository.presences(students, grade, session_ids, teaching_weeks, now):
+                present.add((uid, sid))
+                if week is not None:
+                    completed.add((uid, week))
+            for uid in students:
+                mine, transferred = [], []
+                for session in sessions:
+                    key = uid, session.id
+                    if key in present:
+                        mine.append(session.id)
+                    elif key in originals:
+                        transferred.append(session.id)
+                    elif key in enrolled and (uid, session.teaching_week) not in completed:
+                        mine.append(session.id)
+                results[uid] = WeeklyScheduleResponse(
+                    week_start=monday, sessions=sessions, my_session_ids=mine, transferred_session_ids=transferred,
+                )
+        return results
+
+    def get_weekly_sessions(self, user_id: int, selected_date: date, weeks: int = 1) -> WeeklyScheduleResponse:
         grade_state = self.repository.get_grade_state(user_id)
         if grade_state is None:
             raise StudentGradeNotFoundException()
@@ -24,9 +64,17 @@ class WeeklyScheduleService:
 
         monday = selected_date - timedelta(days=selected_date.weekday())
         week_start = datetime.combine(monday, time.min)
-        week_end = week_start + timedelta(days=7)
         now = clock.center_local_now()
-        grade_windows = self._grade_windows(user_id, current_grade, promoted_at, week_start, week_end, now)
+        # Resolve enrollment per calendar week before combining adjacent ranges of the same grade.
+        grade_windows = []
+        for _ in range(weeks):
+            week_end = week_start + timedelta(days=7)
+            for grade, start, end in self._grade_windows(user_id, current_grade, promoted_at, week_start, week_end, now):
+                if grade_windows and grade_windows[-1][0] == grade and grade_windows[-1][2] == start:
+                    grade_windows[-1] = (grade, grade_windows[-1][1], end)
+                else:
+                    grade_windows.append((grade, start, end))
+            week_start = week_end
 
         sessions = []
         my_session_ids = []

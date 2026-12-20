@@ -131,6 +131,37 @@ class TemporaryTransferService:
             blocked_reason=None if options else "NO_ELIGIBLE_SESSIONS",
         )
 
+    def confirm_group(self, requests, original_id, current_id, target_id):
+        if target_id == current_id:
+            return {}
+        with self.repository.transaction():
+            grades = self.schedule_repository.lock_grades(sorted(requests))
+            if len(set(grades.values())) != 1:
+                return {}
+            self.repository.lock_sessions([original_id, current_id, target_id], shared=True)
+            now = clock.center_local_now()
+            original, current, attended = self.repository.group_lessons(list(grades), original_id, current_id)
+            if (not original or original.teaching_week is None or not current or
+                    current.attendance_closed_at is not None or current.starts_at <= now):
+                return {}
+            target = self.repository.get_replacement_session(
+                session_id=target_id, grade=next(iter(grades.values())), teaching_week=original.teaching_week, now=now)
+            if target is None:
+                return {}
+            assignments = self.schedule_repository.simple_assignments(
+                list(grades), now, end_exclusive=True, details=True)
+            accepted = []
+            for row in assignments:
+                request = requests[row.user_id]
+                if (row.user_id not in attended and row.original_id == original_id and row.current_id == current_id and
+                        row.enrollment_id == request.expected_enrollment_id and
+                        target.starts_at == request.expected_target_starts_at and
+                        target.ends_at == request.expected_target_ends_at):
+                    accepted.append(row.user_id)
+            self.repository.set_group(accepted, original_id, target_id)
+            return {uid: ConfirmTemporaryTransferResponse(original_session_id=original_id, current_session_id=target_id)
+                    for uid in accepted}
+
     def confirm_transfer(
         self, student_id: int, original_session_id: int, request: ConfirmTemporaryTransferRequest
     ) -> ConfirmTemporaryTransferResponse:
@@ -141,7 +172,9 @@ class TemporaryTransferService:
 
             current_session_id = request.expected_current_session_id
             self.repository.lock_sessions(
-                [original_session_id, current_session_id, request.target_session_id]
+                # The student is locked exclusively. Prevent concurrent schedule
+                # changes while other students can read the same lessons.
+                [original_session_id, current_session_id, request.target_session_id], shared=True
             )
             now = clock.center_local_now()
 

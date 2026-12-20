@@ -82,6 +82,46 @@ class PermanentTransferService:
             ],
         )
 
+    def confirm_group(self, requests, target_id):
+        """Move a cohort only when the same source, progress and first lesson apply."""
+        with self.repository.transaction():
+            grades = self.schedule_repository.lock_grades(sorted(requests))
+            current = self.schedule_repository.lock_enrollments(
+                [r.expected_current_enrollment_id for r in requests.values()], list(grades), clock.center_local_now())
+            eligible = {uid: row for uid, row in current.items() if uid in grades and uid in requests
+                        and row.id == requests[uid].expected_current_enrollment_id}
+            sources = {row.class_id for row in eligible.values()}
+            if len(sources) != 1 or target_id in sources:
+                return {}
+            source_id = sources.pop()
+            classes = self.repository.lock_classes([source_id, target_id])
+            target = classes.get(target_id)
+            if target is None or classes[source_id].ends_at is not None:
+                return {}
+            now = clock.center_local_now().replace(microsecond=0)
+            completed = self.schedule_repository.completed_weeks(list(eligible), target.grade, now)
+            progress = {completed.get(uid) or 0 for uid in eligible}
+            if len(progress) != 1:
+                return {}
+            week = progress.pop()
+            candidate = self.repository.lock_first_session(target.id, week, now)
+            now = clock.center_local_now().replace(microsecond=0)
+            if (candidate and candidate.ends_at <= now) or (target.ends_at and target.ends_at <= now):
+                return {}
+            first = _first_session(candidate)
+            snapshot = FirstSessionSnapshot(**first.model_dump(exclude={"topic"})) if first else None
+            accepted = [row for uid, row in eligible.items() if grades[uid] == target.grade
+                        and requests[uid].expected_first_session == snapshot
+                        and (row.ends_at is None or row.ends_at > now)]
+            used = self.repository.get_enrollment_counts([target.id], now).get(target.id, 0)
+            if not accepted or used + len(accepted) > target.default_capacity:
+                return {}
+            self.repository.supersede_group([row.student_id for row in accepted], now)
+            new = self.repository.replace_group(accepted, target.id, now, week, first.session_id if first else None)
+            return {uid: ConfirmPermanentTransferResponse(
+                new_class=_transfer_class(target), enrollment_id=row.id, transferred_at=now, first_session=first,
+            ) for uid, row in new.items()}
+
     def confirm_transfer(
         self, student_id: int, request: ConfirmPermanentTransferRequest
     ) -> ConfirmPermanentTransferResponse:
@@ -98,7 +138,8 @@ class PermanentTransferService:
 
             locked_classes = self.repository.lock_classes([current.class_id, request.target_class_id])
             now = clock.center_local_now().replace(microsecond=0)
-            source_end = self.repository.senior_class_end(current.class_id)
+            source = locked_classes[current.class_id]
+            source_end = self.repository.senior_class_end(source.id) if source.grade == 12 and source.ends_at else None
             if source_end is not None and source_end <= now:
                 raise PermanentTransferConflict(PermanentTransferConflictDetail(code="SOURCE_CHANGED"))
             target = locked_classes.get(request.target_class_id)

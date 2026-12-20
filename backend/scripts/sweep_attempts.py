@@ -13,6 +13,7 @@ import argparse
 import time
 
 from app.core.logger import logger
+from app.core.changes import publish
 from app.database.database import get_session_factory
 from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
@@ -25,7 +26,10 @@ from app.modules.schedule.student.temporary_transfers.repository import Temporar
 
 def sweep_once() -> int:
     with get_session_factory()() as db:
-        return AttemptService(AttemptRepository(db)).sweep()
+        finalized = AttemptService(AttemptRepository(db)).sweep()
+    if finalized:
+        publish(("exams", "monitor", "reports"))
+    return finalized
 
 
 def finalize_attendance_once() -> int:

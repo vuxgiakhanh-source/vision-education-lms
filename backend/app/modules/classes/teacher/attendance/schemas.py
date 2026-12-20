@@ -147,7 +147,14 @@ class MonthAttendanceCell(BaseModel):
     # present: có mặt; absent: vắng; moved: đổi sang buổi lớp khác; unmarked: buổi đang diễn ra, chưa điểm danh.
     status: Literal["present", "absent", "moved", "unmarked"]
     destination: str | None = None
+    # Kết quả ở ca em đổi sang; None khi ca đó chưa học hoặc chưa điểm danh.
+    moved_result: Literal["present", "absent"] | None = None
     note: str | None = None
+
+    @property
+    def result(self) -> str:
+        """Kết quả tính vào chuyên cần của lớp: em đổi ca thì theo ca em đã đến học."""
+        return self.moved_result or self.status
 
 
 class MonthAttendanceStudent(BaseModel):

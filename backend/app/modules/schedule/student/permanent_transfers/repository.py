@@ -48,10 +48,16 @@ class PermanentTransferRepository:
         return self.db.get(Class, class_id)
 
     def lock_classes(self, class_ids: list[int]) -> dict[int, Class]:
-        statement = (
-            select(Class).where(Class.id.in_(class_ids)).order_by(Class.id).with_for_update()
-        )
-        return {classroom.id: classroom for classroom in self.db.scalars(statement)}
+        # Teacher assignment has only a destination, with no source class.
+        target = class_ids[-1]
+        locked = {}
+        # Keep a single lock order for opposite transfers. Only the destination
+        # needs an exclusive lock to serialize claims on the last seat.
+        for cid in sorted(set(class_ids)):
+            row = self.db.scalar(select(Class).where(Class.id == cid).with_for_update(read=cid != target))
+            if row is not None:
+                locked[cid] = row
+        return locked
 
     def list_target_classes(self, source_class_id: int, grade: int, now: datetime) -> Sequence[Class]:
         statement = (
@@ -113,6 +119,29 @@ class PermanentTransferRepository:
         self.db.add(enrollment)
         self.db.flush()
         return enrollment
+
+    def replace_group(self, currents, target_id, now, completed, entry_id):
+        new = {}
+        for current in currents:
+            current.ends_at = now
+            new[current.student_id] = ClassEnrollment(
+                student_id=current.student_id, class_id=target_id, starts_at=now,
+                completed_through_teaching_week=completed, entry_session_id=entry_id,
+            )
+        self.db.add_all(new.values())
+        self.db.flush()
+        return new
+
+    def supersede_group(self, ids, now):
+        rows = self.db.scalars(
+            select(SessionsTransfer).join(ClassSession, ClassSession.id == SessionsTransfer.replacement_sessions_id)
+            .where(SessionsTransfer.student_id.in_(ids), SessionsTransfer.superseded_at.is_(None),
+                   ClassSession.ends_at > now, ~exists().where(
+                       SessionAttendance.student_id == SessionsTransfer.student_id,
+                       SessionAttendance.session_id == ClassSession.id))
+        )
+        for row in rows:
+            row.superseded_at = now
 
     def supersede_unfinished_temporary_transfers(self, student_id: int, now: datetime) -> None:
         attended = exists().where(

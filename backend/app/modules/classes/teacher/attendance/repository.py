@@ -1,9 +1,10 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date, datetime
 
 from sqlalchemy import DateTime, and_, case, func, literal, or_, select, tuple_, update
 from sqlalchemy.orm import Session, aliased
 
+from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionAttendanceNote, SessionsTransfer
 from app.models.student import Student
@@ -21,11 +22,21 @@ class TeacherAttendanceRepository:
     def get_classes(self) -> Sequence[Class]:
         return self.db.scalars(select(Class).order_by(Class.grade, Class.name, Class.id)).all()
 
+    def history_class_names(self, class_ids: set[int]) -> dict[int, str]:
+        if not class_ids:
+            return {}
+        return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(class_ids))).all())
+
     def get_class(self, class_id: int) -> Class | None:
         return self.db.get(Class, class_id)
 
     def grade_state(self, student_id: int):
         return self.db.execute(select(Student.grade, Student.promoted_at).where(Student.user_id == student_id)).one_or_none()
+
+    def grade_states(self, ids: set[int]):
+        return {row.user_id: row for row in self.db.execute(
+            select(Student.user_id, Student.grade, Student.promoted_at).where(Student.user_id.in_(ids))
+        )}
 
     def get_student_enrollment_history(self, student_id: int):
         return self.db.execute(
@@ -74,7 +85,7 @@ class TeacherAttendanceRepository:
                                     tuple_(Class.grade, ClassSession.teaching_week).in_(weeks)))
         return query
 
-    def get_report_results(self, now: datetime, start: datetime | None, student_id: int | None):
+    def get_report_results(self, now: datetime, start: datetime | None, student_id: int | set[int] | None):
         sessions = self._report_sessions(now, start)
         columns = (ClassSession.id, ClassSession.class_id, Class.grade, ClassSession.teaching_week, ClassSession.starts_at)
         present = select(*columns, SessionAttendance.student_id, literal(True)).join(Class).join(SessionAttendance)
@@ -82,22 +93,24 @@ class TeacherAttendanceRepository:
             SessionAbsence.pending.is_(False),
         )
         if student_id is not None:
-            present = present.where(SessionAttendance.student_id == student_id)
-            absent = absent.where(SessionAbsence.student_id == student_id)
+            ids = {student_id} if isinstance(student_id, int) else student_id
+            present = present.where(SessionAttendance.student_id.in_(ids))
+            absent = absent.where(SessionAbsence.student_id.in_(ids))
         return self.db.execute(present.where(ClassSession.id.in_(sessions)).union_all(
             absent.where(ClassSession.id.in_(sessions)),
         )).all()
 
-    def get_unclosed_report_sessions(self, now: datetime, start: datetime | None, student_id: int | None):
+    def get_unclosed_report_sessions(self, now: datetime, start: datetime | None, student_id: int | set[int] | None):
         query = select(ClassSession, Class.grade).join(Class).where(
             ClassSession.id.in_(self._report_sessions(now, start)),
             ClassSession.attendance_closed_at.is_(None),
             ClassSession.ends_at <= now,
         )
         if student_id is not None:
-            enrolled_classes = select(ClassEnrollment.class_id).where(ClassEnrollment.student_id == student_id)
+            ids = {student_id} if isinstance(student_id, int) else student_id
+            enrolled_classes = select(ClassEnrollment.class_id).where(ClassEnrollment.student_id.in_(ids))
             transferred_sessions = select(SessionsTransfer.replacement_sessions_id).where(
-                SessionsTransfer.student_id == student_id, SessionsTransfer.superseded_at.is_(None),
+                SessionsTransfer.student_id.in_(ids), SessionsTransfer.superseded_at.is_(None),
                 SessionsTransfer.requires_confirmation.is_(False),
             )
             query = query.where(or_(ClassSession.class_id.in_(enrolled_classes), ClassSession.id.in_(transferred_sessions)))
@@ -106,9 +119,21 @@ class TeacherAttendanceRepository:
     def lock_student(self, student_id: int) -> bool:
         return self.db.scalar(select(Student.user_id).where(Student.user_id == student_id).with_for_update()) is not None
 
-    def get_session(self, session_id: int, *, lock: bool = False) -> ClassSession | None:
+    def get_session(self, session_id: int, *, lock: bool = False,
+                    viewer: tuple[int, int] | None = None) -> ClassSession | None:
         query = select(ClassSession).where(ClassSession.id == session_id, ClassSession.status == "scheduled")
+        if viewer is not None:
+            teacher_id, version = viewer
+            query = query.where(select(User.id).where(
+                User.id == teacher_id, User.role == UserRole.TEACHER, User.access_version == version,
+                User.is_active.is_(True), User.must_change_password.is_(False),
+            ).exists())
         return self.db.scalar(query.with_for_update() if lock else query)
+
+    def get_started_sessions(self, session_ids: Collection[int], now: datetime) -> Sequence[ClassSession]:
+        return self.db.scalars(select(ClassSession).where(
+            ClassSession.id.in_(session_ids), ClassSession.status == "scheduled", ClassSession.starts_at <= now,
+        )).all()
 
     def get_grade_students(self, grade: int):
         return self.db.execute(

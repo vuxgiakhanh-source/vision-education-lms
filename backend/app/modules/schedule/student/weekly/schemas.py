@@ -1,6 +1,8 @@
 from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
+from ..temporary_transfers.schemas import PendingTemporaryTransfer
+from ..upcoming.schemas import UpcomingSessionResponse
 
 
 class WeeklySessionResponse(BaseModel):
@@ -8,6 +10,7 @@ class WeeklySessionResponse(BaseModel):
 
     id: int
     class_name: str
+    grade: int | None = None
     teaching_week: int | None
     topic: str
     starts_at: datetime
@@ -19,3 +22,9 @@ class WeeklyScheduleResponse(BaseModel):
     sessions: list[WeeklySessionResponse]
     my_session_ids: list[int]
     transferred_session_ids: list[int]
+
+
+class ScheduleOverview(BaseModel):
+    week: WeeklyScheduleResponse
+    upcoming: UpcomingSessionResponse | None
+    pending: list[PendingTemporaryTransfer]

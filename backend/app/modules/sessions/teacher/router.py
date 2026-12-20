@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
@@ -54,7 +54,8 @@ def list_cancelled_sessions(class_id: Annotated[int, Query(gt=0)], service: Adju
 
 
 @teaching_session_router.get("/{session_id}")
-def get_session(session_id: SessionId, service: Sessions) -> TeachingSessionDetailResponse:
+def get_session(session_id: SessionId, service: Sessions, response: Response) -> TeachingSessionDetailResponse:
+    response.headers["Cache-Control"] = "no-store"
     return service.get_session_detail(session_id)
 
 

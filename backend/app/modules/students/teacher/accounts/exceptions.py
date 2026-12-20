@@ -4,3 +4,7 @@ class StudentAccountNotFound(Exception):
 
 class LoginPhoneTaken(Exception):
     pass
+
+
+class LoginPhoneChanged(Exception):
+    pass

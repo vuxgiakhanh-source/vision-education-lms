@@ -50,8 +50,80 @@ def api(sqlite_engine, monkeypatch, tmp_path):
         yield client, factory
 
 
+@pytest.mark.parametrize("status", ["open", "closed", "absent", "present"])
+def test_ongoing_group_matches_individual(api, status):
+    from app.modules.dashboard.student.attendance.router import get_student_attendance_service
+    from app.modules.schedule.student.weekly.router import _read_overviews, _read_overview
+
+    _, factory = api
+    with factory.begin() as db:
+        db.add(ClassSession(id=1, class_id=1, topic="A", teaching_week=1,
+                            starts_at=NOW - timedelta(minutes=5), ends_at=NOW + timedelta(hours=1),
+                            attendance_closed_at=NOW if status in ("closed", "absent") else None))
+        db.flush()
+        if status == "present":
+            db.add(SessionAttendance(session_id=1, student_id=5))
+        if status == "absent":
+            db.add(SessionAbsence(session_id=1, student_id=5))
+    with factory() as db:
+        service = get_student_attendance_service(db)
+        result = service.current_group({5})[5]
+        assert result.lesson.state == status
+        assert result == service.get_current(5)
+    monday = NOW.date() - timedelta(days=NOW.weekday())
+    assert _read_overviews(factory, {5}, monday)[5] == _read_overview(factory, 5, monday)
+
+
+def test_private_question_versions(api):
+    client, factory = api
+    with factory.begin() as db:
+        db.add(User(id=7, full_name="GV", role=UserRole.TEACHER, phone_number="7",
+                    hashed_password="unused", must_change_password=False))
+    base = "/teacher/questions"
+    path = f"{base}/{uuid4()}"
+    body = dict(grade="12", topic="A", level="Nhận biết", content="1+1", answer="2", version=0)
+    assert client.put(path, json=body, headers=auth(2)).status_code == 403
+    assert client.put(path, json=body).json()["version"] == 1
+    assert client.put(path, json=body).json()["version"] == 1
+    assert len(client.get(base).json()) == 1
+    assert client.put(path, json=body, headers=auth(7)).status_code == 409
+    assert client.get(base, headers=auth(7)).json() == []
+    body.update(version=1, content="2+0")
+    assert client.put(path, json=body, headers=auth(7)).status_code == 409
+    assert client.put(path, json=body).json()["version"] == 2
+    assert client.put(path, json=body).json()["version"] == 2
+    assert client.put(path, json={**body, "version": 0}).status_code == 409
+    assert client.put(path, json={**body, "content": "old"}).status_code == 409
+    assert client.get(base).json()[0]["content"] == "2+0"
+
+
 def selection(*ids, version=0):
     return {"students": [{"student_id": uid, "version": version} for uid in ids]}
+
+
+def test_history_group_keeps_assignments_separate_and_replaces_moved_sessions(api):
+    from app.modules.schedule.student.weekly.router import _read_weeks
+
+    client, factory = api
+    monday = datetime(2027, 5, 24)
+    with factory.begin() as db:
+        db.add(ClassSession(id=1, class_id=1, teaching_week=1, topic="Original",
+                            starts_at=monday, ends_at=monday + timedelta(hours=1)))
+    group = _read_weeks(factory, {2, 3, 5}, monday.date(), 2)
+    assert group[2].my_session_ids == []
+    assert group[3].sessions == []
+    assert group[5].my_session_ids == [1]
+    with factory.begin() as db:
+        session = db.get(ClassSession, 1)
+        session.starts_at += timedelta(days=7)
+        session.ends_at += timedelta(days=7)
+        session.topic = "Moved"
+    assert not _read_weeks(factory, {5}, monday.date(), 1)[5].sessions
+    response = client.get("/schedule/weekly", params={"week_start": monday.date(), "weeks": 2}, headers=auth(5))
+    assert [row["topic"] for row in response.json()["sessions"]] == ["Moved"]
+    with factory.begin() as db:
+        db.get(ClassSession, 1).status = "cancelled"
+    assert not _read_weeks(factory, {5}, monday.date(), 2)[5].sessions
 
 
 def test_promotion_moves_one_grade_once_per_round(api, monkeypatch):
@@ -116,6 +188,12 @@ def test_promoted_student_starts_at_lesson_one_and_keeps_old_lessons(api, monkey
     assert [(s["teaching_week"], s["id"] in first["my_session_ids"]) for s in first["sessions"]] == [(1, True)]
     # Lịch, điểm danh và danh sách lớp của khối cũ vẫn xem lại được.
     old = week("2027-05-24")
+    combined = client.get("/schedule/weekly", params={"week_start": "2027-05-26", "weeks": 4}, headers=auth(5))
+    assert combined.status_code == 200
+    separate = [old, week("2027-05-31"), week("2027-06-07"), first]
+    for key in ("sessions", "my_session_ids", "transferred_session_ids"):
+        assert combined.json()[key] == [item for part in separate for item in part[key]]
+    assert client.get("/schedule/weekly", params={"week_start": "2027-05-24", "weeks": 9}, headers=auth(5)).status_code == 422
     assert [s["topic"] for s in old["sessions"]] == ["Bài 3 khối 10"] and old["my_session_ids"] == [3]
     history = client.get("/teacher/students/5/attendance").json()
     assert [s["session_id"] for s in history["sessions"]] == [3, 2, 1]
@@ -330,6 +408,66 @@ def stored(root):
     return [path for path in root.rglob("*") if path.is_file()]
 
 
+def test_material_change_stream_tracks_only_successful_writes(api, monkeypatch):
+    import json
+    from app.core import changes
+
+    client, _ = api
+    monkeypatch.setattr(changes, "CHECKS", 1)
+
+    def version():
+        response = client.get("/changes/stream", headers=auth(4))
+        assert response.status_code == 200
+        assert response.headers["x-accel-buffering"] == "no"
+        return json.loads(response.text.removeprefix("data: "))["materials"]
+
+    initial = version()
+    assert client.delete(MATERIALS + "/12", headers=auth(4)).status_code == 403
+    assert version() == initial
+    item = upload(client).json()
+    url = f"{MATERIALS}/{item['id']}"
+    added = version()
+    assert added != initial
+    assert client.put(url, json={"description": "new", "previous_description": "stale"}).status_code == 409
+    assert version() == added
+    assert client.put(url, json={"description": "new", "previous_description": item["description"]}).status_code == 204
+    changed = version()
+    assert changed != added
+    assert client.delete(url).status_code == 204
+    assert version() != changed
+
+
+def test_changes_stream_keeps_personal_signals_private(api, monkeypatch):
+    import json
+    from app.core import changes
+
+    client, _ = api
+    monkeypatch.setattr(changes, "CHECKS", 1)
+
+    def snapshot(uid):
+        response = client.get("/changes/stream", headers=auth(uid))
+        return json.loads(response.text.removeprefix("data: "))
+
+    assert client.get("/changes/stream", headers={"Authorization": "Bearer invalid"}).status_code == 401
+    changes.publish(changes.topics_for("/teacher/sessions/{session_id}/attendance/{student_id}/status", student="2"))
+    changes.publish(changes.topics_for("/student/practice/attempts/{attempt_id}/submit", actor=3))
+    changes.publish(changes.topics_for("/student/attendance/{session_id}/check-in", actor=3))
+    changes.publish(changes.topics_for("/student/exams/{exam_id}/start"))
+    teacher, student, other = snapshot(1), snapshot(2), snapshot(3)
+    assert "personal" not in teacher and "practice" not in teacher
+    assert teacher["monitor"] != "0" and "monitor" not in student
+    assert student["personal"] != "0" and other["personal"] == "0"
+    assert student["practice"] == "0" and other["practice"] != "0"
+    assert student["attendance"] == "0" and other["attendance"] != "0" and "attendance" not in teacher
+    assert not changes._subscribers
+    assert changes.topics_for("/student/exams/attempts/{attempt_id}/answers") == ()
+    assert changes.topics_for("/student/attendance/{session_id}/check-in") == ()
+    permanent = changes.topics_for("/schedule/permanent-transfers", actor=2)
+    assert set(permanent) == {"personal-2", "roster", "directory", "reports"}
+    temporary = changes.topics_for("/schedule/temporary-transfers/{original_session_id}", actor=3)
+    assert set(temporary) == {"personal-3", "directory", "reports"}
+
+
 def test_material_lifecycle(api):
     client, _ = api
     uid = str(uuid4())
@@ -373,8 +511,10 @@ def test_material_rejects_bad_files_and_students(api, monkeypatch):
 
 
 def test_student_class_members_are_scoped_to_current_class(api, monkeypatch):
+    from app.modules.classes.student.router import _read_members
     client, factory = api
     monkeypatch.setattr("app.modules.classes.student.router.center_local_now", lambda: NOW)
+    monkeypatch.setattr("app.modules.classes.student.router.settings.center_teacher_name", "Lưu Hạnh")
     url = "/student/class/members"
     with factory.begin() as db:
         db.add(Class(id=2, name="10B", grade=10, starts_at=NOW - timedelta(days=20)))
@@ -385,13 +525,17 @@ def test_student_class_members_are_scoped_to_current_class(api, monkeypatch):
             ClassEnrollment(student_id=5, class_id=2, starts_at=NOW + timedelta(days=1)),
         ])
     assert client.get(url).status_code == 403
+    grouped = _read_members(factory, {2, 3, 5})
+    assert set(grouped) == {2, 5}
+    assert grouped[2].my_index == 0 and grouped[5].my_index == 1
+    assert grouped[2].names == grouped[5].names == ["HS 2", "HS 5"]
     assert client.get(url, headers=auth(2), params={"class_id": 2}).json() == {
-        "class_name": "10A", "names": ["HS 2", "HS 5"], "my_index": 0,
+        "class_name": "10A", "teacher_name": "Lưu Hạnh", "names": ["HS 2", "HS 5"], "my_index": 0,
     }
     with factory.begin() as db:
         db.get(User, 5).full_name = "HS 2"
     assert client.get(url, headers=auth(5)).json() == {
-        "class_name": "10A", "names": ["HS 2", "HS 2"], "my_index": 1,
+        "class_name": "10A", "teacher_name": "Lưu Hạnh", "names": ["HS 2", "HS 2"], "my_index": 1,
     }
     assert client.get(url, headers=auth(4)).json() is None
     assert client.get(url, headers=auth(6)).json() is None

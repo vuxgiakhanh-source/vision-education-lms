@@ -3,28 +3,39 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response
 
 from app.core.clock import center_local_now
-from app.core.dependencies import require_student_access
-from app.database.database import DbSession
+from app.core.config import settings
+from app.core.dependencies import LoginIdentity, live_identity, require_student_access
+from app.core.realtime import read_for_user
+from app.database.database import get_session_factory
 
 from .repository import StudentClassRepository
 from .schemas import StudentClassMembers
 
 
 router = APIRouter(prefix="/student/class")
-StudentId = Annotated[int, Depends(require_student_access)]
+
+
+def _read_members(factory, ids):
+    with factory() as db:
+        repo = StudentClassRepository(db)
+        now = center_local_now()
+        rosters = {}
+        result = {}
+        for uid, classroom in repo.current_classes(ids, now).items():
+            if classroom.id not in rosters:
+                members = repo.members(classroom.id, classroom.grade, now)
+                rosters[classroom.id] = ([name for _, name in members],
+                                         {student: index for index, (student, _) in enumerate(members)})
+            names, positions = rosters[classroom.id]
+            result[uid] = StudentClassMembers(
+                class_name=classroom.name, teacher_name=settings.center_teacher_name or None,
+                names=names, my_index=positions.get(uid),
+            )
+        return result
 
 
 @router.get("/members")
-def class_members(student_id: StudentId, db: DbSession, response: Response) -> StudentClassMembers | None:
+async def class_members(response: Response, identity: Annotated[LoginIdentity, Depends(live_identity)],
+                        factory=Depends(get_session_factory)) -> StudentClassMembers | None:
     response.headers["Cache-Control"] = "no-store"
-    repo = StudentClassRepository(db)
-    now = center_local_now()
-    classroom = repo.current_class(student_id, now)
-    if classroom is None:
-        return None
-    members = repo.members(classroom.id, classroom.grade, now)
-    return StudentClassMembers(
-        class_name=classroom.name,
-        names=[name for _, name in members],
-        my_index=next((index for index, (uid, _) in enumerate(members) if uid == student_id), None),
-    )
+    return await read_for_user(factory, _read_members, require_student_access(identity))

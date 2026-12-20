@@ -30,7 +30,7 @@ class StudentProfileService:
     def get(self, student_id: int) -> StudentProfile:
         return self._profile(*self._find(student_id))
 
-    def update(self, student_id: int, data: StudentProfile) -> StudentProfile:
+    def update(self, student_id: int, data: StudentProfile) -> tuple[StudentProfile, bool]:
         if data.date_of_birth and not date(1000, 1, 1) <= data.date_of_birth <= center_local_now().date():
             raise InvalidProfile("Ngày sinh không hợp lệ hoặc ở tương lai.")
         with self.repository.transaction():
@@ -41,11 +41,12 @@ class StudentProfileService:
             if student.school_name and not data.school_name:
                 raise InvalidProfile("Vui lòng nhập tên trường.")
             if self._profile(user, student) == data:
-                return data
+                return data, False
+            renamed = user.full_name != data.full_name
             user.full_name = data.full_name
             student.school_name = data.school_name
             student.date_of_birth = data.date_of_birth
             student.parent_phone = data.parent_phone
             student.teacher_note = data.teacher_note or None
             student.profile_version += 1
-            return self._profile(user, student)
+            return self._profile(user, student), renamed

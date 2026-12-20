@@ -33,15 +33,14 @@ class TeacherAttendanceService:
                                       present=counts[row.id, True], absent=counts[row.id, False])
                 for row in self.repository.get_classes()]
 
-    def get_student_totals(self, student_id: int) -> tuple[int, int]:
-        state = self.repository.grade_state(student_id)
-        if state is None:
-            return 0, 0
+    def get_student_totals(self, ids: set[int]) -> dict[int, tuple[int, int]]:
+        states = self.repository.grade_states(ids)
         now = clock.center_local_now()
-        results = self._report_results(now, student_id=student_id)
-        outcomes = self._current_outcomes(now, results, state)
-        counts = Counter(present for _, present in outcomes.values())
-        return counts[True], counts[False]
+        results = self._report_results(now, student_id=ids)
+        current = [row for row in results if row[5] in states and self._current(row[2], row[4], states[row[5]])]
+        outcomes = self._report_outcomes(now, results=current)
+        counts = Counter((key[0], present) for key, (_, present) in outcomes.items())
+        return {uid: (counts[uid, True], counts[uid, False]) for uid in ids}
 
     @staticmethod
     def _current(grade, started, state):
@@ -89,7 +88,7 @@ class TeacherAttendanceService:
         results = self._report_results(now, student_id=student_id)
         outcomes = self._current_outcomes(now, results, state)
         summary = self._summary([present for _, present in outcomes.values()])
-        classes = {group.id: group.name for group in self.repository.get_classes()}
+        classes = self.repository.history_class_names({row[1] for row in results})
         sessions = [
             StudentAttendanceHistoryItem(session_id=session_id, class_name=classes[class_id],
                                          class_id=class_id, grade=grade, current_grade=self._current(grade, starts_at, state),
@@ -107,16 +106,18 @@ class TeacherAttendanceService:
         return StudentAttendanceHistory(**summary.model_dump(),
                                         sessions=sessions, moves=sorted(moves, key=lambda move: move.at, reverse=True))
 
-    def _report_results(self, now: datetime, *, start: datetime | None = None, student_id: int | None = None):
+    def _report_results(self, now: datetime, *, start: datetime | None = None, student_id: int | set[int] | None = None):
         results = list(self.repository.get_report_results(now, start, student_id))
         recorded = {(row[0], row[5]) for row in results}
         unclosed = self.repository.get_unclosed_report_sessions(now, start, student_id)
-        rosters = self._get_rosters([session for session, _ in unclosed], now, student_id=student_id)
+        group = student_id if isinstance(student_id, set) else None
+        roster_id = student_id if group is None else next(iter(group)) if len(group) == 1 else None
+        rosters = self._get_rosters([session for session, _ in unclosed], now, student_id=roster_id)
         for session, grade in unclosed:
             results.extend(
                 (session.id, session.class_id, grade, session.teaching_week, session.starts_at, row.student_id, False)
                 for row in rosters[session.id]
-                if row.absent and (session.id, row.student_id) not in recorded
+                if row.absent and (group is None or row.student_id in group) and (session.id, row.student_id) not in recorded
             )
         return results
 
@@ -173,6 +174,7 @@ class TeacherAttendanceService:
         sessions = [session for session in self.repository.get_class_sessions(class_id) if start <= session.starts_at < end]
         students: dict[int, MonthAttendanceStudent] = {}
         rosters = self._get_rosters([session for session in sessions if session.starts_at <= now], now)
+        moved_results = self._moved_results(rosters.values(), now)
         for session in sessions:
             if session.starts_at > now:
                 continue
@@ -182,7 +184,10 @@ class TeacherAttendanceService:
                 if row.assignment == "transferred_in":
                     continue
                 if row.assignment == "transferred_out":
-                    cell = MonthAttendanceCell(status="moved", destination=row.destination)
+                    cell = MonthAttendanceCell(
+                        status="moved", destination=row.destination,
+                        moved_result=moved_results.get((row.destination_session_id, row.student_id)),
+                    )
                 else:
                     cell = MonthAttendanceCell(status="present" if row.present else "absent" if row.absent else "unmarked")
                 cell.note = notes.get(row.student_id)
@@ -203,8 +208,20 @@ class TeacherAttendanceService:
             )),
         )
 
-    def _get_session(self, session_id: int, *, lock: bool = False) -> ClassSession:
-        session = self.repository.get_session(session_id, lock=lock)
+    def _moved_results(self, rosters, now: datetime) -> dict[tuple[int, int], str]:
+        """Kết quả ở ca đích của các em đã đổi ca, theo (ID buổi đích, ID học sinh)."""
+        targets = {row.destination_session_id for roster in rosters for row in roster if row.assignment == "transferred_out"}
+        if not targets:
+            return {}
+        arrived = self._get_rosters(self.repository.get_started_sessions(targets, now), now)
+        return {
+            (session_id, row.student_id): "present" if row.present else "absent"
+            for session_id, roster in arrived.items() for row in roster if row.present or row.absent
+        }
+
+    def _get_session(self, session_id: int, *, lock: bool = False,
+                     viewer: tuple[int, int] | None = None) -> ClassSession:
+        session = self.repository.get_session(session_id, lock=lock, viewer=viewer)
         if session is None:
             raise AttendanceSessionNotFoundError("Không tìm thấy buổi dạy.")
         return session
@@ -303,8 +320,8 @@ class TeacherAttendanceService:
                     row.can_mark_after_close = True
         return sorted(students.values(), key=lambda row: (row.full_name.casefold(), row.student_id))
 
-    def get_attendance(self, session_id: int) -> SessionAttendanceResponse:
-        session = self._get_session(session_id)
+    def get_attendance(self, session_id: int, *, viewer: tuple[int, int] | None = None) -> SessionAttendanceResponse:
+        session = self._get_session(session_id, viewer=viewer)
         now = clock.center_local_now()
         students = self._get_students(session, now)
         student_notes = self.repository.get_student_notes(session_id)

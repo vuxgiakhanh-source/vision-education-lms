@@ -242,7 +242,11 @@ def test_teacher_placement_withdrawal_and_resume(api):
         assert len(db.scalars(select(ClassEnrollment)).all()) == 2
 
 
-def test_profile_persists_without_changing_login_or_class(api):
+def test_profile_persists_without_changing_login_or_class(api, monkeypatch):
+    from app.core import changes
+
+    signals = []
+    monkeypatch.setattr(changes, "publish", signals.append)
     client, factory = api
     with factory.begin() as db:
         db.add(Student(user_id=2, grade=12))
@@ -257,10 +261,12 @@ def test_profile_persists_without_changing_login_or_class(api):
                   parent_phone="0900000010", teacher_note="  Dòng một\nDòng hai  ")
     saved = client.put(url, json=edited)
     assert saved.status_code == 200
+    assert signals == [("directory", "roster", "profile-2")]
     current = client.get(url).json()
     assert saved.json() == current == dict(edited, full_name="[TEST] An", school_name="THPT A",
                                           teacher_note="Dòng một\nDòng hai", profile_version=1)
     assert client.put(url, json=dict(edited, full_name="[TEST] Cũ")).status_code == 409
+    assert len(signals) == 1
     assert client.get(url).json() == current
     row, = client.get("/teacher/students").json()
     assert row["full_name"] == "[TEST] An" and row["parent_phone"] == "0900000010"
@@ -268,6 +274,7 @@ def test_profile_persists_without_changing_login_or_class(api):
     assert client.put(url, json=current).json() == current
     cleared = dict(current, date_of_birth=None, parent_phone=None, teacher_note=None)
     assert client.put(url, json=cleared).status_code == 200
+    assert signals[-1] == ("directory",)
     assert client.get(url).json() == dict(cleared, profile_version=2)
 
 
@@ -285,7 +292,11 @@ def test_invalid_profile_never_partially_updates(api):
     assert client.get(url).json() == initial
 
 
-def test_teacher_manages_student_login_and_invalidates_old_sessions(api):
+def test_teacher_manages_student_login_and_invalidates_old_sessions(api, monkeypatch):
+    from app.core import changes
+
+    signals = []
+    monkeypatch.setattr(changes, "publish", signals.append)
     client, factory = api
     account_url = "/teacher/students/2/account"
     with factory.begin() as db:
@@ -297,8 +308,11 @@ def test_teacher_manages_student_login_and_invalidates_old_sessions(api):
 
     assert client.get(account_url, headers=auth(2)).status_code == 403
     assert client.post("/teacher/students/1/account/reset-password").status_code == 404
-    assert client.get(account_url).json()["is_active"] is True
+    account = client.get(account_url)
+    assert account.headers["cache-control"] == "no-store"
+    assert account.json()["is_active"] is True
     assert client.post(account_url + "/reset-password").json()["must_change_password"] is True
+    assert signals[-1] == ("account", "account-2")
     assert client.put("/change-password", headers=auth(2), json={"new_password": "OtherPassword"}).status_code == 401
     client.cookies.set("lms_refresh", session.raw_token)
     assert client.post("/auth/refresh").status_code == 401
@@ -310,6 +324,11 @@ def test_teacher_manages_student_login_and_invalidates_old_sessions(api):
     assert initial.status_code == 200 and initial.json()["must_change_password"] is True
     old_access = {"Authorization": "Bearer " + initial.json()["access_token"]}
     assert client.put(account_url + "/phone", json={"phone_number": "0900000003"}).json()["phone_number"] == "0900000003"
+    assert signals[-1] == ("account", "account-2", "directory")
+    assert client.put(account_url + "/phone", json={
+        "phone_number": "0900000004", "expected_phone": "0900000002",
+    }).status_code == 409
+    assert client.get(account_url).json()["phone_number"] == "0900000003"
     assert login("0900000002").status_code == 401
     assert client.get("/me", headers=old_access).status_code == 401
     changed = login("0900000003")
@@ -349,6 +368,7 @@ def test_student_history_counts_makeup_once_and_shows_moves(api):
     assert client.get("/teacher/students/8/attendance").status_code == 404
     response = client.get(url)
     assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
     history = response.json()
     assert (history["present"], history["absent"], history["percent"]) == (1, 3, 25)
     assert history["absence_warning"] and history["recent_total"] == 4
