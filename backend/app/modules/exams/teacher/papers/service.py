@@ -116,6 +116,31 @@ class PaperService:
         return _response(paper, key.key if key else {})
 
     # ----- bổ sung, sửa đáp án -----
+    @staticmethod
+    def topic_question_ids(paper) -> list[str]:
+        return [question["id"] for section in paper.structure.get("sections", [])
+                for question in section.get("questions", [])]
+
+    def read_topics(self, teacher_id, paper_id):
+        paper = self.repository.get_owned(paper_id, teacher_id)
+        if paper is None:
+            raise PaperNotFoundError("Không tìm thấy đề.")
+        return {"question_ids": self.topic_question_ids(paper), "topics": paper.question_topics or {}}
+
+    def save_topics(self, teacher_id, paper_id, request):
+        with self.repository.transaction():
+            paper = self.repository.get_owned(paper_id, teacher_id, for_update=True)
+            if paper is None:
+                raise PaperNotFoundError("Không tìm thấy đề.")
+            topics = {key: " ".join(value.split()) for key, value in request.topics.items()}
+            topics = {key: value for key, value in topics.items() if value}
+            if set(topics).difference(self.topic_question_ids(paper)) or any(len(value) > 100 for value in topics.values()):
+                raise InvalidPaperError("Mã câu hoặc tên chủ đề không hợp lệ.")
+            current = paper.question_topics or {}
+            if current != topics and current != request.previous_topics:
+                raise PaperConflictError("Nhãn chủ đề đã thay đổi. Hãy mở lại đề.")
+            paper.question_topics = topics
+
     def update_answers(
         self, teacher_id: int, paper_id: int, request: UpdatePaperAnswersRequest
     ) -> UpdatePaperAnswersResponse:

@@ -5,6 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import Row, and_, func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import aliased
 
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent
@@ -38,6 +39,28 @@ class StudentRoomRepository:
                 ExamAttempt.submitted_at.is_not(None),
             )
             .order_by(ExamAttempt.submitted_at, ExamAttempt.id)
+        ).all()
+
+    def topic_rows(self, student_id, now):
+        later = aliased(ExamAttempt)
+        newer_attempt = select(later.id).where(
+            later.exam_id == ExamAttempt.exam_id, later.student_id == ExamAttempt.student_id,
+            later.attempt_no > ExamAttempt.attempt_no,
+        ).exists()
+        active = aliased(ExamAttempt)
+        exam_has_active = select(active.id).where(active.exam_id == Exam.id, active.status == "in_progress").exists()
+        return self.db.execute(
+            select(ExamAttempt.submitted_at, ExamAttempt.answers, ExamPaper.question_topics, ExamAnswerKey.key)
+            .join(Exam, Exam.id == ExamAttempt.exam_id)
+            .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id,
+                                        ExamParticipant.student_id == ExamAttempt.student_id))
+            .join(ExamPaper, ExamPaper.id == Exam.paper_id)
+            .join(ExamAnswerKey, ExamAnswerKey.paper_id == ExamPaper.id)
+            .where(ExamAttempt.student_id == student_id, Exam.kind == "exam", Exam.status == "published",
+                   Exam.closes_at <= now, Exam.results_visible_at <= now, Exam.show_correct_answers.is_(True),
+                   ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.submitted_at.is_not(None),
+                   ExamAttempt.score.is_not(None), ExamPaper.question_topics.is_not(None),
+                   ~newer_attempt, ~exam_has_active)
         ).all()
 
     def lobby(self, exam_id: int):

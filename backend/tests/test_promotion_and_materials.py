@@ -16,7 +16,7 @@ from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAttendance, SessionAbsence
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
-from app.models.exam_paper import ExamPaper
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.student import Student
 from app.models.user import User
 
@@ -57,6 +57,38 @@ def test_leaderboard_exposes_only_released_class_results_without_names(api):
     ]
     assert client.get(url, headers=auth(3)).json()["rows"] == []
     assert client.get(url + "?exam_id=3", headers=auth(2)).json()["rows"] == []
+
+
+def test_exam_topic_stats_require_answer_release_and_keep_labels_separate(api):
+    client, factory = api
+    start = NOW - timedelta(hours=2)
+    with factory.begin() as db:
+        db.add(ExamPaper(id=1, created_by=1, title="Test", kind="structured",
+                         structure={"sections": [{"questions": [{"id": "1.1"}]}]},
+                         structure_hash="abc", created_at=start))
+        db.add(ExamAnswerKey(paper_id=1, key={"1.1": {"type": "multiple_choice", "correct": "A"}}, scoring={}))
+        db.add(Exam(id=1, title="Kiểm tra", kind="exam", created_by=1, status="published", paper_id=1,
+                    created_at=start, opens_at=start, closes_at=NOW - timedelta(hours=1),
+                    duration_minutes=30, results_visible_at=NOW, show_correct_answers=False))
+        db.add(ExamParticipant(exam_id=1, student_id=2, class_id=1, added_via="class"))
+        db.add(ExamAttempt(exam_id=1, student_id=2, started_at=start, deadline_at=start + timedelta(minutes=30),
+                           submitted_at=start + timedelta(minutes=10), status="submitted", score=10, max_score=10,
+                           answers={"1.1": "A"}))
+    labels = "/teacher/exams/papers/1/topics"
+    body = {"topics": {"1.1": "  Hàm số "}, "previous_topics": {}}
+    assert client.get(labels, headers=auth(2)).status_code == 403
+    assert client.put(labels, json={"topics": {"wrong": "X"}, "previous_topics": {}}).status_code == 422
+    assert client.put(labels, json=body).status_code == 204
+    assert client.get(labels).json()["topics"] == {"1.1": "Hàm số"}
+    assert client.put(labels, json={"topics": {}, "previous_topics": {}}).status_code == 409
+    path = "/student/exams/topic-breakdown"
+    assert client.get(path, headers=auth(2)).json() == []
+    with factory.begin() as db:
+        db.get(Exam, 1).show_correct_answers = True
+    rows = client.get(path, headers=auth(2)).json()
+    assert len(rows) == 1
+    assert (rows[0]["name"], rows[0]["correct"], rows[0]["total"]) == ("Hàm số", 1, 1)
+    assert client.get(path, headers=auth(3)).json() == []
 
 
 @pytest.fixture

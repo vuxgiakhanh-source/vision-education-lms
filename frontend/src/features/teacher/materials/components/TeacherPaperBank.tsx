@@ -8,6 +8,7 @@ import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { listExamBankChoices, type ExamBankChoice } from '../../exams/exam_bank/services/examBankService'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
 import s from '../TeacherMaterials.module.css'
+import { TeacherPaperTopicsDialog } from './TeacherPaperTopicsDialog'
 
 export function TeacherPaperBank() {
     const profile = useAuthProfile()
@@ -17,6 +18,7 @@ export function TeacherPaperBank() {
     const [revision, setRevision] = useState(0)
     const live = useLiveRevision(Boolean(profile), 'papers')
     const [starting, setStarting] = useState(false)
+    const [tagging, setTagging] = useState<ExamBankChoice>()
     useEffect(() => {
         const controller = new AbortController()
         listExamBankChoices(controller.signal)
@@ -71,6 +73,7 @@ export function TeacherPaperBank() {
                                 <small>Mã đề {p.paper_id}</small>
                                 <strong>{p.title}</strong>
                             </div>
+                            <button type="button" onClick={() => setTagging(p)}>Gắn chủ đề</button>
                             <button
                                 disabled={!profile || starting}
                                 onClick={() => {
@@ -86,6 +89,7 @@ export function TeacherPaperBank() {
                     ))}
                 </ul>
             )}
+            {tagging && <TeacherPaperTopicsDialog key={tagging.paper_id} paper={tagging} onClose={() => setTagging(undefined)} />}
         </section>
     )
 }

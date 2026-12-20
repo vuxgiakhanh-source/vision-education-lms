@@ -29,6 +29,7 @@ class ExamPaper(Base):
     source_file_id = Column(Integer, ForeignKey("exam_source_files.id"), nullable=True)
     kind = Column(String(12), nullable=False)
     structure = Column(JSON, nullable=False)
+    question_topics = Column(JSON, nullable=True)
     structure_hash = Column(String(64), nullable=False)
     status = Column(String(10), nullable=False, default="draft")
     locked_at = Column(DateTime, nullable=True)

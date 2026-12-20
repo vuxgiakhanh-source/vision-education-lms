@@ -9,12 +9,13 @@ from datetime import datetime
 from math import ceil
 from pathlib import Path
 
+from app.core import clock
 from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, AttemptView, Progress
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token, renewed_token, verify_attempt_token
 from app.modules.exams.domain.deadline import in_lobby
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
-from app.modules.exams.domain.grading import short_matches
+from app.modules.exams.domain.grading import question_result, short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.source_files.docx_images import docx_image_type, paper_image_references, read_docx_image
 from app.modules.exams.source_files.docx_preview import PREVIEW_NAME
@@ -43,6 +44,7 @@ from .schemas import (
     StudentExamReview,
     StudentPaper,
     StudentExamScore,
+    StudentExamTopicBreakdown,
     SubmitRequest,
 )
 
@@ -118,6 +120,20 @@ class StudentRoomService:
         for row in self.repository.listed_scores(student_ids):
             grouped[row.student_id].append(StudentExamScore.model_validate(row._mapping))
         return grouped
+
+    def topic_breakdown(self, student_id: int) -> list[StudentExamTopicBreakdown]:
+        results = []
+        for row in self.repository.topic_rows(student_id, clock.center_local_now()):
+            by_topic = {}
+            for question_id, topic in (row.question_topics or {}).items():
+                if question_id not in row.key:
+                    continue
+                counts = by_topic.setdefault(topic, [0, 0])
+                counts[0] += question_result(row.key[question_id], row.answers.get(question_id)).status == "correct"
+                counts[1] += 1
+            results.extend(StudentExamTopicBreakdown(name=topic, correct=correct, total=total, submitted_at=row.submitted_at)
+                           for topic, (correct, total) in by_topic.items())
+        return results
 
     # ----- vào phòng -----
     def start_first_group(self, exam_id: int, devices: dict[int, str]) -> dict[int, StartResponse]:

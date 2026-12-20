@@ -146,6 +146,16 @@ class UpdatePaperAnswersResponse(PaperResponse):
     regraded: int
 
 
+class PaperTopicsRequest(BaseModel):
+    topics: dict[str, str] = Field(max_length=500)
+    previous_topics: dict[str, str] = Field(max_length=500)
+
+
+class PaperTopics(BaseModel):
+    question_ids: list[str]
+    topics: dict[str, str]
+
+
 class CreatePaperResponse(BaseModel):
     paper_id: int
     missing: list[str]

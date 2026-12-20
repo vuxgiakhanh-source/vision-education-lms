@@ -41,6 +41,7 @@ from .schemas import (
     StudentExamItem,
     StudentExamReview,
     StudentExamScore,
+    StudentExamTopicBreakdown,
     SubmitRequest,
     TakeOverRequest,
 )
@@ -95,6 +96,16 @@ async def list_my_exam_scores(
     student_id = require_student_access(identity)
     response.headers["Cache-Control"] = "private, no-store"
     return await read_for_user(factory, _read_scores, student_id)
+
+
+@student_room_router.get("/topic-breakdown")
+def topic_breakdown(
+    response: Response,
+    student_id: Annotated[int, Depends(require_student_access)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+) -> list[StudentExamTopicBreakdown]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.topic_breakdown(student_id)
 
 
 @student_room_router.get("/{exam_id}/review")

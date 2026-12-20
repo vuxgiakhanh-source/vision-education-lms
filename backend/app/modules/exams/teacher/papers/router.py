@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Response, status
 
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
@@ -21,6 +21,8 @@ from .schemas import (
     CreatePaperResponse,
     PaperResponse,
     PaperScoringResponse,
+    PaperTopics,
+    PaperTopicsRequest,
     UpdatePaperAnswersRequest,
     UpdatePaperAnswersResponse,
     UpdatePaperScoringRequest,
@@ -60,6 +62,21 @@ def get_paper(
     service: Annotated[PaperService, Depends(get_paper_service)],
 ) -> PaperResponse:
     return service.get(teacher_id, paper_id)
+
+
+@exam_papers_router.get("/{paper_id}/topics")
+def read_topics(paper_id: Annotated[int, Path(gt=0)], response: Response,
+                teacher_id: Annotated[int, Depends(require_teacher_access)],
+                service: Annotated[PaperService, Depends(get_paper_service)]) -> PaperTopics:
+    response.headers["Cache-Control"] = "private, no-store"
+    return PaperTopics.model_validate(service.read_topics(teacher_id, paper_id))
+
+
+@exam_papers_router.put("/{paper_id}/topics", status_code=204)
+def save_topics(paper_id: Annotated[int, Path(gt=0)], request: PaperTopicsRequest,
+                teacher_id: Annotated[int, Depends(require_teacher_access)],
+                service: Annotated[PaperService, Depends(get_paper_service)]) -> None:
+    service.save_topics(teacher_id, paper_id, request)
 
 
 @exam_papers_router.put("/{paper_id}/answers")

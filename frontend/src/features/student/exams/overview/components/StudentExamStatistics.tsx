@@ -1,29 +1,16 @@
 import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { useTermScores } from './useTermScores'
+import { schoolTerm, useTermScores } from './useTermScores'
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
+import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { ExamScore } from '../services/studentExamStatisticsService'
 import { EmptyState } from '../../../../../components/EmptyState'
-import { formatDayMonth } from '../../../../../lib/date'
+import { formatCenterDate, formatDayMonth } from '../../../../../lib/date'
 import layout from './StudentExamOverview.module.css'
 import styles from './StudentExamStatistics.module.css'
 
 type Topic = { name: string; correct: number; total: number }
 export type StatisticsPreview = { scores: ExamScore[] }
-
-const sampleTopics: Topic[] = [
-    { name: 'Tích phân', correct: 4, total: 12 },
-    { name: 'Hàm số mũ và logarit', correct: 5, total: 10 },
-    { name: 'Hình học không gian', correct: 6, total: 10 },
-    { name: 'Xác suất có điều kiện', correct: 8, total: 12 },
-    { name: 'Ứng dụng đạo hàm', correct: 9, total: 12 },
-    { name: 'Tọa độ trong không gian', correct: 8, total: 10 },
-    { name: 'Cấp số nhân', correct: 9, total: 11 },
-    { name: 'Hàm số lượng giác', correct: 10, total: 12 },
-    { name: 'Nguyên hàm', correct: 11, total: 12 },
-    { name: 'Bất phương trình', correct: 12, total: 13 },
-    { name: 'Tổ hợp', correct: 14, total: 15 },
-    { name: 'Giới hạn', correct: 10, total: 10 },
-].toSorted((a, b) => a.correct / a.total - b.correct / b.total)
 
 const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const panelHeading = `${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`
@@ -37,7 +24,36 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
     const [expandedTerm, setExpandedTerm] = useState<string | null>(null)
     const { rows, attempts, graded, average, best, retry } = useTermScores(term, preview?.scores)
     const allTopics = expandedTerm === term
-    const displayedTopics = allTopics ? sampleTopics : sampleTopics.slice(0, 6)
+    const [topicRows, setTopicRows] = useState<(Topic & { submitted_at: string })[]>()
+    const [topicError, setTopicError] = useState(false)
+    const [topicRetry, setTopicRetry] = useState(0)
+    const live = useLiveRevision(!preview, 'exams', 'scores')
+    useEffect(() => {
+        if (preview) return
+        const controller = new AbortController()
+        authenticatedApi.get<(Topic & { submitted_at: string })[]>('/student/exams/topic-breakdown', {
+            signal: controller.signal,
+        }).then(response => {
+            if (controller.signal.aborted) return
+            setTopicRows(response.data)
+            setTopicError(false)
+        }).catch(() => {
+            if (!controller.signal.aborted) setTopicError(true)
+        })
+        return () => controller.abort()
+    }, [preview, live, topicRetry])
+    const currentYear = schoolTerm(formatCenterDate(new Date())).year
+    const grouped = new Map<string, Topic>()
+    for (const item of topicRows ?? []) {
+        const period = schoolTerm(item.submitted_at)
+        if (period.term !== term || period.year !== currentYear) continue
+        const totals = grouped.get(item.name) ?? { name: item.name, correct: 0, total: 0 }
+        totals.correct += item.correct
+        totals.total += item.total
+        grouped.set(item.name, totals)
+    }
+    const topics = [...grouped.values()].sort((a, b) => a.correct / a.total - b.correct / b.total)
+    const displayedTopics = allTopics ? topics : topics.slice(0, 6)
     const tiles = [
         { label: 'Số bài thi đã làm', value: Array.isArray(rows) ? attempts.length : '—', icon: SquareCheck, tone: 'bg-[#e3eeff] text-[#225fc7]' },
         { label: 'Điểm trung bình', value: average === null ? '—' : number.format(average) + ' / 10', icon: ChartNoAxesColumnIncreasing, tone: 'bg-[#d2f7e5] text-[#036647]' },
@@ -78,11 +94,14 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                     <div className={styles.detailHeader}>
                         <div>
                             <h2 id="exam-topics-title" className={panelHeading}><Target aria-hidden="true" />Tỉ lệ trả lời đúng theo chủ đề</h2>
-                            <p className={styles.note}>Dữ liệu mẫu · {displayedTopics.length} trong {sampleTopics.length} chủ đề</p>
+                            <p className={styles.note}>{topics.length > 0 ? `${displayedTopics.length} trong ${topics.length} chủ đề` : null}</p>
                         </div>
-                        <button type="button" className={styles.topicsAction} aria-expanded={allTopics}
-                            aria-controls="student-exam-topics" onClick={() => setExpandedTerm(allTopics ? null : term)}>{allTopics ? 'Thu gọn' : 'Xem tất cả'}</button>
+                        {topics.length > 6 && <button type="button" className={styles.topicsAction} aria-expanded={allTopics}
+                            aria-controls="student-exam-topics" onClick={() => setExpandedTerm(allTopics ? null : term)}>{allTopics ? 'Thu gọn' : 'Xem tất cả'}</button>}
                     </div>
+                    {topicError ? <p role="alert">Chưa tải được chủ đề. <button type="button" onClick={() => setTopicRetry(n => n + 1)}>Thử lại</button></p>
+                        : !topicRows && !preview ? <p role="status">Đang tải thống kê…</p>
+                        : topics.length === 0 && <p>Chưa có câu hỏi được gắn chủ đề trong kết quả đã công bố.</p>}
                     <ul id="student-exam-topics" className={styles.topics}>
                         {displayedTopics.map(({ name, correct, total }) => {
                             const percent = Math.round(100 * correct / total)

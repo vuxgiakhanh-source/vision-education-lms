@@ -42,6 +42,13 @@ class StudentExamScore(_CenterTime):
     max_score: Decimal | None
 
 
+class StudentExamTopicBreakdown(_CenterTime):
+    name: str
+    correct: int
+    total: int
+    submitted_at: datetime
+
+
 class StartRequest(BaseModel):
     device_id: DeviceId
 
