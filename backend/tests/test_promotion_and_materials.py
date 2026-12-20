@@ -158,6 +158,24 @@ def test_private_question_versions(api):
     assert client.get(base).json()[0]["content"] == "2+0"
 
 
+def test_teacher_can_create_a_paper_from_owned_questions(api):
+    client, _ = api
+    question_id = str(uuid4())
+    question = dict(grade="12", topic="Đạo hàm", level="Nhận biết", content="Đạo hàm của 2x?", answer="2", version=0)
+    assert client.put(f"/teacher/questions/{question_id}", json=question).status_code == 200
+    url = "/teacher/questions/papers"
+    request = {"title": "Đề từ kho", "client_key": str(uuid4()), "questions": [{"id": question_id, "version": 2}]}
+    assert client.post(url, json=request).status_code == 409
+    request["questions"][0]["version"] = 1
+    assert client.post(url, json=request, headers=auth(2)).status_code == 403
+    response = client.post(url, json=request)
+    assert response.status_code == 201, response.text
+    assert client.post(url, json=request).json() == response.json()
+    paper_id = response.json()["paper_id"]
+    assert response.json()["missing"] == []
+    assert client.get(f"/teacher/exams/papers/{paper_id}/topics").json()["topics"] == {"1.1": "Đạo hàm"}
+
+
 def selection(*ids, version=0):
     return {"students": [{"student_id": uid, "version": version} for uid in ids]}
 

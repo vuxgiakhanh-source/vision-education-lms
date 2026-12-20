@@ -55,7 +55,9 @@ class PaperService:
 
     # ----- tạo đề -----
     def create(
-        self, teacher_id: int, request: CreatePaperRequest, *, classification: dict[str, str | int] | None = None,
+        self, teacher_id: int, request: CreatePaperRequest, *,
+        classification: dict[str, str | int] | None = None,
+        question_topics: dict[str, str] | None = None,
     ) -> tuple[int, list[str]]:
         client_key = str(request.client_key)
         structure = _build_structure(request)
@@ -76,6 +78,7 @@ class PaperService:
                         source_file_id=request.source_file_id,
                         kind=kind,
                         structure=structure,
+                        question_topics=question_topics,
                         structure_hash=_hash(structure),
                         status="draft",
                         version=1,

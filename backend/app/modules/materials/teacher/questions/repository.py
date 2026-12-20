@@ -19,6 +19,11 @@ class QuestionRepository:
             TeacherQuestion.id == question_id, TeacherQuestion.teacher_id == owner
         ))
 
+    def selected(self, owner, ids):
+        return self.db.scalars(select(TeacherQuestion).where(
+            TeacherQuestion.teacher_id == owner, TeacherQuestion.id.in_(ids)
+        )).all()
+
     def write(self, owner, question_id, version, values):
         if version == 0:
             self.db.add(TeacherQuestion(id=question_id, teacher_id=owner, **values))

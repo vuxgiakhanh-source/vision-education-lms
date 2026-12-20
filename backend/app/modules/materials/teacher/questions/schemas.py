@@ -1,4 +1,5 @@
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,3 +16,15 @@ class Question(BaseModel):
 
 class SavedQuestion(Question):
     id: str
+
+
+class QuestionSelection(BaseModel):
+    id: UUID
+    version: int = Field(ge=1)
+
+
+class CreateBankPaper(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=255)
+    client_key: UUID
+    questions: list[QuestionSelection] = Field(min_length=1, max_length=100)

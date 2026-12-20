@@ -1,7 +1,10 @@
 import { useEffect, useState, useRef, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
-import { getQuestions, saveQuestion, type Question } from '../services/teacherQuestionService'
+import { createPaperFromQuestions, getQuestions, saveQuestion, type Question } from '../services/teacherQuestionService'
+import { useAuthProfile } from '../../../auth/guards/AuthGuard'
+import { useRouter } from 'next/navigation'
+import { startExamDraft } from '../../exams/drafts/startExamDraft'
 import { Plus, Pencil, X, Layers } from 'lucide-react'
 import { LearningLibrarySearch } from '../../../../components/LearningLibrarySearch'
 import { searchText } from '../../../../lib/text'
@@ -9,6 +12,8 @@ import s from '../TeacherMaterials.module.css'
 
 const levels = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
 export function TeacherQuestionBank() {
+    const profile = useAuthProfile()
+    const router = useRouter()
     const [questions, setQuestions] = useState<Question[]>([])
     const [grade, setGrade] = useState('')
     const [level, setLevel] = useState('')
@@ -20,6 +25,10 @@ export function TeacherQuestionBank() {
     const [error, setError] = useState('')
     const [failed, setFailed] = useState(false)
     const [reload, setReload] = useState(0)
+    const [selection, setSelection] = useState<Pick<Question, 'id' | 'version'>[]>([])
+    const [building, setBuilding] = useState(false)
+    const [buildError, setBuildError] = useState('')
+    const creation = useRef<{ signature: string; key: string }>(null)
     const live = useLiveRevision(true, 'questions')
     useEffect(() => {
         const controller = new AbortController()
@@ -44,6 +53,25 @@ export function TeacherQuestionBank() {
         setError('')
         setEditing(q)
         modal.current?.showModal()
+    }
+
+    async function buildPaper() {
+        if (!profile || building || !selection.length) return
+        const title = window.prompt('Tên đề mới')
+        if (!title?.trim()) return
+        const signature = JSON.stringify([title.trim(), selection])
+        if (creation.current?.signature !== signature) creation.current = { signature, key: crypto.randomUUID() }
+        setBuilding(true)
+        setBuildError('')
+        try {
+            const paper = await createPaperFromQuestions(title.trim(), creation.current.key, selection)
+            router.push(startExamDraft(profile.id, paper.paper_id))
+        } catch (reason) {
+            setBuildError(isAxiosError(reason) && typeof reason.response?.data?.detail === 'string'
+                ? reason.response.data.detail : 'Chưa tạo được đề. Kiểm tra các câu đã chọn rồi thử lại.')
+        } finally {
+            setBuilding(false)
+        }
     }
     async function save(e: FormEvent<HTMLFormElement>) {
         e.preventDefault()
@@ -108,6 +136,12 @@ export function TeacherQuestionBank() {
             <p className={s.preview}>
                 Câu hỏi được lưu riêng trong tài khoản giáo viên.
             </p>
+            <p>Chọn theo thứ tự muốn đưa vào đề trả lời ngắn. Đáp án cần dài tối đa 50 ký tự.</p>
+            <button type="button" className={s.primary} onClick={buildPaper} disabled={!profile || building || !selection.length}>
+                {building ? 'Đang tạo đề…' : `Tạo đề từ ${selection.length} câu đã chọn`}
+            </button>{' '}
+            <button type="button" disabled={!selection.length || building} onClick={() => setSelection([])}>Bỏ chọn tất cả</button>
+            {buildError && <p role="alert">{buildError}</p>}
             {failed ? <button onClick={() => setReload(n => n + 1)}>Chưa tải được câu hỏi. Thử lại</button> : !visible.length ? (
                 <p className={s.empty}>
                     {questions.length
@@ -119,6 +153,15 @@ export function TeacherQuestionBank() {
                     {visible.map((q) => (
                         <li key={q.id}>
                             <div>
+                                <label><input type="checkbox"
+                                    checked={selection.some(item => item.id === q.id)}
+                                    disabled={building || (!selection.some(item => item.id === q.id) &&
+                                        (!q.answer || q.answer.length > 50 || selection.length >= 100))}
+                                    onChange={event => {
+                                        const checked = event.target.checked
+                                        setSelection(previous => checked ? [...previous, { id: q.id, version: q.version }]
+                                            : previous.filter(item => item.id !== q.id))
+                                    }} /> Chọn câu này</label>
                                 <small>
                                     Khối {q.grade} · {q.topic} · {q.level}
                                 </small>

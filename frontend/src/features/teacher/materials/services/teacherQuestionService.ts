@@ -9,3 +9,9 @@ export async function getQuestions(signal: AbortSignal) {
 export async function saveQuestion({ id, ...body }: Question) {
     return (await authenticatedApi.put<Question>('/teacher/questions/' + id, body)).data
 }
+
+export async function createPaperFromQuestions(title: string, client_key: string, questions: Pick<Question, 'id' | 'version'>[]) {
+    return (await authenticatedApi.post<{ paper_id: number; missing: string[] }>('/teacher/questions/papers', {
+        title, client_key, questions,
+    })).data
+}

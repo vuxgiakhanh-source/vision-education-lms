@@ -31,6 +31,8 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
     if isinstance(student, str) and student.isdecimal():
         student = int(student)
     personal = (f"personal-{student}",) if isinstance(student, int) else ()
+    if path == "/teacher/questions/papers" and isinstance(actor, int):
+        return (f"papers-{actor}",)
     if path.startswith("/teacher/questions/") and isinstance(actor, int):
         return (f"questions-{actor}",)
     if path.startswith("/teacher/materials"):
