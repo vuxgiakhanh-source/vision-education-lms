@@ -1,5 +1,6 @@
 'use client'
 
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useRef, useState } from 'react'
 import { TeacherImportDialog } from '../components/TeacherImportDialog'
 import { rosterIdentities } from '../../../../components/TeacherRosterIdentity'
@@ -69,6 +70,7 @@ export function TeacherStudentsPage({ initialQuery = '' }: { initialQuery?: stri
     const [importing, setImporting] = useState(false)
     const [sample, setSample] = useState(false)
     const [revision, setRevision] = useState(0)
+    const live = useLiveRevision(!sample, 'directory', 'classes', 'reports')
     const [saved, setSaved] = useState<Row[] | null>(null)
     const [loadFailed, setLoadFailed] = useState(false)
     useEffect(() => {
@@ -84,7 +86,7 @@ export function TeacherStudentsPage({ initialQuery = '' }: { initialQuery?: stri
             if (!controller.signal.aborted) setLoadFailed(true)
         })
         return () => controller.abort()
-    }, [revision])
+    }, [revision, live])
     useEffect(() => {
         if (sample) return
         function sync() {

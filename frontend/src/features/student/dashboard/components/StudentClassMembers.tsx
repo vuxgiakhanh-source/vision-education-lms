@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { ChevronDown, ChevronUp, ChevronsUpDown, GraduationCap, Search, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { searchText } from '../../../../lib/text'
@@ -8,7 +9,7 @@ import styles from './StudentClassMembers.module.css'
 
 const vietnameseNames = new Intl.Collator('vi')
 const demoRoster: StudentClassRoster = { class_name: classroom.name, names: studentNames, my_index: null }
-const staff = [
+const previewStaff = [
   { name: classroom.teacher, role: 'Giáo viên phụ trách', tone: 'teacher' },
   { name: classroom.assistant, role: 'Trợ giảng', tone: 'assistant' },
 ]
@@ -22,6 +23,7 @@ export function StudentClassMembers({ active, preview }: { active: boolean; prev
   const [roster, setRoster] = useState<StudentClassRoster | null>()
   const [loadFailed, setLoadFailed] = useState(false)
   const [revision, setRevision] = useState(0)
+  const live = useLiveRevision(active && !preview, 'classes', 'roster')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'ascending' | 'descending'>()
   const rosterScroll = useRef<HTMLTableSectionElement>(null)
@@ -49,15 +51,18 @@ export function StudentClassMembers({ active, preview }: { active: boolean; prev
     }
     void refresh()
     document.addEventListener('visibilitychange', refresh)
-    const timer = window.setInterval(refresh, 30_000)
+    const timer = window.setInterval(refresh, 90_000)
     return () => {
       request?.abort()
       document.removeEventListener('visibilitychange', refresh)
       window.clearInterval(timer)
     }
-  }, [active, preview, revision])
+  }, [active, preview, revision, live])
 
   const current = preview ? demoRoster : roster
+  const staff = preview ? previewStaff : current?.teacher_name
+    ? [{ name: current.teacher_name, role: 'Giáo viên phụ trách', tone: 'teacher' }]
+    : []
   const normalizedQuery = searchText(query)
   const results = (current?.names ?? []).map((name, index) => ({
     id: index,
@@ -139,9 +144,9 @@ export function StudentClassMembers({ active, preview }: { active: boolean; prev
         </table>
       </section>
 
-      {preview && <section className={`${styles.panel} ${styles.staffPanel}`} aria-labelledby="student-staff-title">
+      {staff.length > 0 && <section className={`${styles.panel} ${styles.staffPanel}`} aria-labelledby="student-staff-title">
         <h2 id="student-staff-title" className={dashboardStyles.sectionTitle}>
-          <GraduationCap className={dashboardStyles.icon} aria-hidden="true" />Giáo viên & trợ giảng
+          <GraduationCap className={dashboardStyles.icon} aria-hidden="true" />{preview ? 'Giáo viên & trợ giảng' : 'Giáo viên phụ trách'}
         </h2>
         <ul className={styles.staffList}>
           {staff.map(({ name, role, tone }) => (

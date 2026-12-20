@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { createPortal } from 'react-dom'
 import { ClipboardPenLine, Ellipsis, Plus, Trash2 } from 'lucide-react'
@@ -7,6 +7,7 @@ import {
     type ScoreRow, type TeacherSheet,
 } from '../services/teacherScoreFormService'
 import { errorText, ScoreEntry, SheetDialog } from '../../../../score-forms/ScoreEntry'
+import { useScoreUpdates } from '../../../../score-forms/useScoreUpdates'
 import s from '../../../../score-forms/ScoreForm.module.css'
 
 export function TeacherScoreForm({ sid, revision, changed, actions }: { actions: HTMLSpanElement | null; sid: number; revision: number; changed: () => void }) {
@@ -19,24 +20,43 @@ export function TeacherScoreForm({ sid, revision, changed, actions }: { actions:
     const [busy, setBusy] = useState(false)
     const [problem, setProblem] = useState('')
     const open = sheet?.closed === false && !!sheet.items.length
-    useEffect(() => {
+    const pendingRequest = useRef<AbortController | null>(null)
+    const closedRevision = useRef<number | undefined>(undefined)
+    const closed = !!sheet?.closed
+    const streaming = expanded && !editing && !closed
+    const fallback = useScoreUpdates(streaming ? '/teacher/score-forms/' + sid : null, data => {
         if (editing) return
+        if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows)) {
+            throw new Error('Unexpected teacher score form')
+        }
+        pendingRequest.current?.abort()
+        const next = data as TeacherSheet
+        closedRevision.current = next.closed ? revision : undefined
+        setSheet(next)
+        setError('')
+    }, revision)
+    useEffect(() => {
+        if (editing || (streaming && !fallback)) return
+        if (closed && closedRevision.current === revision) return
         const controller = new AbortController()
-        let timer: ReturnType<typeof setTimeout>
+        pendingRequest.current = controller
         async function refresh() {
             try {
                 const response = await getScoreForm(sid, controller.signal)
-                if (!controller.signal.aborted) { setSheet(response); setError('') }
+                if (!controller.signal.aborted) {
+                    closedRevision.current = response.closed ? revision : undefined
+                    setSheet(response)
+                    setError('')
+                }
             } catch (e) {
                 if (controller.signal.aborted) return
                 if (isAxiosError(e) && [401, 403, 404].includes(e.response?.status ?? 0)) setSheet(undefined)
                 setError(scoreFormLoadError(e))
             }
-            if (open && expanded && !controller.signal.aborted) timer = setTimeout(refresh, 8000)
         }
         void refresh()
-        return () => { controller.abort(); clearTimeout(timer) }
-    }, [sid, revision, editing, open, expanded])
+        return () => controller.abort()
+    }, [sid, revision, editing, fallback, streaming, expanded, closed])
     const cancel = () => {
         setEditing(undefined)
         setProblem('')

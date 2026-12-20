@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { getClasses, type ClassOverview } from './services/teacherClassesService'
 
@@ -5,6 +6,7 @@ export function useTeacherClassList(skipClassList: boolean) {
     const [attendanceClasses, setAttendanceClasses] = useState<ClassOverview[] | 'failed' | null>(null)
     const [classListFailed, setClassListFailed] = useState(false)
     const [classListRetry, setClassListRetry] = useState(0)
+    const live = useLiveRevision(!skipClassList, 'classes', 'schedule', 'roster')
 
     useEffect(() => {
         if (skipClassList) return
@@ -19,7 +21,7 @@ export function useTeacherClassList(skipClassList: boolean) {
             setAttendanceClasses(previous => Array.isArray(previous) ? previous : 'failed')
         })
         return () => request.abort()
-    }, [skipClassList, classListRetry])
+    }, [skipClassList, classListRetry, live])
 
     useEffect(() => {
         if (skipClassList) return

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import dashboardBanner from '../assets/dashboard-banner.webp'
 import { formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { dashboardPreviewSessions } from '../../schedule/weekly/mock/teacherWeeklyPreview'
 import { loadAttendance, loadTodaySessions, type WeeklyAttendanceClass } from '../services/teacherDashboardService'
 import {
@@ -74,7 +75,8 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
             const end = parseCenterDateTime(session.endsAt)
             return end <= now ? Math.max(latest, end) : latest
         }, 0) : 0
-    const attendance = useTeacherScheduleData(preview, today, loadAttendance, latestEnd)
+    const reportRevision = useLiveRevision(!preview, 'reports')
+    const attendance = useTeacherScheduleData(preview, today, loadAttendance, `${latestEnd}:${reportRevision}`)
     const weeklyAttendance = attendance.data
 
     useEffect(() => {
@@ -236,8 +238,11 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                             <ChevronDown size={13} aria-hidden="true" className="pointer-events-none absolute right-0" />
                         </label>
                     }>
-                        {!preview && !attendance.failed && weeklyAttendance === undefined ? <p role="status">Đang tải chuyên cần…</p>
-                            : !preview && attendance.failed && !weeklyAttendance ? <p role="status">Không tải được chuyên cần.</p>
+                        {!preview && attendance.failed && <p role="alert">
+                            {weeklyAttendance ? 'Chưa cập nhật được chuyên cần. Đang hiển thị số liệu lần trước.' : 'Không tải được chuyên cần.'}{' '}
+                            <button type="button" className="underline" onClick={attendance.retry}>Thử lại</button>
+                        </p>}
+                        {!preview && weeklyAttendance === undefined ? (!attendance.failed && <p role="status">Đang tải chuyên cần…</p>)
                             : rate === null ? <p>Tuần này chưa có kết quả điểm danh.</p> : <div className={styles.attendance} aria-live="polite">
                             <div className={styles.dial} style={{ '--dial-fill': `${rate * .695}%` } as CSSProperties}>
                                 <strong>{rate}%</strong><span>Chuyên cần</span>

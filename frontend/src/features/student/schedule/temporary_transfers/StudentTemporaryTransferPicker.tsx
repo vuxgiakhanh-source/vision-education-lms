@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import type { FormEvent } from 'react'
 import { formatLocalDateTimeRange, parseCenterDateTime } from '../../../../lib/date'
 import { getTransferConflict, temporaryTransferService } from './services/temporaryTransferService'
@@ -41,6 +42,24 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
     const pickerId = useId()
     const noticeId = `${pickerId}-notice`
     const noticeRef = useRef<HTMLParagraphElement>(null)
+    const data = loadState.status === 'ready' ? loadState.data : null
+    const source = data?.source
+    const selectedOption = data?.options.find(option => option.session_id === selectedId)
+    const live = useLiveRevision(true, 'schedule', 'personal', 'classes')
+    const applyOptions = useEffectEvent((next: TransferOptions) => {
+        if (submittingRef.current) return
+        const target = next.options.find(option => option.session_id === selectedId)
+        if (selectedOption && (source?.enrollment_id !== next.source?.enrollment_id ||
+            source?.original_session_id !== next.source?.original_session_id ||
+            source?.current_session_id !== next.source?.current_session_id ||
+            source?.starts_at !== next.source?.starts_at || source?.ends_at !== next.source?.ends_at ||
+            !target || target.starts_at !== selectedOption.starts_at || target.ends_at !== selectedOption.ends_at)) {
+            setSelectedId(null)
+            setUpdatedOptionId(null)
+            setNotice('Lịch học đã thay đổi. Hãy kiểm tra và chọn lại ca.')
+        }
+        setLoadState({ status: 'ready', data: next })
+    })
 
     useEffect(() => {
         const controller = new AbortController()
@@ -48,15 +67,15 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
         async function loadOptions() {
             try {
                 const data = await temporaryTransferService.getOptions(controller.signal, makeup)
-                if (!controller.signal.aborted) setLoadState({ status: 'ready', data })
+                if (!controller.signal.aborted) applyOptions(data)
             } catch {
-                if (!controller.signal.aborted) setLoadState({ status: 'failed' })
+                if (!controller.signal.aborted && !submittingRef.current) setLoadState({ status: 'failed' })
             }
         }
 
         void loadOptions()
         return () => controller.abort()
-    }, [loadVersion, makeup])
+    }, [loadVersion, makeup, live])
 
     useEffect(() => {
         if (notice) noticeRef.current?.focus()
@@ -68,10 +87,6 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
         setUpdatedOptionId(null)
         setLoadVersion(version => version + 1)
     }
-
-    const data = loadState.status === 'ready' ? loadState.data : null
-    const source = data?.source
-    const selectedOption = data?.options.find(option => option.session_id === selectedId)
 
     useEffect(() => {
         if (!data?.options.length || submitting) return

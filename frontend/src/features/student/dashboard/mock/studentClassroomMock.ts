@@ -15,9 +15,9 @@ export const classroom = {
 }
 
 export const homework = [
-  { week: 16, title: 'Bài tập Chương 1 – Hàm số', subtitle: 'Dạng 1, 2, 3', due: '24/11, 23:59' },
-  { week: 17, title: 'Bài tập Chương 2 – Đạo hàm', subtitle: 'Bài 1 → Bài 5', due: '26/11, 23:59' },
-  { week: 17, title: 'Ôn tập giữa chương', subtitle: 'Tổng hợp kiến thức', due: '30/11, 23:59' },
+  { week: 16, title: 'Bài tập Chương 1 – Hàm số', subtitle: 'Dạng 1, 2, 3', due: '24/11, 23:59', status: 'overdue' },
+  { week: 17, title: 'Bài tập Chương 2 – Đạo hàm', subtitle: 'Bài 1 → Bài 5', due: '26/11, 23:59', status: 'due-soon' },
+  { week: 17, title: 'Ôn tập giữa chương', subtitle: 'Tổng hợp kiến thức', due: '30/11, 23:59', status: 'pending' },
 ] as const
 
 export const documents = [

@@ -1,6 +1,8 @@
 'use client'
 
 import { useTeacherScheduleData } from '../services/useTeacherScheduleData'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { isAxiosError } from 'axios'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate } from '../../../../lib/date'
@@ -44,6 +46,7 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     const [selectedId, setSelectedId] = useState<number | null>(initialSessionId ?? null)
     const [detail, setDetail] = useState<TeacherSession>()
     const [detailError, setDetailError] = useState(false)
+    const detailRevision = useLiveRevision(!preview && selectedId !== null, 'schedule', 'classes')
     const [scheduleRevision, setScheduleRevision] = useState(0)
     const [savedNotice, setSavedNotice] = useState('')
     const scheduleMain = useRef<HTMLElement>(null)
@@ -58,17 +61,21 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
         getTeacherSession(selectedId, controller.signal)
             .then(data => {
                 if (controller.signal.aborted) return
-                if (selectedId === initialSessionId) setWeekStart(mondayOf(data.date))
+                setDetailError(false)
+                setWeekStart(mondayOf(data.date))
                 setDetail(toScheduledTeacherSession(data))
             })
-            .catch(() => {
+            .catch(reason => {
                 if (!controller.signal.aborted) {
                     setDetailError(true)
-                    setSelectedId(null)
+                    if (isAxiosError(reason) && [403, 404].includes(reason.response?.status ?? 0)) {
+                        setDetail(undefined)
+                        setSelectedId(null)
+                    }
                 }
             })
         return () => controller.abort()
-    }, [initialSessionId, preview, selectedId])
+    }, [detailRevision, preview, selectedId, scheduleRevision])
 
     useEffect(() => {
         if (scheduleRevision > 0) scheduleMain.current?.focus()
@@ -117,7 +124,8 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
             {week ? 'Chưa cập nhật được lịch tuần. Lịch đang hiển thị có thể đã cũ.' : 'Không tải được lịch của tuần đã chọn.'}{' '}
             <button type="button" className="font-semibold underline" onClick={weekly.retry}>Thử lại</button>
         </>
-        : detailError ? 'Không mở được buổi dạy. Vui lòng thử lại.'
+        : detailError ? selectedId === null ? 'Buổi dạy không còn trong lịch hoặc không thể truy cập.'
+            : <>Chưa cập nhật được buổi dạy. <button onClick={() => setScheduleRevision(n => n + 1)}>Thử lại</button></>
         : selectedId !== null && !selected ? 'Đang tải chi tiết buổi dạy…'
         : savedNotice ? savedNotice
         : !displayedWeek ? 'Đang tải lịch dạy…'
@@ -147,6 +155,7 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
                 <TeacherSessionDialog session={selected} onClose={() => selectSession(null)} />
             ) : (
                 <TeacherSessionAdjustmentDialog
+                    key={selected.id + ':' + selected.startsAt + ':' + selected.timeRange}
                     session={selected}
                     sessions={sessions}
                     onClose={() => selectSession(null)}

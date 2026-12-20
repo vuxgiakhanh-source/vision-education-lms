@@ -13,8 +13,10 @@ export async function getStudentAccount(studentId: number, signal: AbortSignal) 
     return data
 }
 
-export async function updateLoginPhone(studentId: number, phone: string) {
-    const { data } = await authenticatedApi.put<StudentAccount>(`${accountUrl(studentId)}/phone`, { phone_number: phone })
+export async function updateLoginPhone(studentId: number, phone: string, expectedPhone: string) {
+    const { data } = await authenticatedApi.put<StudentAccount>(`${accountUrl(studentId)}/phone`, {
+        phone_number: phone, expected_phone: expectedPhone,
+    })
     return data
 }
 

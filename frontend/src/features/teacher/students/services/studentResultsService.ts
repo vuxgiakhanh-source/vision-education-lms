@@ -13,7 +13,7 @@ export type StudentResults = {
         exam_id: number
         title: string
         attempt_no: number
-        status: 'in_progress' | 'submitted' | 'auto_submitted'
+        status: 'in_progress' | 'submitted' | 'auto_submitted' | 'missing'
         started_at: string
         submitted_at: string | null
         score: number | null

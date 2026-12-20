@@ -1,33 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { formatLocalDateTimeRange } from '../../../../lib/date'
 import { getTransferConflict, temporaryTransferService, type PendingTemporaryTransfer } from './services/temporaryTransferService'
 
 type Props = {
-    scheduleRevision: number
-    onConfirmed: () => void
+    transfers: PendingTemporaryTransfer[]
+    loadError: boolean
+    onRefresh: () => void
+    onResolved: (id: number) => void
 }
 
-export function StudentPendingTransferConfirmations({ scheduleRevision, onConfirmed }: Props) {
-    const [transfers, setTransfers] = useState<PendingTemporaryTransfer[]>([])
-    const [loadError, setLoadError] = useState(false)
+export function StudentPendingTransferConfirmations({ transfers, loadError, onResolved, onRefresh }: Props) {
     const [notice, setNotice] = useState('')
     const [savingId, setSavingId] = useState<number>()
-    const [reloadVersion, setReloadVersion] = useState(0)
     const submitting = useRef(false)
-
-    useEffect(() => {
-        const request = new AbortController()
-        temporaryTransferService.getPendingConfirmations(request.signal)
-            .then(data => {
-                if (request.signal.aborted) return
-                setTransfers(data)
-                setLoadError(false)
-            })
-            .catch(() => {
-                if (!request.signal.aborted) setLoadError(true)
-            })
-        return () => request.abort()
-    }, [reloadVersion, scheduleRevision])
 
     async function reconfirm(transfer: PendingTemporaryTransfer) {
         if (submitting.current) return
@@ -36,15 +21,13 @@ export function StudentPendingTransferConfirmations({ scheduleRevision, onConfir
         setNotice('')
         try {
             await temporaryTransferService.reconfirm(transfer)
-            setTransfers(previous => previous.filter(item => item.original_session_id !== transfer.original_session_id))
             setNotice(`Đã xác nhận giờ học mới của Tuần ${transfer.teaching_week}.`)
-            onConfirmed()
+            onResolved(transfer.original_session_id)
         } catch (error) {
             const conflict = getTransferConflict(error)
             if (conflict?.code === 'SESSION_TIME_CHANGED' || conflict?.code === 'TARGET_UNAVAILABLE') {
-                setTransfers(previous => previous.filter(item => item.original_session_id !== transfer.original_session_id))
                 setNotice('Ca học đã thay đổi. Kiểm tra lại danh sách trước khi xác nhận.')
-                setReloadVersion(version => version + 1)
+                onResolved(transfer.original_session_id)
             } else {
                 setNotice('Chưa xác nhận được giờ học mới. Vui lòng thử lại.')
             }
@@ -62,7 +45,7 @@ export function StudentPendingTransferConfirmations({ scheduleRevision, onConfir
             {loadError && (
                 <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     Không tải được thông báo đổi giờ.{' '}
-                    <button type="button" className="font-semibold underline" onClick={() => setReloadVersion(version => version + 1)}>
+                    <button type="button" className="font-semibold underline" onClick={onRefresh}>
                         Thử lại
                     </button>
                 </div>

@@ -138,13 +138,13 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
                 </div>
                 <div role="tabpanel" aria-labelledby={`class-profile-${profileTab}`} tabIndex={0}>
                     {profile.studentId && openedDetails && <div hidden={profileTab !== 'notes'}>
-                        <TeacherStudentDetails studentId={profile.studentId} focusNote={start === 'note'}
+                        <TeacherStudentDetails key={profile.studentId} studentId={profile.studentId} focusNote={start === 'note'}
                             onRefresh={onRefresh} />
                     </div>}
-                    {profileTab === 'results' && profile.studentId ? <TeacherStudentResults studentId={profile.studentId} /> :
-                    profileTab === 'class' && profile.studentId ? <TeacherStudentEnrollment studentId={profile.studentId} onRefresh={onRefresh} /> :
-                    profileTab === 'account' && profile.studentId ? <TeacherStudentAccount studentId={profile.studentId} onPhoneChanged={onPhoneChanged} /> :
-                    profileTab === 'history' && profile.studentId ? <TeacherStudentAttendance studentId={profile.studentId} /> :
+                    {profileTab === 'results' && profile.studentId ? <TeacherStudentResults key={profile.studentId} studentId={profile.studentId} /> :
+                    profileTab === 'class' && profile.studentId ? <TeacherStudentEnrollment key={profile.studentId} studentId={profile.studentId} onRefresh={onRefresh} /> :
+                    profileTab === 'account' && profile.studentId ? <TeacherStudentAccount key={profile.studentId} studentId={profile.studentId} onPhoneChanged={onPhoneChanged} /> :
+                    profileTab === 'history' && profile.studentId ? <TeacherStudentAttendance key={profile.studentId} studentId={profile.studentId} /> :
                     profileTab === 'history' ? (
                         <>
                             <ul className="roster-records profile-records">

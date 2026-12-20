@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { formatDayMonthYear } from '../../../../lib/date'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { getStudentAttendanceHistory, type StudentAttendanceHistory } from '../services/studentAttendanceHistoryService'
 
 function dateLabel(value: string) {
@@ -11,15 +12,19 @@ export function TeacherStudentAttendance({ studentId }: { studentId: number }) {
     const [failed, setFailed] = useState(false)
     const [retry, setRetry] = useState(0)
     const [expanded, setExpanded] = useState(false)
+    const live = useLiveRevision(true, 'reports', 'classes')
     useEffect(() => {
         const controller = new AbortController()
         getStudentAttendanceHistory(studentId, controller.signal).then(data => {
-            if (!controller.signal.aborted) setHistory(data)
+            if (!controller.signal.aborted) {
+                setHistory(data)
+                setFailed(false)
+            }
         }).catch(() => {
             if (!controller.signal.aborted) setFailed(true)
         })
         return () => controller.abort()
-    }, [studentId, retry])
+    }, [studentId, retry, live])
 
     if (failed) return <p className="profile-panel-copy" role="alert">Không tải được lịch sử chuyên cần.{' '}
         <button className="underline" onClick={() => { setFailed(false); setRetry(value => value + 1) }}>Thử lại</button>

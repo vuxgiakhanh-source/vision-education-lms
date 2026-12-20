@@ -1,5 +1,6 @@
 'use client'
 
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
@@ -11,10 +12,11 @@ import {
 import { StudentDashboardLayout } from '../../../../components/layout/student/StudentDashboardLayout'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
 import { StudentClassMembers } from '../components/StudentClassMembers'
+import { SessionResourceButton, StudentClassSessions } from '../components/StudentClassSessions'
 import { StudentDashboardResources } from '../components/StudentDashboardResources'
 import { StudentSelfAttendance } from '../components/StudentSelfAttendance'
 import { useStudentAttendance } from '../components/useStudentAttendance'
-import { getStudentAttendanceTotals, type StudentAttendanceTotals } from '../services/studentAttendanceService'
+import { getStudentClassMembers, type StudentClassRoster } from '../services/studentClassService'
 import { StudentScoreForms } from '../components/StudentScoreForms'
 import { dashboardHeader, classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
 import { CENTER_TIME_ZONE, formatLocalTimeRange, getSessionShift, parseCenterDateTime } from '../../../../lib/date'
@@ -31,7 +33,7 @@ type Detail = { title: string; copy: string; note?: string }
 const homeworkDetails = homework.map(item => ({ title: item.title, copy: item.subtitle + ' · Hạn làm ' + item.due + '.' }))
 const documentDetails = documents.map(item => ({ title: item.title, copy: item.note, note: item.note }))
 const classWeeks = [...new Set([...classSessions, ...homework].map(item => item.week))].sort((a, b) => b - a)
-const attendanceTotalsInterval = 30_000
+const homeworkStatusLabels = { overdue: 'Quá hạn', 'due-soon': 'Sắp đến hạn', pending: 'Chưa nộp' }
 
 const activity = [
   { icon: FileText, title: 'GV đăng tài liệu mới', text: documents[2].title, time: 'Hôm qua, 20:14', detail: documentDetails[2] },
@@ -49,23 +51,6 @@ const shiftLabels = { morning: 'Ca sáng', afternoon: 'Ca chiều', evening: 'Ca
 
 function CardHeading({ title, icon: Icon, children }: { title: string; icon: typeof House; children?: ReactNode }) {
   return <div className={styles.cardHead}><h2 className={styles.sectionTitle}><Icon className={styles.icon} aria-hidden="true" />{title}</h2>{children}</div>
-}
-
-function SessionResourceButton({ panelId, title, type, expanded, onToggle }: {
-  panelId: string
-  title: string
-  type: 'documents' | 'homework'
-  expanded: boolean
-  onToggle: () => void
-}) {
-  const Icon = type === 'homework' ? ClipboardList : Folder
-  return (
-    <button type="button" className={styles.weekResource} data-resource={type} aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
-      <span className={styles.resourceSymbol}><Icon className={styles.icon} aria-hidden="true" /></span>
-      <span>{title}</span>
-      <ChevronDown className={styles.icon + ' ' + styles.resourceChevron} aria-hidden="true" />
-    </button>
-  )
 }
 
 function SessionStatus({ upcoming }: { upcoming: boolean }) {
@@ -102,12 +87,14 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
   const dialog = useRef<HTMLDialogElement>(null)
   const linkedResourceTarget = useRef<HTMLElement>(null)
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement>>>({})
-  const { current, loadFailed, message, saving, refreshing, checkIn, retry } = useStudentAttendance(!preview)
-  const [attendanceTotals, setAttendanceTotals] = useState<StudentAttendanceTotals | 'failed'>()
+  const { current, attendanceTotals, loadFailed, message, saving, refreshing, checkIn, retry } = useStudentAttendance(!preview)
+  const live = useLiveRevision(!preview, 'classes', 'roster')
+  const [roster, setRoster] = useState<StudentClassRoster | null>()
+  const teacherName = preview ? classroom.teacher : roster?.teacher_name
+  const studentCount = preview ? classroom.studentCount : roster?.names.length
   const attendance = preview ? terms[term] : attendanceTotals
   const recorded = attendance && attendance !== 'failed' ? attendance.present + attendance.absent + (preview ? terms[term].excused : 0) : 0
   const percentage = attendance && attendance !== 'failed' && recorded ? Math.round(100 * attendance.present / recorded) : 0
-  const attendanceWindow = current ? Math.floor(parseCenterDateTime(current.server_now) / attendanceTotalsInterval) : null
   const lesson = current?.lesson
   const ongoing = lesson && current && parseCenterDateTime(lesson.starts_at) <= parseCenterDateTime(current.server_now)
     && parseCenterDateTime(current.server_now) < parseCenterDateTime(lesson.ends_at)
@@ -120,21 +107,23 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
     : current ? <p>Chưa có buổi học sắp tới.</p> : <p role="status">Đang tải buổi học…</p>
 
   useEffect(() => {
-    if (preview) return
+    if (preview || tab === 'members') return
     const controller = new AbortController()
-    void getStudentAttendanceTotals(controller.signal).then(totals => {
-      if (!controller.signal.aborted) setAttendanceTotals(totals)
+    void getStudentClassMembers(controller.signal).then(data => {
+      if (!controller.signal.aborted) setRoster(data)
     }, () => {
-      if (!controller.signal.aborted) setAttendanceTotals('failed')
+      if (!controller.signal.aborted) setRoster(undefined)
     })
     return () => controller.abort()
-  }, [preview, attendanceWindow, lesson?.id, lesson?.state])
+  }, [preview, tab, live])
 
   useEffect(() => {
     function selectLinkedTab() {
       const [panel] = window.location.hash.slice(1).split('/')
-      const currentPanel = panel === 'materials' || panel === 'homework' ? 'sessions' : panel === 'attendance' ? 'overview' : panel
-      const linked = tabs.find(item => item.id === currentPanel)
+      const panelId = panel === 'attendance' ? 'sessions'
+        : panel === 'homework' || panel === 'materials' ? 'overview'
+        : panel
+      const linked = tabs.find(item => item.id === panelId)
       if (linked) {
         setTab(linked.id)
         revealTab(tabButtons.current[linked.id])
@@ -214,7 +203,9 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
           <span className={styles.homeworkIcon} aria-hidden="true"><ClipboardList className={styles.icon} /></span>
           <div className={styles.itemSummary}>
             <p className={styles.homeworkTitle}>{item.title}</p>
-            <p className={styles.homeworkMeta}><span>{item.subtitle}</span><span>Hạn làm {item.due}</span></p>
+            <p className={styles.homeworkMeta}><span>{item.subtitle}</span><span>Hạn làm {item.due}</span>
+              <span className={styles.homeworkStatus} data-status={item.status}>{homeworkStatusLabels[item.status]}</span>
+            </p>
           </div>
           <button type="button" className={`${styles.textLink} ${styles.homeworkAction}`} aria-label={`Xem bài ${item.title}`} onClick={() => openDetails(homeworkDetails[index])}>
             Xem bài <ArrowRight className={styles.icon} aria-hidden="true" />
@@ -247,8 +238,11 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
 
   return (
     <div className={styles.classroom}>
-      <StudentPageBanner className={styles.hero} title={preview ? classroom.name : 'Trang chủ học sinh'} icon={<Calculator />}>
-        {preview && <div className={styles.heroMeta}><span>GV: {classroom.teacher}</span><span className={styles.heroSeparator} /><span><Users className={styles.icon} aria-hidden="true" />{classroom.studentCount} học sinh</span></div>}
+      <StudentPageBanner className={styles.hero} title={preview ? classroom.name : roster?.class_name ?? 'Trang chủ học sinh'} icon={<Calculator />}>
+        {studentCount !== undefined && <div className={styles.heroMeta}>
+          {teacherName && <><span>GV: {teacherName}</span><span className={styles.heroSeparator} aria-hidden="true" /></>}
+          <span><Users className={styles.icon} aria-hidden="true" />{studentCount} học sinh</span>
+        </div>}
       </StudentPageBanner>
 
       <div className={styles.tabs} role="tablist" aria-label={preview ? 'Mục trong lớp ' + classroom.name : 'Mục trên trang chủ học sinh'}>
@@ -340,7 +334,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                   </button>
                 </CardHeading>
                 {documentList()}
-              </article> : <StudentDashboardResources />}
+              </article> : <StudentDashboardResources onDocumentDetails={openDetails} />}
               {preview && <aside className={styles.card + ' ' + styles.activityCard}>
                 <CardHeading title="Hoạt động gần đây" icon={Activity} />
                 <ol className={styles.activityList}>
@@ -362,39 +356,18 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                   Xem lịch lớp <ArrowRight className={styles.icon} aria-hidden="true" />
                 </Link>
               </CardHeading>
-              {!preview && <Link className={styles.textLink} href="/student-materials">
-                Mở kho tài liệu <ArrowRight className={styles.icon} aria-hidden="true" />
-              </Link>}
-              {!preview && <StudentScoreForms refreshKey={`${attendanceWindow}:${lesson?.id}:${lesson?.state}`} />}
               {!preview && message && <p className={styles.checkInMessage} role="alert">{message}</p>}
               {!preview && !lesson && lessonLoadStatus}
-              <div className={styles.sessionList}>
-                {lesson && <section className={styles.liveLessonRow} aria-labelledby="student-assigned-lesson" data-upcoming>
-                  <div className={styles.weekTitle}>
-                    <span className={styles.weekDate}><strong>{lessonDate[0]}</strong><span>Tháng {Number(lessonDate[1])}</span></span>
-                  </div>
-                  <div className={styles.weekSessions}>
-                    <article className={styles.weekSession}>
-                      <div>
-                        <h4 id="student-assigned-lesson">{lesson.topic}</h4>
-                        <div className={styles.lessonMeta}>
-                          {lesson.class_name && <span>{lesson.class_name}</span>}
-                          {lesson.teaching_week !== null && <span>Tuần {lesson.teaching_week}</span>}
-                          <span>{lessonTime}</span>
-                        </div>
-                      </div>
-                    </article>
-                  </div>
-                  <div className={styles.weekStatus + ' ' + styles.liveLessonActions}>{checkInActions}</div>
-                </section>}
-                {preview && classWeeks.map(week => {
+              {!preview && current && <StudentClassSessions current={current} actions={checkInActions} onDocumentDetails={openDetails} />}
+              {preview && <div className={styles.sessionList}>
+                {classWeeks.map(week => {
                   const sessions = classSessions.filter(item => item.week === week)
                   const singleSession = sessions.length === 1 ? sessions[0] : undefined
                   const [day, month] = singleSession?.date.split('/') ?? []
                   const sessionsWithDocuments = sessions.filter(item => documents.some(document => document.sessionId === item.id))
                   const homeworkCount = homework.filter(item => item.week === week).length
                   const resources = [
-                    ...(preview ? (sessionsWithDocuments.length > 0 ? sessionsWithDocuments.map(item => ({
+                    ...(sessionsWithDocuments.length > 0 ? sessionsWithDocuments.map(item => ({
                       panelId: `week-documents-${item.id}`,
                       title: singleSession ? 'Tài liệu' : `Tài liệu · ${item.title}`,
                       type: 'documents' as const,
@@ -404,7 +377,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                       title: 'Tài liệu',
                       type: 'documents' as const,
                       content: <p className={styles.resourceEmpty}>Chưa có tài liệu.</p>,
-                    }]) : []),
+                    }]),
                     {
                       panelId: `week-${week}-homework`,
                       title: `Bài tập (${homeworkCount})`,
@@ -413,7 +386,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                     },
                   ]
                   return (
-                    <section key={week} aria-labelledby={`week-${week}`} data-upcoming={(preview && week === upcomingClassSession.week) || undefined}>
+                    <section key={week} aria-labelledby={`week-${week}`} data-upcoming={week === upcomingClassSession.week || undefined}>
                       <h3 id={`week-${week}`} aria-label={singleSession ? `${day} tháng ${Number(month)}, Tuần ${week}` : undefined} className={styles.weekTitle}>
                         {singleSession ? (
                           <span className={styles.weekDate}>
@@ -433,7 +406,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                                   <span>{item.time}</span>
                                 </div>
                               </div>
-                              {!singleSession && <SessionStatus upcoming={preview && item.id === upcomingClassSession.id} />}
+                              {!singleSession && <SessionStatus upcoming={item.id === upcomingClassSession.id} />}
                             </article>
                           ))}
                         </div>
@@ -448,7 +421,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                           )
                         })}
                       </div>
-                      {singleSession && <SessionStatus upcoming={preview && singleSession.id === upcomingClassSession.id} />}
+                      {singleSession && <SessionStatus upcoming={singleSession.id === upcomingClassSession.id} />}
                       {resources.map(({ panelId, content }) => (
                         <div key={panelId} id={panelId} data-week-resource-panel className={styles.weekResourcePanel} hidden={!openResources.has(panelId)}>
                           {content}
@@ -457,7 +430,8 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                     </section>
                   )
                 })}
-              </div>
+              </div>}
+              {!preview && <StudentScoreForms visible={tab === 'sessions'} />}
             </div>
           ))}
         </section>

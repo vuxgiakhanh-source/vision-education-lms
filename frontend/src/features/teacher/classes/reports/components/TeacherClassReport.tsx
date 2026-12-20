@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Download, FileCheck2, GraduationCap, RefreshCw, TriangleAlert, Trophy, Users } from 'lucide-react'
 import { formatCenterDate } from '../../../../../lib/date'
@@ -5,7 +6,7 @@ import { scoreFormat } from '../../../../../lib/score'
 import { rosterIdentities } from '../../../../../components/TeacherRosterIdentity'
 import { downloadClassAttendanceMonth } from '../../attendance/services/teacherAttendanceService'
 import { TeacherExportDialog } from './TeacherExportDialog'
-import { getReport, type Learner, type Report } from '../services/reportService'
+import { getReportSummary, type Learner, type ReportSummary } from '../services/reportService'
 import { TeacherReportCharts } from './TeacherReportCharts'
 import s from './TeacherClassReport.module.css'
 
@@ -28,7 +29,7 @@ function issues(row: Learner) {
         row.absent >= 3 && 'Vắng ' + row.absent + ' buổi', row.missing > 0 && 'Chưa nộp ' + row.missing + ' bài'].filter(Boolean)
 }
 
-function Dashboard({ data }: { data: Report }) {
+function Dashboard({ data }: { data: ReportSummary }) {
     const [expanded, setExpanded] = useState('')
     const { students } = data.current
     const previous = data.previous.students
@@ -83,9 +84,10 @@ function Dashboard({ data }: { data: Report }) {
 
 export function TeacherClassReport({ classId, title, active }: { classId: number; title: string; active: boolean }) {
     const [month, setMonth] = useState(() => formatCenterDate(new Date()).slice(0,7))
-    const [result, setResult] = useState<{ key: string; data: Report }>()
+    const [result, setResult] = useState<{ key: string; data: ReportSummary }>()
     const [failed, setFailed] = useState('')
     const [revision, setRevision] = useState(0)
+    const live = useLiveRevision(active, 'reports', 'classes')
     const [exporting, setExporting] = useState(false)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
@@ -95,11 +97,11 @@ export function TeacherClassReport({ classId, title, active }: { classId: number
     useEffect(() => {
         if (!active || !valid) return
         const controller = new AbortController()
-        getReport(month, classId, controller.signal).then(data => {
+        getReportSummary(month, classId, controller.signal).then(data => {
             if (!controller.signal.aborted) { setResult({ key, data }); setFailed('') }
         }).catch(() => { if (!controller.signal.aborted) setFailed(key) })
         return () => controller.abort()
-    }, [active, classId, month, key, valid, revision])
+    }, [active, classId, month, key, valid, revision, live])
 
     async function download() {
         setBusy(true)

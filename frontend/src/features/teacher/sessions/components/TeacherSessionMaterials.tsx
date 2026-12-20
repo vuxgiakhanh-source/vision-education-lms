@@ -1,0 +1,85 @@
+import { Folder, Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { fileSize, kinds } from '../../materials/gradeFiles'
+import { getGradeMaterials, gradeMaterialActions, materialFileTypes } from '../../materials/services/teacherMaterialService'
+import type { GradeFilePreview } from '../../materials/types/gradeFilePreview'
+import styles from './TeacherSessionDialog.module.css'
+
+export function TeacherSessionMaterials({ grade, week, disabled }: { grade: number; week: number; disabled: boolean }) {
+    const live = useLiveRevision(true, 'materials')
+    const [revision, setRevision] = useState(0)
+    const [files, setFiles] = useState<GradeFilePreview[]>()
+    const [adding, setAdding] = useState(false)
+    const [failed, setFailed] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const refresh = () => setRevision(value => value + 1)
+    const actions = gradeMaterialActions(grade, refresh)
+    const scope = `tuần ${week} của toàn khối ${grade}`
+    useEffect(() => {
+        const controller = new AbortController()
+        getGradeMaterials(grade, controller.signal).then(rows => {
+            if (controller.signal.aborted) return
+            setFiles(rows.filter(row => row.folders.includes(`week:${week}`)))
+            setFailed(false)
+        }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+        return () => controller.abort()
+    }, [grade, week, live, revision])
+
+    async function run(operation: () => Promise<string | void>) {
+        if (busy || disabled) return
+        setBusy(true)
+        setError('')
+        try {
+            const reason = await operation()
+            if (reason) setError(reason)
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    return <section className={styles['dialog-section']}>
+        <div className={styles['dialog-section-head']}>
+            <h3><Folder aria-hidden="true" />Tài liệu buổi học</h3>
+            <button className={styles['dialog-button']} type="button" disabled={busy || disabled}
+                onClick={() => setAdding(!adding)}>{adding ? 'Hủy' : <><Plus aria-hidden="true" />Thêm</>}</button>
+        </div>
+        <p className={styles['dialog-empty']}>Dùng chung cho {scope}.</p>
+        {adding && <form className={styles.upload} onSubmit={event => {
+            event.preventDefault()
+            const data = new FormData(event.currentTarget)
+            const file = data.get('file')
+            if (!(file instanceof File) || !file.name) return
+            void run(async () => {
+                const reason = await actions.upload([file], { week: String(week), kind: String(data.get('kind')),
+                    description: String(data.get('description')), topic: '', reference: false })
+                if (!reason) setAdding(false)
+                return reason
+            })
+        }}>
+            <input name="file" type="file" required accept={materialFileTypes} aria-label="Chọn tệp" disabled={busy} />
+            <select name="kind" aria-label="Loại tài liệu" disabled={busy}>
+                {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <input name="description" aria-label="Mô tả" placeholder="Mô tả" maxLength={250} disabled={busy} />
+            <button className={styles['dialog-button']} disabled={busy || disabled}>Tải lên</button>
+        </form>}
+        {error && <p role="alert">{error}</p>}
+        {failed ? <p role="alert">Không tải được tài liệu. <button type="button" onClick={refresh}>Thử lại</button></p>
+            : !files ? <p role="status">Đang tải tài liệu…</p> : !files.length ? <p>Chưa có tài liệu.</p>
+            : <ul className={styles['dialog-files']}>{files.map(file => <li key={file.id} className={styles['dialog-file']}>
+                <strong><button type="button" disabled={busy || disabled} className="underline"
+                    onClick={() => void run(() => actions.download(file))}>{file.name}</button>
+                    {file.description && <small className="block">{file.description}</small>}</strong>
+                <span>{fileSize(file.size)}</span>
+                <button type="button" disabled={busy || disabled} onClick={() => {
+                    const text = window.prompt('Mô tả tài liệu dùng chung cho ' + scope, file.description)
+                    if (text !== null && text.trim() !== file.description) void run(() => actions.save(file, text.trim()))
+                }}>Sửa</button>
+                <button type="button" disabled={busy || disabled} onClick={() => {
+                    if (window.confirm(`Xóa “${file.name}” khỏi kho khối ${grade} và mọi buổi dùng tệp này?`)) void run(() => actions.remove(file))
+                }}>Xóa</button>
+            </li>)}</ul>}
+    </section>
+}

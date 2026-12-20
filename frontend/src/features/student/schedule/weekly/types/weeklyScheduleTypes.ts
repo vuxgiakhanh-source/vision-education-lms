@@ -3,6 +3,7 @@ import type { UpcomingSession } from '../../upcoming/services/upcomingScheduleSe
 export type WeeklySessionResponse = {
     id: number
     class_name: string
+    grade?: number | null
     teaching_week: number | null
     topic: string
     starts_at: string

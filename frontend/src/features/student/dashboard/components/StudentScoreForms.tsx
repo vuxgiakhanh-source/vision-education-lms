@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { errorText, ScoreEntry, SheetDialog, type Sheet, type Scores } from '../../../score-forms/ScoreEntry'
+import { useScoreUpdates } from '../../../score-forms/useScoreUpdates'
 import s from '../../../score-forms/ScoreForm.module.css'
 
-type Lesson = { id: number; starts_at: string; name: string; closed_at: string | null }
+type Lesson = { last_item: number; id: number; starts_at: string; name: string; closed_at: string | null }
 function lessonTime(row: Lesson) {
     return row.starts_at.slice(0,10).split('-').reverse().join('/') + ' · ' + row.starts_at.slice(11,16)
 }
@@ -12,7 +13,7 @@ function label(row: Lesson) {
     return row.name + ' · ' + lessonTime(row)
 }
 
-export function StudentScoreForms({ refreshKey }: { refreshKey: string }) {
+export function StudentScoreForms({ visible }: { visible: boolean }) {
     const url = '/student/score-forms'
     const [lessons, setLessons] = useState<Lesson[]>()
     const [selected, setSelected] = useState(0)
@@ -22,30 +23,40 @@ export function StudentScoreForms({ refreshKey }: { refreshKey: string }) {
     const [listError, setListError] = useState('')
     const [sentId, setSentId] = useState<number>()
     const [sheet, setSheet] = useState<Sheet & { scores: Scores; lesson: Lesson }>()
+    const pending = useRef<AbortController | null>(null)
+    const fallback = useScoreUpdates(visible ? url : null, data => {
+        if (!Array.isArray(data)) throw new Error('Unexpected score form list')
+        pending.current?.abort()
+        setLessons(data as Lesson[])
+        setListError('')
+    })
     const lesson = lessons?.find(row => row.id === selected) ?? lessons?.[0]
     const active = lessons?.find(row => row.id === sheet?.lesson.id)
     const disabledReason = !sheet || sheet.closed ? undefined
         : !active ? 'Phiếu này không còn khả dụng.'
         : active.closed_at ? 'Cô đã chốt phiếu. Đóng và chọn Xem điểm để kiểm tra điểm đã lưu.'
+        : active.last_item !== sheet.items.at(-1)?.id ? 'Danh sách bài đã thay đổi. Đóng và mở lại phiếu để xem bài mới.'
         : undefined
     useEffect(() => {
-        if (busy) return
+        if (!visible || (!revision && !fallback)) return
         const controller = new AbortController()
+        pending.current = controller
         authenticatedApi.get<Lesson[]>(url, { signal: controller.signal }).then(response => {
             if (controller.signal.aborted) return
             setLessons(response.data)
             setListError('')
         }).catch(e => { if (!controller.signal.aborted) setListError(errorText(e)) })
         return () => controller.abort()
-    }, [revision, refreshKey, busy])
-    function refresh(submittedId?: number) {
+    }, [revision, fallback, visible])
+    function refresh() {
         setRevision(v => v + 1)
         setError('')
-        setSentId(submittedId)
+        setSentId(undefined)
     }
     function closeSheet(submittedId?: number) {
         setSheet(undefined)
-        refresh(submittedId)
+        setError('')
+        setSentId(submittedId)
     }
     return <div className={s.panel}>
         <div className={s.bar}><strong>Phiếu nhập điểm</strong>

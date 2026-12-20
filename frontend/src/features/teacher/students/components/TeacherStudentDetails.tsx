@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { getStudentDetails, saveStudentDetails, type StudentDetails } from '../services/studentProfileService'
 
 type Props = {
@@ -10,10 +11,14 @@ type Props = {
 
 export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props) {
     const [original, setOriginal] = useState<StudentDetails>()
-    const [draft, setDraft] = useState<StudentDetails>()
+    const [edits, setDraft] = useState<StudentDetails>()
+    const draft = edits ?? original
+    const live = useLiveRevision(true, 'directory')
     const [message, setMessage] = useState('')
     const [error, setError] = useState('')
-    const [conflict, setConflict] = useState(false)
+    const [rejected, setRejected] = useState(false)
+    const conflict = rejected || (!!edits && edits.profile_version !== original?.profile_version)
+    const [readFailed, setReadFailed] = useState(false)
     const [loading, setLoading] = useState(true)
     const [retry, setRetry] = useState(0)
     const [busy, setBusy] = useState(false)
@@ -21,20 +26,19 @@ export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props
     const note = useRef<HTMLTextAreaElement>(null)
 
     useEffect(() => {
+        if (busy) return
         const controller = new AbortController()
         getStudentDetails(studentId, controller.signal).then(data => {
-            if (controller.signal.aborted) return
-            setOriginal(data)
-            setDraft(data)
-            setConflict(false)
-            setError('')
+            if (controller.signal.aborted || saving.current) return
+            setOriginal(previous => previous && previous.profile_version >= data.profile_version ? previous : data)
+            setReadFailed(false)
         }).catch(() => {
-            if (!controller.signal.aborted) setError('Không tải được hồ sơ. Vui lòng thử lại.')
+            if (!controller.signal.aborted) setReadFailed(true)
         }).finally(() => {
             if (!controller.signal.aborted) setLoading(false)
         })
         return () => controller.abort()
-    }, [studentId, retry])
+    }, [studentId, retry, live, busy])
 
     useEffect(() => {
         if (!loading && focusNote) note.current?.focus()
@@ -46,20 +50,27 @@ export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props
         onRefresh?.()
     }
 
+    function discard() {
+        setDraft(undefined)
+        setRejected(false)
+        setError('')
+        setMessage('')
+    }
+
     if (!draft || !original) {
         return loading ? <p className="profile-panel-copy">Đang tải thông tin…</p> :
-            <p className="profile-panel-copy" role="alert">{error} <button className="underline" onClick={reload}>Thử lại</button></p>
+            <p className="profile-panel-copy" role="alert">Không tải được hồ sơ. <button className="underline" onClick={reload}>Thử lại</button></p>
     }
 
     function change(values: Partial<StudentDetails>) {
-        setDraft(current => current && { ...current, ...values })
+        if (draft) setDraft({ ...draft, ...values })
         setMessage('')
         if (!conflict) setError('')
     }
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (!draft || !original || saving.current || conflict || loading) return
+        if (!edits || !draft || !original || saving.current || conflict || loading) return
         const data = {
             ...draft,
             full_name: draft.full_name.trim(),
@@ -75,12 +86,12 @@ export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props
         try {
             const saved = await saveStudentDetails(studentId, data)
             setOriginal(saved)
-            setDraft(saved)
+            setDraft(undefined)
             setMessage('Đã lưu thông tin học sinh.')
             onRefresh?.()
         } catch (err) {
             const response = isAxiosError<{ detail?: unknown }>(err) ? err.response : undefined
-            setConflict(response?.status === 409)
+            setRejected(response?.status === 409)
             const detail = response?.data?.detail
             setError(typeof detail === 'string' ? detail : 'Không lưu được thông tin. Kiểm tra lại dữ liệu và thử lại.')
         } finally {
@@ -115,13 +126,15 @@ export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props
                         onChange={e => change({ teacher_note: e.target.value || null })} />
                 </label>
             </fieldset>
-            {error && <p role="alert" className="profile-account-error">{error}</p>}
+            {readFailed && <p role="alert">Chưa tải được hồ sơ mới nhất. <button type="button" disabled={loading || busy} onClick={reload}>Thử lại</button></p>}
+            {conflict ? <p role="alert" className="profile-account-error">Hồ sơ đã được sửa ở nơi khác. Bản nháp của bạn vẫn còn. Hãy sao chép phần cần giữ trước khi tải lại.</p>
+                : error && <p role="alert" className="profile-account-error">{error}</p>}
             {message && <p role="status">{message}</p>}
             <div className="student-details-actions">
-                {conflict ? <button type="button" disabled={loading} onClick={reload}>Bỏ bản sửa và tải lại</button> : <>
+                {conflict ? <button type="button" disabled={loading || busy} onClick={() => { discard(); reload() }}>Bỏ bản sửa và tải lại</button> : <>
                     <button type="button" disabled={busy || draft === original}
-                        onClick={() => { setDraft(original); setError(''); setMessage('') }}>Hủy thay đổi</button>
-                    <button type="submit" disabled={busy || draft === original}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
+                        onClick={discard}>Hủy thay đổi</button>
+                    <button type="submit" disabled={busy || loading || !edits}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
                 </>}
             </div>
         </form>

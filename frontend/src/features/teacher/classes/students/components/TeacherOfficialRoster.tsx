@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { addClassStudents, getClassStudents } from '../services/classStudentsService'
 import { TeacherClassStudents } from './TeacherClassStudents'
@@ -5,6 +6,7 @@ import { TeacherClassStudents } from './TeacherClassStudents'
 export function TeacherOfficialRoster({ classId, onChange }: { classId: number; onChange: () => void }) {
     const [roster, setRoster] = useState<Awaited<ReturnType<typeof getClassStudents>>>()
     const [revision, setRevision] = useState(0)
+    const live = useLiveRevision(true, 'classes', 'directory', 'reports')
     const [failed, setFailed] = useState(false)
     useEffect(() => {
         const controller = new AbortController()
@@ -16,7 +18,7 @@ export function TeacherOfficialRoster({ classId, onChange }: { classId: number; 
             if (!controller.signal.aborted) setFailed(true)
         })
         return () => controller.abort()
-    }, [classId, revision])
+    }, [classId, revision, live])
 
     function refresh() {
         setRevision(value => value + 1)

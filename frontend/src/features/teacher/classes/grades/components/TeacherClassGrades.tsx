@@ -94,7 +94,8 @@ export function TeacherClassGrades({ classId, active, title }: ClassGradesProps)
     })
     const score = (n: number | null) => n == null ? '—' : scoreFormat.format(n)
     const cellLabel = (cell: ClassGrades['students'][number]['cells'][number]) =>
-        cell.status === 'scored' ? score(cell.score) : statusLabel[cell.status]
+        cell.status === 'scored' ? score(cell.score)
+            : statusLabel[cell.status] + (cell.score === null ? '' : ' · ' + score(cell.score))
 
     return (
         <>
@@ -118,7 +119,7 @@ export function TeacherClassGrades({ classId, active, title }: ClassGradesProps)
             <div className="class-grades-scroll" role="region" aria-label={'Bảng điểm lớp ' + data.name} tabIndex={0}>
                 {!rows.length ? <p className="class-empty">Không tìm thấy học sinh phù hợp.</p> : !matrix ?
                     <table className="grade-roster">
-                        <thead><tr><th>#</th><th>Học sinh</th><th>Bài có điểm</th><th>Điểm TB</th>
+                        <thead><tr><th>#</th><th>Học sinh</th><th>Bài tính điểm</th><th>Điểm TB</th>
                             <th>Cao nhất</th><th>Thấp nhất</th><th>Thao tác</th></tr></thead>
                         <tbody>{rows.map((row, index) => {
                             const show = opened === row.id

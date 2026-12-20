@@ -1,13 +1,13 @@
 import { Award, ChartNoAxesColumnIncreasing, TrendingUp } from 'lucide-react'
 import { scoreFormat } from '../../../../../lib/score'
-import type { Report } from '../services/reportService'
+import type { ReportSummary } from '../services/reportService'
 import s from './TeacherClassReport.module.css'
 
 const colors = ['#58c8b4', '#719fff', '#c4a9ff', '#ffd887']
 const labels = ['Giỏi', 'Khá', 'Trung bình', 'Yếu']
 const bands = ['0 – <3', '3 – <5', '5 – <7', '7 – <9', '9 – 10']
 
-export function TeacherReportCharts({ data }: { data: Report }) {
+export function TeacherReportCharts({ data }: { data: ReportSummary }) {
     const scores = data.current.students.flatMap(row => row.score ?? [])
     const counts = bands.map(() => 0)
     const levels = labels.map(() => 0)

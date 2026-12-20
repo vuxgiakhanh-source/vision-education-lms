@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { formatCenterDate } from '../../../../lib/date'
 import { getTeacherClassAttendanceSchedule } from '../attendance/services/teacherAttendanceService'
@@ -25,6 +26,7 @@ export type ClassGradesProps = { classId: number; active: boolean; title: string
 
 export function useTeacherClassGrades({ classId, active, title }: ClassGradesProps) {
     const [revision, setRevision] = useState(0)
+    const live = useLiveRevision(active, 'reports', 'classes')
     const [mode, setMode] = useState('month')
     const wholeCourse = mode === 'all'
     const bySession = mode === 'session'
@@ -71,7 +73,7 @@ export function useTeacherClassGrades({ classId, active, title }: ClassGradesPro
         }
         void load()
         return () => controller.abort()
-    }, [classId, active, revision, wholeCourse, bySession, sessionId, key, month, title, valid])
+    }, [classId, active, revision, wholeCourse, bySession, sessionId, key, month, title, valid, live])
 
     function refresh() {
         setRevision(value => value + 1)

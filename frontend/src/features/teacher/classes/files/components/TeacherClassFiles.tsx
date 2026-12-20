@@ -1,10 +1,10 @@
-import { TeacherFileFolders } from './TeacherFileFolders'
-import { TeacherFileBadge } from '../../../materials/components/TeacherFileBadge'
-import './TeacherClassFiles.css'
-import { ArrowDown, ArrowUp, Download, Ellipsis, Eye, FileText, FolderOpen, Pencil, Plus, Search, Upload, X } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { MaterialFolders, type FileLibraryNavigation } from '../../../../../components/materials/MaterialFolders'
+import { MaterialFilesTable } from '../../../../../components/materials/MaterialFilesTable'
+import '../../../../../components/materials/MaterialWorkspace.css'
+import { Download, FileText, FolderOpen, Pencil, Plus, Search, Upload, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { searchText } from '../../../../../lib/text'
-import { kinds, download, fileSize, updatedDate, updatedTime } from '../../../materials/gradeFiles'
+import { kinds, download, fileSize, updatedDate } from '../../../materials/gradeFiles'
 import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
 import { useTeacherMaterialPreview } from '../../../materials/components/TeacherMaterialPreviewProvider'
 import { classSessionRecords } from '../../sessions/mock/teacherClassSessions.mock'
@@ -17,18 +17,27 @@ export type LessonTopic = { teachingWeek?: number; topic: string }
 export type FileSource = {
     files: GradeFilePreview[]
     lessons: LessonTopic[]
-    upload: (files: File[], fields: MaterialFields) => Promise<string | undefined>
+    upload: (files: File[], fields: MaterialFields, grade?: number) => Promise<string | undefined>
     save: (doc: GradeFilePreview, description: string) => Promise<string | undefined>
     remove: (doc: GradeFilePreview) => Promise<string | undefined>
     download: (doc: GradeFilePreview) => Promise<string | undefined>
 }
 
-export function TeacherClassFiles({ grade, active, source }: { grade: number; active: boolean; source?: FileSource }) {
+export function TeacherClassFiles({ grade, active, source, library, initialQuery = '', status }: {
+    grade: number
+    active: boolean
+    source?: FileSource
+    library?: FileLibraryNavigation
+    initialQuery?: string
+    status?: ReactNode
+}) {
     const { classes } = useTeacherClassPreview()
     const { gradeFiles, updateGradeFiles } = useTeacherMaterialPreview()
     const files = source?.files ?? gradeFiles[grade] ?? []
     const [folder, setFolder] = useState(!source && grade === 12 ? 'week:17' : 'all')
-    const [query, setQuery] = useState('')
+    const [query, setQuery] = useState(initialQuery)
+    const [kind, setKind] = useState('')
+    const [topic, setTopic] = useState('')
     const [newestFirst, setNewestFirst] = useState(true)
     const [checked, setChecked] = useState<string[]>([])
     const [preview, setPreview] = useState<GradeFilePreview>()
@@ -40,7 +49,6 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
     const add = useRef<HTMLDialogElement>(null)
     const detail = useRef<HTMLDialogElement>(null)
     const editDialog = useRef<HTMLDialogElement>(null)
-    const selectAll = useRef<HTMLInputElement>(null)
     const gradeClasses = classes.filter(entry => entry.grade === grade)
     const sessions: LessonTopic[] = source?.lessons ?? gradeClasses.flatMap(entry => entry.schedule ?? classSessionRecords.filter(session => session.owner === entry.id))
     const fileFolders = files.flatMap(doc => doc.folders)
@@ -50,15 +58,17 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
     ])].sort((first, second) => first - second)
     const defaultTopics = source ? [] : grade === 12 ? ['Đạo hàm', 'Ứng dụng đạo hàm', 'Khác'] : ['Khác']
     const topics = [...new Set([...defaultTopics, ...fileFolders.filter(id => id.startsWith('topic:')).map(id => id.slice(6))])]
-    const inFolder = files.filter(doc => folder === 'all' || doc.folders.includes(folder))
+    const selectedTopic = library?.referenceOnly && topics.includes(topic) ? topic : ''
+    const inFolder = files.filter(doc => folder === 'all' || (folder === 'unassigned'
+        ? !doc.folders.some(id => id.startsWith('week:'))
+        : doc.folders.includes(folder)))
     const latest = inFolder.length ? Math.max(...inFolder.map(doc => doc.updatedAt.getTime())) : undefined
-    const visible = inFolder.filter(doc => searchText(`${doc.name} ${doc.description}`).includes(searchText(query)))
+    const visible = inFolder.filter(doc => (!kind || doc.kind === kind) &&
+        (!selectedTopic || doc.folders.includes(`topic:${selectedTopic}`)) &&
+        searchText([doc.name, doc.description, ...doc.folders.map(id => folderName(id))].join(' ')).includes(searchText(query)))
         .sort((a, b) => (newestFirst ? 1 : -1) * (b.updatedAt.getTime() - a.updatedAt.getTime()))
-    const allChecked = visible.length > 0 && visible.every(doc => checked.includes(doc.id))
+    const heading = library?.referenceOnly ? 'Tài liệu tham khảo' : folderName(folder, true)
 
-    useEffect(() => {
-        if (selectAll.current) selectAll.current.indeterminate = checked.length > 0 && !allChecked
-    }, [checked.length, allChecked])
     useEffect(() => {
         if (preview) detail.current?.showModal()
     }, [preview])
@@ -67,7 +77,8 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
     }, [edit])
     function folderName(id: string, full = false) {
         if (id === 'all') return 'Tất cả tài liệu'
-        if (id === 'reference') return 'Tham khảo'
+        if (id === 'reference') return library ? 'Tài liệu tham khảo' : 'Tham khảo'
+        if (id === 'unassigned') return 'Chưa gắn buổi'
         if (id.startsWith('topic:')) return id.slice(6)
         const week = id.slice(5)
         const matching = new Set(sessions.filter(session => session.teachingWeek === Number(week) && session.topic !== 'Chưa cập nhật nội dung').map(session => session.topic))
@@ -91,6 +102,19 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
         setNotice(await source.download(doc) ?? '')
     }
 
+    async function downloadSelected() {
+        if (!source || busy) return
+        setBusy(true)
+        setNotice('Đang tải các tệp đã chọn…')
+        const failures: string[] = []
+        for (const doc of visible.filter(file => checked.includes(file.id))) {
+            const failure = await source.download(doc)
+            if (failure) failures.push(failure)
+        }
+        setBusy(false)
+        setNotice(failures.join(' '))
+    }
+
     function addFiles(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         const form = event.currentTarget
@@ -101,7 +125,7 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
             void run(source.upload(selected, {
                 kind: String(data.get('kind')), description: String(data.get('description')).trim(),
                 week: String(data.get('week') ?? ''), topic: String(data.get('topic') ?? '').trim(), reference: data.has('reference'),
-            }), () => {
+            }, library ? Number(data.get('grade')) : grade), () => {
                 setQuery('')
                 setChecked([])
                 setNotice(`Đã thêm ${selected.length} tài liệu.`)
@@ -140,9 +164,9 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
     }
 
     return (
-        <>
+        <div className="material-file-browser">
             <div className="files-workspace">
-                <TeacherFileFolders grade={grade} active={active} folder={folder} files={files}
+                <MaterialFolders grade={grade} active={active} folder={folder} files={files} library={library}
                     weeks={weeks} topics={topics} folderName={folderName} onSelect={id => {
                         setFolder(id)
                         setChecked([])
@@ -150,38 +174,32 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
                     }} />
                 <section className="class-card files-card" aria-labelledby="class-file-heading">
                     <header className="files-toolbar">
-                        <div className="files-heading"><span className="class-row-icon"><FolderOpen aria-hidden="true" /></span><div><h2 id="class-file-heading">{folderName(folder, true)}</h2><p aria-live="polite">{inFolder.length} tài liệu{latest !== undefined && ` · Cập nhật: ${updatedDate.format(latest)}`}</p></div></div>
+                        <div className="files-heading"><span className="class-row-icon"><FolderOpen aria-hidden="true" /></span><div><h2 id="class-file-heading">{heading}</h2><p aria-live="polite">{library && (grade ? `Khối ${grade} · ` : 'Tất cả khối · ')}{inFolder.length} tài liệu{latest !== undefined && ` · Cập nhật: ${updatedDate.format(latest)}`}</p></div></div>
                         <div className="files-tools">
                             <label className="class-search"><Search aria-hidden="true" /><input type="search" aria-label="Tìm trong thư mục" placeholder={folder === 'all' ? 'Tìm tài liệu…' : `Tìm trong ${folderName(folder)}…`} value={query} onChange={event => { setQuery(event.target.value); setChecked([]) }} /></label>
-                            <button type="button" className="class-button class-primary" onClick={() => add.current?.showModal()}><Plus aria-hidden="true" />Thêm tài liệu</button>
+                            {library?.referenceOnly && <select className="class-button" aria-label="Chủ đề" value={selectedTopic} onChange={event => { setTopic(event.target.value); setChecked([]) }}>
+                                <option value="">Tất cả chủ đề</option>
+                                {topics.toSorted((a, b) => a.localeCompare(b, 'vi')).map(item => <option key={item} value={item}>{item}</option>)}
+                            </select>}
+                            {library && <select className="class-button" aria-label="Loại tài liệu" value={kind} onChange={event => { setKind(event.target.value); setChecked([]) }}>
+                                <option value="">Mọi loại tài liệu</option>
+                                {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                            </select>}
+                            <button type="button" className="class-button class-primary" disabled={busy} onClick={() => add.current?.showModal()}><Plus aria-hidden="true" />Thêm tài liệu</button>
                         </div>
                     </header>
                     {notice && <p role="status" className="class-meta">{notice}</p>}
-                    {checked.length > 0 && <div className="files-selection"><span aria-live="polite">Đã chọn {checked.length} tài liệu</span><button type="button" className="class-text-button" onClick={() => setChecked([])}>Bỏ chọn</button></div>}
-                    <div className="files-table-wrap" role="region" aria-labelledby="class-file-heading" tabIndex={0}>
-                        <table aria-labelledby="class-file-heading">
-                            <thead><tr>
-                                <th scope="col"><input type="checkbox" ref={selectAll} aria-label="Chọn tất cả tài liệu đang hiển thị" checked={allChecked} disabled={!visible.length} onChange={event => setChecked(event.target.checked ? visible.map(doc => doc.id) : [])} /></th>
-                                <th scope="col">Tên tài liệu</th><th scope="col">Loại</th><th scope="col">Dung lượng</th>
-                                <th scope="col" aria-sort={newestFirst ? 'descending' : 'ascending'} className="files-sort-header"><button type="button" onClick={() => setNewestFirst(value => !value)}>Cập nhật {newestFirst ? <ArrowDown aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}</button></th>
-                                <th scope="col" aria-label="Thao tác" />
-                            </tr></thead>
-                            <tbody>{visible.map(doc => {
-                                return <tr key={doc.id} data-selected={checked.includes(doc.id) ? '' : undefined}>
-                                    <td><input type="checkbox" aria-label={`Chọn ${doc.name}`} checked={checked.includes(doc.id)} onChange={event => setChecked(current => event.target.checked ? [...current, doc.id] : current.filter(id => id !== doc.id))} /></td>
-                                    <th scope="row"><div className="files-document"><TeacherFileBadge name={doc.name} /><div><button type="button" data-file-action="preview" onClick={() => setPreview(doc)}>{doc.name}</button><p>{doc.description}</p></div></div></th>
-                                    <td className="files-kind-cell"><span className="files-kind" data-kind={doc.kind}>{kinds[doc.kind]}</span></td>
-                                    <td className="files-number files-size-cell">{fileSize(doc.size)}</td><td className="files-number files-date-cell">{updatedDate.format(doc.updatedAt)} · {updatedTime.format(doc.updatedAt)}</td>
-                                    <td className="files-actions-cell"><div className="files-actions">
-                                        <button type="button" className="files-icon-button" aria-label={`Xem ${doc.name}`} onClick={() => setPreview(doc)}><Eye aria-hidden="true" /></button>
-                                        <button type="button" className="files-icon-button" aria-label={`Tải ${doc.name}`} onClick={() => void downloadFile(doc)}><Download aria-hidden="true" /></button>
-                                        <button type="button" className="files-icon-button" aria-label={`Sửa mô tả ${doc.name}`} onClick={() => setEdit(doc)}><Ellipsis aria-hidden="true" /></button>
-                                    </div></td>
-                                </tr>
-                            })}</tbody>
-                        </table>
-                    </div>
-                    {!visible.length && <p className="class-empty">{query ? 'Không tìm thấy tài liệu phù hợp.' : 'Thư mục này chưa có tài liệu.'}</p>}
+                    {status}
+                    {checked.length > 0 && <div className="files-selection"><span aria-live="polite">Đã chọn {checked.length} tài liệu</span>
+                        {library && <button type="button" className="class-text-button" disabled={busy} onClick={() => void downloadSelected()}><Download aria-hidden="true" />Tải các tệp đã chọn</button>}
+                        <button type="button" className="class-text-button" onClick={() => setChecked([])}>Bỏ chọn</button></div>}
+                    <MaterialFilesTable headingId="class-file-heading" files={visible} checked={checked} newestFirst={newestFirst}
+                        onChecked={setChecked} onSort={() => setNewestFirst(value => !value)}
+                        onPreview={setPreview} onDownload={doc => void downloadFile(doc)} onEdit={setEdit}
+                        describe={doc => library && !grade && doc.grade
+                            ? `Khối ${doc.grade}${doc.description ? ' · ' + doc.description : ''}`
+                            : doc.description} />
+                    {!status && !visible.length && <p className="class-empty">{query || kind || selectedTopic ? 'Không tìm thấy tài liệu phù hợp.' : 'Thư mục này chưa có tài liệu.'}</p>}
                 </section>
             </div>
             <dialog ref={add} className="lesson-dialog class-files-form-dialog" aria-labelledby="class-file-add" onClose={() => setError('')} onCancel={event => { if (busy) event.preventDefault() }}>
@@ -190,17 +208,24 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
                     <div className="dialog-body"><div className="dialog-section files-fields">
                         <label>Tệp tài liệu<input type="file" name="files" multiple required accept={source && materialFileTypes} /></label>
                         <fieldset className="files-classification"><legend>Phân loại</legend>
+                            {library && <label>Khối<select name="grade" defaultValue={grade || ''} required onChange={event => {
+                                const week = event.currentTarget.form?.elements.namedItem('week')
+                                if (week instanceof HTMLInputElement) week.value = ''
+                            }}><option value="">Chọn khối</option>{library.grades.map(({ id }) => <option key={id} value={id}>Khối {id}</option>)}</select></label>}
                             <div className="files-classification-grid">
-                                <label>Buổi học<select key={folder} name="week" defaultValue={folder.startsWith('week:') ? folder.slice(5) : ''}><option value="">Không chọn</option>{weeks.map(week => <option key={week} value={week}>Buổi {week}</option>)}</select></label>
+                                <label>Buổi học{library ? <>
+                                    <input key={folder} type="number" name="week" min={1} max={1000} list="class-file-weeks" placeholder="Không bắt buộc" defaultValue={folder.startsWith('week:') ? folder.slice(5) : ''} />
+                                    <datalist id="class-file-weeks">{weeks.map(week => <option key={week} value={week} />)}</datalist>
+                                </> : <select key={folder} name="week" defaultValue={folder.startsWith('week:') ? folder.slice(5) : ''}><option value="">Không chọn</option>{weeks.map(week => <option key={week} value={week}>Buổi {week}</option>)}</select>}</label>
                                 <label>Chủ đề{source ? <>
                                     <input key={folder} name="topic" list="class-file-topics" maxLength={100} placeholder="Ví dụ: Đạo hàm" defaultValue={folder.startsWith('topic:') ? folder.slice(6) : ''} />
                                     <datalist id="class-file-topics">{topics.map(topic => <option key={topic} value={topic} />)}</datalist>
                                 </> : <select key={folder} name="topic" defaultValue={folder.startsWith('topic:') ? folder.slice(6) : ''}><option value="">Không chọn</option>{topics.map(topic => <option key={topic}>{topic}</option>)}</select>}</label>
                             </div>
-                            <label className="files-reference-choice"><input key={folder} type="checkbox" name="reference" defaultChecked={folder === 'reference'} />Thêm vào Tham khảo</label>
+                            <label className="files-reference-choice"><input key={folder} type="checkbox" name="reference" defaultChecked={library?.referenceOnly || folder === 'reference'} />Thêm vào Tham khảo</label>
                         </fieldset>
                         <label>Loại tài liệu<select name="kind">{Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-                        <label>Mô tả<textarea name="description" maxLength={250} rows={2} /></label><p>{source ? `Mọi lớp Khối ${grade} dùng chung. Mỗi tệp tối đa 50 MB. Học sinh trong khối xem được ngay.` : `Tệp dùng chung cho Khối ${grade} trong phiên xem thử này.`}</p>
+                        <label>Mô tả<textarea name="description" maxLength={250} rows={2} /></label><p>{source ? 'Mọi lớp cùng khối dùng chung. Mỗi tệp tối đa 50 MB. Học sinh trong khối xem được ngay.' : `Tệp dùng chung cho Khối ${grade} trong phiên xem thử này.`}</p>
                         {error && <p role="alert" className="files-error">{error}</p>}
                     </div></div>
                     <footer className="dialog-footer"><button type="button" className="class-button" disabled={busy} onClick={() => add.current?.close()}>Hủy</button><button type="submit" className="class-button class-primary" disabled={busy}>{busy ? 'Đang tải lên…' : 'Thêm vào kho khối'}</button></footer>
@@ -218,7 +243,7 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
                     <header className="dialog-head"><span className="dialog-avatar"><Pencil aria-hidden="true" /></span><div><h2 id="class-file-edit">Sửa mô tả tài liệu</h2><p className="class-meta">{edit.name}</p></div></header>
                     <form onSubmit={saveDescription}>
                         <div className="dialog-body"><div className="dialog-section files-fields"><label>Mô tả<textarea name="description" defaultValue={edit.description} maxLength={250} rows={3} autoFocus /></label>
-                            {confirmingRemoval && <p role="alert">Xóa tài liệu này khỏi kho Khối {grade}? Mọi lớp trong khối sẽ không còn thấy tệp. Không hoàn tác được.</p>}
+                            {confirmingRemoval && <p role="alert">Xóa tài liệu này khỏi kho Khối {edit.grade ?? grade}? Mọi lớp trong khối sẽ không còn thấy tệp. Không hoàn tác được.</p>}
                             {error && <p role="alert" className="files-error">{error}</p>}
                         </div></div>
                         <footer className="dialog-footer">
@@ -235,6 +260,6 @@ export function TeacherClassFiles({ grade, active, source }: { grade: number; ac
                     </form>
                 </>}
             </dialog>
-        </>
+        </div>
     )
 }

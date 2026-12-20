@@ -1,7 +1,6 @@
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
-import {
-    deleteMaterial, downloadMaterial, getGradeMaterials, materialError, saveMaterialDescription, uploadMaterial,
-} from '../../../materials/services/teacherMaterialService'
+import { getGradeMaterials, gradeMaterialActions } from '../../../materials/services/teacherMaterialService'
 import type { GradeFilePreview } from '../../../materials/types/gradeFilePreview'
 import { getTeacherClassAttendanceSchedule } from '../../attendance/services/teacherAttendanceService'
 import { TeacherClassFiles, type LessonTopic } from './TeacherClassFiles'
@@ -11,18 +10,22 @@ export function TeacherGradeFiles({ classId, grade }: { classId: number; grade: 
     const [data, setData] = useState<{ files: GradeFilePreview[]; lessons: LessonTopic[] }>()
     const [failed, setFailed] = useState(false)
     const [revision, setRevision] = useState(0)
+    const live = useLiveRevision(true, 'materials', 'schedule')
     useEffect(() => {
         const controller = new AbortController()
         Promise.all([
             getGradeMaterials(grade, controller.signal),
             getTeacherClassAttendanceSchedule(classId, controller.signal),
         ]).then(([files, schedule]) => {
-            if (!controller.signal.aborted) setData({ files, lessons: schedule.sessions })
+            if (!controller.signal.aborted) {
+                setFailed(false)
+                setData({ files, lessons: schedule.sessions })
+            }
         }).catch(() => {
             if (!controller.signal.aborted) setFailed(true)
         })
         return () => controller.abort()
-    }, [classId, grade, revision])
+    }, [classId, grade, revision, live])
 
     function refresh() {
         setFailed(false)
@@ -33,45 +36,5 @@ export function TeacherGradeFiles({ classId, grade }: { classId: number; grade: 
         <button type="button" className="underline" onClick={refresh}>Thử lại</button>
     </p>
     if (!data) return <p className="class-card" role="status">Đang tải tài liệu…</p>
-    return <TeacherClassFiles grade={grade} active source={{
-        ...data,
-        async upload(files, fields) {
-            let done = 0
-            try {
-                for (const file of files) {
-                    await uploadMaterial(grade, file, fields)
-                    done += 1
-                }
-            } catch (error) {
-                const reason = materialError(error, 'Chưa xác nhận được kết quả. Kiểm tra kết nối rồi bấm thêm lại.')
-                return `${files[done].name}: ${reason}${done ? ` Đã thêm ${done}/${files.length} tệp; bấm lại sẽ không tạo bản trùng.` : ''}`
-            } finally {
-                if (done) refresh()
-            }
-        },
-        async save(doc, description) {
-            try {
-                await saveMaterialDescription(doc.id, description, doc.description)
-                refresh()
-            } catch (error) {
-                return materialError(error, 'Chưa lưu được mô tả. Kiểm tra kết nối rồi thử lại.')
-            }
-        },
-        async remove(doc) {
-            try {
-                await deleteMaterial(doc.id)
-                refresh()
-            } catch (error) {
-                return materialError(error, 'Chưa xóa được tài liệu. Kiểm tra kết nối rồi thử lại.')
-            }
-        },
-        async download(doc) {
-            try {
-                await downloadMaterial(doc)
-            } catch {
-                // Lỗi của yêu cầu tải tệp trả về dạng Blob nên không đọc được lời giải thích ở đây.
-                return `Không tải được ${doc.name}. Tải lại trang rồi thử lại.`
-            }
-        },
-    }} />
+    return <TeacherClassFiles grade={grade} active source={{ ...data, ...gradeMaterialActions(grade, refresh) }} />
 }

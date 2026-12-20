@@ -18,6 +18,12 @@ export type Report = {
 }
 const url = '/teacher/reports/classes'
 
+export type ReportSummary = Pick<Report, 'trend' | 'current' | 'previous'>
+
+export async function getReportSummary(month: string, classId: number, signal: AbortSignal) {
+    return (await authenticatedApi.get<ReportSummary>(url, { params: { month, class_id: classId, summary: true }, signal })).data
+}
+
 export async function getReport(month: string, classId: number, signal: AbortSignal) {
     return (await authenticatedApi.get<Report>(url, { params: { month, class_id: classId }, signal })).data
 }

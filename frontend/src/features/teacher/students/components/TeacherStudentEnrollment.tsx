@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { changeEnrollment, enrollmentOptions, type Enrollment, type Action } from '../services/studentEnrollmentService'
 
 const labels = {
@@ -11,29 +12,62 @@ function time(value: string) {
     return value.slice(0, 10).split('-').reverse().join('/') + ' · ' + value.slice(11, 16)
 }
 
+type Form = { data?: Enrollment; action?: Action; target: number; notice?: string }
+
+function refreshForm(form: Form, data: Enrollment): Form {
+    const { data: previous, action, target } = form
+    if (!previous || !action) return { ...form, data }
+    if (previous.version !== data.version || previous.grade !== data.grade ||
+        previous.withdrawn !== data.withdrawn || previous.finished !== data.finished ||
+        previous.permanent.current_enrollment_id !== data.permanent.current_enrollment_id) {
+        return { data, target: 0, notice: 'Thông tin xếp lớp đã thay đổi. Hãy chọn lại thao tác.' }
+    }
+    if (action === 'temporary' || action === 'permanent') {
+        if (JSON.stringify(previous.temporary?.source) !== JSON.stringify(data.temporary?.source)) {
+            return { data, target: 0, notice: 'Buổi học đã thay đổi. Hãy kiểm tra lại lịch trước khi chuyển.' }
+        }
+    }
+    if (action === 'temporary' && target) {
+        const option = (value: Enrollment) => value.temporary?.options.find(s => s.session_id === target)
+        if (!option(data) || JSON.stringify(option(previous)) !== JSON.stringify(option(data)) ||
+            previous.session_classes[target] !== data.session_classes[target]) {
+            return { data, target: 0, notice: 'Buổi học đã thay đổi. Hãy kiểm tra lại lịch trước khi đổi buổi.' }
+        }
+    }
+    if (target && (action === 'assign' || action === 'permanent')) {
+        const selected = data.permanent.options.find(c => c.class_id === target)
+        const prior = previous.permanent.options.find(c => c.class_id === target)
+        if (!selected || selected.is_full || selected.class_name !== prior?.class_name ||
+            JSON.stringify(selected.first_session) !== JSON.stringify(prior?.first_session)) {
+            return { data, action, target: 0, notice: selected?.is_full
+                ? 'Lớp vừa đủ sĩ số. Hãy chọn lớp khác.' : 'Lớp hoặc lịch học đã thay đổi. Hãy chọn lại lớp.' }
+        }
+    }
+    return { ...form, data }
+}
+
 export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: number; onRefresh?: () => void }) {
-    const [data, setData] = useState<Enrollment>()
+    const [{ data, action, target, notice }, setForm] = useState<Form>({ target: 0 })
     const [revision, setRevision] = useState(0)
-    const [action, setAction] = useState<Action>()
-    const [target, setTarget] = useState(0)
+    const live = useLiveRevision(true, 'directory', 'classes', 'schedule', 'reports')
+    const setTarget = (value: number) => setForm(form => ({ ...form, target: value, notice: undefined }))
     const [error, setError] = useState('')
     const [success, setSuccess] = useState('')
     const [busy, setBusy] = useState(false)
     const saving = useRef(false)
     useEffect(() => {
+        if (busy || error) return
         const controller = new AbortController()
         enrollmentOptions(studentId, controller.signal).then(result => {
-            if (!controller.signal.aborted) setData(result)
+            if (!controller.signal.aborted) setForm(form => refreshForm(form, result))
         }).catch(() => {
             if (!controller.signal.aborted) setError('Không tải được thông tin lớp.')
         })
         return () => controller.abort()
-    }, [studentId, revision])
+    }, [studentId, revision, live, busy, error])
 
     function reload() {
-        setData(undefined)
-        setAction(undefined)
-        setTarget(0)
+        setForm({ target: 0 })
         setError('')
         setRevision(v => v + 1)
         onRefresh?.()
@@ -65,10 +99,13 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
     const choose = action === 'assign' || action === 'permanent' || action === 'temporary' || action === 'correct_grade'
     return <div className="profile-account student-enrollment">
         <strong>{data.withdrawn ? 'Đã nghỉ học' : current ? 'Đang học · ' + current.class_name : data.finished ? 'Đã học xong' : 'Chưa xếp lớp'}</strong>
+        {source && source.current_session_id !== source.original_session_id && action !== 'temporary' &&
+            <p>Buổi đã đổi · {source.topic} · {time(source.starts_at)}</p>}
         {success && <p role="status">{success}</p>}
+        {notice && <p role="status">{notice}</p>}
         {!action && current && <p>Cần sửa khối? Cho học sinh rời lớp trước.</p>}
         {!action ? <div className="profile-account-actions">
-            {actions.map(a => <button key={a} onClick={() => { setAction(a); setSuccess('') }}>{labels[a]}</button>)}
+            {actions.map(a => <button key={a} onClick={() => { setForm({ data, action: a, target: 0 }); setSuccess('') }}>{labels[a]}</button>)}
         </div> : <>
             <strong>{labels[action]}</strong>
             {action === 'withdraw' && <p>Nghỉ học từ bây giờ, kết thúc lớp hiện tại và hủy các buổi đổi tạm chưa học. Giữ hồ sơ, quyền đăng nhập, bài thi và học phí.</p>}
@@ -107,7 +144,7 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
                 </label>
             </> : <p>Chưa có buổi thay thế phù hợp.</p>)}
             <div className="profile-account-actions">
-                <button disabled={busy} onClick={() => { setTarget(0); setAction(undefined) }}>Hủy</button>
+                <button disabled={busy} onClick={() => setForm({ data, target: 0 })}>Hủy</button>
                 <button disabled={busy || (choose && !target)} onClick={save}>{busy ? 'Đang lưu…' : 'Xác nhận'}</button>
             </div>
         </>}

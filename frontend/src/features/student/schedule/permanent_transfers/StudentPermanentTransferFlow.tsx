@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, Info } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { formatLocalDateTimeRange } from '../../../../lib/date'
 import type { UpcomingSession } from '../upcoming/services/upcomingScheduleService'
 import {
@@ -71,6 +72,7 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
     const [step, setStep] = useState<Step>(1)
     const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' })
     const [loadVersion, setLoadVersion] = useState(0)
+    const live = useLiveRevision(true, 'classes', 'roster', 'schedule', 'personal')
     const [selectedId, setSelectedId] = useState<number | null>(null)
     const [notice, setNotice] = useState<string>()
     const [needsReconfirmation, setNeedsReconfirmation] = useState(false)
@@ -87,17 +89,34 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
         ? formatLocalDateTimeRange(upcoming.starts_at, upcoming.ends_at)
         : upcomingError ? 'Không tải được lịch học' : upcoming === null ? 'Chưa có lịch học' : 'Đang tải lịch học…'
 
+    const applyOptions = useEffectEvent((next: PermanentTransferOptions) => {
+        if (submittingRef.current) return
+        const target = next.options.find(option => option.class_id === selectedId)
+        const first = selected?.first_session
+        const updated = target?.first_session
+        const changed = first?.session_id !== updated?.session_id || first?.teaching_week !== updated?.teaching_week ||
+            first?.starts_at !== updated?.starts_at || first?.ends_at !== updated?.ends_at
+        if (data && (data.current_enrollment_id !== next.current_enrollment_id ||
+            (selected && (!target || target.is_full || changed)))) {
+            setSelectedId(null)
+            setNeedsReconfirmation(false)
+            setStep(next.current_class ? 2 : 1)
+            setNotice('Thông tin lớp đã thay đổi. Hãy kiểm tra và chọn lại lớp.')
+        }
+        setLoadState({ status: 'ready', data: next })
+    })
+
     useEffect(() => {
         const controller = new AbortController()
         getPermanentTransferOptions(controller.signal)
             .then(data => {
-                if (!controller.signal.aborted) setLoadState({ status: 'ready', data })
+                if (!controller.signal.aborted) applyOptions(data)
             })
             .catch(() => {
-                if (!controller.signal.aborted) setLoadState({ status: 'failed' })
+                if (!controller.signal.aborted && !submittingRef.current) setLoadState({ status: 'failed' })
             })
         return () => controller.abort()
-    }, [loadVersion])
+    }, [loadVersion, live])
 
     useEffect(() => {
         heading.current?.focus()

@@ -1,7 +1,8 @@
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { isAxiosError } from 'axios'
 import { useEffect, useRef, useState } from 'react'
 import { parseCenterDateTime } from '../../../../lib/date'
-import { checkInStudent, getStudentAttendance, type StudentAttendanceResponse } from '../services/studentAttendanceService'
+import { checkInStudent, getAttendanceOverview, type StudentAttendanceResponse, type StudentAttendanceTotals } from '../services/studentAttendanceService'
 
 const refreshInterval = 30_000
 const absentRefreshInterval = 5_000
@@ -17,6 +18,8 @@ export function useStudentAttendance(enabled: boolean) {
     const [saving, setSaving] = useState(false)
     const [refreshing, setRefreshing] = useState(false)
     const [reload, setReload] = useState(0)
+    const [attendanceTotals, setAttendanceTotals] = useState<StudentAttendanceTotals | 'failed'>()
+    const live = useLiveRevision(enabled, 'schedule', 'personal', 'classes', 'attendance')
     const revision = useRef(0)
     const endsOnClient = useRef(0)
     const submitting = useRef(false)
@@ -36,9 +39,10 @@ export function useStudentAttendance(enabled: boolean) {
             let wait = refreshInterval
             let expires = false
             try {
-                const result = await getStudentAttendance(controller.signal)
+                const result = await getAttendanceOverview(controller.signal)
                 if (controller.signal.aborted || revision.current !== requestRevision || submitting.current) return
                 setLoadFailed(false)
+                setAttendanceTotals(result.totals)
                 if (result.lesson?.state === 'present') {
                     setFeedback(message => message?.lessonId === result.lesson?.id ? undefined : message)
                 }
@@ -63,6 +67,7 @@ export function useStudentAttendance(enabled: boolean) {
                 if (!controller.signal.aborted && revision.current === requestRevision && !submitting.current) {
                     setCurrent(null)
                     setLoadFailed(true)
+                    setAttendanceTotals('failed')
                 }
             } finally {
                 loading = false
@@ -87,7 +92,7 @@ export function useStudentAttendance(enabled: boolean) {
             window.removeEventListener('online', refresh)
             document.removeEventListener('visibilitychange', refresh)
         }
-    }, [enabled, reload])
+    }, [enabled, reload, live])
 
     function retry() {
         setLoadFailed(false)
@@ -121,5 +126,5 @@ export function useStudentAttendance(enabled: boolean) {
         }
     }
 
-    return { current, loadFailed, message: feedback?.message ?? '', saving, refreshing, checkIn, retry }
+    return { current, attendanceTotals, loadFailed, message: feedback?.message ?? '', saving, refreshing, checkIn, retry }
 }

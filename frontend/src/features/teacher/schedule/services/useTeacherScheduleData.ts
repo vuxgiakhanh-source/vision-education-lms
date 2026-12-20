@@ -1,13 +1,15 @@
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { subscribeScheduleChanges } from './scheduleChanges'
 
 type Snapshot<T> = { key: string; data?: T; failed: boolean }
 
 export function useTeacherScheduleData<T>(
-    preview: boolean, key: string, load: (key: string, signal: AbortSignal) => Promise<T>, revision = 0,
+    preview: boolean, key: string, load: (key: string, signal: AbortSignal) => Promise<T>, revision: number | string = 0,
 ) {
     const [snapshot, setSnapshot] = useState<Snapshot<T>>()
     const [attempt, setAttempt] = useState(0)
+    const live = useLiveRevision(!preview, 'schedule', 'classes', 'directory')
 
     useEffect(() => {
         if (preview) return
@@ -38,7 +40,7 @@ export function useTeacherScheduleData<T>(
             void refresh()
         }
         const unsubscribe = subscribeScheduleChanges(invalidate)
-        const timer = window.setInterval(resume, 30_000)
+        const timer = window.setInterval(resume, 90_000)
         window.addEventListener('focus', resume)
         window.addEventListener('online', invalidate)
         document.addEventListener('visibilitychange', resume)
@@ -52,7 +54,7 @@ export function useTeacherScheduleData<T>(
             window.removeEventListener('online', invalidate)
             document.removeEventListener('visibilitychange', resume)
         }
-    }, [preview, key, load, revision, attempt])
+    }, [preview, key, load, revision, attempt, live])
 
     const current = snapshot?.key === key ? snapshot : undefined
     return { data: current?.data, failed: current?.failed ?? false, retry: () => setAttempt(n => n + 1) }

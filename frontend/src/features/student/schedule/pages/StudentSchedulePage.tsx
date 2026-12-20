@@ -1,5 +1,6 @@
 'use client'
 
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
 import { StudentScheduleTransferButton } from '../components/StudentScheduleTransferButton'
@@ -7,7 +8,7 @@ import { StudentPermanentTransferFlow } from '../permanent_transfers/StudentPerm
 import type { PermanentTransferResult } from '../permanent_transfers/services/permanentTransferService'
 import { StudentPendingTransferConfirmations } from '../temporary_transfers/StudentPendingTransferConfirmations'
 import { StudentUpcomingSessionCard } from '../upcoming/components/StudentUpcomingSessionCard'
-import { getUpcomingSession } from '../upcoming/services/upcomingScheduleService'
+import type { PendingTemporaryTransfer } from '../temporary_transfers/services/temporaryTransferService'
 import type { UpcomingSession } from '../upcoming/services/upcomingScheduleService'
 import { StudentWeeklyGrid } from '../weekly/components/StudentWeeklyGrid'
 import { weeklyScheduleService } from '../weekly/services/weeklyScheduleService'
@@ -16,12 +17,14 @@ import styles from '../StudentSchedule.module.css'
 
 export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
     const [scheduleRevision, setScheduleRevision] = useState(0)
+    const live = useLiveRevision(!preview, 'schedule', 'personal', 'classes')
     const [today, setToday] = useState(() => formatCenterDate(new Date()))
     const [selectedDate, setSelectedDate] = useState(() => preview?.weekStart ?? today)
     const [week, setWeek] = useState<WeeklySchedule | null>(null)
     const [weeklyError, setWeeklyError] = useState<string>()
     const [upcoming, setUpcoming] = useState<UpcomingSession | null>()
     const [upcomingError, setUpcomingError] = useState(false)
+    const [pending, setPending] = useState<PendingTemporaryTransfer[]>([])
     const [isPermanentTransferOpen, setIsPermanentTransferOpen] = useState(false)
     const [permanentTransferNotice, setPermanentTransferNotice] = useState('')
     const scheduleContent = useRef<HTMLDivElement>(null)
@@ -60,34 +63,23 @@ export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
     useEffect(() => {
         if (preview) return
         const controller = new AbortController()
-        weeklyScheduleService.getWeeklySchedule(selectedDate, controller.signal)
+        weeklyScheduleService.getOverview(selectedDate, controller.signal)
             .then(data => {
                 if (controller.signal.aborted) return
-                setWeek(data)
+                setWeek(data.week)
+                setUpcoming(data.upcoming)
+                setPending(data.pending)
                 setWeeklyError(undefined)
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setWeeklyError('Không tải được lịch của tuần đã chọn')
-            })
-        return () => controller.abort()
-    }, [preview, scheduleRevision, selectedDate])
-
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        getUpcomingSession(controller.signal)
-            .then(data => {
-                if (controller.signal.aborted) return
-                setUpcoming(data)
                 setUpcomingError(false)
             })
             .catch(() => {
                 if (controller.signal.aborted) return
+                setWeeklyError('Không tải được lịch của tuần đã chọn')
                 setUpcoming(undefined)
                 setUpcomingError(true)
             })
         return () => controller.abort()
-    }, [preview, scheduleRevision])
+    }, [preview, scheduleRevision, selectedDate, live])
 
     function refreshSchedule() {
         setUpcoming(undefined)
@@ -129,8 +121,13 @@ export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
                     </p>
                     {!preview && (
                         <StudentPendingTransferConfirmations
-                            scheduleRevision={scheduleRevision}
-                            onConfirmed={refreshSchedule}
+                            transfers={pending}
+                            loadError={upcomingError}
+                            onRefresh={refreshSchedule}
+                            onResolved={id => {
+                                setPending(rows => rows.filter(row => row.original_session_id !== id))
+                                refreshSchedule()
+                            }}
                         />
                     )}
                     <div className={styles.sections}>

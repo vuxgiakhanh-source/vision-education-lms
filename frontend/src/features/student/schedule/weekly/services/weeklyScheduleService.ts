@@ -1,17 +1,29 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import { formatLocalTimeRange, getSessionShift } from '../../../../../lib/date'
 import type { WeeklySchedule, WeeklyScheduleResponse } from '../types/weeklyScheduleTypes'
+import type { UpcomingSession } from '../../upcoming/services/upcomingScheduleService'
+import type { PendingTemporaryTransfer } from '../../temporary_transfers/services/temporaryTransferService'
+
+export async function getWeeklyScheduleResponse(selectedDate: string, signal: AbortSignal, weeks = 1): Promise<WeeklyScheduleResponse> {
+    const { data } = await authenticatedApi.get<WeeklyScheduleResponse>('/schedule/weekly', {
+        params: { week_start: selectedDate, ...(weeks > 1 ? { weeks } : {}) },
+        signal,
+    })
+    return data
+}
 
 export const weeklyScheduleService = {
-    async getWeeklySchedule(selectedDate: string, signal: AbortSignal): Promise<WeeklySchedule> {
-        const { data } = await authenticatedApi.get<WeeklyScheduleResponse>('/schedule/weekly', {
-            params: { week_start: selectedDate },
-            signal,
-        })
+    async getOverview(selectedDate: string, signal: AbortSignal) {
+        const { data: overview } = await authenticatedApi.get<{
+            week: WeeklyScheduleResponse
+            upcoming: UpcomingSession | null
+            pending: PendingTemporaryTransfer[]
+        }>('/schedule/overview', { params: { week_start: selectedDate }, signal })
+        const data = overview.week
         const mine = new Set(data.my_session_ids)
         const transferred = new Set(data.transferred_session_ids)
 
-        return {
+        const week: WeeklySchedule = {
             weekStart: data.week_start,
             sessions: data.sessions.map(session => ({
                 id: session.id,
@@ -24,5 +36,6 @@ export const weeklyScheduleService = {
                 status: transferred.has(session.id) ? 'transferred' : mine.has(session.id) ? 'mine' : undefined,
             })),
         }
+        return { week, upcoming: overview.upcoming, pending: overview.pending }
     }
 }

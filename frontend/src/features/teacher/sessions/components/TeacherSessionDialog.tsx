@@ -6,6 +6,7 @@ import type { TeacherSessionDetails } from '../types/teacherSessionTypes'
 import { TopicSaveError } from '../update_topic/services/updateTopicService'
 import { CENTER_TIME_ZONE } from '../../../../lib/date'
 import styles from './TeacherSessionDialog.module.css'
+import { TeacherSessionMaterials } from './TeacherSessionMaterials'
 
 type Props = {
     session: TeacherSessionDetails
@@ -33,6 +34,8 @@ export function formatClassTitle(className: string, grade?: number) {
 export function TeacherSessionDialog({ session, onClose, actions, children, headingRef, saving = false, showClassDetails = true, onTopicSave, onReload }: Props) {
     const [draft, setDraft] = useState<string>()
     const [topicSaving, setTopicSaving] = useState(false)
+    const [originalTopic, setOriginalTopic] = useState(session.topic)
+    const topicChanged = originalTopic !== session.topic
     const [topicError, setTopicError] = useState<TopicSaveError>()
     const busy = saving || topicSaving
     const unset = session.topic === UNSET_TOPIC
@@ -49,7 +52,7 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
     async function saveTopic(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         const topic = draft?.trim()
-        if (!onTopicSave || !topic || topicSaving) return
+        if (!onTopicSave || !topic || topicSaving || topicChanged) return
         setTopicSaving(true)
         setTopicError(undefined)
         try {
@@ -96,7 +99,7 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                                     : <span className={styles['dialog-status']}><CircleCheck aria-hidden="true" />Đã cập nhật</span>}
                                 {draft === undefined && (
                                     <button className={buttonClass} type="button" disabled={!onTopicSave || busy}
-                                        onClick={() => { setTopicError(undefined); setDraft(unset ? '' : session.topic) }}>
+                                        onClick={() => { setTopicError(undefined); setOriginalTopic(session.topic); setDraft(unset ? '' : session.topic) }}>
                                         <PencilLine aria-hidden="true" />Chỉnh sửa
                                     </button>
                                 )}
@@ -113,20 +116,23 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                                         disabled={topicSaving} placeholder="Ví dụ: Hàm số mũ – luyện đề phần đồ thị"
                                         onChange={event => setDraft(event.target.value)} />
                                     <small>{draft.trim().length}/255 ký tự</small>
+                                    {topicChanged && <p role="alert">Nội dung đã đổi ở nơi khác. Sao chép phần đang soạn rồi bấm Huỷ để xem bản mới.</p>}
                                     {topicError && <p role="alert" className={styles['topic-error']}>{topicError.message}</p>}
                                     <div className={styles['topic-actions']}>
                                         <button className={buttonClass} type="button" disabled={topicSaving}
                                             onClick={() => { setDraft(undefined); setTopicError(undefined) }}>Huỷ</button>
                                         {topicError?.reload && onReload
                                             ? <button className={`${buttonClass} ${styles['dialog-primary']}`} type="button" onClick={onReload}>Tải lại lịch</button>
-                                            : <button className={`${buttonClass} ${styles['dialog-primary']}`} type="submit" disabled={topicSaving || !draft.trim()}>
+                                            : <button className={`${buttonClass} ${styles['dialog-primary']}`} type="submit" disabled={topicChanged || topicSaving || !draft.trim()}>
                                                 {topicSaving ? 'Đang lưu…' : 'Lưu nội dung'}
                                             </button>}
                                     </div>
                                 </form>
                             )}
                         </section>
-                        <section className={panelClass}>
+                        {onTopicSave && session.grade && session.teachingWeek ? <TeacherSessionMaterials
+                            key={`${session.grade}-${session.teachingWeek}`} grade={session.grade} week={session.teachingWeek}
+                            disabled={busy} /> : <section className={panelClass}>
                             <div className={styles['dialog-section-head']}>
                                 <h3><Folder aria-hidden="true" />Tài liệu buổi học</h3>
                                 {materials.length > 0 && <span className={styles['dialog-status']}>Đã có ({materials.length})</span>}
@@ -139,7 +145,7 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                                     ))}
                                 </ul>
                             ) : <p className={styles['dialog-empty']}>Chưa có tài liệu cho buổi này.</p>}
-                        </section>
+                        </section>}
                         {actions}
                     </div>
                     <footer className={footerClass}>

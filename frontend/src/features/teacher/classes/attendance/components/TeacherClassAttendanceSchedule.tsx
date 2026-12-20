@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import { getTeacherClassAttendanceSchedule } from '../services/teacherAttendanceService'
@@ -10,6 +11,7 @@ export function TeacherClassAttendanceSchedule({ classId, initialSession, active
     const [schedule, setSchedule] = useState<Schedule | 'failed' | null>(null)
     const [selectedId, setSelectedId] = useState<number>()
     const [retry, setRetry] = useState(0)
+    const live = useLiveRevision(active, 'schedule', 'classes')
 
     useEffect(() => {
         const request = new AbortController()
@@ -19,7 +21,7 @@ export function TeacherClassAttendanceSchedule({ classId, initialSession, active
             if (!request.signal.aborted) setSchedule('failed')
         })
         return () => request.abort()
-    }, [classId, retry])
+    }, [classId, retry, live])
 
     if (!schedule && !initialSession) return <p className="class-card class-empty" role="status">Đang tải lịch của lớp…</p>
     if (schedule === 'failed' && !initialSession) {
@@ -35,7 +37,13 @@ export function TeacherClassAttendanceSchedule({ classId, initialSession, active
     }
 
     const loaded = schedule && schedule !== 'failed' ? schedule : null
-    const session = loaded?.sessions.find(entry => entry.id === (selectedId ?? initialSession?.id ?? loaded.defaultSessionId)) ?? initialSession
+    const session = loaded ? loaded.sessions.find(entry => entry.id === (selectedId ?? initialSession?.id ?? loaded.defaultSessionId)) : initialSession
+    if (loaded && !session && (selectedId !== undefined || initialSession)) {
+        return <div className="class-card" role="status">Buổi đã chọn không còn trong lịch lớp.
+            {loaded.sessions.length > 0 && <button type="button" className="attendance-control"
+                onClick={() => setSelectedId(loaded.defaultSessionId ?? loaded.sessions[0].id)}>Xem buổi khác</button>}
+        </div>
+    }
     if (!session) return <p className="class-card class-empty">Lớp chưa có buổi học trong lịch.</p>
 
     return <TeacherLiveClassAttendance key={session.id} session={session} active={active}
