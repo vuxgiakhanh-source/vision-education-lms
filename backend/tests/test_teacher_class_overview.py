@@ -274,6 +274,8 @@ def test_sweep_releases_students_of_expired_class(api, monkeypatch):
     from scripts import sweep_attempts  # Script chạy riêng nên phải có test để bắt import hỏng.
 
     monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
+    revisions = []
+    monkeypatch.setattr(sweep_attempts, "publish", revisions.append)
     ending, other = two_classes(client)
     last = session_ids(client, ending)[-1]
     with factory.begin() as db:
@@ -287,6 +289,7 @@ def test_sweep_releases_students_of_expired_class(api, monkeypatch):
     monkeypatch.setattr(clock, "center_local_now", lambda: datetime(2027, 1, 16, 11))
     assert sweep_attempts.release_expired_classes_once() == 1
     assert sweep_attempts.release_expired_classes_once() == 0
+    assert revisions == [("classes", "schedule", "roster", "directory", "reports")]
     with factory() as db:
         rows = {row.student_id: row.ends_at for row in db.scalars(select(ClassEnrollment))}
         assert rows == {2: datetime(2027, 1, 16, 10, 30), 3: None}

@@ -42,7 +42,10 @@ def finalize_attendance_once() -> int:
 
 def release_expired_classes_once() -> int:
     with get_session_factory()() as db:
-        return ClassOverviewService(ClassOverviewRepository(db)).release_expired()
+        released = ClassOverviewService(ClassOverviewRepository(db)).release_expired()
+    if released:
+        publish(("classes", "schedule", "roster", "directory", "reports"))
+    return released
 
 
 def main() -> int:
