@@ -1,5 +1,52 @@
 # Lịch sử phản biện khi học và code LMS
 
+- **21/12/2026 · Đối chiếu 24 lát với mục tiêu hoàn thiện LMS · 9/10.** Người dùng chỉ ra chênh lệch giữa số lát đã báo xong và chức năng vẫn thiếu. Câu hỏi buộc kiểm lại phạm vi nghiệm thu, nhất là khác biệt giữa học sinh chủ động nộp và hệ thống tự chốt khi mất mạng.
+
+- **20/12/2026 · Chọn môi trường đo tải realtime · 9/10.** Người dùng chỉ ra mục tiêu dưới 2 giây cần đo trên VPS. Đúng về môi trường nghiệm thu. VPS không nhất thiết chậm hơn local, còn phụ thuộc tài nguyên và vị trí máy tạo tải. Tự kiểm bằng cùng kịch bản chạy trên VPS rồi chạy từ xa qua HTTPS công khai.
+
+- **20/12/2026 · Có cần tách DB khi thử tải · 9/10.** Người dùng đặt lại giả định cần DB riêng khi chưa có dữ liệu đáng kể. Kiểm trực tiếp thấy 6 tài khoản, 4 học sinh, 2 lớp, 4 buổi và 0 bản ghi điểm danh. Ngoài lượng dữ liệu, cần xét chênh lệch phiên bản và việc phải lặp lại từ trạng thái trống để so sánh.
+
+- **20/12/2026 · Xác định điểm dừng · 9/10.** Người dùng chỉ rõ đang tối ưu realtime, giúp phân biệt việc đang làm với ưu tiên chung nghiệm thu học sinh. Số đo điểm danh trong hồ sơ xác nhận mốc này.
+
+- **20/12/2026 · Phân biệt bộ đọc và giao diện PDF · 9/10.** Người dùng đối chiếu việc dùng chung bộ đọc với nhận định học sinh bị thiếu nội dung. Câu hỏi giúp tách kết quả đọc khỏi phần hiển thị. Thử PDF ba dòng cho thấy phần văn bản chỉ có đoạn đầu. Cập nhật 20/12/2026 · 10/10. Người dùng chỉ rõ giáo viên đã chia vùng từng câu. Kiểm tra TeacherPdfQuestionCard xác nhận nhận định này và phát hiện phần cắt ảnh mà lần kiểm trước bỏ sót.
+
+- **20/12/2026 · Tránh lộ đáp án khi tự luyện · 9/10.** Người dùng chỉ ra việc tự đặt đáp án trước khi làm khiến học sinh biết kết quả. Đề xuất chỉ báo trạng thái nhận diện theo câu. Ca cần kiểm là câu đúng/sai mới nhận được 3 trong 4 ý.
+
+- **20/12/2026 · Đối chiếu cách phân dạng của các trung tâm · 8/10.** Người dùng bổ sung nguồn kiểm tra độc lập cho danh mục đang dựa vào ba đề. Có thể kiểm bằng cách so cùng chủ đề cực trị giữa các nơi. Cần thêm tiêu chí chọn cách chia phù hợp với hành động ôn tập sau khi học sinh làm sai.
+
+- **20/12/2026 · Ước lượng hạn 5 ngày · 7/10.** Người dùng bác nhận định "5 ngày không đủ" bằng dữ kiện mới: sẽ code toàn thời gian, không phải một tiếng mỗi ngày. Dữ kiện đúng và sửa giả định chính của ước lượng. Còn thiếu: số giờ không gỡ được các phần đang chặn bởi nghiệp vụ chưa chốt (danh mục dạng, tiêu chí trùng, quy tắc mở đề của cô) và thời gian kiểm, triển khai. **Cần luyện** tách việc bị chặn vì thiếu giờ với việc bị chặn vì thiếu quyết định hoặc dữ liệu. Tự kiểm: với mỗi việc trong kế hoạch, ghi "còn thiếu giờ" hay "còn thiếu quyết định"; việc thiếu quyết định phải chốt trước khi xếp lịch.
+
+- **20/12/2026 · Bỏ bước cô đánh dấu đề cho Tự luyện · 7/10.** Người dùng phản biện rằng cô sẽ không bỏ công đánh dấu đề hoặc câu cho tự luyện. Đúng với thực tế trung tâm một giáo viên: bước thêm không ai làm thì Tự luyện sẽ trống. Còn thiếu việc chỉ ra bước đánh dấu đang bảo vệ điều gì (không lộ đề của kỳ thi chưa diễn ra) và quy tắc nào thay nó. **Cần luyện** khi bỏ một bước thủ công, nêu điều kiện bước đó giữ và nơi kiểm điều kiện đó sau khi bỏ. Tự kiểm: với đề đang gắn kỳ thi ngày mai, đề nháp và đề đã thi xong, trả lời học sinh có thấy đề trong Tự luyện không và vì sao.
+
+- **20/12/2026 · Cách chia Kho tài liệu học sinh · 9/10.** Người dùng phản biện hướng gom kho theo tuần trước khi xem bên giáo viên tổ chức nguồn tệp ra sao. Câu hỏi nối cấu trúc học sinh với cách cô tải và gắn tệp. Ca kiểm là lần một tệp có buổi, một tệp chỉ có chủ đề và một tệp tham khảo từ kho cô sang kho học sinh, rồi xác nhận từng tệp có lối tìm phù hợp.
+  - **Bổ sung 20/12 · 9/10.** Người dùng nhận ra trang Tài liệu giảng dạy mở từ sidebar thiếu cách chia theo buổi. Code còn cho thấy tệp tải từ trang này không được gắn buổi. Ca kiểm là tải tệp gắn Buổi 1 ngay trong kho giáo viên rồi thấy tệp đó khi lọc theo buổi và khi học sinh mở Buổi 1.
+
+- **20/12/2026 · Nội dung xổ trong Buổi học · 9/10.** Người dùng chỉ ra rằng hai đường dẫn không đáp ứng giao diện đã chốt: mục mở phải hiện danh sách trực tiếp dưới buổi. Ảnh khoanh đúng điểm lệch và phân biệt rõ luồng mở tài liệu với luồng chuyển trang. Ca kiểm là mở cả hai mục, kiểm nút giữ vị trí, tệp đúng tuần và tải được từ hàng đang mở.
+
+- **19/12/2026 · Thống kê Tự luyện trên laptop · 9/10.** Người dùng đưa ảnh Chrome trên laptop 15,6 inch, chỉ rõ phần Tiến độ và Lịch sử chỉ ló tiêu đề và yêu cầu kéo nội dung lên. Ca kiểm là mở tab ở viewport thấp rồi xem có thấy đường biểu đồ và dòng lịch sử đầu tiên trước khi cuộn hay không.
+  - **Bổ sung 19/12 · 9/10.** Người dùng chọn Trang chủ học sinh làm mốc và chỉ rõ ba nhóm cần đối chiếu là chữ, component và màu sắc. Ca kiểm là đặt hai màn cạnh nhau ở cùng cỡ, so tiêu đề thẻ, màu trạng thái và thao tác trên hàng, rồi kiểm vùng hiển thị biểu đồ sau khi đồng bộ.
+  - **Bổ sung 20/12 · 9/10.** Người dùng chỉ ra tiêu đề “Hiệu quả ôn luyện” và khung trắng bao quanh bốn chỉ số có thể bỏ, rồi đề xuất bốn thẻ nhỏ độc lập. Đề xuất giảm một lớp bố cục khi từng chỉ số đã có nhãn. Ca kiểm là so hai ảnh cùng cỡ để xem bốn chỉ số còn rõ ràng và hai khối chính lên được bao nhiêu.
+  - **Bổ sung 20/12 · 9/10.** Người dùng so với thẻ Trang chủ giáo viên, chỉ đúng hai dòng phụ cần bỏ để bốn thẻ có cùng nhịp nhãn và số. Ca kiểm là đọc lướt bốn thẻ sau khi bỏ dòng phụ và xác nhận kết quả vẫn đổi đúng theo kỳ 7/30 ngày.
+
+- **19/12/2026 · Giá trị của tìm kiếm chung · 8/10.** Người dùng nghi ngờ mức hữu dụng và tần suất dùng thanh tìm đầu trang. Code xác nhận hành vi tìm kiếm khác nhau theo vai trò. **Cần luyện** kiểm giả định ít dùng bằng số lần tìm, tỷ lệ bấm kết quả hoặc thử cùng một tác vụ qua menu và ô tìm.
+
+- **19/12/2026 · Diện tích dành cho danh sách đề · 9/10.** Người dùng nhận ra bộ lọc và phần điều khiển có thể đẩy nội dung chính khỏi vùng nhìn thấy. Chrome xác nhận vấn đề ở 1024 × 768 và 390 × 844. Ca kiểm sau khi chỉnh là đếm số đề nhìn thấy ngay khi mở Kho ở hai cỡ này và thử lọc theo chương.
+  - **Bổ sung 19/12 · 9/10.** Người dùng phản biện đề xuất bỏ banner bằng việc chỉ ra vai trò nhận diện riêng của Tự luyện. Ca kiểm là so cùng một màn Kho với banner hiện tại và tiêu đề thu gọn, xem vị trí hàng đề đầu và khả năng nhận ra mục Tự luyện.
+  - **Bổ sung 19/12 · 8/10.** Người dùng gửi ảnh chỉ đúng vùng thanh điều khiển Kho đề chưa tối ưu. **Cần luyện** gọi tên các phần đang tách hàng và xác định nhóm thao tác nào nên đặt cạnh nhau. Ca kiểm là mở Kho ở desktop rồi đếm số hàng điều khiển trước thẻ đầu tiên.
+  - **Bổ sung 19/12 · 9/10.** Người dùng khoanh đúng nhãn số đề đang đứng tách các điều khiển. Ca kiểm là nhập từ khóa và quan sát số lượng thay đổi ngay cạnh ô tìm trên desktop lẫn điện thoại.
+  - **Bổ sung 19/12 · 9/10.** Người dùng nhận ra khoảng trống giữa bộ chuyển chế độ và nút tải lên có thể chứa thanh điều khiển Kho. Sau đó gửi ảnh khung lọc để rà tiếp. Ca kiểm là thanh trên vẫn đủ chỗ tìm trên desktop và khung lọc dễ dùng khi màn hẹp.
+  - **Bổ sung 19/12 · 9/10.** Người dùng đối chiếu ảnh bìa tham khảo với đề thực tế chủ yếu là chữ và chỉ ra ảnh ít giúp học sinh chọn đề. Ca kiểm là tìm một đề trong nhiều đề có tên gần giống nhau bằng tên, chương hoặc nguồn.
+  - **Bổ sung 19/12 · 8/10.** Người dùng phân biệt ảnh bìa có ít giá trị tra cứu với đánh giá rằng bố cục DOL đẹp hơn. **Cần luyện** xác định yếu tố thị giác làm nên khác biệt. Tự kiểm bằng hai bản dùng cùng tên đề và bỏ ảnh bìa, so thẻ chữ với bảng hiện tại ở cùng kích thước.
+
+- **19/12/2026 · Bộ lọc câu sai thay tab riêng · 9/10.** Người dùng nhận ra Ngân hàng câu hỏi có thể thực hiện cùng việc qua bộ lọc Làm sai, giảm trùng điều hướng. **Cần luyện** kiểm hành vi khi làm lại. Thử một câu sai lần đầu, đúng lần sau và xác định câu còn xuất hiện ở bộ lọc nào.
+  - **Bổ sung 19/12 · 9/10.** Người dùng chỉ ra trạng thái làm bài cũng cần hiện ở Kho đề. Cần phân biệt trạng thái của cả lượt luyện với kết quả đúng/sai của từng câu. Ca kiểm là em đã nộp một lượt rồi mở một lượt làm lại đang dở.
+
+- **19/12/2026 · Phòng thi ảo và Tự luyện · 8/10.** Người dùng phát hiện hai mục có thể đáp ứng cùng nhu cầu làm bài. **Cần luyện** nêu ca cụ thể để xác định ranh giới, chẳng hạn cô cho làm thêm một đề có hạn và cũng cho tự ôn đề đó sau hạn.
+
+- **19/12/2026 · Vị trí Chương – Dạng · 9/10.** Người dùng phản biện đề xuất tách tab bằng luồng vào ngân hàng rồi chọn dạng. Phân biệt được nơi chứa câu hỏi với cách lọc câu hỏi, giảm trùng lặp điều hướng. Ca kiểm tiếp theo là học sinh chưa lưu câu nào muốn luyện câu cô cho phép.
+
+- **19/12/2026 · Ngân hàng câu hỏi học sinh · 8/10.** Người dùng chỉ ra phần Tự luyện đang thiếu nơi quản lý từng câu hỏi. **Cần luyện** phân định phạm vi với kho đề và câu sai bằng cách thử tìm lại một câu đã làm đúng nhưng muốn ôn thêm.
+
 - **17/12/2026 · Kiểm chứng công cụ UI · 7/10.** Người dùng chất vấn chất lượng sau khi mới nghe danh sách công cụ có sẵn. Câu hỏi đúng trọng tâm nhưng còn thiếu tiêu chí đánh giá. **Cần luyện** nêu một thao tác để kiểm tra độ phù hợp. Ví dụ, thử xem bố cục được gợi ý có giúp cô so điểm của nhiều học sinh trên cùng màn hình hay không.
 
 - **17/12/2026 · Tách lại Điểm số · 8/10.** Sau khi xem bản gộp, người dùng đề xuất dùng lại bố cục danh sách Học sinh. Cần phân biệt việc tra từng em và đối chiếu cả lớp theo từng kỳ thi.
@@ -49,6 +96,12 @@
 - **1–4** · Nhầm vấn đề chính hoặc dựa vào giả định sai làm đổi kết luận.
 
 ## Ý chờ ghi vào sổ tay
+
+- [ ] **20/12/2026 · Chọn DB thử tải.** Phân biệt quy mô dữ liệu thật với nhu cầu chạy đúng phiên bản, làm sạch dữ liệu giữa các lượt và đo cả đường đi công khai. DB thử trong RAM và đường hầm SSH có thể làm thay đổi độ trễ so với production.
+
+- 20/12/2026 · Chi phí realtime. Phân biệt kết nối SSE, lượt kiểm tra DB và đợt tải lại đồng loạt khi mở phiếu. So p95 API và thời gian chờ lấy kết nối DB với cùng tải khi bật và tắt realtime.
+
+- [ ] **20/12/2026 · Đo chất lượng nhận diện chương và dạng.** Độ phủ là tỷ lệ câu máy có đưa ra nhãn. Độ chính xác trên các câu đã gắn nhãn cần đối chiếu với đáp án phân loại của người có chuyên môn. Tự kiểm bằng một tập câu độc lập, đếm riêng đúng chương, đúng dạng và câu máy bỏ qua.
 
 - **Phản hồi ngày 11/12/2026 về mockup Trang chủ học sinh · 7/10.** Người dùng lấy màn hình đang dùng làm mốc và đánh giá bản thử kém hơn nhiều. **Cần luyện** chỉ ra chi tiết thị giác làm đổi kết luận khi phản hồi thiết kế. Tự kiểm bằng cách đặt hai ảnh cùng cỡ cạnh nhau, chỉ vào một vùng cụ thể và mô tả nó kéo mắt hoặc làm mất nhịp màn hình ra sao.
 
