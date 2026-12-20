@@ -23,7 +23,7 @@
 
 @media (max-width: 480px) {
     .questionTable td {
-        min-inline-size: 3rem;
+        min-inline-size: 2.75rem;
         padding: .25rem;
         overflow-wrap: anywhere;
     }
