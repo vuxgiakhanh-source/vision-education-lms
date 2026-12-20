@@ -245,10 +245,15 @@ def test_background_finalization_persists_only_unmarked_absences_and_counts(atte
         assert db.get(SessionAbsence, (origin, regular)).pending is True
 
     monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    from scripts import sweep_attempts
+
+    changes = []
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(sweep_attempts, "publish", changes.append)
+    assert sweep_attempts.finalize_attendance_once() == 2
+    assert sweep_attempts.finalize_attendance_once() == 0
+    assert changes == [("schedule", "reports")]
     with factory() as db:
-        service = TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db))
-        assert service.finalize_due_attendance() == 2
-        assert service.finalize_due_attendance() == 0
         assert db.get(SessionAbsence, (origin, pending)).pending is False
         assert db.get(SessionAbsence, (origin, regular)).pending is False
         assert db.get(SessionAbsence, (origin, moved)) is None

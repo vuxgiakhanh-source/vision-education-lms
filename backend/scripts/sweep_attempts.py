@@ -34,7 +34,10 @@ def sweep_once() -> int:
 
 def finalize_attendance_once() -> int:
     with get_session_factory()() as db:
-        return TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db)).finalize_due_attendance()
+        closed = TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db)).finalize_due_attendance()
+    if closed:
+        publish(("schedule", "reports"))
+    return closed
 
 
 def release_expired_classes_once() -> int:
