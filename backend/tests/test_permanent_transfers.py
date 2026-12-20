@@ -498,22 +498,17 @@ def test_require_reconfirmation_if_first_session_reaches_end(schedule_engine, se
 
 
 @pytest.mark.skipif(not MYSQL_ENABLED, reason="requires migrated local MySQL")
-def test_two_students_compete_for_last_seat_on_mysql(seed, open_api, monkeypatch):
+def test_two_students_compete_for_last_seat_on_mysql(seed, open_api):
     assert local_engine.dialect.name == "mysql"
     ids = seed(local_engine, capacity=1, students=2)
     barrier = Barrier(2, timeout=10)
-    lock_classes = PermanentTransferRepository.lock_classes
-
-    def contend(repository, class_ids):
-        barrier.wait()
-        return lock_classes(repository, class_ids)
-
-    monkeypatch.setattr(PermanentTransferRepository, "lock_classes", contend)
     with open_api(local_engine) as client:
         headers = [auth(student_id) for student_id in ids["students"]]
         choices = [get_choice(client, header, ids["target"])[1] for header in headers]
 
         def confirm(index):
+            # Synchronize the clients before the server batches their requests.
+            barrier.wait()
             return client.post(URL, headers=headers[index], json=choices[index])
 
         with ThreadPoolExecutor(max_workers=2) as workers:

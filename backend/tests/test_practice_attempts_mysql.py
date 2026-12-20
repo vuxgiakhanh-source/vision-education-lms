@@ -142,7 +142,8 @@ def test_concurrent_submit_returns_the_same_result(engine, world):
         attempt_id = service(db).start(sid, pid).attempt_id
     with Session(engine) as db:
         first = service(db)
-        other = hook_once(first.repo, "answer_key", lambda: in_other_session(
+        # Commit the competing submission after the first transaction read the attempt.
+        other = hook_once(first.repo, "grading_paper", lambda: in_other_session(
             engine, lambda s: s.submit(sid, attempt_id, PracticeSubmitRequest(answers={"q1": "B"}, version=0))))
         state = first.submit(sid, attempt_id, PracticeSubmitRequest())
     assert "value" in other[0], other[0]
