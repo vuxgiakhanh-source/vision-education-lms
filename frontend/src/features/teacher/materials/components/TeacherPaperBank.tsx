@@ -4,6 +4,7 @@ import { ClipboardList, CalendarPlus } from 'lucide-react'
 import { LearningLibrarySearch } from '../../../../components/LearningLibrarySearch'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { searchText } from '../../../../lib/text'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { listExamBankChoices, type ExamBankChoice } from '../../exams/exam_bank/services/examBankService'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
 import s from '../TeacherMaterials.module.css'
@@ -14,6 +15,7 @@ export function TeacherPaperBank() {
     const [query, setQuery] = useState('')
     const [papers, setPapers] = useState<ExamBankChoice[] | 'loading' | 'error'>('loading')
     const [revision, setRevision] = useState(0)
+    const live = useLiveRevision(Boolean(profile), 'papers')
     const [starting, setStarting] = useState(false)
     useEffect(() => {
         const controller = new AbortController()
@@ -25,7 +27,7 @@ export function TeacherPaperBank() {
                 if (!controller.signal.aborted) setPapers('error')
             })
         return () => controller.abort()
-    }, [revision])
+    }, [revision, live])
     const visible = Array.isArray(papers)
         ? papers.filter((p) => searchText(p.title + ' ' + p.paper_id).includes(searchText(query)))
         : []

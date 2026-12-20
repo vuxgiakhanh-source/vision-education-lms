@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../features/auth/session/authenticatedApi'
 
-type Topic = 'materials' | 'schedule' | 'classes' | 'exams' | 'directory' | 'monitor' | 'reports' | 'personal' | 'practice' | 'draft' | 'integrity' | 'scores' | 'attendance' | 'roster' | 'profile' | 'account' | 'questions'
+type Topic = 'materials' | 'schedule' | 'classes' | 'exams' | 'directory' | 'monitor' | 'reports' | 'personal' | 'practice' | 'draft' | 'integrity' | 'scores' | 'attendance' | 'roster' | 'profile' | 'account' | 'questions' | 'papers'
 type Listener = { topics: readonly Topic[]; changed?: (topics: Topic[]) => void; refresh: (ownScoreChanged?: boolean, personalChanged?: boolean) => void }
 const listeners = new Set<Listener>()
 let stop: (() => void) | undefined

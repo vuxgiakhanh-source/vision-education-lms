@@ -462,6 +462,9 @@ def test_changes_stream_keeps_personal_signals_private(api, monkeypatch):
     assert not changes._subscribers
     assert changes.topics_for("/student/exams/attempts/{attempt_id}/answers") == ()
     assert changes.topics_for("/student/attendance/{session_id}/check-in") == ()
+    assert changes.topics_for("/teacher/exams/papers", actor=1) == ("papers-1",)
+    assert "papers-1" in changes.topics_for("/teacher/exams/{exam_id}/publish", actor=1)
+    assert changes.topics_for("/teacher/exams/{exam_id}", actor=1) == ()
     permanent = changes.topics_for("/schedule/permanent-transfers", actor=2)
     assert set(permanent) == {"personal-2", "roster", "directory", "reports"}
     temporary = changes.topics_for("/schedule/temporary-transfers/{original_session_id}", actor=3)

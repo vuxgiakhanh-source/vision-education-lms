@@ -62,8 +62,13 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
         extra = ("roster",) if path.endswith("permanent-transfers") else ()
         return ("directory", "reports", f"personal-{actor}", *extra)
     if path.startswith("/teacher/exams/") and "/imports/" not in path:
-        if path.endswith("/{exam_id}") or path.endswith("/papers"):
+        papers = (f"papers-{actor}",) if isinstance(actor, int) else ()
+        if path == "/teacher/exams/papers":
+            return papers
+        if path.endswith("/{exam_id}"):
             return ()
+        if path.endswith("/publish") or path.startswith("/teacher/exams/papers/"):
+            return ("exams", "monitor", "reports", *papers)
         return ("exams", "monitor", "reports")
     if path == "/student/exams/attempts/events":
         return ("integrity",)
@@ -142,6 +147,7 @@ async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
     if identity.role == UserRole.TEACHER:
         topics.update({key: key for key in _TEACHER})
         topics["questions"] = f"questions-{identity.user_id}"
+        topics["papers"] = f"papers-{identity.user_id}"
     else:
         topics.update(account=f"account-{identity.user_id}", profile=f"profile-{identity.user_id}",
                       personal=f"personal-{identity.user_id}", practice=f"practice-{identity.user_id}",

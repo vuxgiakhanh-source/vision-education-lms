@@ -1,5 +1,6 @@
 import { ArrowLeftRight, FileText, Layers } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { listExamBankChoices, type ExamBankChoice } from '../../exam_bank/services/examBankService'
 
 /** Nguồn đề "Chọn từ Kho đề & câu hỏi": đề đang gắn và hộp chọn đề trong kho. */
@@ -14,18 +15,23 @@ export function TeacherExamPaperPicker({ paperId, attachedTitle, invalidMessage,
     const [papers, setPapers] = useState<ExamBankChoice[] | 'loading' | 'failed'>('loading')
     const [paperToPick, setPaperToPick] = useState<number | null>(null)
     const picker = useRef<HTMLDialogElement>(null)
+    const live = useLiveRevision(true, 'papers')
+    const selectionUnavailable = Array.isArray(papers) && paperToPick !== null &&
+        !papers.some(paper => paper.paper_id === paperToPick)
     const selectedPaper = Array.isArray(papers) ? papers.find((paper) => paper.paper_id === paperId) : undefined
     const paperTitle = selectedPaper?.title ?? attachedTitle ?? (paperId ? `Đề đã chọn (${paperId})` : 'Chưa chọn đề')
 
     useEffect(() => {
         const controller = new AbortController()
         listExamBankChoices(controller.signal)
-            .then(setPapers)
+            .then(data => {
+                if (!controller.signal.aborted) setPapers(data)
+            })
             .catch(() => {
                 if (!controller.signal.aborted) setPapers('failed')
             })
         return () => controller.abort()
-    }, [])
+    }, [live])
 
     function openPicker() {
         setPaperToPick(paperId)
@@ -72,7 +78,7 @@ export function TeacherExamPaperPicker({ paperId, attachedTitle, invalidMessage,
                 </label>
                 <div className="exam-paper-picker-actions">
                     <button type="button" className="exam-button" onClick={() => picker.current?.close()}>Hủy</button>
-                    <button type="button" className="exam-button exam-primary" disabled={!Array.isArray(papers)} onClick={() => {
+                    <button type="button" className="exam-button exam-primary" disabled={!Array.isArray(papers) || selectionUnavailable} onClick={() => {
                         if (!confirmDiscardReview()) return
                         onPick(paperToPick)
                         picker.current?.close()
