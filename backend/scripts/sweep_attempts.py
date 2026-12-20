@@ -10,6 +10,7 @@ mỗi lượt chỉ một người quét khóa được (SELECT ... FOR UPDATE S
 """
 
 import argparse
+import math
 import time
 
 from app.core.logger import logger
@@ -50,8 +51,10 @@ def release_expired_classes_once() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Chốt lượt thi quá hạn và điểm danh buổi đã kết thúc.")
-    parser.add_argument("--loop", type=int, default=0, help="chạy lặp, nghỉ N giây giữa hai lần (0 = chạy một lần)")
+    parser.add_argument("--loop", type=float, default=0, help="chạy lặp, nghỉ N giây giữa hai lần (0 = chạy một lần)")
     args = parser.parse_args()
+    if not math.isfinite(args.loop) or args.loop < 0:
+        parser.error("--loop phải là số giây hữu hạn và không âm")
     while True:
         failed = False
         try:

@@ -487,13 +487,23 @@ def make_expired(engine, world, indexes, answers_by_index=None):
     return views
 
 
-def test_sweep_finalizes_only_expired_attempts_and_is_idempotent(engine, world):
+def test_sweep_finalizes_only_expired_attempts_and_is_idempotent(engine, world, monkeypatch):
     expired = make_expired(engine, world, [24, 25], {24: FULL_MARKS})
     alive = start_attempt(engine, world, Clock(datetime(2030, 1, 1, 9, 29)), index=26)  # hạn 10:00
     after = Clock(datetime(2030, 1, 1, 9, 31))  # đã quá hạn của hai lượt vào lúc 08:00 (hạn 09:30) cộng ân hạn
     with Session(engine) as db:
-        assert service_for(db, after).sweep() == 2
-        assert service_for(db, after).sweep() == 0  # chạy lại vô hại
+        service = service_for(db, after)
+        recorded = []
+        original = service.repo.finalize_expired_batch
+
+        def capture(results, version):
+            recorded.append([result.attempt_id for result in results])
+            return original(results, version)
+
+        monkeypatch.setattr(service.repo, "finalize_expired_batch", capture)
+        assert service.sweep() == 2
+        assert service.sweep() == 0  # chạy lại vô hại
+        assert recorded == [[view.id for view in expired]]
     a, b = (fetch(engine, v.id) for v in expired)
     assert (a.status, b.status) == ("auto_submitted", "auto_submitted")
     assert a.score == Decimal("1.75") and b.score == Decimal("0.00")  # bài trống vẫn được chốt, 0 điểm

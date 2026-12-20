@@ -14,7 +14,7 @@ Mẫu API cho máy Linux 4 vCPU dùng chung 3 suất đăng nhập giữa các w
 
 API và sweeper phải dùng cùng `EXAM_SOURCE_STORAGE_ROOT` trên cùng vùng lưu trữ. Với Podman, gắn `-v vlms-live-files:/data/exam-sources:z` vào cả hai container và đặt `EXAM_SOURCE_STORAGE_ROOT=/data/exam-sources`. Cả hai cần quyền ghi vào thư mục con `.changes`. Giữ mount chỉ đọc trên Nginx. Trước khi chuyển lưu lượng, kiểm tra từ hai container rằng thư mục `.changes` cùng device và inode, sau đó thử cho một lượt thi quá hạn và quan sát tín hiệu SSE từ API.
 
-Khi nghiệm thu realtime trên môi trường thử, chạy sweeper thường trú với `python -m scripts.sweep_attempts --loop 1`. Đo từ hết ân hạn nộp bài đến khi dữ liệu xuất hiện. Ân hạn nộp bài vẫn là 30 giây. Đo tải DB và độ trễ thực tế trước khi áp dụng tần suất quét này trên hệ thống thật.
+Khi nghiệm thu realtime trên môi trường thử, chạy sweeper thường trú với `python -m scripts.sweep_attempts --loop 0.25`. Đo từ hết ân hạn nộp bài đến khi dữ liệu xuất hiện. Ân hạn nộp bài vẫn là 30 giây. Đo tải DB và độ trễ thực tế trước khi áp dụng tần suất quét này trên hệ thống thật.
 
 Thứ tự gợi ý:
 

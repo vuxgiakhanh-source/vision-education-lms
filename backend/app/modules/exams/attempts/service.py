@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Callable
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -425,7 +426,8 @@ class AttemptService:
     def sweep(self, batch_size: int = 100) -> int:
         """Chốt mọi lượt quá hạn bằng bản đáp án đã đồng bộ. Trả số lượt đã chốt. Chạy lặp lại vô hại.
 
-        Mỗi lượt chốt trong một điểm lưu riêng. Một lượt lỗi (ví dụ kỳ thi thiếu khóa đáp án) chỉ được ghi log
+        MySQL chốt chung các lượt của cùng kỳ thi. Nếu một nhóm lỗi, thử lại từng lượt trong điểm lưu riêng.
+        Một lượt lỗi (ví dụ kỳ thi thiếu khóa đáp án) chỉ được ghi log
         và bỏ qua trong lần quét này; lượt đó vẫn ở trạng thái đang làm với đáp án đã lưu để chốt lại sau,
         còn các lượt khác vẫn được chốt. Trước đây một lượt lỗi làm hỏng cả lô và chặn mọi kỳ thi.
         """
@@ -441,7 +443,11 @@ class AttemptService:
                 return finalized
             done_in_batch = 0
             try:
+                completed = self._sweep_locked_groups(ids, now) if self.db.get_bind().dialect.name == "mysql" else set()
+                done_in_batch += len(completed)
                 for attempt_id in ids:
+                    if attempt_id in completed:
+                        continue
                     attempt = self.repo.get_attempt(attempt_id)
                     if attempt is None or attempt.status != "in_progress":
                         continue
@@ -467,6 +473,27 @@ class AttemptService:
             if len(ids) < batch_size:
                 return finalized
 
+    def _sweep_locked_groups(self, ids: list[int], now: datetime) -> set[int]:
+        groups = defaultdict(list)
+        for attempt in self.repo.get_locked_attempts(ids):
+            groups[attempt.exam_id].append(attempt)
+        completed = set()
+        for exam_id, attempts in groups.items():
+            if len(attempts) < 2:
+                continue
+            try:
+                key = self.answer_key_for(exam_id)
+                if key is None:
+                    continue
+                results = self._grade_saved_results(attempts, key, now)
+                with self.db.begin_nested():
+                    self.repo.finalize_expired_batch(results, key.version)
+            except Exception as exc:  # noqa: BLE001 - keep the per-attempt fallback
+                logger.warning("Không chốt được theo nhóm kỳ thi {}: {}. Thử từng lượt.", exam_id, type(exc).__name__)
+                continue
+            completed.update(attempt.id for attempt in attempts)
+        return completed
+
     # ----- trợ giúp -----
     @staticmethod
     def _view(attempt: Any, takeover_required: bool = False) -> AttemptView:
@@ -488,13 +515,7 @@ class AttemptService:
         key = self.answer_key_for(attempts[0].exam_id)
         if key is None:
             raise RuntimeError("Thiếu khóa đáp án khi chốt bài.")
-        now = self.now_fn()
-        results = []
-        for attempt in attempts:
-            answers = attempt.answers or {}
-            result = grade(key.key, key.scoring or DEFAULT_SCORING, answers)
-            results.append(SubmitResult(attempt.id, "auto_submitted", new_receipt_code(), now,
-                                        content_digest(answers), result.score, result.max_score))
+        results = self._grade_saved_results(attempts, key, self.now_fn())
         for retry in range(RECEIPT_RETRIES):
             try:
                 with self.db.begin_nested():
@@ -505,6 +526,16 @@ class AttemptService:
                     raise
                 for result in results:
                     result.receipt_code = new_receipt_code()
+
+    @staticmethod
+    def _grade_saved_results(attempts, key, now):
+        results = []
+        for attempt in attempts:
+            answers = attempt.answers or {}
+            result = grade(key.key, key.scoring or DEFAULT_SCORING, answers)
+            results.append(SubmitResult(attempt.id, "auto_submitted", new_receipt_code(), now,
+                                        content_digest(answers), result.score, result.max_score))
+        return results
 
     def force_submit(
         self, attempt_id: int, *, reason: str = "teacher_force", audit: Callable[[SubmitResult], None] | None = None

@@ -253,6 +253,17 @@ class AttemptRepository:
         ))
 
     def finalize_saved_batch(self, results, key_version: int, teacher_id: int, reasons: dict[int, str]):
+        self._write_saved_batch(results, key_version, "teacher_force")
+        self.db.execute(insert(ExamAttemptEvent), [
+            dict(attempt_id=r.attempt_id, type="teacher_force_submit", server_at=r.submitted_at,
+                 payload=dict(teacher_id=teacher_id, reason=reasons[r.attempt_id], receipt=r.receipt_code))
+            for r in results
+        ])
+
+    def finalize_expired_batch(self, results, key_version: int):
+        self._write_saved_batch(results, key_version, "auto_submit")
+
+    def _write_saved_batch(self, results, key_version: int, reason: str):
         # The locked answers are already stored. Only the grading and receipt fields change.
         now = results[0].submitted_at
         payload = json.dumps([dict(id=r.attempt_id, code=r.receipt_code, digest=r.content_digest,
@@ -273,12 +284,7 @@ class AttemptRepository:
             raise RuntimeError("Số lượt được chốt không khớp.")
         self.db.execute(insert(ExamGradeHistory), [
             dict(attempt_id=r.attempt_id, answer_key_version=key_version, score=r.score,
-                 graded_at=now, reason="teacher_force") for r in results
-        ])
-        self.db.execute(insert(ExamAttemptEvent), [
-            dict(attempt_id=r.attempt_id, type="teacher_force_submit", server_at=now,
-                 payload=dict(teacher_id=teacher_id, reason=reasons[r.attempt_id], receipt=r.receipt_code))
-            for r in results
+                 graded_at=now, reason=reason) for r in results
         ])
 
     def replace_final_answers(
@@ -335,6 +341,11 @@ class AttemptRepository:
             .with_for_update(skip_locked=True)
         ).all()
         return [r[0] for r in rows]
+
+    def get_locked_attempts(self, ids: list[int]) -> list[ExamAttempt]:
+        return list(self.db.scalars(select(ExamAttempt).where(ExamAttempt.id.in_(ids))
+                                    .order_by(ExamAttempt.id).with_for_update()
+                                    .execution_options(populate_existing=True)))
 
     # ----- sự kiện từ trình duyệt -----
     def event_cursor(self, attempt_id: int):
