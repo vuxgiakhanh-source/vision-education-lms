@@ -3,6 +3,7 @@ import { getTeacherAttendanceClasses } from '../classes/attendance/services/teac
 import { getGradeMaterials } from '../materials/services/teacherMaterialService'
 import { directory } from '../students/services/studentDirectoryService'
 import { searchText } from '../../../lib/text'
+import { useLiveRevision } from '../../../lib/useLiveRevision'
 
 const sections = [
     { label: 'Lịch dạy hôm nay', href: '/teacher-dashboard#lich-day-hom-nay' },
@@ -31,13 +32,14 @@ async function loadAll(signal: AbortSignal) {
 
 export function useTeacherSearch(query: string) {
     const [live, setLive] = useState<Awaited<ReturnType<typeof loadAll>>>()
+    const revision = useLiveRevision(true, 'directory', 'classes', 'materials')
     useEffect(() => {
         const request = new AbortController()
         void loadAll(request.signal).then((data) => {
             if (!request.signal.aborted) setLive(data)
         })
         return () => request.abort()
-    }, [])
+    }, [revision])
     const matches = (value: string) => searchText(value).includes(query)
     const results = [
         ...(live?.classes ?? [])
