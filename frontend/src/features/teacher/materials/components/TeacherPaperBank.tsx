@@ -8,7 +8,7 @@ import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { listExamBankChoices, type ExamBankChoice } from '../../exams/exam_bank/services/examBankService'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
 import s from '../TeacherMaterials.module.css'
-import { TeacherPaperTopicsDialog } from './TeacherPaperTopicsDialog'
+import { TeacherPaperTopicsDialog } from '../../exams/paper_topics/TeacherPaperTopicsDialog'
 
 export function TeacherPaperBank() {
     const profile = useAuthProfile()

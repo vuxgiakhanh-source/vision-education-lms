@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
-import type { ExamBankChoice } from '../../exams/exam_bank/services/examBankService'
-import s from '../TeacherMaterials.module.css'
+import s from '../../materials/TeacherMaterials.module.css'
 
 type PaperTopics = { question_ids: string[]; topics: Record<string, string> }
 
-export function TeacherPaperTopicsDialog({ paper, onClose }: { paper: ExamBankChoice; onClose: () => void }) {
+export function TeacherPaperTopicsDialog({ paper, onClose }: {
+    paper: { paper_id: number; title: string }; onClose: () => void
+}) {
     const path = '/teacher/exams/papers/' + paper.paper_id + '/topics'
     const dialog = useRef<HTMLDialogElement>(null)
     const [initial, setInitial] = useState<PaperTopics>()

@@ -10,6 +10,7 @@ import { TeacherExtraExamAttemptDialog } from './TeacherExtraExamAttemptDialog'
 import type { ExamSettingAction } from '../services/teacherExamSettingsService'
 import styles from './TeacherExamSettings.module.css'
 import detailStyles from '../../TeacherExamDetails.module.css'
+import { TeacherPaperTopicsDialog } from '../../../paper_topics/TeacherPaperTopicsDialog'
 
 function SettingsIcon({ children }: { children: ReactNode }) {
     return <span className={styles.icon} aria-hidden="true">{children}</span>
@@ -30,6 +31,7 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
             Date.parse(student.deadline_at ?? '') > Date.parse(serverNow)) ? 'student' : null,
     )
     const [message, setMessage] = useState('')
+    const [tagging, setTagging] = useState(false)
     const canExtendStudent = exam.state !== 'cancelled' && doing.some(student =>
         Date.parse(student.deadline_at ?? '') > Date.parse(serverNow),
     )
@@ -91,6 +93,11 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                     <div><h2 id="exam-settings-edit-answers">Sửa đáp án</h2><p>Mở lại đề đã chốt cho kỳ thi này.</p></div>
                     <Link className={styles.action} href={`/teacher-exams/${examId}?tab=settings&edit=answers`}>Sửa</Link>
                 </section>
+                <section className={`${detailStyles.panel} ${styles.operation}`} aria-labelledby="exam-settings-topics">
+                    <SettingsIcon><FileText /></SettingsIcon>
+                    <div><h2 id="exam-settings-topics">Chủ đề câu hỏi</h2><p>Dùng cho thống kê sau khi công bố đáp án.</p></div>
+                    <button type="button" className={styles.action} onClick={() => setTagging(true)}>Gắn chủ đề</button>
+                </section>
             </div>
             <section className={detailStyles.panel} aria-labelledby="exam-settings-participants">
                 <h2 id="exam-settings-participants"><SettingsIcon><Users /></SettingsIcon>Học sinh dự thi</h2>
@@ -114,6 +121,7 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                     onClick={() => setActive('cancel')}>Hủy kỳ thi</button>
             </section>
             {message && <p className={styles.feedback} role="status">{message}</p>}
+            {tagging && <TeacherPaperTopicsDialog paper={exam} onClose={() => setTagging(false)} />}
             {active === 'add-student' ? <TeacherAddExamStudentDialog examId={examId} key={exam.state} roomOpen={canControl} afterClose={exam.state === 'ended'} defaultMinutes={exam.duration_minutes}
                 onClose={() => setActive(null)} onComplete={complete} />
                 : active === 'extra-attempt' ? <TeacherExtraExamAttemptDialog examId={examId} exam={exam}
