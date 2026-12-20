@@ -80,6 +80,41 @@ def room(monkeypatch, tmp_path):
         db.execute(delete(User).where(User.id.in_(list(ids.values()))))
 
 
+def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room):
+    from app.models.tuition import TuitionCharge, TuitionReceipt
+
+    client, ids = room
+    headers = login(ids["teacher"])
+    root = "/teacher/finance"
+    date = "2025-12-01"
+    ledger_url = root + "?period=" + date + "&received_period=" + date
+    try:
+        assert client.post(root + "/charges/" + date, headers=headers,
+                           json={"student_id": ids["student"], "amount": 100_000}).status_code == 204
+        row = client.get(ledger_url, headers=headers).json()["charges"][0]
+        path = root + f"/charges/{row['id']}/receipts"
+        samples = [{"client_key": str(uuid.uuid4()), "received_on": date, "amount": 70_000, "method": "cash"}
+                   for _ in range(2)]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda body: client.post(path, headers=headers, json=body), samples))
+        assert sorted(response.status_code for response in results) == [204, 409], [r.text for r in results]
+        winner = samples[next(index for index, response in enumerate(results) if response.status_code == 204)]
+        assert client.post(path, headers=headers, json=winner).status_code == 204
+        assert client.get(ledger_url, headers=headers).json()["charges"][0]["paid"] == 70_000
+        cancel_url = path + "/" + winner["client_key"] + "/cancel"
+        assert client.put(cancel_url, headers=login(ids["other_teacher"]), json={"reason": "Điều chỉnh"}).status_code == 404
+        assert client.put(cancel_url, headers=headers, json={"reason": "Điều chỉnh"}).status_code == 204
+        snapshot = client.get(ledger_url, headers=headers).json()
+        assert snapshot["charges"][0]["paid"] == 0
+        assert snapshot["receipts"][0]["cancellation_reason"] == "Điều chỉnh"
+        assert client.get(ledger_url, headers=login(ids["student"])).status_code == 403
+    finally:
+        with SessionLocal.begin() as db:
+            charges = select(TuitionCharge.id).where(TuitionCharge.teacher_id == ids["teacher"])
+            db.execute(delete(TuitionReceipt).where(TuitionReceipt.charge_id.in_(charges)))
+            db.execute(delete(TuitionCharge).where(TuitionCharge.teacher_id == ids["teacher"]))
+
+
 def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5, docx_sections=None, show_correct_answers=False,
                  **options):
     teacher = login(ids["teacher"])

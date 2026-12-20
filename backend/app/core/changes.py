@@ -37,6 +37,8 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
         return (f"questions-{actor}",)
     if path.startswith("/teacher/materials"):
         return ("materials",)
+    if path.startswith("/teacher/finance/") and isinstance(actor, int):
+        return (f"finance-{actor}",)
     if path == "/student/attendance/{session_id}/check-in" and isinstance(actor, int):
         return ("reports", f"attendance-{actor}")
     if path == "/change-password":
@@ -150,6 +152,7 @@ async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
         topics.update({key: key for key in _TEACHER})
         topics["questions"] = f"questions-{identity.user_id}"
         topics["papers"] = f"papers-{identity.user_id}"
+        topics["finance"] = f"finance-{identity.user_id}"
     else:
         topics.update(account=f"account-{identity.user_id}", profile=f"profile-{identity.user_id}",
                       personal=f"personal-{identity.user_id}", practice=f"practice-{identity.user_id}",

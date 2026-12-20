@@ -1,1 +1,1 @@
-export { TeacherFinancePage as default } from '../../../features/teacher/finance/pages/TeacherFinancePage'
+export { TeacherTuitionLedger as default } from '../../../features/teacher/finance/pages/TeacherTuitionLedger'
