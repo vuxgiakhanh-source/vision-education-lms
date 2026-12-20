@@ -12,6 +12,8 @@ Kiến trúc: Nginx (443) → Next.js `127.0.0.1:5173` và FastAPI `127.0.0.1:80
 
 Mẫu API cho máy Linux 4 vCPU dùng chung 3 suất đăng nhập giữa các worker qua khóa file trong `RuntimeDirectory`. Khi chạy bằng Docker, đặt `LMS_LOGIN_SLOT_DIR` trỏ tới thư mục cục bộ riêng mà các worker cùng có quyền ghi. Bỏ biến này để chỉ giới hạn theo từng worker. Khi đóng gói backend, giữ cả font và giấy phép DejaVu Sans trong module báo cáo lớp.
 
+API và sweeper phải dùng cùng `EXAM_SOURCE_STORAGE_ROOT` trên cùng vùng lưu trữ. Với Podman, gắn `-v vlms-live-files:/data/exam-sources:z` vào cả hai container và đặt `EXAM_SOURCE_STORAGE_ROOT=/data/exam-sources`. Cả hai cần quyền ghi vào thư mục con `.changes`. Giữ mount chỉ đọc trên Nginx. Trước khi chuyển lưu lượng, kiểm tra từ hai container rằng thư mục `.changes` cùng device và inode, sau đó thử cho một lượt thi quá hạn và quan sát tín hiệu SSE từ API.
+
 Thứ tự gợi ý:
 
 1. Tạo user `lms`, chép mã vào `/opt/lms`, `python -m venv .venv`, rồi `pip install -r backend/requirements.txt -c backend/constraints.txt`.
