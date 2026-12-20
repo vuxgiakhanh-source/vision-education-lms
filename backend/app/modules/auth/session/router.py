@@ -7,6 +7,7 @@ from typing import Annotated
 from anyio import to_thread
 from fastapi import APIRouter, Cookie, Depends, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 from app.core.enums.user_role import UserRole
@@ -29,15 +30,15 @@ def get_session_service(db: DbSession) -> SessionService:
 SessionStarter = Callable[[int, UserRole, int], IssuedSession]
 
 
-def _start_session(user_id: int, role: UserRole, access_version: int) -> IssuedSession:
-    # Tự mở phiên DB ngắn, chỉ khi đăng nhập đúng và có tick "Ghi nhớ". Không dùng DbSession trong router đăng nhập:
-    # như vậy mọi lượt đăng nhập (kể cả sai mật khẩu) sẽ giữ một kết nối và một luồng dùng chung trong lúc chờ bcrypt.
-    with get_session_factory()() as db:
-        return SessionService(SessionRepository(db)).start(user_id, role, access_version)
+async def get_session_starter(
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> SessionStarter:
+    # Dùng cùng factory với LoginRepository. Chỉ mở phiên sau khi xác thực và chọn ghi nhớ.
+    def start(user_id: int, role: UserRole, access_version: int) -> IssuedSession:
+        with factory() as db:
+            return SessionService(SessionRepository(db)).start(user_id, role, access_version)
 
-
-async def get_session_starter() -> SessionStarter:
-    return _start_session
+    return start
 
 
 def set_refresh_cookie(response: Response, issued: IssuedSession) -> None:

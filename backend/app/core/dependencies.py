@@ -1,13 +1,14 @@
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from app.core.enums.user_role import UserRole
 from app.core.security import decode_access_token
+from app.core.realtime import read_for_user
 from app.database.database import get_session_factory
 from app.models.user import User
 
@@ -26,10 +27,9 @@ class LoginIdentity:
     must_change_password: bool
 
 
-def get_login_identity(
+def login_claims(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
-    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
-) -> LoginIdentity:
+) -> tuple[int, int]:
     token = credentials.credentials
     try:
         payload = decode_access_token(token)
@@ -45,10 +45,10 @@ def get_login_identity(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token không hợp lệ hoặc đã hết hạn"
         )
-    with session_factory() as db:
-        account = db.execute(
-            select(User.access_version, User.is_active, User.must_change_password, User.role).where(User.id == user_id)
-        ).one_or_none()
+    return user_id, access_version
+
+
+def validate_login(user_id: int, access_version: int, account) -> LoginIdentity:
     if account is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -62,6 +62,36 @@ def get_login_identity(
     if account.access_version != access_version:
         raise HTTPException(status_code=401, detail="Phiên đăng nhập không còn hiệu lực.")
     return LoginIdentity(user_id, access_version, account.role, account.must_change_password)
+
+
+_ACCOUNTS = select(User.id, User.access_version, User.is_active, User.must_change_password, User.role)
+
+
+def get_login_identity(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> LoginIdentity:
+    user_id, version = login_claims(credentials)
+    with session_factory() as db:
+        account = db.execute(_ACCOUNTS.where(User.id == user_id)).one_or_none()
+    identity = validate_login(user_id, version, account)
+    request.state.login_id = identity.user_id
+    return identity
+
+
+def read_login_accounts(session_factory, user_ids):
+    with session_factory() as db:
+        return {row.id: row for row in db.execute(_ACCOUNTS.where(User.id.in_(user_ids)))}
+
+
+async def live_identity(
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> LoginIdentity:
+    uid, version = login_claims(credentials)
+    account = await read_for_user(session_factory, read_login_accounts, uid)
+    return validate_login(uid, version, account)
 
 
 def get_current_user_id(identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> int:

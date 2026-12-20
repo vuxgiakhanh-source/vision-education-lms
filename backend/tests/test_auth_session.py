@@ -74,6 +74,26 @@ def refresh(client, token=None):
     return client.post("/auth/refresh")
 
 
+def test_remember_uses_only_injected_database(env, monkeypatch):
+    client, _, factory = env
+    # Exercise the real session starter and refresh/logout dependencies.
+    for dependency in (get_session_starter, get_session_service, get_db):
+        app.dependency_overrides.pop(dependency)
+
+    def reject_default():
+        pytest.fail("Login bypassed the injected session factory")
+
+    monkeypatch.setattr("app.database.database.SessionLocal", reject_default)
+    assert login(client).status_code == 200
+    first = client.cookies[REFRESH_COOKIE]
+    with factory() as db:
+        assert db.scalars(select(RefreshToken)).one().user_id == 1
+    assert refresh(client).status_code == 200
+    assert client.cookies[REFRESH_COOKIE] != first
+    assert client.post("/auth/logout").is_success
+    assert refresh(client).status_code == 401
+
+
 def test_without_remember_no_long_session(env):
     client, _, factory = env
     assert login(client, remember=False).status_code == 200

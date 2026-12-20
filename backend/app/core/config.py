@@ -40,6 +40,7 @@ def _integer(name: str, default: int | None = None, *, minimum: int = 1) -> int:
 class Settings:
     def __init__(self):
         self.environment = os.getenv("ENVIRONMENT", "development").strip().lower()
+        self.center_teacher_name = os.getenv("CENTER_TEACHER_NAME", "Lưu Hạnh").strip()
 
         self.mysql_user = _required("MYSQL_USER")
         self.mysql_password = _required("MYSQL_PASSWORD")
