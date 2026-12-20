@@ -11,6 +11,10 @@ class QuestionService:
     def questions(self, owner):
         return [SavedQuestion.model_validate(q) for q in self.repo.questions(owner)]
 
+    def delete(self, owner, question_id, version):
+        if not self.repo.delete_version(owner, question_id, version):
+            raise QuestionConflict("Câu hỏi đã thay đổi hoặc không còn trong Kho của cô.")
+
     def create_paper(self, owner, request, papers):
         ids = [str(question.id) for question in request.questions]
         with self.repo.db.begin():

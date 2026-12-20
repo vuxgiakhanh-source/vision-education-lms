@@ -174,6 +174,12 @@ def test_teacher_can_create_a_paper_from_owned_questions(api):
     paper_id = response.json()["paper_id"]
     assert response.json()["missing"] == []
     assert client.get(f"/teacher/exams/papers/{paper_id}/topics").json()["topics"] == {"1.1": "Đạo hàm"}
+    question_url = f"/teacher/questions/{question_id}"
+    assert client.delete(question_url + "?version=2").status_code == 409
+    assert client.delete(question_url + "?version=1", headers=auth(2)).status_code == 403
+    assert client.delete(question_url + "?version=1").status_code == 204
+    assert client.get("/teacher/questions").json() == []
+    assert client.get(f"/teacher/exams/papers/{paper_id}").json()["sections"][0]["questions"][0]["id"] == "1.1"
 
 
 def selection(*ids, version=0):

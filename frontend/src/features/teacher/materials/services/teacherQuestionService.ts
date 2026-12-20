@@ -15,3 +15,7 @@ export async function createPaperFromQuestions(title: string, client_key: string
         title, client_key, questions,
     })).data
 }
+
+export async function deleteBankQuestion(question: Pick<Question, 'id' | 'version'>) {
+    await authenticatedApi.delete('/teacher/questions/' + question.id, { params: { version: question.version } })
+}

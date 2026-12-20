@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
-import { createPaperFromQuestions, getQuestions, saveQuestion, type Question } from '../services/teacherQuestionService'
+import { createPaperFromQuestions, deleteBankQuestion, getQuestions, saveQuestion, type Question } from '../services/teacherQuestionService'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { useRouter } from 'next/navigation'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
@@ -11,12 +11,25 @@ import { searchText } from '../../../../lib/text'
 import s from '../TeacherMaterials.module.css'
 
 const levels = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
+
+function randomQuestions(source: Question[], count: number) {
+    const available = [...source]
+    for (let index = 0; index < count; index++) {
+        const swap = index + Math.floor(Math.random() * (available.length - index))
+        const previous = available[index]
+        available[index] = available[swap]
+        available[swap] = previous
+    }
+    return available.slice(0, count).map(({ id, version }) => ({ id, version }))
+}
+
 export function TeacherQuestionBank() {
     const profile = useAuthProfile()
     const router = useRouter()
     const [questions, setQuestions] = useState<Question[]>([])
     const [grade, setGrade] = useState('')
     const [level, setLevel] = useState('')
+    const [topic, setTopic] = useState('')
     const [query, setQuery] = useState('')
     const [editing, setEditing] = useState<Question>()
     const modal = useRef<HTMLDialogElement>(null)
@@ -27,6 +40,7 @@ export function TeacherQuestionBank() {
     const [reload, setReload] = useState(0)
     const [selection, setSelection] = useState<Pick<Question, 'id' | 'version'>[]>([])
     const [building, setBuilding] = useState(false)
+    const [deleting, setDeleting] = useState<string>()
     const [buildError, setBuildError] = useState('')
     const creation = useRef<{ signature: string; key: string }>(null)
     const live = useLiveRevision(true, 'questions')
@@ -45,8 +59,41 @@ export function TeacherQuestionBank() {
         (q) =>
             (!grade || q.grade === grade) &&
             (!level || q.level === level) &&
+            (!topic || q.topic === topic) &&
             searchText(q.content + ' ' + q.topic).includes(searchText(query)),
     )
+    const topics = [...new Set(questions.map(question => question.topic))].sort((first, second) => first.localeCompare(second, 'vi'))
+    const availableToDraw = visible.filter(question => question.answer && question.answer.length <= 50)
+
+    function drawQuestions() {
+        const max = Math.min(availableToDraw.length, 100)
+        const value = window.prompt(`Số câu chọn ngẫu nhiên theo bộ lọc (1–${max})`, String(Math.min(10, max)))
+        if (value === null) return
+        const count = Number(value)
+        if (!Number.isInteger(count) || count <= 0 || count > max) {
+            setBuildError(`Nhập số câu từ 1 đến ${max}.`)
+            return
+        }
+        setSelection(randomQuestions(availableToDraw, count))
+        setBuildError('')
+    }
+
+    async function remove(question: Question) {
+        if (deleting || building || !window.confirm('Xóa câu khỏi ngân hàng? Các đề đã tạo vẫn giữ câu này.')) return
+        setDeleting(question.id)
+        setBuildError('')
+        try {
+            await deleteBankQuestion(question)
+            setSelection(previous => previous.filter(item => item.id !== question.id))
+        } catch (reason) {
+            setBuildError(isAxiosError(reason) && reason.response?.status === 409
+                ? 'Câu hỏi đã thay đổi. Hãy kiểm tra bản mới trước khi xóa.'
+                : 'Chưa xác nhận được thao tác xóa.')
+        } finally {
+            setDeleting(undefined)
+            setReload(n => n + 1)
+        }
+    }
     function open(q?: Question) {
         if (saving) return
         newId.current = crypto.randomUUID()
@@ -124,6 +171,10 @@ export function TeacherQuestionBank() {
                         <option key={l}>{l}</option>
                     ))}
                 </select>
+                <select aria-label="Chủ đề" value={topic} onChange={event => setTopic(event.target.value)}>
+                    <option value="">Tất cả chủ đề</option>
+                    {topics.map(name => <option key={name}>{name}</option>)}
+                </select>
                 <button className={s.primary} onClick={() => open()}>
                     <Plus size={18} />
                     Thêm câu hỏi
@@ -141,6 +192,7 @@ export function TeacherQuestionBank() {
                 {building ? 'Đang tạo đề…' : `Tạo đề từ ${selection.length} câu đã chọn`}
             </button>{' '}
             <button type="button" disabled={!selection.length || building} onClick={() => setSelection([])}>Bỏ chọn tất cả</button>
+            <button type="button" disabled={!availableToDraw.length || building || Boolean(deleting)} onClick={drawQuestions}>Chọn ngẫu nhiên theo bộ lọc</button>
             {buildError && <p role="alert">{buildError}</p>}
             {failed ? <button onClick={() => setReload(n => n + 1)}>Chưa tải được câu hỏi. Thử lại</button> : !visible.length ? (
                 <p className={s.empty}>
@@ -173,6 +225,9 @@ export function TeacherQuestionBank() {
                                     </details>
                                 )}
                             </div>
+                            <button type="button" disabled={Boolean(deleting) || building} onClick={() => void remove(q)}>
+                                {deleting === q.id ? 'Đang xóa…' : 'Xóa'}
+                            </button>
                             <button onClick={() => open(q)}>
                                 <Pencil size={16} />
                                 Chỉnh sửa

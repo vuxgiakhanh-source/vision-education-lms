@@ -1,4 +1,4 @@
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,14 @@ class QuestionRepository:
         return self.db.scalars(select(TeacherQuestion).where(
             TeacherQuestion.teacher_id == owner, TeacherQuestion.id.in_(ids)
         )).all()
+
+    def delete_version(self, owner, question_id, version):
+        result = self.db.execute(delete(TeacherQuestion).where(
+            TeacherQuestion.teacher_id == owner, TeacherQuestion.id == question_id,
+            TeacherQuestion.version == version,
+        ))
+        self.db.commit()
+        return result.rowcount == 1
 
     def write(self, owner, question_id, version, values):
         if version == 0:

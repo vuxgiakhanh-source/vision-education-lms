@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
@@ -34,3 +34,8 @@ def save(question_id: UUID, question: Question, owner: Owner, db: DbSession) -> 
 def create_bank_paper(request: CreateBankPaper, owner: Owner, db: DbSession,
                       papers: Annotated[PaperService, Depends(get_paper_service)]) -> CreatePaperResponse:
     return QuestionService(QuestionRepository(db)).create_paper(owner, request, papers)
+
+
+@router.delete("/{question_id}", status_code=204)
+def delete_question(question_id: UUID, version: Annotated[int, Query(ge=1)], owner: Owner, db: DbSession) -> None:
+    QuestionService(QuestionRepository(db)).delete(owner, str(question_id), version)
