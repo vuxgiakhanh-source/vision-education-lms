@@ -26,6 +26,12 @@ const sampleTopics: Topic[] = [
 ].toSorted((a, b) => a.correct / a.total - b.correct / b.total)
 
 const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const panelHeading = `${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`
+const topicTones = {
+    low: 'bg-rose-100! [&>span]:bg-rose-500!',
+    mid: 'bg-amber-100! [&>span]:bg-amber-500!',
+    high: 'bg-emerald-100! [&>span]:bg-emerald-600!',
+}
 
 export function StudentExamStatistics({ preview, term }: { preview?: StatisticsPreview; term: string }) {
     const [expandedTerm, setExpandedTerm] = useState<string | null>(null)
@@ -33,9 +39,9 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
     const allTopics = expandedTerm === term
     const displayedTopics = allTopics ? sampleTopics : sampleTopics.slice(0, 6)
     const tiles = [
-        { label: 'Số bài thi đã làm', value: Array.isArray(rows) ? attempts.length : '—', icon: SquareCheck, color: 'blue' },
-        { label: 'Điểm trung bình', value: average === null ? '—' : number.format(average) + ' / 10', icon: ChartNoAxesColumnIncreasing, color: 'green' },
-        { label: 'Điểm cao nhất', value: best === null ? '—' : number.format(best) + ' / 10', icon: Award, color: 'amber' },
+        { label: 'Số bài thi đã làm', value: Array.isArray(rows) ? attempts.length : '—', icon: SquareCheck, tone: 'bg-[#e3eeff] text-[#225fc7]' },
+        { label: 'Điểm trung bình', value: average === null ? '—' : number.format(average) + ' / 10', icon: ChartNoAxesColumnIncreasing, tone: 'bg-[#d2f7e5] text-[#036647]' },
+        { label: 'Điểm cao nhất', value: best === null ? '—' : number.format(best) + ' / 10', icon: Award, tone: 'bg-[#fff1dc] text-[#945b16]' },
     ]
 
     return (
@@ -46,17 +52,20 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                 <button type="button" className={styles.action} onClick={retry}>Thử lại</button>
             </div>}
             <dl className={styles.tiles}>
-                {tiles.map(({ label, value, icon: Icon, color }) => (
+                {tiles.map(({ label, value, icon: Icon, tone }) => (
                     <div key={label} className={styles.tile}>
-                        <span className={`${styles.tileIcon} ${layout.statusIcon}`} data-color={color}><Icon aria-hidden="true" /></span>
-                        <div><dt>{label}</dt><dd>{value}</dd></div>
+                        <span className={`${styles.tileIcon} rounded-[.65rem]! @min-[38rem]/student-exams:size-10! [&_svg]:size-[52%]! ${tone}`}><Icon aria-hidden="true" /></span>
+                        <div className="min-w-0">
+                            <dt className="text-[.75rem]! font-semibold! @min-[38rem]/student-exams:text-[.84rem]!">{label}</dt>
+                            <dd className="text-[1rem]! font-bold! @min-[38rem]/student-exams:text-[1.5rem]!">{value}</dd>
+                        </div>
                     </div>
                 ))}
             </dl>
             <div className={styles.details}>
                 <section className={layout.panel} aria-labelledby="exam-trend-title">
                     <div className={styles.detailHeader}>
-                        <h2 id="exam-trend-title" className={layout.heading}><TrendingUp aria-hidden="true" />Điểm theo lần thi</h2>
+                        <h2 id="exam-trend-title" className={panelHeading}><TrendingUp aria-hidden="true" />Điểm theo lần thi</h2>
                         {graded.length > 0 && <span className={styles.scale}>Thang điểm 10</span>}
                     </div>
                     {graded.length > 0 ? <ScoreTrend scores={graded.slice(-12)} /> : Array.isArray(rows) &&
@@ -68,7 +77,7 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                 <section className={layout.panel} aria-labelledby="exam-topics-title">
                     <div className={styles.detailHeader}>
                         <div>
-                            <h2 id="exam-topics-title" className={layout.heading}><Target aria-hidden="true" />Tỉ lệ trả lời đúng theo chủ đề</h2>
+                            <h2 id="exam-topics-title" className={panelHeading}><Target aria-hidden="true" />Tỉ lệ trả lời đúng theo chủ đề</h2>
                             <p className={styles.note}>Dữ liệu mẫu · {displayedTopics.length} trong {sampleTopics.length} chủ đề</p>
                         </div>
                         <button type="button" className={styles.topicsAction} aria-expanded={allTopics}
@@ -77,12 +86,13 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                     <ul id="student-exam-topics" className={styles.topics}>
                         {displayedTopics.map(({ name, correct, total }) => {
                             const percent = Math.round(100 * correct / total)
-                            return <li key={name}>
-                                <strong>{name}</strong><span className={styles.topicCount}>{correct}/{total} câu</span>
-                                <span className={styles.topicTrack} aria-hidden="true" data-level={percent < 40 ? 'low' : percent < 65 ? 'mid' : 'high'}>
+                            const level = percent < 40 ? 'low' : percent < 65 ? 'mid' : 'high'
+                            return <li key={name} className="min-h-9! border-[#e3ebf7]! text-[.82rem]!">
+                                <strong className="font-semibold">{name}</strong><span className={styles.topicCount}>{correct}/{total} câu</span>
+                                <span className={`${styles.topicTrack} ${topicTones[level]}`} aria-hidden="true">
                                     <span style={{ inlineSize: percent + '%' }} />
                                 </span>
-                                <strong>{percent}%</strong>
+                                <strong className="font-bold">{percent}%</strong>
                             </li>
                         })}
                     </ul>

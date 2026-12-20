@@ -2,7 +2,7 @@ import { api } from '../../../../../lib/axios'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { ExamScore } from '../../../../../components/exams/examPaperTypes'
-import type { AttemptState, AttemptTiming, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
+import type { AttemptControl, AttemptState, AttemptTiming, LobbyState, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
 
 const studentExams = '/student/exams'
 const deviceStorageKey = 'lms-exam-device-id'
@@ -81,8 +81,50 @@ export async function loadStudentExamImage(attemptId: number, attemptToken: stri
     return data
 }
 
+export async function loadLobby(examId: number, signal: AbortSignal) {
+    return (await authenticatedApi.get<LobbyState>(`${studentExams}/${examId}/lobby`, { signal, timeout: 4000 })).data
+}
+
+export async function watchLobby(examId: number, signal: AbortSignal, receive: (state: LobbyState) => void) {
+    const { data } = await authenticatedApi.get<ReadableStream<Uint8Array>>(`${studentExams}/${examId}/lobby`, {
+        params: { stream: true }, signal, timeout: 80_000, adapter: 'fetch', responseType: 'stream',
+    })
+    await readEvents(data, signal, receive)
+}
+
+export async function watchAttemptTiming(attemptId: number, token: string, signal: AbortSignal,
+    receive: (value: AttemptTiming | AttemptControl) => void, heartbeat: () => void) {
+    const { data } = await api.get<ReadableStream<Uint8Array>>(`${studentExams}/attempts/${attemptId}/timing/stream`, {
+        headers: { Authorization: `Bearer ${token}` }, signal, timeout: 150_000, adapter: 'fetch', responseType: 'stream',
+    })
+    await readEvents(data, signal, receive, heartbeat)
+}
+
+async function readEvents<T>(data: ReadableStream<Uint8Array>, signal: AbortSignal,
+    receive: (value: T) => void, heartbeat?: () => void) {
+    const reader = data.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    try {
+        while (!signal.aborted) {
+            const { value, done } = await reader.read()
+            if (done || signal.aborted) break
+            buffer += decoder.decode(value, { stream: true })
+            const frames = buffer.split(/\r?\n\r?\n/)
+            buffer = frames.pop() ?? ''
+            for (const frame of frames) {
+                if (frame.startsWith('data: ')) receive(JSON.parse(frame.slice(6)))
+                heartbeat?.()
+            }
+        }
+    } finally {
+        await reader.cancel()
+    }
+}
+
 export async function loadStudentAttemptTiming(attemptId: number, token: string, signal: AbortSignal) {
-    return (await api.get<AttemptTiming>(`${studentExams}/attempts/${attemptId}/timing`, {
+    return (await api.get<AttemptTiming | AttemptControl>(`${studentExams}/attempts/${attemptId}/timing`, {
+        params: { include_control: true },
         headers: { Authorization: `Bearer ${token}` }, signal, timeout: 4_000,
     })).data
 }

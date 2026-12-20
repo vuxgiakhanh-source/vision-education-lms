@@ -1,5 +1,6 @@
 'use client'
 
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { isAxiosError } from 'axios'
 import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -46,10 +47,11 @@ export function StudentExamRoomPage() {
     const [started, setStarted] = useState<(StartedExam & {
         examId: number; draftKey: string; restoredDraft: StudentAttemptDraft | null
     }) | null>(null)
-    const [lobby, setLobby] = useState<{ exam: StudentExam; opensAt: number } | null>(null)
+    const [lobby, setLobby] = useState<StudentExam | null>(null)
     const review = !started && !lobby && Number.isSafeInteger(examId) && examId > 0
         && Number.isSafeInteger(attemptId) && attemptId > 0
     const showingExamList = !started && !review && !lobby
+    const live = useLiveRevision(showingExamList, 'exams', 'scores')
     const entryRequest = useRef<AbortController | null>(null)
     const enteredFullscreen = useRef(false)
     const leaveFullscreen = useCallback(() => {
@@ -85,7 +87,7 @@ export function StudentExamRoomPage() {
             document.removeEventListener('visibilitychange', refresh)
             window.removeEventListener('online', refresh)
         }
-    }, [revision, showingExamList])
+    }, [revision, showingExamList, live])
 
     useEffect(() => () => {
         entryRequest.current?.abort()
@@ -114,9 +116,9 @@ export function StudentExamRoomPage() {
                 enteredFullscreen.current = true
             }
             const listed = Array.isArray(exams) ? exams.find(exam => exam.exam_id === examId) : undefined
-            if (!lobby && listed?.state === 'lobby' && typeof listed.opens_in_seconds === 'number') {
+            if (!lobby && listed?.state === 'lobby') {
                 // Phòng chờ chưa tạo lượt thi: đề và giờ làm bài chỉ bắt đầu khi em bấm Bắt đầu sau giờ mở.
-                setLobby({ exam: listed, opensAt: performance.now() + listed.opens_in_seconds * 1000 })
+                setLobby(listed)
                 return
             }
             const attempt = await startStudentExam(examId, controller.signal)
@@ -158,9 +160,9 @@ export function StudentExamRoomPage() {
     }
 
     if (lobby) {
-        return <StudentExamLobby title={lobby.exam.title} durationMinutes={lobby.exam.duration_minutes}
-            opensAt={lobby.opensAt} starting={starting !== null} error={startError}
-            onStart={() => void enter(lobby.exam.exam_id)} onBack={() => {
+        return <StudentExamLobby title={lobby.title} examId={lobby.exam_id}
+            starting={starting !== null} error={startError}
+            onStart={() => void enter(lobby.exam_id)} onBack={() => {
                 entryRequest.current?.abort()
                 leaveFullscreen()
                 setLobby(null)

@@ -1,7 +1,7 @@
-import { numberOccurrences } from '../../../../../lib/numberOccurrences'
-import type { StartedExam, StudentAnswer, StudentQuestion } from '../types/studentExamRoomTypes'
+import { numberOccurrences } from '../../lib/numberOccurrences'
+import type { ExamAnswer, ExamPaper, ExamQuestion } from './examPaperTypes'
 
-export function studentExamQuestions(paper: StartedExam['paper']) {
+export function studentExamQuestions(paper: ExamPaper) {
     let position = 0
     const rows = paper.sections.flatMap((section, index) => {
         const usesPrintedNumbers = paper.page_view === true || (paper.kind === 'pdf' && section.questions.some(question => question.page != null))
@@ -31,7 +31,7 @@ export function studentExamQuestions(paper: StartedExam['paper']) {
 }
 
 /** Câu đúng/sai đủ mọi ý, các loại còn lại có đáp án khác rỗng. */
-export function isAnswerComplete(question: StudentQuestion, answer?: StudentAnswer) {
+export function isAnswerComplete(question: ExamQuestion, answer?: ExamAnswer) {
     if (question.type === 'true_false') {
         const labels = question.statements ?? ['a', 'b', 'c', 'd']
         return answer != null && typeof answer === 'object' && labels.every(label => typeof answer[label] === 'boolean')

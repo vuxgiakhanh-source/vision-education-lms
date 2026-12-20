@@ -11,6 +11,8 @@ import {
 } from '../services/studentExamRoomService'
 import type { StartedExam, StudentAnswer, StudentAnswers } from '../types/studentExamRoomTypes'
 import { useAttemptTiming } from './useAttemptTiming'
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
+import { getExamScores } from '../../overview/services/studentExamStatisticsService'
 
 const saveIntervalMs = 15_000
 
@@ -47,14 +49,31 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null)
     const [canWrite, setCanWrite] = useState(started.write_epoch !== null && !started.takeover_required)
     const [integrityCounters, setIntegrityCounters] = useState(started.integrity)
-    const inProgress = receipt === null && started.status === 'in_progress'
+    const running = receipt === null && started.status === 'in_progress'
     const getAttemptToken = useCallback(() => auth.current.token, [])
+    const getWriteEpoch = useCallback(() => auth.current.epoch, [])
     const setAttemptToken = useCallback((token: string) => { auth.current.token = token }, [])
-    const { timing, applyTiming } = useAttemptTiming({
-        started, active: inProgress, getToken: getAttemptToken, setToken: setAttemptToken,
+    const { timing, applyTiming, control } = useAttemptTiming({
+        started, active: running, getToken: getAttemptToken, setToken: setAttemptToken,
     })
+    const inProgress = running && !control
     const deadlineReached = expiredDeadline === timing.deadlineAt
-    const attemptEnded = receipt !== null || started.status !== 'in_progress' || deadlineReached
+    const attemptEnded = !inProgress || deadlineReached
+    const hasResult = receipt !== null || control?.action === 'force_submitted'
+    const scoreRevision = useLiveRevision(hasResult, 'scores', 'exams')
+
+    useEffect(() => {
+        if (!hasResult) return
+        const controller = new AbortController()
+        void getExamScores(controller.signal).then(({ data }) => {
+            if (controller.signal.aborted) return
+            const current = data.find(row => row.attempt_id === attemptId)
+            setScore(current ?? null)
+        }).catch(() => {
+            // Keep the confirmed submission score while the connection recovers.
+        })
+        return () => controller.abort()
+    }, [attemptId, hasResult, scoreRevision])
 
     // `latest` là bản trên máy, `saved` là bản máy chủ đã nhận; so sánh tham chiếu để biết còn gì chưa gửi.
     const latest = useRef(restoredDraft?.answers ?? started.answers)
@@ -69,7 +88,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     const submitting = useRef(false)
 
     const integrity = useExamIntegrity({
-        attemptId, getAttemptToken, serverCounters: integrityCounters,
+        attemptId, getAttemptToken, getWriteEpoch, serverCounters: integrityCounters,
         enabled: !attemptEnded && canWrite && !locked,
     })
     const { getProgress } = integrity
@@ -154,7 +173,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     }, [canWrite, expiredDeadline, flush, inProgress, locked, timing])
 
     useEffect(() => {
-        if (score || working || retrySubmit || (!deadlineReached && started.status === 'in_progress')) return
+        if (control || score || working || retrySubmit || (!deadlineReached && started.status === 'in_progress')) return
         const controller = new AbortController()
         let timer: number | undefined
         async function checkResult() {
@@ -189,7 +208,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             controller.abort()
             window.clearTimeout(timer)
         }
-    }, [attemptId, clearDraft, deadlineReached, examId, locked, retrySubmit, score, started.status, working])
+    }, [attemptId, clearDraft, control, deadlineReached, examId, locked, retrySubmit, score, started.status, working])
 
     useEffect(() => {
         if (!inProgress) return
@@ -295,7 +314,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     }
 
     return {
-        answers, timing, receipt, receivedLate, score, status, error, working, locked, retrySubmit, canWrite,
+        answers, timing, control, receipt, receivedLate, score, status, error, working, locked, retrySubmit, canWrite,
         deadlineReached, attemptEnded, inputLocked, integrity, loadImage, loadPdf, setAnswer, changeDevice, submit,
     }
 }

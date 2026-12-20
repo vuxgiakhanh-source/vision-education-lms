@@ -1,14 +1,15 @@
 'use client'
 
 import { Clock3 } from 'lucide-react'
+import { isAxiosError } from 'axios'
 import { useEffect, useState } from 'react'
-import styles from './StudentExamAttempt.module.css'
+import { loadLobby, watchLobby } from '../services/studentExamRoomService'
+import type { LobbyState } from '../types/studentExamRoomTypes'
+import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
 
 type LobbyProps = {
     title: string
-    durationMinutes: number
-    /** Mốc mở phòng theo performance.now(), tính từ số giây máy chủ trả về để không lệch theo đồng hồ máy em. */
-    opensAt: number
+    examId: number
     starting: boolean
     error: string
     onStart: () => void
@@ -19,40 +20,119 @@ function remainingSeconds(opensAt: number) {
     return Math.max(0, Math.ceil((opensAt - performance.now()) / 1000))
 }
 
-export function StudentExamLobby({ title, durationMinutes, opensAt, starting, error, onStart, onBack }: LobbyProps) {
-    const [left, setLeft] = useState(() => remainingSeconds(opensAt))
+export function StudentExamLobby({ title, examId, starting, error, onStart, onBack }: LobbyProps) {
+    const [room, setRoom] = useState<LobbyState>()
+    const [left, setLeft] = useState(0)
+    const [connected, setConnected] = useState(false)
 
     useEffect(() => {
-        const timer = window.setInterval(() => {
-            const next = remainingSeconds(opensAt)
-            setLeft(next)
-            if (next === 0) window.clearInterval(timer)
-        }, 250)
-        return () => window.clearInterval(timer)
-    }, [opensAt])
+        let request: AbortController | undefined
+        let retry: number | undefined
+        let watchdog: number | undefined
+        let clock: number | undefined
+        let ended = false
+
+        function receive(value: LobbyState) {
+            window.clearInterval(clock)
+            setRoom(value)
+            setConnected(true)
+            ended = ['closed', 'cancelled', 'unavailable'].includes(value.state)
+            if (value.state === 'lobby') {
+                const opensAt = performance.now() + Date.parse(value.opens_at) - Date.parse(value.server_now)
+                setLeft(remainingSeconds(opensAt))
+                clock = window.setInterval(() => setLeft(remainingSeconds(opensAt)), 250)
+            }
+        }
+
+        async function connect() {
+            if (ended || document.hidden || !navigator.onLine) return
+            const current = new AbortController()
+            request = current
+            let received = false
+            watchdog = window.setTimeout(() => current.abort(), 4000)
+            try {
+                await watchLobby(examId, current.signal, value => {
+                    received = true
+                    window.clearTimeout(watchdog)
+                    watchdog = window.setTimeout(() => current.abort(), 12_000)
+                    receive(value)
+                })
+            } catch (reason) {
+                if (request !== current) return
+                if (isAxiosError(reason) && reason.response?.status === 403) receive({ state: 'unavailable' })
+            }
+            if (request !== current || ended) return
+            window.clearTimeout(watchdog)
+            if (!received || current.signal.aborted) {
+                const fallback = new AbortController()
+                request = fallback
+                try {
+                    const value = await loadLobby(examId, fallback.signal)
+                    if (request !== fallback) return
+                    receive(value)
+                } catch {
+                    if (request !== fallback) return
+                    setConnected(false)
+                }
+            }
+            if (!ended) retry = window.setTimeout(connect, received ? 200 : 1200)
+        }
+
+        function stop() {
+            window.clearTimeout(retry)
+            window.clearTimeout(watchdog)
+            window.clearInterval(clock)
+            request?.abort()
+            request = undefined
+        }
+        function resume() {
+            stop()
+            setConnected(false)
+            void connect()
+        }
+        void connect()
+        document.addEventListener('visibilitychange', resume)
+        window.addEventListener('online', resume)
+        window.addEventListener('offline', resume)
+        return () => {
+            stop()
+            document.removeEventListener('visibilitychange', resume)
+            window.removeEventListener('online', resume)
+            window.removeEventListener('offline', resume)
+        }
+    }, [examId])
 
     const minutes = Math.floor(left / 60)
     const seconds = String(left % 60).padStart(2, '0')
+    const notice = room?.state === 'cancelled' ? 'Giáo viên đã hủy kỳ thi.'
+        : room?.state === 'closed' ? 'Phòng thi đã đóng.'
+        : room?.state === 'unavailable' ? 'Bạn không còn quyền vào phòng thi này.'
+        : room?.state === 'upcoming' ? 'Giờ thi đã thay đổi. Phòng chờ chưa mở.' : ''
+    const ready = connected && room?.state === 'open'
 
     return (
         <div className={styles.room}>
             <section className={styles.receipt} aria-labelledby="student-exam-lobby-title">
                 <Clock3 aria-hidden="true" />
                 <h2 id="student-exam-lobby-title">Phòng chờ · {title}</h2>
-                <p>Đề và giờ làm bài bắt đầu đúng giờ mở phòng. Thời gian làm bài {durationMinutes} phút.</p>
+                {notice && <p role="status">{notice}</p>}
+                {!notice && room && room.state !== 'unavailable' && <p>Thời gian làm bài {room.duration_minutes} phút.</p>}
+                {!notice && <>
                 <p className={styles.timer} role="timer" aria-live={left === 0 ? 'polite' : 'off'}>
-                    {left > 0 ? `${minutes}:${seconds}` : 'Đã đến giờ thi'}
+                    {!connected ? 'Đang đồng bộ giờ thi…' : ready ? 'Đã đến giờ thi'
+                        : left > 0 ? `${minutes}:${seconds}` : 'Đang xác nhận giờ mở…'}
                 </p>
                 <ul className={styles.lobbyRules}>
                     <li>Làm bài ở chế độ toàn màn hình. Thoát toàn màn hình hoặc chuyển tab sẽ được ghi lại.</li>
                     <li>Đáp án tự lưu trong lúc làm bài.</li>
                     <li>Hết giờ, hệ thống tự nộp theo đáp án đã lưu.</li>
                 </ul>
-                {error && <p className={styles.error} role="alert">{error}</p>}
+                </>}
+                {error && ready && <p className={styles.error} role="alert">{error}</p>}
                 <div className="flex flex-wrap justify-center gap-2">
-                    <button type="button" className={styles.primary} disabled={left > 0 || starting} onClick={onStart}>
+                    {!notice && <button type="button" className={styles.primary} disabled={!ready || starting} onClick={onStart}>
                         {starting ? 'Đang vào…' : 'Bắt đầu làm bài'}
-                    </button>
+                    </button>}
                     <button type="button" className={styles.secondary} disabled={starting} onClick={onBack}>Về danh sách</button>
                 </div>
             </section>

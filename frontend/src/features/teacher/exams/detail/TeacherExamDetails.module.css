@@ -183,6 +183,10 @@
 .table :is(th, td):not(:first-child) { white-space: nowrap; }
 .table tbody tr:hover > * { background: #eff5ff; }
 .studentName { display: flex; align-items: center; gap: .55rem; overflow-wrap: anywhere; }
+.integrity { margin-top: .35rem; color: #874b00; font-size: .85rem; font-weight: 500; white-space: normal; }
+.integrity[data-level="flagged"] { color: #b42318; }
+.integrity summary { cursor: pointer; font-weight: 700; }
+.integrity div { margin-top: .25rem; max-width: 30rem; }
 .avatar {
     display: inline-grid;
     flex: none;

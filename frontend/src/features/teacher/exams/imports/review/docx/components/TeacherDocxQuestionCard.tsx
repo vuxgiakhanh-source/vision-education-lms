@@ -1,15 +1,11 @@
 import { Pencil } from 'lucide-react'
 import { useId, useState } from 'react'
+import { questionEditText, splitQuestionEdit } from '../../../../../../../components/exams/ExamQuestionText'
 import { MathFormula } from '../../../../../../../lib/math'
 import { questionKindLabel } from '../../components/TeacherReviewPartOptions'
 import type { DocxReviewBlock, DocxReviewQuestion } from '../../../services/sourceFileService'
 import { docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from '../docxPaper'
 import { TeacherDocxBlocks } from './TeacherDocxBlocks'
-
-function blockText(block: DocxReviewBlock): string {
-    if (block.kind === 'text') return block.text.normalize('NFC')
-    return block.kind === 'formula' && block.latex ? '$' + block.latex + '$' : ''
-}
 
 // contentLocked: đề đã phát hành, chỉ đổi đáp án; nội dung câu giữ như học sinh đang thấy.
 export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChange, sourceFileId }: {
@@ -24,16 +20,19 @@ export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChan
     const kind = draft.kind ?? question.kind
     const options = docxQuestionOptions(question, kind)
     const fields = [['stem', 'Nội dung câu', question.stem] as const, ...options.map(([option, blocks]) => [option, `Phương án ${option}`, blocks] as const)]
-    // Ô sửa: công thức giữ dạng $LaTeX$ để sửa chữ không làm mất công thức (trước đây chỉ ghép phần chữ, phương án
-    // toàn công thức thành "A. .").
-    const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? blocks.map(blockText).join('')
+    // Ô sửa: công thức có LaTeX giữ dạng $LaTeX$, hình/bảng/công thức chỉ có ảnh thành mốc [[hình 1]]... để sửa chữ
+    // không làm mất hay dời chỗ chúng. Bản sửa cũ đã được thêm mốc một lần khi mở đề (restoreDocxReview); ở đây không
+    // thêm lại theo từng lần gõ để gõ dở vào mốc không nhảy con trỏ hay sinh mốc trùng.
+    const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? questionEditText(blocks)
     const contentFor = (id: string, blocks: DocxReviewBlock[]) => {
         const edit = draft.edits[id]
         if (edit === undefined) return <TeacherDocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
-        return <>{edit.split(/(\$[^$]+\$)/).map((part, index) =>
-            part.startsWith('$') && part.endsWith('$')
-                ? <MathFormula key={index} latex={part.slice(1, -1)} className="exam-docx-math" /> : part,
-        )}<TeacherDocxBlocks blocks={blocks.filter(block => block.kind !== 'text' && !block.latex)} sourceFileId={sourceFileId} /></>
+        const { parts, rest } = splitQuestionEdit(edit, blocks)
+        return <>{parts.map((part, index) => {
+            if (typeof part === 'string') return part
+            if ('latex' in part) return <MathFormula key={index} latex={part.latex} className="exam-docx-math" />
+            return <TeacherDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceFileId} />
+        })}<TeacherDocxBlocks blocks={rest} sourceFileId={sourceFileId} /></>
     }
     const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
     const suggestion = question.answer.status === 'suggested' ? question.answer.value : null
@@ -66,6 +65,7 @@ export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChan
             )}
             {editing ? (
                 <div className="exam-review-pdf-question-edit">
+                    <p className="exam-review-note">Mốc như [[hình 1]], [[công thức 2]], [[bảng 1]] giữ chỗ cho hình, công thức và bảng của tệp Word. Có thể dời mốc; xóa mốc thì hình, bảng hoặc công thức dạng ảnh hiện ở cuối câu, còn công thức đã có LaTeX thì bỏ.</p>
                     {fields.map(([id, label, blocks]) => (
                         <label className="exam-review-pdf-extracted-label" key={id}>
                             {label}

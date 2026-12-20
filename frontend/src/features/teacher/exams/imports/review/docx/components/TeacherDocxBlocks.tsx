@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ExamQuestionTable } from '../../../../../../../components/exams/ExamQuestionText'
+import { ExamQuestionTable, useMetafileDisplaySize } from '../../../../../../../components/exams/ExamQuestionText'
 import { MathFormula } from '../../../../../../../lib/math'
 import { loadDocxReviewImage, type DocxReviewBlock } from '../../../services/sourceFileService'
 
@@ -46,8 +46,9 @@ function DocxImage({ sourceFileId, reference, formula, latex }: {
             if (imageUrl) URL.revokeObjectURL(imageUrl)
         }
     }, [sourceFileId, reference])
+    const displaySize = useMetafileDisplaySize(reference)
     if (url === null) return <span className="exam-docx-asset">Đang mở ảnh…</span>
     if (url === 'failed') return <DocxAssetFallback latex={latex} />
     return <img className="exam-docx-inline-image" src={url} alt={formula ? latex || 'Công thức trong tệp Word' : 'Hình trong tệp Word'}
-        onError={() => setUrl('failed')} />
+        style={displaySize.style} onLoad={displaySize.onLoad} onError={() => setUrl('failed')} />
 }

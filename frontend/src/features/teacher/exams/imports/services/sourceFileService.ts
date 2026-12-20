@@ -1,6 +1,12 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 
-const SOURCE_FILES_URL = '/teacher/exams/imports/source-files'
+export function examWorkspaceUrl() {
+    return window.location.pathname.startsWith('/student-practice') ? '/student/practice' : '/teacher/exams'
+}
+
+function sourceFilesUrl() {
+    return `${examWorkspaceUrl()}/imports/source-files`
+}
 
 export type UploadedExamSource = { source_file_id: number; kind: 'pdf' | 'docx' }
 export type ExamSourceInfo = UploadedExamSource & { original_name: string; size_bytes: number }
@@ -10,7 +16,7 @@ export async function uploadExamSource(file: File, signal: AbortSignal): Promise
     formData.append('file', file)
 
     const { data } = await authenticatedApi.postForm<UploadedExamSource>(
-        SOURCE_FILES_URL,
+        sourceFilesUrl(),
         formData,
         { signal, timeout: 120_000 },
     )
@@ -18,11 +24,11 @@ export async function uploadExamSource(file: File, signal: AbortSignal): Promise
 }
 
 export async function getExamSource(sourceFileId: number, signal: AbortSignal): Promise<ExamSourceInfo> {
-    return (await authenticatedApi.get<ExamSourceInfo>(`${SOURCE_FILES_URL}/${sourceFileId}`, { signal })).data
+    return (await authenticatedApi.get<ExamSourceInfo>(`${sourceFilesUrl()}/${sourceFileId}`, { signal })).data
 }
 
 export async function loadExamSourceContent(sourceFileId: number, signal: AbortSignal): Promise<Blob> {
-    return (await authenticatedApi.get<Blob>(`${SOURCE_FILES_URL}/${sourceFileId}/content`, {
+    return (await authenticatedApi.get<Blob>(`${sourceFilesUrl()}/${sourceFileId}/content`, {
         signal, responseType: 'blob', timeout: 120_000,
     })).data
 }
@@ -51,7 +57,7 @@ export type PdfReviewResult = { sections: PdfReviewSection[]; flags: PdfReviewFl
 
 export async function loadPdfReview(sourceFileId: number, signal: AbortSignal): Promise<PdfReviewResult> {
     const { data } = await authenticatedApi.get<PdfReviewResult>(
-        `${SOURCE_FILES_URL}/${sourceFileId}/review`,
+        `${sourceFilesUrl()}/${sourceFileId}/review`,
         { signal, timeout: 30_000 },
     )
     return data
@@ -86,7 +92,7 @@ export type DocxReviewResult = {
 
 export async function loadDocxReview(sourceFileId: number, signal: AbortSignal): Promise<DocxReviewResult> {
     const { data } = await authenticatedApi.get<DocxReviewResult>(
-        `${SOURCE_FILES_URL}/${sourceFileId}/docx-review`,
+        `${sourceFilesUrl()}/${sourceFileId}/docx-review`,
         { signal, timeout: 30_000 },
     )
     return data
@@ -94,7 +100,7 @@ export async function loadDocxReview(sourceFileId: number, signal: AbortSignal):
 
 export async function loadDocxReviewImage(sourceFileId: number, reference: string, signal: AbortSignal) {
     const { data } = await authenticatedApi.get<Blob>(
-        `${SOURCE_FILES_URL}/${sourceFileId}/docx-image`,
+        `${sourceFilesUrl()}/${sourceFileId}/docx-image`,
         { signal, params: { reference }, responseType: 'blob', timeout: 160_000 },
     )
     return data
@@ -108,7 +114,7 @@ const docxPreviewProblems: readonly unknown[] = ['preview_unavailable', 'preview
 // Nhận 503 như một kết quả để bỏ qua vòng gửi lại chung cho 503 (tới 90 giây): máy chủ thiếu LibreOffice là
 // tình trạng lâu dài, giao diện phải chuyển ngay sang bản xem nhanh. Request đọc blob nên phần detail cũng là blob.
 export async function loadDocxPreviewPdf(sourceFileId: number, signal: AbortSignal): Promise<Blob | DocxPreviewProblem> {
-    const { status, data } = await authenticatedApi.get<Blob>(`${SOURCE_FILES_URL}/${sourceFileId}/preview.pdf`, {
+    const { status, data } = await authenticatedApi.get<Blob>(`${sourceFilesUrl()}/${sourceFileId}/preview.pdf`, {
         signal,
         responseType: 'blob',
         timeout: 120_000,

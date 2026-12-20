@@ -1,7 +1,9 @@
 import { isAxiosError } from 'axios'
 import { api } from '../../../../../../lib/axios'
 import { env } from '../../../../../../lib/config'
-import type { IntegrityEvent } from '../integrityTracker'
+import type { IntegrityCounters, IntegrityEvent } from '../integrityTracker'
+
+export type IntegritySnapshot = IntegrityCounters & { epoch: number }
 
 const EVENTS_PATH = '/student/exams/attempts/events'
 
@@ -10,9 +12,9 @@ export type SendOutcome = 'sent' | 'retry' | 'drop'
 // Token lượt thi nằm trong thân yêu cầu (không qua header) vì sendBeacon không đặt được header Authorization.
 // Dùng `api` thường, không dùng authenticatedApi: yêu cầu này không cần token đăng nhập.
 export const integrityEventsService = {
-    async send(attemptToken: string, events: IntegrityEvent[], signal?: AbortSignal): Promise<SendOutcome> {
+    async send(attemptToken: string, events: IntegrityEvent[], integrity?: IntegritySnapshot): Promise<SendOutcome> {
         try {
-            await api.post<{ recorded: number }>(EVENTS_PATH, { attempt_token: attemptToken, events }, { signal })
+            await api.post<{ recorded: number }>(EVENTS_PATH, { attempt_token: attemptToken, events, integrity })
             return 'sent'
         } catch (error) {
             const status = isAxiosError(error) ? error.response?.status : undefined
@@ -26,9 +28,9 @@ export const integrityEventsService = {
 
     // Gửi lúc trang sắp đóng. fetch keepalive trước (đặt được Content-Type JSON mà máy chủ cần),
     // không có thì sendBeacon. Không chờ kết quả; lô chưa chắc đã tới vẫn nằm trong sessionStorage để gửi lại.
-    sendOnUnload(attemptToken: string, events: IntegrityEvent[]): boolean {
+    sendOnUnload(attemptToken: string, events: IntegrityEvent[], integrity?: IntegritySnapshot): boolean {
         const url = `${env.API_URL}${EVENTS_PATH}`
-        const body = JSON.stringify({ attempt_token: attemptToken, events })
+        const body = JSON.stringify({ attempt_token: attemptToken, events, integrity })
         try {
             if (typeof fetch === 'function') {
                 void fetch(url, {

@@ -13,11 +13,12 @@ import { StudentExamIntegrityBanner } from '../integrity/components/StudentExamI
 import type { StudentAttemptDraft } from '../services/studentAttemptDraft'
 import type { StartedExam } from '../types/studentExamRoomTypes'
 import { StudentExamEnded } from './StudentExamEnded'
-import { StudentExamQuestionList } from './StudentExamQuestionList'
-import { StudentExamTimer } from './StudentExamTimer'
-import { isAnswerComplete, studentExamQuestions } from './studentExamQuestions'
+import { StudentExamQuestionList } from '../../../../../components/exams/StudentExamQuestionList'
+import { StudentExamTimer } from '../../../../../components/exams/StudentExamTimer'
+import { isAnswerComplete, studentExamQuestions } from '../../../../../components/exams/studentExamQuestions'
 import { useStudentAttempt } from './useStudentAttempt'
-import styles from './StudentExamAttempt.module.css'
+import { formatExamScore } from '../../../../../lib/score'
+import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
 
 function readQuestionView(key: string, questions: { id: string }[]) {
     try {
@@ -118,7 +119,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                     </div>
                 )}
             </header>
-            {attempt.error && <p className={styles.error} role="alert">{attempt.error}</p>}
+            {!attempt.control && attempt.error && <p className={styles.error} role="alert">{attempt.error}</p>}
             {!attemptEnded && locked && (
                 <button type="button" className={styles.secondary} onClick={onBack}>Về danh sách kỳ thi</button>
             )}
@@ -133,7 +134,21 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                     }}>Tiếp tục trên thiết bị này</button>
                 </div>
             )}
-            {attemptEnded ? (
+            {attempt.control ? (
+                <section className={styles.receipt} role="status">
+                    {attempt.control.action === 'cancelled' ? (
+                        <h2>Giáo viên đã hủy kỳ thi</h2>
+                    ) : (
+                        <>
+                            <h2>Giáo viên đã thu bài</h2>
+                            <p>Hệ thống chấm theo đáp án đã lưu trên máy chủ.</p>
+                            {attempt.score && <p role="status">Điểm <strong>{formatExamScore(attempt.score)}</strong></p>}
+                            <button type="button" className={styles.primary} onClick={onReview}>Xem bài làm</button>
+                        </>
+                    )}
+                    <button type="button" className={styles.secondary} onClick={onBack}>Về danh sách</button>
+                </section>
+            ) : attemptEnded ? (
                 <StudentExamEnded receipt={attempt.receipt} receivedLate={attempt.receivedLate} deadlineReached={deadlineReached}
                     retrySubmit={retrySubmit} status={status} score={attempt.score} working={working} locked={locked}
                     onRetry={submit} onReview={onReview} onBack={onBack} />
@@ -198,14 +213,14 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                     </footer>
                 </>
             )}
-            <dialog ref={dialog} className={styles.confirm} aria-labelledby="student-exam-submit-title">
+            {!attemptEnded && <dialog ref={dialog} className={styles.confirm} aria-labelledby="student-exam-submit-title">
                 <h2 id="student-exam-submit-title">Nộp bài thi?</h2>
                 <p>Bạn đã làm {answered}/{questions.length} câu. Sau khi nộp, bạn không thể sửa đáp án.</p>
                 <div>
                     <button type="button" className={styles.secondary} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
                     <button type="button" className={styles.primary} disabled={working || attemptEnded || locked || !canWrite} onClick={submit}>Xác nhận nộp</button>
                 </div>
-            </dialog>
+            </dialog>}
         </section>
     )
 }

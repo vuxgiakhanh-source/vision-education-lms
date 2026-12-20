@@ -1,6 +1,9 @@
 import type { PublishedExam } from '../services/publishedExamService'
 
+import type { ExamKind } from '../../../../../components/exams/examKind'
+
 export type ExamRow = {
+    kind?: ExamKind
     id: number
     title: string
     audience: string

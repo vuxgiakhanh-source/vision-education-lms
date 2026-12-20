@@ -21,8 +21,9 @@ import { usePdfQuestionReview, type ReviewablePdfKind } from '../usePdfQuestionR
  * Duyệt đề PDF. Tab "Duyệt câu" xem từng câu bộ đọc tìm được; tab "Phiếu trả lời" khai số câu, loại câu, đáp án và
  * điểm từng phần rồi lưu thành đề. Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
  */
-export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
+export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
     pdfUrl: string
+    practice?: boolean
     filename: string
     sourceFileId: number
     savedPaperId: number | null
@@ -227,7 +228,7 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
             <h1 id="exam-review-title" className="sr-only">Duyệt đề</h1>
             <div className="exam-review-grid">
                 <TeacherPdfSourcePane pdfUrl={pdfUrl} document={pdf} jump={review.jump} open={open}
-                    backLabel={published ? 'Quay lại Cài đặt kỳ thi' : 'Quay lại Tạo kỳ thi'} backDisabled={saving}
+                    backLabel={published ? 'Quay lại Cài đặt kỳ thi' : practice ? 'Quay lại tải đề' : 'Quay lại Tạo kỳ thi'} backDisabled={saving}
                     onBack={() => { setMode('review'); onBack() }} />
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-review-questions-title">
                     <header className="exam-review-toolbar" inert={saving}>
@@ -320,10 +321,10 @@ export function TeacherPdfReview({ pdfUrl, filename, sourceFileId, savedPaperId,
                             <>
                                 {saveError && <p ref={errorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
                                 {savedMessage && <p role="status" className="exam-review-note">{savedMessage}</p>}
-                                {!savedMessage && <p className="exam-review-note">{published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
+                                {!savedMessage && <p className="exam-review-note">{practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
                                 {!published && worksheetParts && canUseSuggestions(worksheetSuggestions) && <button className="exam-button" type="button" disabled={saving} onClick={applySuggestions}>Dùng gợi ý</button>}
                                 <button className="exam-button exam-primary" type="submit" form="exam-pdf-worksheet" disabled={saving || preparingWorksheet}>
-                                    <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : 'Dùng đề này'}
+                                    <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : practice ? 'Lưu đề' : 'Dùng đề này'}
                                 </button>
                             </>
                         )}

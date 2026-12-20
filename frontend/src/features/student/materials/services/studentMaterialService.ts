@@ -8,6 +8,7 @@ export type StudentMaterial = {
     teaching_week: number | null
     topic: string | null
     is_reference: boolean
+    size_bytes?: number
     updated_at: string
 }
 

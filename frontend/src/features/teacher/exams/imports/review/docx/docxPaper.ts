@@ -1,4 +1,5 @@
 // Chuyển đổi thuần giữa kết quả đọc Word, đáp án nháp của cô và đề đã lưu. Không gọi API.
+import { questionEditWithMissingTokens, rebaseQuestionEdit } from '../../../../../../components/exams/ExamQuestionText'
 import type { PaperAnswer, SavedReviewPaper } from '../services/reviewPaperService'
 import { reviewPartScore, type ReviewPartScore } from '../reviewScoring'
 import type { DocxReviewQuestion, DocxReviewResult, PdfQuestionKind } from '../../services/sourceFileService'
@@ -80,7 +81,28 @@ export function publishedDocxReview(paper: SavedReviewPaper): DocxReviewResult {
     }
 }
 
-/** Ghép đề đã lưu vào kết quả đọc Word. Trả null khi số phần, tên phần hoặc số câu không còn khớp. */
+/** Nội dung cô đã sửa của một câu, chuyển sang các khối của lần đọc tệp hiện tại (lưu lại đề sẽ lưu các khối này).
+ * Bản sửa cũ được thêm mốc cho hình/công thức dạng ảnh đang hiện ở cuối, trước khi đối chiếu, để công thức mà lần đọc
+ * mới đã có LaTeX không biến mất khỏi câu. Trả về số câu có mốc phải bỏ vì khối không còn trong lần đọc mới. */
+function restoreDocxEdits(saved: SavedReviewPaper['sections'][number]['questions'][number], fresh: DocxReviewQuestion) {
+    const edits: Record<string, string> = {}
+    let dropped = false
+    for (const [key, edit] of Object.entries(saved.content?.edits ?? {})) {
+        const savedBlocks = key === 'stem' ? saved.content?.stem : saved.content?.options?.[key]
+        const freshBlocks = key === 'stem' ? fresh.stem : fresh.options[key]
+        if (!savedBlocks || !freshBlocks) {
+            edits[key] = edit
+            continue
+        }
+        const rebased = rebaseQuestionEdit(questionEditWithMissingTokens(edit, savedBlocks), savedBlocks, freshBlocks)
+        edits[key] = rebased.edit
+        dropped ||= rebased.dropped.length > 0
+    }
+    return { edits, dropped }
+}
+
+/** Ghép đề đã lưu vào kết quả đọc Word. Trả null khi số phần, tên phần hoặc số câu không còn khớp.
+ * `droppedAssets`: số câu có hình, bảng hoặc công thức trong nội dung đã sửa mà lần đọc tệp hiện tại không còn. */
 export function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPaper, published: boolean) {
     const parts = review.sections.filter(section => section.questions.length)
     const exam = Number(paper.title.match(/ · Đề (\d+)$/)?.[1] ?? 1)
@@ -88,6 +110,7 @@ export function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPa
     if (!matching.length || matching.length !== paper.sections.length) return null
 
     const drafts: Record<string, DocxDraft> = {}
+    const droppedAssets: number[] = []
     for (const [sectionIndex, { section, index }] of matching.entries()) {
         const saved = paper.sections[sectionIndex]
         if (saved.title !== section.title || saved.questions.length !== section.questions.length) return null
@@ -100,10 +123,12 @@ export function restoreDocxReview(review: DocxReviewResult, paper: SavedReviewPa
             else if (answer) {
                 for (const [label, value] of Object.entries(answer)) answers[label] = value ? 'Đúng' : 'Sai'
             }
-            drafts[index + ':' + questionIndex] = { answers, edits: question.content?.edits ?? {}, kind: question.type }
+            const { edits, dropped } = restoreDocxEdits(question, section.questions[questionIndex])
+            if (dropped) droppedAssets.push(question.number)
+            drafts[index + ':' + questionIndex] = { answers, edits, kind: question.type }
         }
     }
-    return { drafts, exam, partIndexes: matching.map(({ index }) => index) }
+    return { drafts, exam, partIndexes: matching.map(({ index }) => index), droppedAssets }
 }
 
 // Đáp án hiện trên màn của đề đã phát hành, theo mã câu đã lưu. Ô trả lời ngắn ghép nhiều đáp án bằng " / ".

@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { getTeacherAttendanceClasses, type TeacherAttendanceClass } from '../../classes/attendance/services/teacherAttendanceService'
 import { listPublishedExams, type PublishedExam } from './services/publishedExamService'
@@ -6,6 +7,7 @@ export function useTeacherExamList(preview: boolean) {
     const [exams, setExams] = useState<PublishedExam[] | null>(null)
     const [failed, setFailed] = useState(false)
     const [reload, setReload] = useState(0)
+    const live = useLiveRevision(!preview, 'exams', 'monitor')
     const [catalog, setCatalog] = useState<TeacherAttendanceClass[]>([])
     useEffect(() => {
         if (preview) return
@@ -44,7 +46,7 @@ export function useTeacherExamList(preview: boolean) {
             window.clearInterval(interval)
             document.removeEventListener('visibilitychange', refresh)
         }
-    }, [preview, reload])
+    }, [preview, reload, live])
 
     function retry() {
         setReload(value => value + 1)

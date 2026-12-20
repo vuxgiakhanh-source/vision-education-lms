@@ -1,6 +1,6 @@
 import { Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { ExamTiming } from './useAttemptTiming'
+import type { ExamTiming } from './examTiming'
 import styles from './StudentExamAttempt.module.css'
 
 export function StudentExamTimer({ endsAt, totalMs }: ExamTiming) {

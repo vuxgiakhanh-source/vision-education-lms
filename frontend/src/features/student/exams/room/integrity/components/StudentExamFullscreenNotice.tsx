@@ -1,6 +1,6 @@
 import { Maximize } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import styles from '../../components/StudentExamAttempt.module.css'
+import styles from '../../../../../../components/exams/StudentExamAttempt.module.css'
 
 /** Che màn làm bài khi em thoát toàn màn hình; đồng hồ vẫn chạy. */
 export function StudentExamFullscreenNotice({ onResume }: { onResume: () => Promise<boolean> }) {

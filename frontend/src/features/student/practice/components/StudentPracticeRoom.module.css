@@ -1,0 +1,31 @@
+/* Phần riêng của phòng luyện; bố cục chung lấy từ components/exams/StudentExamAttempt.module.css. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: .45rem;
+  padding: .15rem .5rem;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 800;
+}
+.status[data-status="correct"], .navStatus[data-status="correct"] { background: #dcfce7; color: #166534; }
+.status[data-status="partial"], .navStatus[data-status="partial"] { background: #fef3c7; color: #8a4b00; }
+.status[data-status="wrong"], .navStatus[data-status="wrong"] { background: #ffe4e8; color: #a11d34; }
+.status[data-status="blank"], .navStatus[data-status="blank"] { background: #eef2f7; color: #475569; }
+/* Lưới chung viền xanh ô có svg (dấu đánh dấu); ô kết quả có svg trạng thái nên bỏ viền đó. */
+.navStatus.navStatus { display: inline-flex; align-items: center; justify-content: center; gap: .1rem; border-color: transparent; }
+/* Ô đang xem giữ màu trạng thái, chỉ thêm viền (lưới chung tô xanh ô aria-current). */
+.navStatus.navStatus[aria-current] { outline: 2px solid #075dff; outline-offset: 1px; }
+.navStatus.navStatus[aria-current][data-status="correct"] { background: #dcfce7; color: #166534; }
+.navStatus.navStatus[aria-current][data-status="partial"] { background: #fef3c7; color: #8a4b00; }
+.navStatus.navStatus[aria-current][data-status="wrong"] { background: #ffe4e8; color: #a11d34; }
+.navStatus.navStatus[aria-current][data-status="blank"] { background: #eef2f7; color: #475569; }
+/* Lưới chung đặt svg trong ô ở góc như dấu đánh dấu; biểu tượng trạng thái thì nằm cạnh số câu. */
+.statusIcon.statusIcon { position: static; flex: none; inline-size: .8rem; block-size: .8rem; fill: none; color: currentColor; }
+.status .statusIcon { margin-inline-end: .2rem; }
+.summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-inline-start: auto; }
+.note { margin-block-end: .75rem; color: #536b8d; font-size: .9rem; }
+.message { max-inline-size: 34rem; }
+.message p { margin-block: .6rem 1rem; color: #536b8d; }
+.message > div { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }

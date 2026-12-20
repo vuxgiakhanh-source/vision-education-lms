@@ -1,0 +1,64 @@
+.preview {
+  min-height: 100dvh;
+  background: #f7faff;
+  overflow-wrap: anywhere;
+  --teacher-reference-font: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+}
+.preview :is(section, article, nav, div, select) { min-inline-size: 0; }
+:global(#teacher-exams-view).preview :global(#exam-review).layout {
+  width: min(100%, 1100px);
+  margin-inline: auto;
+  height: calc(100dvh - 2 * var(--exam-review-padding));
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 0;
+}
+.layout > header { padding: .35rem 0 1rem; border-bottom: 1px solid #dde7f5; }
+.layout > footer { padding-bottom: .25rem; }
+.body {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1.1rem;
+  padding: 1.2rem .3rem;
+  scrollbar-gutter: stable both-edges;
+}
+.controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .85rem; }
+:global(#teacher-exams-view).preview .controls :global(.exam-review-question-controls) { display: contents; }
+.controls select { max-width: 28rem; }
+.controls nav { grid-column: 1 / -1; }
+.preview article { grid-template-columns: minmax(0, 1fr); font-size: 1rem; }
+.navigation { display: flex; justify-content: center; gap: .75rem; }
+@media (max-width: 600px) {
+  .controls { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .body { scrollbar-gutter: auto; padding-block: .75rem; }
+  .layout > footer p { flex: 1; }
+}
+:global(#teacher-exams-view).preview :global(#exam-review) :global(.exam-review-question-grid) button[data-reviewed]:not([aria-current='true']) {
+  background: #fafcff;
+  color: #164388;
+  border-color: #cbdff9;
+}
+.preview :global(.exam-review-question-progress) strong { color: inherit; }
+.preview select { width: 100%; padding: .6rem; border-radius: .6rem; border: 1px solid #aac5ef; background: white; font-weight: 700; }
+.preview footer p { margin-right: auto; }
+.preview footer button { margin-inline-start: auto; }
+.preview [role=alert] { color: #b42318; }
+.statement { padding: .6rem; border-radius: .55rem; background: #f3f7fd; }
+.preview article span { min-width: 0; }
+.preview article img { max-width: 100%; height: auto; display: inline-block; }
+.preview article table { width: 100%; table-layout: fixed; font-size: clamp(.78rem, 1.15vw, 1rem); }
+.preview article table td { min-inline-size: 0; padding: clamp(.1rem,.35vw,.45rem); white-space: normal; }
+.preview :global(.exam-docx-math) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  /* Chừa chỗ cho phần nhô ra của phân số KaTeX mà không tăng chiều cao dòng. */
+  padding-block: .5em;
+  margin-block: -.5em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+@media (max-width: 480px) {
+  :global(#teacher-exams-view).preview :global(.exam-review-pdf-card-options) { grid-template-columns: minmax(0,1fr); }
+}

@@ -28,6 +28,14 @@
     margin-block: .45rem;
     object-fit: contain;
 }
+/* Công thức MathType chưa đổi được sang LaTeX: ảnh nằm trong dòng chữ, cỡ do useMetafileDisplaySize đặt. */
+.questionFormula {
+    display: inline-block;
+    max-inline-size: 100%;
+    block-size: auto;
+    vertical-align: middle;
+}
+.formulaPending { display: inline-block; min-inline-size: 1.5em; color: #64748b; font-size: .85em; text-align: center; }
 .letter { display: grid; place-items: center; flex: none; inline-size: 2.4rem; block-size: 2rem; border-radius: .56rem; background: var(--pill); font-weight: 850; }
 .choice[data-checked] .letter { color: #064ac7; background: #cbddff; }
 .statement {

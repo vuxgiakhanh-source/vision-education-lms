@@ -1,5 +1,6 @@
 export type GradeFilePreview = {
     id: string
+    grade?: number
     name: string
     description: string
     kind: string

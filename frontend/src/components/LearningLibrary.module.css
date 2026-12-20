@@ -1,0 +1,75 @@
+.panel {
+  min-width: 0;
+  border: 1px solid #e4ebfa;
+  border-radius: 1.35rem;
+  background: #ffffffbf;
+  box-shadow: 0 5px 16px #243e830a;
+}
+
+.switcher {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid #d4e1f7;
+  border-radius: .85rem;
+}
+
+.switcherButton {
+  padding: .52rem 1rem;
+  border-radius: .8rem;
+  font-weight: 600;
+}
+
+.switcherButton[aria-pressed='true'] {
+  color: #0654df;
+  background: #e5efff;
+}
+
+.field {
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: .48rem .85rem;
+  border: 1px solid #ccdaf4;
+  border-radius: .62rem;
+  background: white;
+}
+
+.search {
+  composes: field;
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  color: #415981;
+}
+
+.search:focus-within { border-color: #2467df; outline: 1px solid #2467df; }
+.search svg { flex: none; }
+.search input { width: 100%; min-width: 0; outline: none; }
+
+.primary {
+  min-height: 2.5rem;
+  padding: .48rem 1rem;
+  border-radius: .62rem;
+  background: #074edb;
+  color: white;
+  font-weight: 700;
+}
+
+.primary:hover {
+  background: #0745bc;
+  color: white;
+}
+
+.action {
+  padding: .5rem .8rem;
+  border-radius: .62rem;
+  background: #edf3ff;
+  color: #094bc7;
+  font-weight: 600;
+}
+
+.action:hover { background: #deebff; }
+
+@media (max-width: 650px) {
+  .panel { border-radius: 1rem; }
+}

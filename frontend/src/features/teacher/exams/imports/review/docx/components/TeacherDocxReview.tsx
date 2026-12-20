@@ -20,9 +20,10 @@ import { loadDocxReview, type DocxReviewResult } from '../../../services/sourceF
  * Duyệt đề Word: xem đề gốc, đặt đáp án và điểm từng phần rồi lưu thành đề. Tệp có nhiều đề thì lưu từng đề.
  * Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
  */
-export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper, shuffleQuestions }: {
+export function TeacherDocxReview({ practice = false, url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper, shuffleQuestions }: {
     url: string
     file: File
+    practice?: boolean
     filename: string
     sourceFileId: number
     savedPaperId: number | null
@@ -137,6 +138,9 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                     if (published) publishedPaper.current = paper
                     setDrafts(saved.drafts)
                     setPartIndex(saved.partIndexes[0])
+                    if (saved.droppedAssets.length) {
+                        setSaveError(`Câu ${saved.droppedAssets.join(', ')}: nội dung đã sửa có hình, bảng hoặc công thức không còn trong tệp Word hiện tại. Hãy kiểm tra lại các câu này.`)
+                    }
                     // Đề lưu theo thang cũ không dùng lại được: bấm "Dùng đề này" sẽ tạo đề mới với thang theo quy tắc hiện tại.
                     if (response.custom) {
                         savedPapers.current.set(saved.exam, {
@@ -234,7 +238,7 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-docx-source-title">
                     <header className="exam-review-toolbar">
                         <div className="exam-review-source-heading">
-                            <button ref={backButton} className="exam-button" type="button" aria-label={published ? 'Quay lại Cài đặt kỳ thi' : 'Quay lại Tạo kỳ thi'} onClick={onBack} disabled={saving}>
+                            <button ref={backButton} className="exam-button" type="button" aria-label={published ? 'Quay lại Cài đặt kỳ thi' : practice ? 'Quay lại tải đề' : 'Quay lại Tạo kỳ thi'} onClick={onBack} disabled={saving}>
                                 <ChevronLeft aria-hidden="true" />
                             </button>
                             <h2 id="exam-docx-source-title">Đề gốc</h2>
@@ -337,11 +341,11 @@ export function TeacherDocxReview({ url, file, filename, sourceFileId, savedPape
                             {question && (
                                 <>
                                     {!savedMessage && <p className="exam-review-note">
-                                        {published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.'
+                                        {practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.'
                                             : hasMultipleExams ? `Lưu và gắn Đề ${currentExam} vào kỳ thi nháp.` : 'Lưu và gắn đề vào kỳ thi nháp.'}
                                     </p>}
                                     <button className="exam-button exam-primary" type="submit" disabled={saving}>
-                                        <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : 'Dùng đề này'}
+                                        <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : practice ? 'Lưu đề' : 'Dùng đề này'}
                                     </button>
                                 </>
                             )}

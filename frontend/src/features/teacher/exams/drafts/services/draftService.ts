@@ -1,4 +1,5 @@
 import { isAxiosError } from 'axios'
+import type { ExamKind } from '../../../../../components/exams/examKind'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import { formatCenterDateTime, minutesBetweenCenterTimes } from '../../../../../lib/date'
 
@@ -10,6 +11,7 @@ export type ExamAudienceOptions = {
 }
 
 export type ExamDraftFields = {
+    kind: ExamKind
     paper_id: number | null
     source_file_id: number | null
     title: string | null
@@ -37,6 +39,7 @@ export type ExamDraft = ExamDraftFields & {
 export type ScheduleField = 'opens_at' | 'closes_at'
 
 export const emptyExamDraft: ExamDraftFields = {
+    kind: 'exam',
     paper_id: null,
     source_file_id: null,
     title: null,
@@ -119,6 +122,7 @@ export function toDraftFields(
     const centerInputTime = (field: ScheduleField) =>
         joinSchedule(...splitSchedule(exam[field] ?? exam.schedule_inputs?.[field] ?? null))
     return {
+        kind: exam.kind ?? 'exam',
         paper_id: exam.paper_id,
         source_file_id: exam.source_file_id ?? null,
         title: exam.title?.trim() || null,

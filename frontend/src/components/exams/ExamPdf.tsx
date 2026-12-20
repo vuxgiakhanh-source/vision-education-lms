@@ -9,7 +9,8 @@ const pageButton = 'grid size-10 cursor-pointer place-items-center rounded-lg bo
 type PdfState = { url: string; document: PDFDocumentProxy | null } | 'loading' | 'failed'
 
 // onFailed: không tải hoặc không mở được tệp, để nơi gọi chuyển sang cách xem khác (ví dụ xem từng câu).
-export function ExamPdf({ loadPdf, allowExternal = true, allowZoom = false, onFailed }: {
+export function ExamPdf({ loadPdf, initialPage = 1, allowExternal = true, allowZoom = false, onFailed }: {
+    initialPage?: number
     loadPdf: (signal: AbortSignal) => Promise<Blob>
     allowExternal?: boolean
     allowZoom?: boolean
@@ -40,7 +41,7 @@ export function ExamPdf({ loadPdf, allowExternal = true, allowZoom = false, onFa
                 task = getDocument({ data })
                 const document = await task.promise
                 if (!controller.signal.aborted) {
-                    setPageNumber(1)
+                    setPageNumber(Math.min(initialPage, document.numPages))
                     setPdf({ url, document })
                 }
             } catch {
@@ -60,7 +61,7 @@ export function ExamPdf({ loadPdf, allowExternal = true, allowZoom = false, onFa
             if (url) URL.revokeObjectURL(url)
             void task?.destroy().catch(() => {})
         }
-    }, [loadPdf, revision, allowExternal])
+    }, [loadPdf, revision, allowExternal, initialPage])
 
     if (pdf === 'loading') return <p role="status" className="py-10 text-center text-sm text-slate-600">Đang tải đề PDF…</p>
     if (pdf === 'failed' || (!allowExternal && !pdf.document)) return (

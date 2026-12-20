@@ -1,42 +1,166 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { BookOpen, ChevronDown, ClipboardList, Download, FileText, Folder, Search } from 'lucide-react'
-import { EmptyState } from '../../../../components/EmptyState'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import Link from 'next/link'
+import { Bookmark, BookOpen, Download, FileText, Folder, FolderOpen, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
-import { formatDayMonth } from '../../../../lib/date'
+import { MaterialFilesTable } from '../../../../components/materials/MaterialFilesTable'
+import { MaterialFolders } from '../../../../components/materials/MaterialFolders'
+import { fileSize, kinds, materialFolders, updatedDate } from '../../../../components/materials/materialFormatting'
+import { parseCenterDateTime } from '../../../../lib/date'
 import { searchText } from '../../../../lib/text'
 import { downloadStudentMaterial, getStudentMaterials, type StudentMaterial, type StudentMaterialLibrary } from '../services/studentMaterialService'
+import '../../../../components/materials/MaterialWorkspace.css'
 import styles from './StudentMaterialsPage.module.css'
 
-const groups = [
-    { id: 'lesson', label: 'Bài giảng', icon: BookOpen, color: 'theory' },
-    { id: 'exercise', label: 'Bài tập', icon: ClipboardList, color: 'worksheet' },
-    { id: 'review', label: 'Ôn tập', icon: FileText, color: 'review' },
-    { id: 'summary', label: 'Tóm tắt', icon: FileText, color: 'solutions' },
-    { id: 'other', label: 'Tài liệu khác', icon: Folder, color: 'theory' },
+const tabs = [
+    ['documents', 'Tài liệu giảng dạy', BookOpen],
+    ['reference', 'Tài liệu tham khảo', Bookmark],
 ] as const
 
-function fileFormat(name: string) {
-    return name.slice(name.lastIndexOf('.') + 1).toUpperCase()
+type MaterialTab = (typeof tabs)[number][0]
+
+function folderName(folder: string) {
+    if (folder === 'all') return 'Tất cả tài liệu'
+    if (folder === 'reference') return 'Tài liệu tham khảo'
+    if (folder === 'unassigned') return 'Chưa gắn buổi'
+    if (folder.startsWith('week:')) return 'Buổi ' + folder.slice(5)
+    return folder.slice(6)
 }
 
-function materialDetails(file: StudentMaterial) {
-    return [
-        file.teaching_week === null ? null : 'Buổi ' + file.teaching_week,
-        file.topic,
-        file.is_reference ? 'Tham khảo' : null,
-    ].filter(Boolean).join(' · ')
+function fileRow(material: StudentMaterial) {
+    return {
+        id: String(material.id), name: material.name, description: material.description,
+        kind: material.kind, size: material.size_bytes, updatedAt: new Date(parseCenterDateTime(material.updated_at)),
+        folders: materialFolders(material.teaching_week, material.topic, material.is_reference),
+        material,
+    }
 }
 
-export function StudentMaterialsPage() {
+type StudentFile = ReturnType<typeof fileRow>
+
+function StudentMaterialFiles({ library, referenceOnly }: {
+    library: StudentMaterialLibrary
+    referenceOnly: boolean
+}) {
+    const [folder, setFolder] = useState('all')
+    const [query, setQuery] = useState('')
+    const [kind, setKind] = useState('')
+    const [topic, setTopic] = useState('')
+    const [newestFirst, setNewestFirst] = useState(true)
+    const [checked, setChecked] = useState<string[]>([])
+    const [preview, setPreview] = useState<StudentFile>()
+    const [downloading, setDownloading] = useState<string>()
+    const [downloadError, setDownloadError] = useState('')
+    const dialog = useRef<HTMLDialogElement>(null)
+
+    const files = library.materials.filter(file => !referenceOnly || file.is_reference).map(fileRow)
+    const folders = [...new Set(files.flatMap(file => file.folders))]
+    const weeks = folders.filter(id => id.startsWith('week:')).map(id => Number(id.slice(5))).sort((a, b) => a - b)
+    const topics = folders.filter(id => id.startsWith('topic:')).map(id => id.slice(6)).sort((a, b) => a.localeCompare(b, 'vi'))
+    const currentFolder = folder === 'unassigned' || folders.includes(folder) ? folder : 'all'
+    const currentTopic = topics.includes(topic) ? topic : ''
+    const heading = referenceOnly ? 'Tài liệu tham khảo' : folderName(currentFolder)
+    const inFolder = files.filter(file => currentFolder === 'all' || (currentFolder === 'unassigned'
+        ? file.material.teaching_week === null
+        : file.folders.includes(currentFolder)))
+    const term = searchText(query)
+    const visible = inFolder.filter(file => (!kind || file.kind === kind) &&
+        (!currentTopic || file.material.topic === currentTopic) &&
+        searchText([file.name, file.description, ...file.folders.map(folderName)].join(' ')).includes(term))
+        .sort((a, b) => (newestFirst ? 1 : -1) * (b.updatedAt.getTime() - a.updatedAt.getTime()))
+    const latest = inFolder.length ? Math.max(...inFolder.map(file => file.updatedAt.getTime())) : undefined
+    const selected = visible.filter(file => checked.includes(file.id))
+
+    useEffect(() => {
+        if (preview) dialog.current?.showModal()
+    }, [preview])
+
+    async function download(items: StudentFile[]) {
+        if (downloading || items.length === 0) return
+        setDownloadError('')
+        const failed: string[] = []
+        try {
+            for (const item of items) {
+                setDownloading(item.id)
+                try {
+                    await downloadStudentMaterial(item.material)
+                } catch {
+                    failed.push(item.name)
+                }
+            }
+        } finally {
+            setDownloading(undefined)
+        }
+        if (failed.length) setDownloadError('Không tải được ' + failed.join(', ') + '. Em thử lại nhé.')
+    }
+
+    return (
+        <div className="material-file-browser">
+            <div className="files-workspace">
+                <MaterialFolders grade={library.grade ?? 0} active folder={currentFolder} files={files}
+                    weeks={weeks} topics={topics} folderName={id => referenceOnly && id === 'all' ? heading : folderName(id)}
+                    referenceOnly={referenceOnly} hideReferenceFolder showUnassigned onSelect={id => { setFolder(id); setChecked([]) }} />
+                <section className="class-card files-card" aria-labelledby="student-materials-title">
+                    <header className="files-toolbar">
+                        <div className="files-heading">
+                            <span className="class-row-icon"><FolderOpen aria-hidden="true" /></span>
+                            <div><h2 id="student-materials-title">{heading}</h2><p aria-live="polite">{inFolder.length} tài liệu{latest !== undefined ? ' · Cập nhật: ' + updatedDate.format(latest) : ''}</p></div>
+                        </div>
+                        <div className="files-tools">
+                            <label className="class-search"><Search aria-hidden="true" /><input type="search" aria-label="Tìm trong thư mục"
+                                placeholder={currentFolder === 'all' ? 'Tìm tài liệu…' : 'Tìm trong ' + folderName(currentFolder) + '…'} value={query}
+                                onChange={event => { setQuery(event.target.value); setChecked([]) }} /></label>
+                            {referenceOnly && <select className="class-button" aria-label="Chủ đề" value={currentTopic}
+                                onChange={event => { setTopic(event.target.value); setChecked([]) }}>
+                                <option value="">Tất cả chủ đề</option>
+                                {topics.map(item => <option key={item} value={item}>{item}</option>)}
+                            </select>}
+                            <select className="class-button" aria-label="Loại tài liệu" value={kind}
+                                onChange={event => { setKind(event.target.value); setChecked([]) }}>
+                                <option value="">Mọi loại tài liệu</option>
+                                {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                            </select>
+                        </div>
+                    </header>
+                    {downloadError && <p className="files-error" role="alert">{downloadError}</p>}
+                    {selected.length > 0 && <div className="files-selection">
+                        <span role="status">Đã chọn {selected.length} tài liệu</span>
+                        <button type="button" className="class-text-button" disabled={!!downloading} onClick={() => void download(selected)}><Download aria-hidden="true" />Tải các tệp đã chọn</button>
+                        <button type="button" className="class-text-button" onClick={() => setChecked([])}>Bỏ chọn</button>
+                    </div>}
+                    <MaterialFilesTable headingId="student-materials-title" files={visible} checked={checked} newestFirst={newestFirst}
+                        onChecked={setChecked} onSort={() => setNewestFirst(value => !value)} onPreview={setPreview}
+                        onDownload={file => void download([file])} downloading={downloading} />
+                    {visible.length === 0 && <p className="class-empty">{term || kind || currentTopic
+                        ? 'Không tìm thấy tài liệu phù hợp.'
+                        : library.grade === null ? 'Chưa có kho tài liệu dành cho tài khoản này.' : 'Thư mục này chưa có tài liệu.'}</p>}
+                </section>
+            </div>
+            <dialog ref={dialog} className="lesson-dialog class-files-form-dialog" aria-labelledby="student-file-details" onClose={() => setPreview(undefined)}>
+                {preview && <>
+                    <header className="dialog-head">
+                        <span className="dialog-avatar"><FileText aria-hidden="true" /></span>
+                        <div><h2 id="student-file-details">Thông tin tài liệu</h2><p className="class-meta">{[kinds[preview.kind], preview.size === undefined ? null : fileSize(preview.size)].filter(Boolean).join(' · ')}</p></div>
+                        <form method="dialog"><button type="submit" className="dialog-close" aria-label="Đóng thông tin tài liệu" autoFocus><X aria-hidden="true" /></button></form>
+                    </header>
+                    <div className="dialog-body"><section className="files-fields"><h3>{preview.name}</h3><p>{preview.description || 'Chưa có mô tả.'}</p>
+                        {preview.folders.length > 0 && <p>{preview.folders.map(folderName).join(' · ')}</p>}
+                    </section></div>
+                    <footer className="dialog-footer"><button type="button" className="class-button" disabled={!!downloading}
+                        onClick={() => { dialog.current?.close(); void download([preview]) }}><Download aria-hidden="true" />Tải xuống</button></footer>
+                </>}
+            </dialog>
+        </div>
+    )
+}
+
+export function StudentMaterialsPage({ tab }: { tab: MaterialTab }) {
     const [library, setLibrary] = useState<StudentMaterialLibrary>()
+    const live = useLiveRevision(true, 'materials', 'classes')
     const [loadFailed, setLoadFailed] = useState(false)
     const [revision, setRevision] = useState(0)
-    const [query, setQuery] = useState('')
-    const [format, setFormat] = useState('')
-    const [downloading, setDownloading] = useState<number>()
-    const [downloadError, setDownloadError] = useState('')
 
     useEffect(() => {
         let request: AbortController | undefined
@@ -59,96 +183,32 @@ export function StudentMaterialsPage() {
         void refresh()
         document.addEventListener('visibilitychange', refresh)
         window.addEventListener('online', refresh)
-        const timer = window.setInterval(refresh, 10_000)
+        const timer = window.setInterval(refresh, 60_000)
         return () => {
             request?.abort()
             document.removeEventListener('visibilitychange', refresh)
             window.removeEventListener('online', refresh)
             window.clearInterval(timer)
         }
-    }, [revision])
-
-    async function download(file: StudentMaterial) {
-        setDownloading(file.id)
-        setDownloadError('')
-        try {
-            await downloadStudentMaterial(file)
-        } catch {
-            setDownloadError('Không tải được ' + file.name + '. Thử lại hoặc kiểm tra kho tài liệu.')
-        } finally {
-            setDownloading(undefined)
-        }
-    }
-
-    const files = library?.materials ?? []
-    const formats = [...new Set(files.map(file => fileFormat(file.name)))].sort()
-    const selectedFormat = formats.includes(format) ? format : ''
-    const term = searchText(query)
-    const visibleFiles = files.filter(file => (!selectedFormat || fileFormat(file.name) === selectedFormat)
-        && searchText([file.name, file.description, materialDetails(file)].join(' ')).includes(term))
+    }, [revision, live])
 
     return (
         <div className={styles.library}>
             <StudentPageBanner compact title="Kho tài liệu" icon={<Folder aria-hidden="true" />} />
-            <section className={styles.panel} aria-labelledby="student-materials-title">
-                <div className={styles.fileHeader}>
-                    <h2 id="student-materials-title"><Folder aria-hidden="true" />{library?.grade ? 'Tài liệu khối ' + library.grade : 'Tài liệu Toán THPT'}</h2>
-                    {files.length > 0 && <div className={styles.filters}>
-                        <label className={styles.search}>
-                            <Search aria-hidden="true" />
-                            <input type="search" aria-label="Tìm tài liệu" placeholder="Tìm tài liệu…" value={query}
-                                onChange={event => setQuery(event.target.value)} />
-                        </label>
-                        <label className={styles.format}>
-                            <select aria-label="Lọc theo định dạng" value={selectedFormat} onChange={event => setFormat(event.target.value)}>
-                                <option value="">Định dạng</option>
-                                {formats.map(option => <option key={option}>{option}</option>)}
-                            </select>
-                            <ChevronDown aria-hidden="true" />
-                        </label>
-                    </div>}
-                </div>
-
-                {loadFailed && <p role="alert">Không tải được kho tài liệu.{' '}
+            <nav className="materials-tabs" aria-label="Kho tài liệu">
+                {tabs.map(([key, label, Icon]) => <Link key={key}
+                    href={key === 'documents' ? '/student-materials' : '/student-materials?tab=reference'}
+                    aria-current={tab === key ? 'page' : undefined} scroll={false}>
+                    <Icon size={21} aria-hidden="true" />{label}
+                </Link>)}
+            </nav>
+            <div className="student-material-files">
+                {loadFailed && <p className="class-card" role="alert">{library ? 'Không cập nhật được kho. Đang hiển thị tài liệu đã tải.' : 'Không tải được kho tài liệu.'}{' '}
                     <button className="underline" type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
                 </p>}
-                {downloadError && <p role="alert">{downloadError}</p>}
-                {!library && !loadFailed && <p role="status">Đang tải tài liệu…</p>}
-
-                {library && (visibleFiles.length ? (
-                    <div className={styles.groups}>
-                        {groups.map(({ id, label, icon: Icon, color }) => {
-                            const items = visibleFiles.filter(file => file.kind === id)
-                            if (!items.length) return null
-                            return (
-                                <details key={id} data-group={color} className={styles.group} open>
-                                    <summary><Icon aria-hidden="true" /><span>{label}</span><small>{items.length} tệp</small><ChevronDown aria-hidden="true" className={styles.chevron} /></summary>
-                                    <ul>
-                                        {items.map(file => {
-                                            const details = materialDetails(file)
-                                            return (
-                                                <li key={file.id} className={styles.fileRow}>
-                                                    <span className={styles.fileBadge} data-format={fileFormat(file.name)}>{fileFormat(file.name)}</span>
-                                                    <div className={styles.fileName}>
-                                                        <strong>{file.name}</strong>
-                                                        {file.description && <span>{file.description}</span>}
-                                                        {details && <span>{details}</span>}
-                                                    </div>
-                                                    <time dateTime={file.updated_at}>{formatDayMonth(file.updated_at.slice(0, 10))}</time>
-                                                    <button type="button" disabled={downloading !== undefined} aria-label={'Tải ' + file.name}
-                                                        aria-busy={downloading === file.id} onClick={() => void download(file)}>
-                                                        <Download aria-hidden="true" />
-                                                    </button>
-                                                </li>
-                                            )
-                                        })}
-                                    </ul>
-                                </details>
-                            )
-                        })}
-                    </div>
-                ) : <EmptyState icon={Folder} title={term || selectedFormat ? 'Không tìm thấy tệp phù hợp' : 'Chưa có tài liệu'} />)}
-            </section>
+                {!library && !loadFailed && <p className="class-card" role="status">Đang tải tài liệu…</p>}
+                {library && <StudentMaterialFiles key={tab + library.grade} library={library} referenceOnly={tab === 'reference'} />}
+            </div>
         </div>
     )
 }

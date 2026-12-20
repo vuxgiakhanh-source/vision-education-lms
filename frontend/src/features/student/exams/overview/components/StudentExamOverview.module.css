@@ -171,6 +171,7 @@
 .examTitle { min-inline-size: 0; font-size: clamp(.95rem, .85rem + .3cqi, 1.1rem); font-weight: 800; letter-spacing: -.045em; line-height: 1.3; overflow-wrap: anywhere; }
 .kindBadge { padding: .16rem .48rem; border-radius: .35rem; background: #e6effd; color: #194d8b; font-size: .75rem; font-weight: 700; white-space: nowrap; }
 .kindBadge[data-kind='homework'] { background: var(--dashboard-purple-fill); color: var(--dashboard-purple-ink); }
+.kindBadge[data-kind='practice'] { background: #e2f4ea; color: #166347; }
 .examMeta {
   display: flex;
   flex-wrap: wrap;

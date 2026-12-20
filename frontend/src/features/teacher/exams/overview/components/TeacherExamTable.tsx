@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
+import { examKindLabels } from '../../../../../components/exams/examKind'
 import { CalendarDays, ClipboardCheck, Clock3, FileText, ListChecks, Search, Users } from 'lucide-react'
 import { formatDayMonthYear, formatLocalTimeRange } from '../../../../../lib/date'
 import { searchText } from '../../../../../lib/text'
@@ -36,6 +37,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
     const rows = preview ? previewExams : (exams ?? []).map((exam): ExamRow => ({
         id: exam.exam_id,
         title: exam.title,
+        kind: exam.kind,
         audience: exam.class_names.join(', ') || 'Giao riêng',
         classIds: exam.class_ids,
         groups: exam.class_ids.map(id => classLabels.get(String(id))!),
@@ -147,6 +149,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                                                     {row.title}
                                                 </Link>
                                             )}
+                                            <span className="shrink-0 whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-800">{examKindLabels[row.kind ?? 'exam']}</span>
                                         </div>
                                     </th>
                                     <td>

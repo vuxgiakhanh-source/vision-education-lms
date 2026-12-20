@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import type { DocxReviewBlock } from '../../services/sourceFileService'
+import { examWorkspaceUrl, type DocxReviewBlock } from '../../services/sourceFileService'
 import { authenticatedApi } from '../../../../../auth/session/authenticatedApi'
 import type { PaperScoring } from '../../../scoring/services/paperScoringService'
 
@@ -47,7 +47,7 @@ export type ReviewPaper = {
 
 export async function saveReviewPaper(paper: ReviewPaper, clientKey: string, scoring: PaperScoring) {
     const { data } = await authenticatedApi.post<{ paper_id: number; missing: string[] }>(
-        '/teacher/exams/papers', { ...paper, client_key: clientKey, visibility: 'private', scoring },
+        `${examWorkspaceUrl()}/papers`, { ...paper, client_key: clientKey, visibility: 'private', scoring },
     )
     return data
 }

@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { BarChart3, Home, MonitorCheck, Settings, Timer, Users } from 'lucide-react'
 import { isAxiosError } from 'axios'
@@ -57,12 +58,23 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
     const [data, setData] = useState<(ExamMonitor & { roomEndsAt: number | null }) | null>(null)
     const [error, setError] = useState<'missing' | 'network' | null>(null)
     const [revision, setRevision] = useState(0)
+    const live = useLiveRevision(!editAnswers, 'monitor', 'exams', 'integrity')
+    const refreshMonitor = useRef<() => void>(() => {})
+
+    useEffect(() => {
+        refreshMonitor.current()
+    }, [live])
 
     useEffect(() => {
         const controller = new AbortController()
         let pending = false
+        let queued = false
         async function refresh() {
-            if (pending || document.hidden || controller.signal.aborted) return
+            if (document.hidden || controller.signal.aborted) return
+            if (pending) {
+                queued = true
+                return
+            }
             pending = true
             try {
                 const next = await getExamMonitor(examId, controller.signal)
@@ -86,8 +98,13 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                 }
             } finally {
                 pending = false
+                if (queued) {
+                    queued = false
+                    void refresh()
+                }
             }
         }
+        refreshMonitor.current = refresh
         void refresh()
         const timer = window.setInterval(refresh, 15_000)
         document.addEventListener('visibilitychange', refresh)

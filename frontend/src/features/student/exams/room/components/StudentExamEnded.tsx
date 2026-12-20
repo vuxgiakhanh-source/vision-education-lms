@@ -1,7 +1,7 @@
 import { CheckCircle2 } from 'lucide-react'
 import type { ExamScore } from '../../../../../components/exams/examPaperTypes'
 import { formatExamScore } from '../../../../../lib/score'
-import styles from './StudentExamAttempt.module.css'
+import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
 
 /** Màn sau khi lượt thi kết thúc: đã nhận bài, hết giờ chờ chốt, hoặc còn bản trên máy cần Nộp lại. */
 export function StudentExamEnded({ receipt, receivedLate, deadlineReached, retrySubmit, status, score, working, locked, onRetry, onReview, onBack }: {

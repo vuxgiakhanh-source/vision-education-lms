@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ClipboardList, CalendarPlus, Search } from 'lucide-react'
+import { ClipboardList, CalendarPlus } from 'lucide-react'
+import { LearningLibrarySearch } from '../../../../components/LearningLibrarySearch'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { searchText } from '../../../../lib/text'
 import { listExamBankChoices, type ExamBankChoice } from '../../exams/exam_bank/services/examBankService'
@@ -31,16 +32,7 @@ export function TeacherPaperBank() {
     return (
         <section className={s.panel}>
             <div className={s.tools}>
-                <label>
-                    <Search size={18} />
-                    <input
-                        type="search"
-                        aria-label="Tìm đề thi"
-                        placeholder="Tìm theo tên hoặc mã đề..."
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                    />
-                </label>
+                <LearningLibrarySearch label="Tìm đề thi" placeholder="Tìm theo tên hoặc mã đề..." value={query} onChange={setQuery} />
             </div>
             <h2>
                 <ClipboardList />

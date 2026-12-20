@@ -31,6 +31,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
     onRefresh: () => void
 }) {
     const [group, setGroup] = useState<ExamStudentFilter>(initialFilter)
+    const [alertsOnly, setAlertsOnly] = useState(false)
     const [selectedClass, setSelectedClass] = useState('')
     const [query, setQuery] = useState('')
     const [action, setAction] = useState<Extract<AttemptAction, { attemptId: number }> | null>(null)
@@ -47,7 +48,9 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
     )
     const counts = { all: matching.length, in_progress: 0, submitted: 0, not_started: 0 }
     for (const student of matching) counts[examStudentGroup(student.state)]++
-    const visible = group === 'all' ? matching : matching.filter(student => examStudentGroup(student.state) === group)
+    const filtered = group === 'all' ? matching : matching.filter(student => examStudentGroup(student.state) === group)
+    const alerts = filtered.filter(student => student.integrity === 'warning' || student.integrity === 'flagged')
+    const visible = alertsOnly ? alerts : filtered
 
     return (
         <section className={styles.panel} aria-labelledby="teacher-exam-students-title">
@@ -71,6 +74,9 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
                             {label} ({counts[value]})
                         </button>
                     ))}
+                    <button type="button" aria-pressed={alertsOnly} onClick={() => setAlertsOnly(value => !value)}>
+                        Có cảnh báo ({alerts.length})
+                    </button>
                 </div>
             </div>
             {visible.length ? (
@@ -98,6 +104,12 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
                                                 <span className={styles.avatar} aria-hidden="true">{student.full_name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi')}</span>
                                                 {student.full_name}
                                             </span>
+                                            {student.integrity_reasons?.length > 0 && (
+                                                <details className={styles.integrity} data-level={student.integrity}>
+                                                    <summary>{student.integrity === 'flagged' ? 'Cần xem lại' : 'Cảnh báo'}</summary>
+                                                    {student.integrity_reasons.map(reason => <div key={reason}>{reason}</div>)}
+                                                </details>
+                                            )}
                                         </th>
                                         <td>{classes.get(examClassKey(student))}</td>
                                         <td><span className={styles.studentState} data-state={student.state}

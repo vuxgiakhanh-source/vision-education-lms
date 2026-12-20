@@ -1,7 +1,7 @@
 // Gắn bộ theo dõi thuần (integrityTracker.ts) vào sự kiện trình duyệt, lưu tạm vào sessionStorage và gửi nhật ký
 // sự kiện lên máy chủ. Không phụ thuộc React; hook useExamIntegrity chỉ tạo và đăng ký lắng nghe lớp này.
-import { FLUSH_INTERVAL_MS, MAX_EVENTS_PER_REQUEST, RETRY_BASE_MS, RETRY_MAX_MS } from './integrityConfig'
-import { integrityEventsService, type SendOutcome } from './services/integrityEventsService'
+import { AWAY_MIN_MS, FLUSH_INTERVAL_MS, MAX_EVENTS_PER_REQUEST, RETRY_BASE_MS, RETRY_MAX_MS } from './integrityConfig'
+import { integrityEventsService, type IntegritySnapshot, type SendOutcome } from './services/integrityEventsService'
 import { FULLSCREEN_CHANGE_EVENTS, isFullscreen, isFullscreenSupported } from './fullscreen'
 import {
     acknowledge,
@@ -34,12 +34,13 @@ export const EMPTY_INTEGRITY_VIEW: IntegrityView = {
 }
 
 export type IntegritySender = {
-    send(attemptToken: string, events: IntegrityEvent[]): Promise<SendOutcome>
-    sendOnUnload(attemptToken: string, events: IntegrityEvent[]): boolean
+    send(attemptToken: string, events: IntegrityEvent[], integrity?: IntegritySnapshot): Promise<SendOutcome>
+    sendOnUnload(attemptToken: string, events: IntegrityEvent[], integrity?: IntegritySnapshot): boolean
 }
 
 export type IntegrityControllerOptions = {
     attemptId: number
+    getWriteEpoch?: () => number | null
     // Bộ đếm máy chủ trả về khi vào phòng (AttemptState.integrity), để máy mới đếm tiếp thay vì từ 0.
     serverCounters?: Partial<IntegrityCounters> | null
     // Đọc lúc gửi: token lượt thi có thể được thay khi lưu bài (giáo viên gia hạn). Đổi sau bằng setAttemptTokenGetter.
@@ -72,6 +73,8 @@ export class IntegrityController {
     private sending = false
     private retryCount = 0
     private retryTimer: ReturnType<typeof setTimeout> | null = null
+    private awayTimer?: ReturnType<typeof setTimeout>
+    private pendingSnapshot = false
     private readonly sender: IntegritySender
     private readonly now: () => number
     private getAttemptToken: () => string | null | undefined
@@ -141,6 +144,8 @@ export class IntegrityController {
     }
 
     stop(): void {
+        clearTimeout(this.awayTimer)
+        this.pendingSnapshot = false
         for (const cleanup of this.cleanups.splice(0)) cleanup()
         if (this.retryTimer) clearTimeout(this.retryTimer)
         this.retryTimer = null
@@ -162,16 +167,23 @@ export class IntegrityController {
             : { away_count: 0, away_ms: 0, fullscreen_exit_count: 0, offline_count: 0 }
     }
 
+    private snapshot(): IntegritySnapshot | undefined {
+        const epoch = this.options.getWriteEpoch?.()
+        return epoch ? { epoch, ...this.getProgress() } : undefined
+    }
+
     // Một lô mỗi lần, lô sau chỉ gửi khi lô trước xong, để seq tới máy chủ theo đúng thứ tự.
     async flush(): Promise<void> {
         if (!this.state || this.sending || this.retryTimer) return
         const token = this.getAttemptToken()
         const batch = takeBatch(this.state)
-        if (!token || batch.length === 0) return
+        if (!token || (batch.length === 0 && !this.pendingSnapshot)) return
+        const snapshot = this.snapshot()
+        this.pendingSnapshot = false
         this.sending = true
         let outcome: SendOutcome
         try {
-            outcome = await this.sender.send(token, batch)
+            outcome = await this.sender.send(token, batch, snapshot)
         } catch {
             outcome = 'retry'
         } finally {
@@ -179,6 +191,7 @@ export class IntegrityController {
         }
         if (!this.state) return
         if (outcome === 'retry') {
+            if (!batch.length) this.pendingSnapshot = true
             const delay = Math.min(RETRY_BASE_MS * 2 ** this.retryCount, RETRY_MAX_MS)
             this.retryCount += 1
             this.retryTimer = setTimeout(() => {
@@ -188,9 +201,9 @@ export class IntegrityController {
             return
         }
         this.retryCount = 0
-        this.state = acknowledge(this.state, batch[batch.length - 1].seq)
+        if (batch.length) this.state = acknowledge(this.state, batch[batch.length - 1].seq)
         this.afterChange()
-        if (this.state.queue.length > 0) void this.flush()
+        if (this.state.queue.length > 0 || this.pendingSnapshot) void this.flush()
     }
 
     private retryNow() {
@@ -204,9 +217,23 @@ export class IntegrityController {
         if (!this.state) return
         const next = reduceIntegrity(this.state, signal, this.now())
         if (next === this.state) return
+        const previous = this.state
         this.state = next
         this.afterChange()
-        if (next.queue.length >= MAX_EVENTS_PER_REQUEST) void this.flush()
+        if (next.awaySince !== previous.awaySince) {
+            clearTimeout(this.awayTimer)
+            if (next.awaySince !== null) {
+                const updateAway = () => {
+                    if (!this.state || this.state.awaySince === null) return
+                    this.pendingSnapshot = true
+                    void this.flush()
+                    this.awayTimer = setTimeout(updateAway, FLUSH_INTERVAL_MS)
+                }
+                this.awayTimer = setTimeout(updateAway, AWAY_MIN_MS)
+            }
+        }
+        if (next.queue.length >= MAX_EVENTS_PER_REQUEST ||
+            (next.counters !== previous.counters && next.online && signal.kind !== 'pagehide')) void this.flush()
     }
 
     private handlePageHide() {
@@ -217,7 +244,7 @@ export class IntegrityController {
         // Không xóa khỏi hàng đợi vì không biết lô có tới không; lần mở lại sẽ gửi lại, vẫn không ghi đôi.
         const queue = this.state.queue
         for (let i = 0; i < Math.min(queue.length, MAX_EVENTS_PER_REQUEST * MAX_UNLOAD_BATCHES); i += MAX_EVENTS_PER_REQUEST) {
-            this.sender.sendOnUnload(token, queue.slice(i, i + MAX_EVENTS_PER_REQUEST))
+            this.sender.sendOnUnload(token, queue.slice(i, i + MAX_EVENTS_PER_REQUEST), this.snapshot())
         }
     }
 

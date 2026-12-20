@@ -1,6 +1,9 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 
+import type { ExamKind } from '../../../../../components/exams/examKind'
+
 export type PublishedExam = {
+    kind?: ExamKind
     exam_id: number
     title: string
     state: 'upcoming' | 'open' | 'ended' | 'cancelled'
@@ -21,6 +24,9 @@ export async function listPublishedExams(signal: AbortSignal): Promise<Published
 export type ExamMonitorStudent = {
     student_id: number
     full_name: string
+    integrity: 'ok' | 'warning' | 'flagged'
+    integrity_reasons: string[]
+    answered: number
     state: 'not_started' | 'in_progress' | 'disconnected' | 'submitted' | 'auto_submitted'
     class_id: number | null
     class_name: string | null

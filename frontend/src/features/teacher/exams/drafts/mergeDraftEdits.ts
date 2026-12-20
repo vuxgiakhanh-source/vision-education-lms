@@ -1,6 +1,7 @@
 import { joinSchedule, splitSchedule, toDraftFields, type ExamDraftAudience, type ExamDraftFields } from './services/draftService'
 
 const fieldLabels = {
+    kind: 'Loại bài',
     title: 'Tên kỳ thi',
     description: 'Mô tả',
     paper_id: 'Đề thi',
@@ -52,6 +53,7 @@ export function mergeDraftEdits(
     }
 
     const fields: ExamDraftFields = {
+        kind: merge('kind'),
         paper_id: merge('paper_id'),
         source_file_id: merge('source_file_id'),
         title: merge('title'),

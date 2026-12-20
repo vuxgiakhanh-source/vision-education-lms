@@ -1,23 +1,10 @@
 import { isAxiosError } from 'axios'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadStudentAttemptTiming } from '../services/studentExamRoomService'
-import type { AttemptTiming, StartedExam } from '../types/studentExamRoomTypes'
+import { examTiming } from '../../../../../components/exams/examTiming'
+import { loadStudentAttemptTiming, watchAttemptTiming } from '../services/studentExamRoomService'
+import type { AttemptControl, AttemptTiming, StartedExam } from '../types/studentExamRoomTypes'
 
-/** Quy giờ máy chủ về đồng hồ máy em: chỉ dùng khoảng còn lại, không tin giờ tuyệt đối của thiết bị. */
-export function examTiming(deadline: string, serverNow: string, startedAt: string) {
-    const end = Date.parse(deadline)
-    const remaining = end - Date.parse(serverNow)
-    const total = end - Date.parse(startedAt)
-    return {
-        deadlineAt: end,
-        endsAt: Date.now() + Math.max(0, Number.isFinite(remaining) ? remaining : 0),
-        totalMs: Number.isFinite(total) && total > 0 ? total : 1,
-    }
-}
-
-export type ExamTiming = ReturnType<typeof examTiming>
-
-/** Giữ hạn nộp theo máy chủ: hỏi lại định kỳ để nhận gia hạn, chỉ chấp nhận hạn mới không sớm hơn hạn cũ. */
+/** Nhận gia hạn qua SSE, dùng GET dự phòng khi mất luồng. */
 export function useAttemptTiming({ started, active, getToken, setToken }: {
     started: StartedExam
     active: boolean
@@ -28,6 +15,7 @@ export function useAttemptTiming({ started, active, getToken, setToken }: {
     const [timing, setTiming] = useState(() => examTiming(started.deadline_at, started.server_now, startedAt))
     const latestDeadline = useRef(Date.parse(started.deadline_at))
     const { attempt_id: attemptId } = started
+    const [control, setControl] = useState<AttemptControl | null>(null)
 
     const applyTiming = useCallback((response: AttemptTiming) => {
         const deadline = Date.parse(response.deadline_at)
@@ -39,40 +27,93 @@ export function useAttemptTiming({ started, active, getToken, setToken }: {
     }, [setToken, startedAt])
 
     useEffect(() => {
-        if (!active) return
+        if (!active || control) return
         const controller = new AbortController()
         // Lệch nhịp theo lượt thi để cả phòng không hỏi máy chủ cùng một lúc.
         const interval = 5_000 + (attemptId % 30) * 100
         let timer: number
         let pending = false
         let stopped = false
+        let stream: AbortController | undefined
+        let retry: number | undefined
+        let watchdog: number | undefined
+        let healthy = false
+
+        function receive(value: AttemptTiming | AttemptControl) {
+            if (controller.signal.aborted || stopped) return
+            if ('action' in value) {
+                stopped = true
+                setControl(value)
+            } else applyTiming(value)
+        }
+
+        async function connect() {
+            if (stopped || controller.signal.aborted || document.hidden || !navigator.onLine || stream) return
+            window.clearTimeout(retry)
+            const current = new AbortController()
+            stream = current
+            watchdog = window.setTimeout(() => current.abort(), 4_000)
+            let received = false
+            try {
+                await watchAttemptTiming(attemptId, getToken(), current.signal, receive, () => {
+                    healthy = true
+                    received = true
+                    window.clearTimeout(timer)
+                    window.clearTimeout(watchdog)
+                    watchdog = window.setTimeout(() => current.abort(), 12_000)
+                })
+            } catch {
+                // A proxy may buffer or reject the stream. GET remains available.
+            } finally {
+                healthy = false
+                stream = undefined
+                window.clearTimeout(watchdog)
+                if (!controller.signal.aborted && !stopped) {
+                    if (!received) void refreshTiming()
+                    else {
+                        window.clearTimeout(timer)
+                        timer = window.setTimeout(refreshTiming, interval)
+                    }
+                    retry = window.setTimeout(connect, received ? 200 : 15_000)
+                }
+            }
+        }
 
         async function refreshTiming() {
-            if (pending || stopped || document.hidden || !navigator.onLine) return
+            if (healthy || pending || stopped || document.hidden || !navigator.onLine) return
             window.clearTimeout(timer)
             pending = true
             try {
                 const response = await loadStudentAttemptTiming(attemptId, getToken(), controller.signal)
-                if (!controller.signal.aborted) applyTiming(response)
+                receive(response)
             } catch (reason) {
                 const status = isAxiosError(reason) ? reason.response?.status : undefined
                 stopped = status === 401 || status === 403
             } finally {
                 pending = false
-                if (!controller.signal.aborted && !stopped) timer = window.setTimeout(refreshTiming, interval)
+                if (!controller.signal.aborted && !stopped && !healthy) timer = window.setTimeout(refreshTiming, interval)
             }
         }
 
-        timer = window.setTimeout(refreshTiming, interval)
-        window.addEventListener('online', refreshTiming)
-        document.addEventListener('visibilitychange', refreshTiming)
+        function resume() {
+            if (document.hidden || !navigator.onLine) stream?.abort()
+            else void connect()
+        }
+        void connect()
+        window.addEventListener('online', resume)
+        window.addEventListener('offline', resume)
+        document.addEventListener('visibilitychange', resume)
         return () => {
             controller.abort()
+            stream?.abort()
+            window.clearTimeout(retry)
+            window.clearTimeout(watchdog)
             window.clearTimeout(timer)
-            window.removeEventListener('online', refreshTiming)
-            document.removeEventListener('visibilitychange', refreshTiming)
+            window.removeEventListener('online', resume)
+            window.removeEventListener('offline', resume)
+            document.removeEventListener('visibilitychange', resume)
         }
-    }, [active, applyTiming, attemptId, getToken])
+    }, [active, applyTiming, attemptId, getToken, control])
 
-    return { timing, applyTiming }
+    return { timing, applyTiming, control }
 }

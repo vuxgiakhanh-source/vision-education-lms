@@ -1,10 +1,13 @@
-import { useState, useRef, type FormEvent } from 'react'
-import { Search, Plus, Pencil, X, Layers } from 'lucide-react'
+import { useEffect, useState, useRef, type FormEvent } from 'react'
+import { isAxiosError } from 'axios'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { getQuestions, saveQuestion, type Question } from '../services/teacherQuestionService'
+import { Plus, Pencil, X, Layers } from 'lucide-react'
+import { LearningLibrarySearch } from '../../../../components/LearningLibrarySearch'
 import { searchText } from '../../../../lib/text'
 import s from '../TeacherMaterials.module.css'
 
 const levels = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
-type Question = { id: string; grade: string; topic: string; level: string; content: string; answer: string }
 export function TeacherQuestionBank() {
     const [questions, setQuestions] = useState<Question[]>([])
     const [grade, setGrade] = useState('')
@@ -12,6 +15,23 @@ export function TeacherQuestionBank() {
     const [query, setQuery] = useState('')
     const [editing, setEditing] = useState<Question>()
     const modal = useRef<HTMLDialogElement>(null)
+    const newId = useRef('')
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState('')
+    const [failed, setFailed] = useState(false)
+    const [reload, setReload] = useState(0)
+    const live = useLiveRevision(true, 'questions')
+    useEffect(() => {
+        const controller = new AbortController()
+        getQuestions(controller.signal).then(rows => {
+            if (controller.signal.aborted) return
+            setQuestions(rows)
+            setFailed(false)
+        }).catch(() => {
+            if (!controller.signal.aborted) setFailed(true)
+        })
+        return () => controller.abort()
+    }, [live, reload])
     const visible = questions.filter(
         (q) =>
             (!grade || q.grade === grade) &&
@@ -19,15 +39,20 @@ export function TeacherQuestionBank() {
             searchText(q.content + ' ' + q.topic).includes(searchText(query)),
     )
     function open(q?: Question) {
+        if (saving) return
+        newId.current = crypto.randomUUID()
+        setError('')
         setEditing(q)
         modal.current?.showModal()
     }
-    function save(e: FormEvent<HTMLFormElement>) {
+    async function save(e: FormEvent<HTMLFormElement>) {
         e.preventDefault()
+        if (saving) return
         const data = new FormData(e.currentTarget)
         const value = (key: string) => String(data.get(key) ?? '').trim()
         const question = {
-            id: editing?.id ?? crypto.randomUUID(),
+            id: editing?.id ?? newId.current,
+            version: editing?.version ?? 0,
             grade: value('grade'),
             topic: value('topic'),
             level: value('level'),
@@ -35,7 +60,19 @@ export function TeacherQuestionBank() {
             answer: value('answer'),
         }
         if (!question.content || !question.topic) return
-        setQuestions((old) => (editing ? old.map((q) => (q.id === editing.id ? question : q)) : [question, ...old]))
+        setSaving(true)
+        try {
+            const saved = await saveQuestion(question)
+            setQuestions(old => [saved, ...old.filter(q => q.id !== saved.id)])
+        } catch (reason) {
+            setError(isAxiosError(reason) && reason.response?.status === 409
+                ? 'Câu hỏi đã thay đổi. Sao chép nội dung rồi mở lại bản mới.'
+                : 'Chưa lưu được câu hỏi. Kiểm tra kết nối rồi thử lại.')
+            return
+        } finally {
+            setSaving(false)
+            setReload(n => n + 1)
+        }
         setQuery('')
         setGrade('')
         setLevel('')
@@ -44,16 +81,7 @@ export function TeacherQuestionBank() {
     return (
         <section className={s.panel}>
             <div className={s.tools}>
-                <label>
-                    <Search size={18} />
-                    <input
-                        type="search"
-                        aria-label="Tìm câu hỏi"
-                        placeholder="Tìm nội dung, chủ đề..."
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                    />
-                </label>
+                <LearningLibrarySearch label="Tìm câu hỏi" placeholder="Tìm nội dung, chủ đề..." value={query} onChange={setQuery} />
                 <select aria-label="Khối" value={grade} onChange={(e) => setGrade(e.target.value)}>
                     <option value="">Tất cả khối</option>
                     {[10, 11, 12].map((g) => (
@@ -78,9 +106,9 @@ export function TeacherQuestionBank() {
                 Danh sách câu hỏi ({visible.length})
             </h2>
             <p className={s.preview}>
-                Bản xem thử · Câu hỏi chỉ giữ khi đang ở trang Tài liệu và chưa được gửi cho học sinh.
+                Câu hỏi được lưu riêng trong tài khoản giáo viên.
             </p>
-            {!visible.length ? (
+            {failed ? <button onClick={() => setReload(n => n + 1)}>Chưa tải được câu hỏi. Thử lại</button> : !visible.length ? (
                 <p className={s.empty}>
                     {questions.length
                         ? 'Không tìm thấy câu hỏi phù hợp.'
@@ -135,7 +163,7 @@ export function TeacherQuestionBank() {
                     </label>
                     <label>
                         Chủ đề
-                        <input name="topic" required pattern=".*\S.*" defaultValue={editing?.topic} />
+                        <input name="topic" required maxLength={200} pattern=".*\S.*" defaultValue={editing?.topic} />
                     </label>
                     <label>
                         Mức độ
@@ -149,6 +177,7 @@ export function TeacherQuestionBank() {
                         Nội dung câu hỏi
                         <textarea
                             name="content"
+                            maxLength={15000}
                             required
                             rows={3}
                             defaultValue={editing?.content}
@@ -159,10 +188,10 @@ export function TeacherQuestionBank() {
                     </label>
                     <label>
                         Đáp án (tùy chọn)
-                        <textarea name="answer" rows={2} defaultValue={editing?.answer} />
+                        <textarea name="answer" maxLength={15000} rows={2} defaultValue={editing?.answer} />
                     </label>
-                    <small>Bản xem thử sẽ mất khi tải lại hoặc rời trang Tài liệu.</small>
-                    <button className={s.primary}>Lưu câu hỏi</button>
+                    {error && <small role="alert">{error}</small>}
+                    <button disabled={saving} className={s.primary}>{saving ? 'Đang lưu…' : 'Lưu câu hỏi'}</button>
                 </form>
             </dialog>
         </section>

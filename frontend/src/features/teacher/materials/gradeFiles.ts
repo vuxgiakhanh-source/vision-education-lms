@@ -1,35 +1,8 @@
 import { downloadBlob } from '../../../lib/downloadBlob'
 import type { GradeFilePreview } from './types/gradeFilePreview'
-import { CENTER_TIME_ZONE } from '../../../lib/date'
+import { kinds } from '../../../components/materials/materialFormatting'
 
-export const kinds: Record<string, string> = {
-    lesson: 'Bài giảng',
-    exercise: 'Bài tập',
-    review: 'Đề ôn tập',
-    summary: 'Tóm tắt',
-    other: 'Tài liệu khác',
-}
-const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 })
-export const updatedDate = new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: CENTER_TIME_ZONE,
-})
-export const updatedTime = new Intl.DateTimeFormat('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: CENTER_TIME_ZONE,
-})
-
-export function fileSize(size: number) {
-    return size >= 1e6
-        ? `${number.format(size / 1e6)} MB`
-        : size >= 1e3
-          ? `${number.format(size / 1e3)} KB`
-          : `${size} B`
-}
+export { kinds, updatedDate, updatedTime, fileSize } from '../../../components/materials/materialFormatting'
 
 export function download(doc: GradeFilePreview) {
     const blob =

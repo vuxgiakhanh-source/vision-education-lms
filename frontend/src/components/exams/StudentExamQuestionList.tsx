@@ -1,11 +1,11 @@
 import { Bookmark, Grid2X2 } from 'lucide-react'
-import type { StudentAnswers } from '../types/studentExamRoomTypes'
+import type { ExamAnswers } from './examPaperTypes'
 import { isAnswerComplete, type studentExamQuestions } from './studentExamQuestions'
 import styles from './StudentExamAttempt.module.css'
 
 export function StudentExamQuestionList({ entries, answers, marked, current, answered, onSelect }: {
     entries: ReturnType<typeof studentExamQuestions>
-    answers: StudentAnswers
+    answers: ExamAnswers
     marked: Set<string>
     current: number
     answered: number

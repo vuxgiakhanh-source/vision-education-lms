@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
+import { useEffect, useRef, useState } from 'react'
 import { examClassKey, examClassLabels } from '../../examClasses'
 import { listLateSubmissions } from '../services/teacherAttemptService'
 import { searchText } from '../../../../../lib/text'
@@ -11,12 +12,23 @@ const missingClassLabel = 'Chưa xác định lớp'
 function useExamRows<T>(examId: number, revision: number, load: (id: number, signal: AbortSignal) => Promise<T[]>) {
     const [data, setData] = useState<T[] | null>(null)
     const [failed, setFailed] = useState(false)
+    const live = useLiveRevision(true, 'monitor', 'exams')
+    const requestRefresh = useRef<() => void>(() => {})
+
+    useEffect(() => {
+        requestRefresh.current()
+    }, [live])
 
     useEffect(() => {
         const controller = new AbortController()
         let pending = false
+        let queued = false
         async function refresh() {
-            if (document.hidden || pending || controller.signal.aborted) return
+            if (document.hidden || controller.signal.aborted) return
+            if (pending) {
+                queued = true
+                return
+            }
             pending = true
             try {
                 const next = await load(examId, controller.signal)
@@ -28,8 +40,13 @@ function useExamRows<T>(examId: number, revision: number, load: (id: number, sig
                 if (!controller.signal.aborted) setFailed(true)
             } finally {
                 pending = false
+                if (queued) {
+                    queued = false
+                    void refresh()
+                }
             }
         }
+        requestRefresh.current = refresh
         void refresh()
         const interval = window.setInterval(refresh, 15_000)
         document.addEventListener('visibilitychange', refresh)

@@ -1,7 +1,12 @@
 import type { ExamAnswer, ExamAnswers, ExamPaper, ExamQuestion, ExamReviewData } from '../../../../../components/exams/examPaperTypes'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 
+import type { ExamKind } from '../../../../../components/exams/examKind'
+
 export type StudentExam = {
+    kind?: ExamKind
+    homework_due_at?: string | null
+    homework_status?: 'pending' | 'due_soon' | 'overdue' | 'submitted' | 'finalizing' | null
     exam_id: number
     attempt_id: number | null
     title: string
@@ -14,9 +19,18 @@ export type StudentExam = {
     opens_in_seconds?: number | null
 }
 
+export type LobbyState = { state: 'unavailable' } | {
+    state: 'upcoming' | 'lobby' | 'open' | 'closed' | 'cancelled'
+    opens_at: string
+    closes_at: string
+    duration_minutes: number
+    server_now: string
+}
+
 export type StudentAnswer = ExamAnswer
 export type StudentAnswers = ExamAnswers
 export type AttemptTiming = { deadline_at: string; server_now: string; attempt_token: string | null }
+export type AttemptControl = { action: 'cancelled' | 'force_submitted'; receipt_code: string | null }
 
 export type StudentQuestion = ExamQuestion
 

@@ -2,5 +2,6 @@ import { TeacherMaterialsPage } from '../../../features/teacher/materials/pages/
 
 export default async function MaterialsPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; q?: string | string[] }> }) {
     const { tab, q } = await searchParams
-    return <TeacherMaterialsPage initialQuery={typeof q === 'string' ? q : ''} tab={tab === 'papers' || tab === 'questions' ? tab : 'documents'} />
+    const activeTab = tab === 'papers' || tab === 'questions' || tab === 'reference' ? tab : 'documents'
+    return <TeacherMaterialsPage initialQuery={typeof q === 'string' ? q : ''} tab={activeTab} />
 }

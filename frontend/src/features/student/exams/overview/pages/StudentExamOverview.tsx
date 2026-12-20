@@ -82,7 +82,8 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
                 </div>
             </div>
 
-            <div role="tabpanel" aria-labelledby={`${tabId}-${view}`} className={styles.columns}
+            <div role="tabpanel" aria-labelledby={`${tabId}-${view}`}
+                className={`${styles.columns} ${view === 'history' ? '@min-[61rem]/student-exams:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]! @min-[61rem]/student-exams:gap-4!' : ''}`}
                 data-view={view} data-preview={previewScores ? true : undefined}>
                 {view === 'stats' ? <StudentExamStatistics preview={statisticsPreview} term={term} /> : view === 'ranking' ? <StudentExamLeaderboard /> : <>
                     <StudentExamList exams={exams} starting={starting} startError={startError}

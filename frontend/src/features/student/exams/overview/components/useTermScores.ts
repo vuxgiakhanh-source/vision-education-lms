@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { formatCenterDate } from '../../../../../lib/date'
 import { getExamScores, type ExamScore } from '../services/studentExamStatisticsService'
@@ -19,6 +20,7 @@ export function useTermScores(term: string, preview?: ExamScore[]) {
     const current = schoolTerm(formatCenterDate(new Date()))
     const [loaded, setLoaded] = useState<ExamScore[] | 'failed' | null>(null)
     const [reload, setReload] = useState(0)
+    const live = useLiveRevision(!preview, 'exams', 'scores')
 
     useEffect(() => {
         if (preview) return
@@ -28,7 +30,7 @@ export function useTermScores(term: string, preview?: ExamScore[]) {
             () => { if (!controller.signal.aborted) setLoaded('failed') },
         )
         return () => controller.abort()
-    }, [preview, reload])
+    }, [preview, reload, live])
 
     const rows = preview ?? loaded
     const attempts = !Array.isArray(rows) ? [] : rows.filter(item => {

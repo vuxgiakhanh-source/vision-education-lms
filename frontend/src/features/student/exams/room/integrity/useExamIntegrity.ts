@@ -16,14 +16,15 @@ const serverSnapshot = () => EMPTY_INTEGRITY_VIEW
 
 // Theo dõi rời màn hình, thoát toàn màn hình, mất mạng... cho phòng thi của học sinh. Chỉ ghi nhận để cô xem lại,
 // không khóa bài hay trừ điểm. Tắt (enabled=false) khi lượt thi đã nộp.
-export function useExamIntegrity({ attemptId, getAttemptToken, serverCounters, enabled = true }: {
+export function useExamIntegrity({ attemptId, getAttemptToken, getWriteEpoch, serverCounters, enabled = true }: {
     attemptId: number
     getAttemptToken: () => string | null | undefined
+    getWriteEpoch: () => number | null
     // AttemptState.integrity khi vào phòng: máy mới hoặc tab mới đếm tiếp từ số của máy chủ.
     serverCounters?: Partial<IntegrityCounters> | null
     enabled?: boolean
 }): ExamIntegrity {
-    const controller = useMemo(() => new IntegrityController({ attemptId }), [attemptId])
+    const controller = useMemo(() => new IntegrityController({ attemptId, getWriteEpoch }), [attemptId, getWriteEpoch])
 
     // Đặt trước effect start để lần gửi đầu tiên đã có token.
     useEffect(() => {

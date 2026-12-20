@@ -7,10 +7,11 @@ import { ExamPdf } from '../../../../../components/exams/ExamPdf'
 import { ExamQuestionText } from '../../../../../components/exams/ExamQuestionText'
 import { loadStudentExamReview, loadStudentReviewImage, loadStudentReviewPdf } from '../services/studentExamRoomService'
 import type { StudentExamReviewData, StudentQuestion } from '../types/studentExamRoomTypes'
-import { studentExamQuestions } from './studentExamQuestions'
+import { studentExamQuestions } from '../../../../../components/exams/studentExamQuestions'
 import { formatExamScore } from '../../../../../lib/score'
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import paperStyles from '../../../../../components/exams/ExamPaper.module.css'
-import styles from './StudentExamAttempt.module.css'
+import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
 
 export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }: {
     examId: number
@@ -22,6 +23,7 @@ export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }:
     const [revision, setRevision] = useState(0)
     const heading = useRef<HTMLHeadingElement>(null)
 
+    const live = useLiveRevision(true, 'exams', 'scores')
     useEffect(() => { heading.current?.focus() }, [])
 
     useEffect(() => {
@@ -32,7 +34,7 @@ export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }:
             if (!controller.signal.aborted) setResult('failed')
         })
         return () => controller.abort()
-    }, [attemptId, examId, includeAnswers, revision])
+    }, [attemptId, examId, includeAnswers, revision, live])
 
     const released = typeof result !== 'string' && result.correct_answers !== undefined
     const score = typeof result !== 'string' ? formatExamScore(result) : null

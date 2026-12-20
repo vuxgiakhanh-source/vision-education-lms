@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CalendarPlus, CircleAlert, FileText, Layers, Upload } from 'lucide-react'
+import { examKindLabels, type ExamKind } from '../../../../../components/exams/examKind'
 import { examPublishProblems } from '../../drafts/services/draftService'
 import type { useExamDraft } from '../../drafts/useExamDraft'
 import type { AttachedExamPaper } from '../../imports/review/services/reviewPaperService'
@@ -99,6 +100,12 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                             <span>Tên kỳ thi <span className="exam-required" aria-hidden="true">*</span></span>
                             <input name="title" required maxLength={100} placeholder="Ví dụ: Kiểm tra chương Đạo hàm – Khối 12"
                                 value={fields.title ?? ''} onChange={(event) => edit('title', event.target.value)} />
+                        </label>
+                        <label>
+                            <span>Loại bài</span>
+                            <select value={fields.kind} onChange={event => edit('kind', event.target.value as ExamKind)}>
+                                {Object.entries(examKindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                            </select>
                         </label>
                         <div className="exam-wizard-desc">
                             <label htmlFor="exam-event-description">Mô tả (tùy chọn)</label>
