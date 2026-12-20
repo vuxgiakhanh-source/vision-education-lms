@@ -14,7 +14,7 @@ const navigation = [
   { label: 'Tự luyện', icon: ClipboardCheck, href: '/student-practice' },
   { label: 'Lịch học', icon: Calendar, href: '/student-schedule' },
   { label: 'Kho tài liệu', icon: Folder, href: '/student-materials' },
-  { label: 'Cài đặt', icon: Settings },
+  { label: 'Cài đặt', icon: Settings, href: '/student-settings' },
 ]
 
 function SidebarNavigation({ activePath, onClose }: { activePath: string; onClose?: () => void }) {
