@@ -16,10 +16,18 @@
 .choice:has(input:disabled) { cursor: default; }
 .choice input { inline-size: clamp(1.15rem, 1.65vw, 1.7rem); block-size: clamp(1.15rem, 1.65vw, 1.7rem); flex: none; accent-color: var(--blue); }
 .choiceText { min-inline-size: 0; overflow-wrap: anywhere; }
-.questionTableScroll { max-inline-size: 100%; overflow: auto; margin-block: .5rem; }
+.questionTableScroll { min-inline-size: 0; max-inline-size: 100%; overflow-x: auto; margin-block: .5rem; }
 .questionTable { border-collapse: collapse; }
 .questionTable td { min-inline-size: 7rem; padding: .35rem; border: 1px solid currentColor; text-align: center; }
 .questionTable img { max-inline-size: 100%; height: auto; }
+
+@media (max-width: 480px) {
+    .questionTable td {
+        min-inline-size: 3rem;
+        padding: .25rem;
+        overflow-wrap: anywhere;
+    }
+}
 .questionImage {
     display: block;
     max-inline-size: 100%;
