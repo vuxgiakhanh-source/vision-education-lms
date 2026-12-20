@@ -18,7 +18,6 @@ from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfe
 from app.models.student import Student
 from app.models.user import User
 from app.core import clock
-from app.modules.schedule.student.permanent_transfers.repository import PermanentTransferRepository
 
 
 URL = "/schedule/permanent-transfers"

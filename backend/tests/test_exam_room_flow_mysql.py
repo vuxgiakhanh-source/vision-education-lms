@@ -938,8 +938,13 @@ def test_idle_attempt_can_read_individual_and_room_extensions_without_writing_an
     assert client.get(timing_url, headers=renewed).status_code == 403
 
 
-def test_sweeper_closes_abandoned_attempts_and_a_late_submit_is_kept_aside(room):
+def test_sweeper_closes_abandoned_attempts_and_a_late_submit_is_kept_aside(room, monkeypatch, tmp_path):
+    from app.core import changes
+    from scripts import sweep_attempts
+
     client, ids = room
+    monkeypatch.setattr(changes, "_directory", lambda: tmp_path)
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: lambda: Session(engine))
     exam_id = publish_exam(client, ids, minutes_open=60, duration=30, opens_offset=-50)
     student = login(ids["student"])
     state = client.post(f"/student/exams/{exam_id}/start", headers=student, json={"device_id": "device-aaaa"}).json()
@@ -957,8 +962,13 @@ def test_sweeper_closes_abandoned_attempts_and_a_late_submit_is_kept_aside(room)
     assert client.post(f"/student/exams/{exam_id}/start", headers=classmate,
                        json={"device_id": "device-bbbb"}).status_code == 200
 
-    with Session(engine) as db:
-        assert AttemptService(AttemptRepository(db)).sweep() == 1
+    revisions = {"exams", "monitor", "reports"}
+    before = changes._versions(revisions)
+    assert sweep_attempts.sweep_once() == 1
+    after = changes._versions(revisions)
+    assert all(before[topic] != after[topic] for topic in revisions)
+    assert sweep_attempts.sweep_once() == 0
+    assert changes._versions(revisions) == after
     item = client.get("/student/exams", headers=student).json()[0]
     assert item["state"] == "submitted" and item["receipt_code"]
     late = client.post(f"/student/exams/attempts/{state['attempt_id']}/submit", headers=bearer(state["attempt_token"]),
