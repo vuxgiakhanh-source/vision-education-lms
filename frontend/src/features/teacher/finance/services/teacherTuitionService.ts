@@ -28,6 +28,10 @@ export async function createCharge(period: string, student_id: number, amount: n
 
 export type Payment = { amount: number; received_on: string; method: 'cash' | 'transfer'; client_key: string }
 
+export async function updateCharge(charge: Charge, amount: number) {
+    await authenticatedApi.put(root + '/charges/' + charge.id, { amount, previous_amount: charge.amount })
+}
+
 export async function postPayment(chargeId: number, payment: Payment) {
     await authenticatedApi.post(root + '/charges/' + chargeId + '/receipts', payment)
 }

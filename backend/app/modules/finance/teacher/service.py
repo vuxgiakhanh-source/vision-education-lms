@@ -47,6 +47,17 @@ class TuitionService:
             raise TuitionNotFound("Không tìm thấy khoản phải thu.")
         return charge
 
+    def update_charge(self, teacher, charge_id, request):
+        with self.repo.db.begin():
+            charge = self._charge(teacher, charge_id)
+            if charge.amount == request.amount:
+                return
+            if charge.amount != request.previous_amount:
+                raise TuitionConflict("Khoản phải thu đã thay đổi. Hãy tải lại.")
+            if request.amount < self.repo.paid(charge_id):
+                raise TuitionConflict("Khoản phải thu không được thấp hơn số đã thu.")
+            charge.amount = request.amount
+
     def pay(self, teacher, charge_id, request):
         if request.received_on > clock.center_local_now().date():
             raise InvalidTuition("Ngày nhận tiền không được ở tương lai.")

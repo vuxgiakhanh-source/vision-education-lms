@@ -12,6 +12,11 @@ class CreateCharge(BaseModel):
     amount: Money
 
 
+class UpdateCharge(BaseModel):
+    amount: Money
+    previous_amount: Money
+
+
 class Charge(BaseModel):
     id: int
     student_id: int

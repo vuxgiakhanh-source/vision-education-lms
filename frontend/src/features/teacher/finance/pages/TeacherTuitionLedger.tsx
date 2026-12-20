@@ -5,7 +5,7 @@ import { isAxiosError } from 'axios'
 import { formatCenterDate } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { directory } from '../../students/services/studentDirectoryService'
-import { cancelReceipt, createCharge, postPayment, readLedger, type Charge, type Ledger, type Receipt } from '../services/teacherTuitionService'
+import { cancelReceipt, createCharge, postPayment, readLedger, updateCharge, type Charge, type Ledger, type Receipt } from '../services/teacherTuitionService'
 
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
 const input = 'rounded-md border border-[#b9cce5] px-2 py-1'
@@ -103,6 +103,17 @@ export function TeacherTuitionLedger() {
         if (reason?.trim()) await write(() => cancelReceipt(row, reason.trim()))
     }
 
+    async function editCharge(row: Charge) {
+        const entered = window.prompt('Số tiền phải thu của ' + row.student, String(row.amount))
+        if (entered === null) return
+        const amount = Number(entered)
+        if (!Number.isInteger(amount) || amount <= 0 || amount > 100000000) {
+            setError('Nhập số tiền nguyên từ 1 đến 100.000.000 đồng.')
+            return
+        }
+        await write(() => updateCharge(row, amount))
+    }
+
     async function exportLedger() {
         if (!data) return
         const { default: writeExcelFile } = await import('write-excel-file/browser')
@@ -145,11 +156,14 @@ export function TeacherTuitionLedger() {
             {!data ? <p role="status">Đang tải công nợ…</p> : !data.charges.length ? <p>Chưa có khoản phải thu trong kỳ.</p>
                 : <ul className="divide-y divide-slate-200">{data.charges.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <div><strong>{row.student} · HS{row.student_id}</strong><br />Còn thiếu {money.format(row.amount - row.paid)} trên {money.format(row.amount)}</div>
+                    <div className="flex flex-wrap gap-2">
+                    <button type="button" className={button} disabled={busy || loadingError} onClick={() => void editCharge(row)}>Sửa số phải thu</button>
                     <button type="button" className={button} disabled={row.paid >= row.amount || busy || loadingError} onClick={() => {
                         setError('')
                         setSelected(row)
                         paymentDialog.current?.showModal()
                     }}>Ghi phiếu thu</button>
+                    </div>
                 </li>)}</ul>}
         </section>
         <section className={panel} aria-labelledby="tuition-history">

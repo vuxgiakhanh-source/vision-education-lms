@@ -10,7 +10,7 @@ from app.database.database import DbSession
 
 from .exceptions import InvalidTuition, TuitionConflict, TuitionNotFound
 from .repository import TuitionRepository
-from .schemas import CancelPayment, CreateCharge, Ledger, Payment
+from .schemas import CancelPayment, CreateCharge, Ledger, Payment, UpdateCharge
 from .service import TuitionService
 
 router = APIRouter(prefix="/teacher/finance", route_class=mapped_error_route({
@@ -36,6 +36,11 @@ def ledger(period: date, received_period: date, teacher: Teacher, service: Servi
 @router.post("/charges/{period}", status_code=204)
 def charge(period: date, request: CreateCharge, teacher: Teacher, service: Service) -> None:
     service.create_charge(teacher, period, request)
+
+
+@router.put("/charges/{charge_id}", status_code=204)
+def update_charge(charge_id: ChargeId, request: UpdateCharge, teacher: Teacher, service: Service) -> None:
+    service.update_charge(teacher, charge_id, request)
 
 
 @router.post("/charges/{charge_id}/receipts", status_code=204)

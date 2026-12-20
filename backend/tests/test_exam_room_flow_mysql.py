@@ -101,6 +101,10 @@ def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room)
         winner = samples[next(index for index, response in enumerate(results) if response.status_code == 204)]
         assert client.post(path, headers=headers, json=winner).status_code == 204
         assert client.get(ledger_url, headers=headers).json()["charges"][0]["paid"] == 70_000
+        charge_url = root + f"/charges/{row['id']}"
+        assert client.put(charge_url, headers=headers, json={"amount": 60_000, "previous_amount": 100_000}).status_code == 409
+        assert client.put(charge_url, headers=headers, json={"amount": 90_000, "previous_amount": 100_000}).status_code == 204
+        assert client.put(charge_url, headers=headers, json={"amount": 95_000, "previous_amount": 100_000}).status_code == 409
         cancel_url = path + "/" + winner["client_key"] + "/cancel"
         assert client.put(cancel_url, headers=login(ids["other_teacher"]), json={"reason": "Điều chỉnh"}).status_code == 404
         assert client.put(cancel_url, headers=headers, json={"reason": "Điều chỉnh"}).status_code == 204
