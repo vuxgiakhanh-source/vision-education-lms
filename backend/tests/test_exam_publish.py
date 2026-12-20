@@ -101,6 +101,57 @@ def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_
     assert client.get("/teacher/exams/drafts", headers=authorization()).json() == []  # không còn là nháp
 
 
+@pytest.mark.parametrize("kind", ["exam", "homework", "practice"])
+def test_published_kind_is_visible_to_assigned_student(publish_api, kind):
+    client, factory = publish_api
+    opens = center_local_now().replace(microsecond=0) + timedelta(hours=1)
+    closes = opens + timedelta(hours=2)
+    exam_id, version = ready_draft(client, kind=kind, opens_at=opens.isoformat(), closes_at=closes.isoformat())
+    draft_url = f"/teacher/exams/{exam_id}"
+    assert client.get(draft_url, headers=authorization()).json()["kind"] == kind
+    assert client.post(f"{draft_url}/publish", headers=authorization(), json={"version": version}).status_code == 200
+
+    response = client.get("/student/exams", headers=authorization(10))
+    assert response.status_code == 200
+    item, = response.json()
+    assert item["kind"] == kind
+    assert item["homework_status"] == ("due_soon" if kind == "homework" else None)
+    assert client.get("/student/exams", headers=authorization(11)).json() == []
+    if kind == "homework":
+        assert item["homework_due_at"] == item["closes_at"]
+        with factory.begin() as db:
+            exam = db.get(Exam, exam_id)
+            exam.opens_at = opens - timedelta(days=2)
+            exam.closes_at = closes - timedelta(days=2)
+        item, = client.get("/student/exams", headers=authorization(10)).json()
+        assert item["homework_status"] == "overdue"
+
+
+def test_homework_batch_keeps_latest_attempt_and_receipt_private(publish_api):
+    from app.modules.exams.student.room.router import _read_exams
+
+    client, factory = publish_api
+    exam_id, version = ready_draft(client, kind="homework", audience={"student_ids": [10, 12, 13]})
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    assert response.status_code == 200
+    with factory.begin() as db:
+        exam = db.get(Exam, exam_id)
+        for student, number, receipt in [(10, 1, "first"), (10, 2, None), (13, 1, "other")]:
+            db.add(ExamAttempt(
+                exam_id=exam_id, student_id=student, attempt_no=number, answers={},
+                started_at=exam.opens_at, deadline_at=exam.closes_at, receipt_code=receipt,
+                status="submitted" if receipt else "in_progress", submitted_at=exam.opens_at if receipt else None,
+            ))
+
+    items = _read_exams(factory, {10, 11, 12, 13})
+    assert items[11] == []
+    assert items[12][0].attempt_id is None
+    assert items[10][0].state == "in_progress"
+    assert items[10][0].receipt_code is None
+    assert items[13][0].homework_status == "submitted"
+    assert items[13][0].receipt_code == "other"
+
+
 def test_result_export_includes_each_participant_and_uses_the_latest_attempt(publish_api):
     client, session_factory = publish_api
     exam_id, version = ready_draft(client, audience={"student_ids": [10, 12, 13]})

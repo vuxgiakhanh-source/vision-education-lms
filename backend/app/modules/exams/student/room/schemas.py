@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
 
+from app.modules.exams.domain.kind import ExamKind
 from app.core.clock import to_center_iso
 from app.modules.exams.source_files.docx_images import docx_image_type
 
@@ -17,6 +18,9 @@ class _CenterTime(BaseModel):
 
 
 class StudentExamItem(_CenterTime):
+    kind: ExamKind = "exam"
+    homework_status: Literal["pending", "due_soon", "overdue", "submitted", "finalizing"] | None = None
+    homework_due_at: datetime | None = None
     exam_id: int
     title: str
     opens_at: datetime
@@ -137,6 +141,19 @@ class SaveRequest(BaseModel):
     progress: ProgressIn | None = None
 
 
+class LobbyState(_CenterTime):
+    state: Literal["upcoming", "lobby", "open", "closed", "cancelled"]
+    opens_at: datetime
+    closes_at: datetime
+    duration_minutes: int
+    server_now: datetime
+
+
+class AttemptControl(BaseModel):
+    action: Literal["cancelled", "force_submitted"]
+    receipt_code: str | None = None
+
+
 class AttemptTiming(_CenterTime):
     deadline_at: datetime
     server_now: datetime
@@ -166,10 +183,19 @@ class Receipt(_CenterTime):
     max_score: Decimal | None = None
 
 
+class IntegritySnapshot(BaseModel):
+    epoch: int = Field(gt=0)
+    away_count: int = Field(ge=0, le=100_000)
+    away_ms: int = Field(ge=0, le=10**10)
+    fullscreen_exit_count: int = Field(ge=0, le=100_000)
+    offline_count: int = Field(ge=0, le=100_000)
+
+
 class EventsRequest(BaseModel):
     # Token trong thân yêu cầu vì navigator.sendBeacon không đặt được header Authorization.
     attempt_token: str = Field(max_length=2000)
     events: list[dict[str, Any]] = Field(max_length=50)
+    integrity: IntegritySnapshot | None = None
 
 
 class EventsResponse(BaseModel):

@@ -237,7 +237,50 @@ def test_force_submit_grades_saved_answers_and_locks_the_attempt(engine, world):
     assert [e.payload["receipt"] for e in events_of(engine, view.id) if e.type == "teacher_force_submit"] == [result.receipt_code]
 
 
-def test_force_submit_racing_with_the_students_own_submit_grades_once(engine, world):
+def test_force_group_keeps_each_receipt_reason_and_grade(engine, world):
+    clock = Clock(OPENS + timedelta(minutes=20))
+    a, b = [start_attempt(engine, world, clock, index=i) for i in (16, 17)]
+    with Session(engine) as db:
+        service_for(db, clock).sync(a.id, world["students"][16], epoch=1, base_version=0, answers={"q1": "B"})
+        svc = teacher_service(db, clock)
+        reasons = {b.id: "Thu B", a.id: "Thu A"}
+        with pytest.raises(ExamNotFound):
+            svc.force_submit_group(world["exam"], world["teacher"] + 100000, reasons)
+        result = svc.force_submit_group(world["exam"], world["teacher"], reasons)
+        assert result[a.id].score == Decimal("0.25") and result[b.id].score == 0
+        assert result[a.id].receipt_code != result[b.id].receipt_code
+        again = svc.force_submit_group(world["exam"], world["teacher"], reasons)
+        for aid, reason in reasons.items():
+            assert isinstance(again[aid], AttemptClosed)
+            assert again[aid].receipt_code == result[aid].receipt_code
+            assert count(engine, ExamGradeHistory, ExamGradeHistory.attempt_id == aid) == 1
+            logs = [e for e in events_of(engine, aid) if e.type == "teacher_force_submit"]
+            assert len(logs) == 1 and logs[0].payload["reason"] == reason
+            assert logs[0].payload["receipt"] == result[aid].receipt_code
+
+
+def test_force_group_rolls_back_on_write_error(engine, world, monkeypatch):
+    clock = Clock(OPENS + timedelta(minutes=20))
+    ids = [start_attempt(engine, world, clock, index=i).id for i in (16, 17)]
+    with Session(engine) as db:
+        svc = teacher_service(db, clock)
+        write = svc.attempts.repo.finalize_saved_batch
+
+        def fail(*args):
+            write(*args)
+            raise RuntimeError("rollback test")
+
+        monkeypatch.setattr(svc.attempts.repo, "finalize_saved_batch", fail)
+        with pytest.raises(RuntimeError, match="rollback test"):
+            svc.force_submit_group(world["exam"], world["teacher"], dict.fromkeys(ids, "Thu bài"))
+    for aid in ids:
+        assert fetch(engine, aid).status == "in_progress"
+        assert count(engine, ExamGradeHistory, ExamGradeHistory.attempt_id == aid) == 0
+        assert not any(e.type == "teacher_force_submit" for e in events_of(engine, aid))
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_force_submit_racing_with_the_students_own_submit_grades_once(engine, world, grouped):
     clock = Clock(OPENS + timedelta(minutes=20))
     view = start_attempt(engine, world, clock, index=17)
     sid = world["students"][17]
@@ -245,6 +288,13 @@ def test_force_submit_racing_with_the_students_own_submit_grades_once(engine, wo
     def work(svc, i):
         if i == 0:
             return svc.submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="r1")
+        if grouped:
+            outcome = TeacherControlService(svc).force_submit_group(
+                world["exam"], world["teacher"], {view.id: "cùng lúc"}
+            )[view.id]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
         return TeacherControlService(svc).force_submit(view.id, teacher_id=world["teacher"], reason="cùng lúc")
 
     results = run_parallel(engine, clock, 4, work)

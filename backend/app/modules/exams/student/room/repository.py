@@ -7,7 +7,7 @@ from sqlalchemy import Row, and_, func, select
 from sqlalchemy.orm import Session
 
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_attempt import ExamAttempt
+from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.user import User
@@ -24,14 +24,15 @@ class StudentRoomRepository:
             .with_for_update(read=True)
         )
 
-    def listed_scores(self, student_id: int) -> Sequence[Row]:
+    def listed_scores(self, student_ids: set[int]) -> Sequence[Row]:
         return self.db.execute(
-            select(ExamAttempt.id.label("attempt_id"), ExamAttempt.submitted_at,
+            select(ExamAttempt.student_id, ExamAttempt.id.label("attempt_id"), ExamAttempt.submitted_at,
                    ExamAttempt.score, ExamAttempt.max_score, Exam.title)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
-            .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id, ExamParticipant.student_id == student_id))
+            .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id,
+                                        ExamParticipant.student_id == ExamAttempt.student_id))
             .where(
-                ExamAttempt.student_id == student_id,
+                ExamAttempt.student_id.in_(student_ids),
                 Exam.status == "published",
                 ExamAttempt.status.in_(("submitted", "auto_submitted")),
                 ExamAttempt.submitted_at.is_not(None),
@@ -39,28 +40,39 @@ class StudentRoomRepository:
             .order_by(ExamAttempt.submitted_at, ExamAttempt.id)
         ).all()
 
-    def list_exams(self, student_id: int) -> Sequence[Row]:
+    def lobby(self, exam_id: int):
+        rows = self.db.execute(
+            select(User.id, User.access_version, User.role, User.is_active, User.must_change_password,
+                   Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes, Exam.early_entry)
+            .select_from(Exam).join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
+            .join(User, User.id == ExamParticipant.student_id)
+            .where(Exam.id == exam_id, Exam.status.in_(("published", "cancelled")))
+        )
+        return {row.id: row for row in rows}
+
+    def list_exams(self, student_ids: set[int]) -> Sequence[Row]:
         """Kỳ thi đã phát hành mà em có tên, kèm lượt hiện hành (attempt_no lớn nhất) nếu đã vào."""
         latest = (
-            select(ExamAttempt.exam_id, func.max(ExamAttempt.attempt_no).label("attempt_no"))
-            .where(ExamAttempt.student_id == student_id)
-            .group_by(ExamAttempt.exam_id)
+            select(ExamAttempt.student_id, ExamAttempt.exam_id, func.max(ExamAttempt.attempt_no).label("attempt_no"))
+            .where(ExamAttempt.student_id.in_(student_ids))
+            .group_by(ExamAttempt.student_id, ExamAttempt.exam_id)
             .subquery()
         )
         return self.db.execute(
             select(
-                Exam.id, Exam.title, Exam.opens_at, Exam.closes_at, Exam.duration_minutes, Exam.results_visible_at,
-                Exam.early_entry,
+                Exam.id, Exam.title, Exam.kind, Exam.opens_at, Exam.closes_at, Exam.duration_minutes, Exam.results_visible_at,
+                Exam.early_entry, ExamParticipant.student_id,
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.status.label("attempt_status"),
                 ExamAttempt.deadline_at, ExamAttempt.receipt_code,
             )
-            .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id, ExamParticipant.student_id == student_id))
-            .outerjoin(latest, latest.c.exam_id == Exam.id)
+            .select_from(Exam)
+            .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id, ExamParticipant.student_id.in_(student_ids)))
+            .outerjoin(latest, and_(latest.c.exam_id == Exam.id, latest.c.student_id == ExamParticipant.student_id))
             .outerjoin(
                 ExamAttempt,
                 and_(
                     ExamAttempt.exam_id == Exam.id,
-                    ExamAttempt.student_id == student_id,
+                    ExamAttempt.student_id == ExamParticipant.student_id,
                     ExamAttempt.attempt_no == latest.c.attempt_no,
                 ),
             )
@@ -84,16 +96,32 @@ class StudentRoomRepository:
             select(ExamAttempt.exam_id).where(ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id)
         )
 
-    def get_active_attempt_deadline(self, attempt_id: int, student_id: int) -> datetime | None:
-        return self.db.scalar(
-            select(ExamAttempt.deadline_at)
+    @staticmethod
+    def _timings():
+        forced = select(ExamAttemptEvent.id).where(
+            ExamAttemptEvent.attempt_id == ExamAttempt.id,
+            ExamAttemptEvent.type == "teacher_force_submit",
+            ExamAttemptEvent.payload["receipt"].as_string() == ExamAttempt.receipt_code,
+        ).exists()
+        return (
+            select(ExamAttempt.id, ExamAttempt.student_id, ExamAttempt.exam_id, ExamAttempt.deadline_at,
+                   Exam.status.label("exam_status"), ExamAttempt.status, ExamAttempt.receipt_code)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
             .join(User, User.id == ExamAttempt.student_id)
             .where(
-                ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id,
-                ExamAttempt.status == "in_progress", Exam.status == "published", User.is_active.is_(True),
+                User.is_active.is_(True), Exam.status.in_(("published", "cancelled")),
+                (ExamAttempt.status == "in_progress") | ((ExamAttempt.status == "auto_submitted") & forced),
             )
         )
+
+    def attempt_timing(self, attempt_id: int, student_id: int):
+        return self.db.execute(self._timings().where(
+            ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id,
+        )).one_or_none()
+
+    def room_timings(self, exam_id: int):
+        rows = self.db.execute(self._timings().where(ExamAttempt.exam_id == exam_id))
+        return {(row.id, row.student_id): row for row in rows}
 
     def get_source_file(self, source_file_id: int) -> Row | None:
         return self.db.execute(

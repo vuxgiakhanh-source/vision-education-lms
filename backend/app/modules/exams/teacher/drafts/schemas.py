@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator, model_validator
 
+from app.modules.exams.domain.kind import ExamKind
 from app.core.clock import to_center_iso
 from app.modules.exams.domain.deadline import normalize_exam_time
 
@@ -39,6 +40,7 @@ class ExamAudienceOptions(BaseModel):
 
 
 class ExamDraftFields(BaseModel):
+    kind: ExamKind = "exam"
     paper_id: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
     source_file_id: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None = None
@@ -105,6 +107,7 @@ class CreateExamDraftResponse(BaseModel):
 
 
 class ExamDraftResponse(BaseModel):
+    kind: ExamKind
     model_config = ConfigDict(from_attributes=True)
 
     exam_id: int = Field(validation_alias="id")

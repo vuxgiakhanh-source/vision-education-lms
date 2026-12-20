@@ -24,7 +24,7 @@ from app.core.clock import center_local_now
 from app.models.exam import Exam
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
 from app.modules.exams.domain.deadline import duration_fits
-from app.modules.exams.domain.errors import ExamNotFound, InvalidTeacherAction
+from app.modules.exams.domain.errors import AttemptClosed, ExamNotFound, InvalidTeacherAction
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.integrity import FLAGGED, OK, assess
 from app.modules.exams.domain.monitor import answered_count, classify
@@ -172,7 +172,7 @@ class MonitorService:
         items = []
         for row in rows:
             items.append(TeacherExamItem(
-                exam_id=row.id, title=row.title, status=row.status,
+                exam_id=row.id, title=row.title, kind=row.kind, status=row.status,
                 state=_exam_state(row.status, row.opens_at, row.closes_at, now), opens_at=row.opens_at,
                 closes_at=row.closes_at, duration_minutes=row.duration_minutes, results_visible_at=row.results_visible_at,
                 participants=row.participants, started=row.started, finished=row.finished,
@@ -402,6 +402,33 @@ class TeacherControlService:
             self.db.rollback()
             raise InvalidTeacherAction("Kỳ thi không còn mở.")
 
+    def force_submit_group(self, exam_id: int, teacher_id: int, reasons: dict[int, str]):
+        """Return a separate outcome for each requested attempt, including races with manual submit."""
+        try:
+            if self.monitor.get_owned_exam(exam_id, teacher_id) is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            rows = self.attempts.repo.lock_room_attempts(exam_id, sorted(reasons))
+            if not self.monitor.lock_published_for_submission(exam_id, teacher_id):
+                raise InvalidTeacherAction("Kỳ thi không còn mở.")
+            outcomes: dict[int, SubmitResult | ExamNotFound | AttemptClosed] = {}
+            active = []
+            for row in rows:
+                if row.status == "in_progress":
+                    self._need_reason(reasons[row.id])
+                    active.append(row)
+                else:
+                    outcomes[row.id] = AttemptClosed("Lượt thi đã được nộp.", receipt_code=row.receipt_code)
+            if active:
+                results = self.attempts.finalize_saved_batch(active, teacher_id, reasons)
+                outcomes.update({r.attempt_id: r for r in results})
+            for aid in reasons.keys() - outcomes.keys():
+                outcomes[aid] = ExamNotFound("Không tìm thấy lượt thi.")
+            self.db.commit()
+            return outcomes
+        except Exception:
+            self.db.rollback()
+            raise
+
     def force_submit(
         self, attempt_id: int, *, teacher_id: int, reason: str, exam_id: int | None = None
     ) -> SubmitResult:
@@ -411,7 +438,9 @@ class TeacherControlService:
         if attempt is None:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
-        self._lock_published_exam(attempt.exam_id, teacher_id)
+        if not self.monitor.lock_published_for_submission(attempt.exam_id, teacher_id):
+            self.db.rollback()
+            raise InvalidTeacherAction("Kỳ thi không còn mở.")
         return self.attempts.force_submit(
             attempt_id,
             reason="teacher_force",

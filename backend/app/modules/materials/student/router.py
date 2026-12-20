@@ -2,11 +2,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Response
 from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
-from app.core.dependencies import require_student_access
+from app.core.dependencies import LoginIdentity, live_identity, require_student_access
+from app.core.realtime import read_for_user
 from app.core.http_errors import mapped_error_route
-from app.database.database import DbSession
+from app.database.database import DbSession, get_session_factory
 
 from ..exceptions import MaterialNotFound
 from .repository import StudentMaterialRepository
@@ -25,10 +27,19 @@ def get_service(db: DbSession) -> StudentMaterialService:
 Service = Annotated[StudentMaterialService, Depends(get_service)]
 
 
+def _libraries(factory, student_ids):
+    with factory() as db:
+        return get_service(db).libraries(student_ids)
+
+
 @router.get("")
-def list_materials(student_id: StudentId, service: Service, response: Response) -> StudentMaterialLibrary:
+async def list_materials(
+    identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+    response: Response,
+) -> StudentMaterialLibrary:
     response.headers["Cache-Control"] = "no-store"
-    return service.library(student_id)
+    return await read_for_user(factory, _libraries, require_student_access(identity))
 
 
 @router.get("/{material_id}/content")

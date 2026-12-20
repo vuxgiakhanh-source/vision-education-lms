@@ -1,0 +1,191 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import settings
+from app.core.realtime import read_for_user
+from starlette.concurrency import run_in_threadpool
+from app.core.dependencies import LoginIdentity, live_identity, require_student_access
+from app.core.http_errors import mapped_error_route
+from app.database.database import DbSession, get_session_factory
+from app.modules.exams.domain.errors import InvalidAnswers
+from app.modules.exams.source_files.responses import image_response, pdf_response
+
+from app.modules.exams.teacher.papers.router import PaperRoute, get_paper_service
+from app.modules.exams.teacher.papers.schemas import CreatePaperRequest, CreatePaperResponse
+from app.modules.exams.teacher.papers.service import PaperService
+
+from .exceptions import PracticeAttemptClosed, PracticeNotFound, PracticePaperClosed, PracticeVersionConflict
+from .repository import StudentPracticeRepository
+from .schemas import (
+    BankQuestion,
+    QuestionAction,
+    QuestionSummary,
+    PracticeAttemptState,
+    PracticeHistoryItem,
+    PracticeSaveRequest,
+    PracticeSaveResponse,
+    PracticeSubmitRequest,
+    StandaloneQuestion,
+    StudentPracticePapers,
+)
+from .service import StudentPracticeService
+
+
+router = APIRouter(prefix="/student/practice", route_class=mapped_error_route({
+    PracticeNotFound: status.HTTP_404_NOT_FOUND,
+    PracticePaperClosed: status.HTTP_410_GONE,
+    PracticeAttemptClosed: status.HTTP_410_GONE,
+    PracticeVersionConflict: status.HTTP_409_CONFLICT,
+    InvalidAnswers: status.HTTP_422_UNPROCESSABLE_CONTENT,
+}))
+StudentId = Annotated[int, Depends(require_student_access)]
+AttemptId = Annotated[int, Path(gt=0)]
+Factory = Annotated[sessionmaker[Session], Depends(get_session_factory)]
+
+
+async def attempt_owner(request: Request, identity: Annotated[LoginIdentity, Depends(live_identity)]) -> int:
+    request.state.login_id = require_student_access(identity)
+    return identity.user_id
+
+
+Owner = Annotated[int, Depends(attempt_owner)]
+
+
+def get_service(db: DbSession) -> StudentPracticeService:
+    return StudentPracticeService(StudentPracticeRepository(db), settings.exam_source_storage_root)
+
+
+Service = Annotated[StudentPracticeService, Depends(get_service)]
+
+
+personal = APIRouter(route_class=PaperRoute)
+
+
+@personal.post("/papers", status_code=201)
+def save_personal_paper(
+    request: CreatePaperRequest, student_id: StudentId, service: Annotated[PaperService, Depends(get_paper_service)],
+) -> CreatePaperResponse:
+    paper_id, missing = service.create(student_id, request.model_copy(update={"visibility": "bank"}))
+    return CreatePaperResponse(paper_id=paper_id, missing=missing)
+
+
+@personal.post("/questions", status_code=201)
+def add_standalone_question(
+    request: StandaloneQuestion, student_id: StudentId, service: Annotated[PaperService, Depends(get_paper_service)],
+) -> CreatePaperResponse:
+    classification = request.model_dump(include={"grade", "chapter", "topic"}, exclude_none=True)
+    paper_id, missing = service.create(
+        student_id, request.model_copy(update={"visibility": "private"}), classification=classification,
+    )
+    return CreatePaperResponse(paper_id=paper_id, missing=missing)
+
+
+router.include_router(personal)
+
+
+@router.get("/question-summary")
+def question_summary(student_id: StudentId, service: Service, response: Response) -> list[QuestionSummary]:
+    response.headers["Cache-Control"] = "no-store"
+    return [item for item in service.bank(student_id, include_hidden=True) if item.checks or item.singles]
+
+
+@router.delete("/papers/{paper_id}", status_code=204)
+def remove_personal_paper(paper_id: Annotated[int, Path(gt=0)], student_id: StudentId, service: Service) -> None:
+    service.remove_paper(student_id, paper_id)
+
+
+@router.get("/questions")
+def questions(student_id: StudentId, service: Service, response: Response) -> list[BankQuestion]:
+    response.headers["Cache-Control"] = "no-store"
+    return service.bank(student_id)
+
+
+@router.post("/questions/{paper_id}/{qid}")
+def question_action(paper_id: int, qid: str, request: QuestionAction, student_id: StudentId,
+                    service: Service, response: Response) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    return service.question_action(student_id, paper_id, qid, request)
+
+
+@router.get("/questions/{paper_id}/file")
+def question_file(paper_id: int, student_id: StudentId, service: Service) -> Response:
+    return pdf_response(service.source_pdf(service.bank_source(student_id, paper_id)))
+
+
+@router.get("/questions/{paper_id}/image")
+def question_image(paper_id: int, reference: Annotated[str, Query(max_length=512)], student_id: StudentId,
+                   service: Service) -> Response:
+    return image_response(*service.source_image(service.bank_source(student_id, paper_id), reference))
+
+
+@router.get("/history")
+def practice_history(student_id: StudentId, service: Service, response: Response) -> list[PracticeHistoryItem]:
+    response.headers["Cache-Control"] = "no-store"
+    return service.history(student_id)
+
+
+@router.get("/papers")
+def list_papers(student_id: StudentId, service: Service, response: Response) -> StudentPracticePapers:
+    response.headers["Cache-Control"] = "no-store"
+    return service.papers(student_id)
+
+
+@router.post("/papers/{paper_id}/attempts")
+def start_attempt(
+    paper_id: Annotated[int, Path(gt=0)], student_id: StudentId, service: Service, response: Response,
+    duration: Annotated[int | None, Query(ge=1, le=1440)] = None,
+) -> PracticeAttemptState:
+    response.headers["Cache-Control"] = "no-store"
+    return service.start(student_id, paper_id, duration)
+
+
+def _visible_states(factory, pairs):
+    with factory() as db:
+        return get_service(db).visible_states(pairs)
+
+
+def _settled_state(factory, student_id, attempt_id):
+    with factory() as db:
+        return get_service(db).get(student_id, attempt_id)
+
+
+@router.get("/attempts/{attempt_id}")
+async def get_attempt(attempt_id: AttemptId, student_id: Owner, factory: Factory, response: Response) -> PracticeAttemptState:
+    response.headers["Cache-Control"] = "no-store"
+    state = await read_for_user(factory, _visible_states, (student_id, attempt_id))
+    if state is not None:
+        return state
+    return await run_in_threadpool(_settled_state, factory, student_id, attempt_id)
+
+
+@router.put("/attempts/{attempt_id}/answers")
+def save_answers(
+    attempt_id: AttemptId, request: PracticeSaveRequest, student_id: Owner, factory: Factory,
+) -> PracticeSaveResponse:
+    with factory() as db:
+        return get_service(db).save(student_id, attempt_id, request)
+
+
+@router.post("/attempts/{attempt_id}/submit")
+def submit_attempt(
+    attempt_id: AttemptId, request: PracticeSubmitRequest, student_id: Owner, factory: Factory, response: Response,
+) -> PracticeAttemptState:
+    response.headers["Cache-Control"] = "no-store"
+    with factory() as db:
+        return get_service(db).submit(student_id, attempt_id, request)
+
+
+# Tệp và ảnh đề trả giống phòng thi (cùng cách gửi qua Nginx), chỉ khác cách xác minh quyền.
+@router.get("/attempts/{attempt_id}/paper-file")
+def get_paper_file(attempt_id: AttemptId, student_id: StudentId, service: Service) -> Response:
+    return pdf_response(service.paper_file(student_id, attempt_id))
+
+
+@router.get("/attempts/{attempt_id}/paper-image")
+def get_paper_image(
+    attempt_id: AttemptId, reference: Annotated[str, Query(min_length=1, max_length=255)],
+    student_id: StudentId, service: Service,
+) -> Response:
+    return image_response(*service.paper_image(student_id, attempt_id, reference))

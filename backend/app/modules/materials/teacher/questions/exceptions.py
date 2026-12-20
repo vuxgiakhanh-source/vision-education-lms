@@ -1,0 +1,2 @@
+class QuestionConflict(Exception):
+    pass

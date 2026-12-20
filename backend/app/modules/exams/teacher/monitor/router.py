@@ -5,16 +5,20 @@ Router phải được đăng ký TRƯỚC router kỳ thi nháp: GET /teacher/e
 GET /teacher/exams/{exam_id} của nháp bắt trước nếu đứng sau.
 """
 
+import asyncio
 import csv
 import io
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 
 from app.core.clock import center_local_now, to_center_iso
-from app.core.dependencies import require_teacher_access
-from app.database.database import DbSession
+from app.core.dependencies import LoginIdentity, live_identity, require_teacher_access
+from app.core.realtime import notify_change
+from app.database.database import DbSession, get_session_factory
+from app.modules.exams.domain.errors import AttemptClosed
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
 from app.modules.exams.http_errors import ExamDomainRoute
@@ -161,12 +165,53 @@ def extend_attempt(
     return ActionResult(deadline_at=deadline, attempt_id=attempt_id)
 
 
+_pending_submissions = {}
+
+
+async def _collect_submissions(factory, exam_id, teacher_id, attempt_id, reason):
+    # Group only authenticated requests for the same owner, room and database.
+    key = asyncio.get_running_loop(), factory, exam_id, teacher_id
+    group = _pending_submissions.get(key)
+    if group is None:
+        reasons = {}
+
+        def submit():
+            with factory() as db:
+                return get_control_service(db).force_submit_group(exam_id, teacher_id, reasons)
+
+        async def collect():
+            try:
+                await asyncio.sleep(0.04)
+            finally:
+                if _pending_submissions.get(key) is group:
+                    del _pending_submissions[key]
+            outcomes = await run_in_threadpool(submit)
+            notify_change(("exam-timing", factory, exam_id))
+            return outcomes
+
+        task = asyncio.create_task(collect())
+        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+        group = _pending_submissions[key] = reasons, task
+    reasons, task = group
+    duplicate = attempt_id in reasons
+    reasons.setdefault(attempt_id, reason)
+    if len(reasons) >= 300:
+        del _pending_submissions[key]
+    outcome = (await asyncio.shield(task))[attempt_id]
+    if isinstance(outcome, Exception):
+        raise outcome
+    if duplicate:
+        raise AttemptClosed("Lượt thi đã được nộp.", receipt_code=outcome.receipt_code)
+    return outcome
+
+
 @exam_monitor_router.post("/{exam_id}/attempts/{attempt_id}/force-submit")
-def force_submit(
-    exam_id: ExamId, attempt_id: Annotated[int, Path(gt=0)], request: ReasonOnly, teacher_id: TeacherId,
-    service: Control,
+async def force_submit(
+    exam_id: ExamId, attempt_id: Annotated[int, Path(gt=0)], request: ReasonOnly,
+    identity: Annotated[LoginIdentity, Depends(live_identity)], factory=Depends(get_session_factory),
 ) -> ActionResult:
-    result = service.force_submit(attempt_id, teacher_id=teacher_id, reason=request.reason, exam_id=exam_id)
+    teacher_id = require_teacher_access(identity)
+    result = await _collect_submissions(factory, exam_id, teacher_id, attempt_id, request.reason)
     return ActionResult(attempt_id=attempt_id, receipt_code=result.receipt_code, score=result.score)
 
 

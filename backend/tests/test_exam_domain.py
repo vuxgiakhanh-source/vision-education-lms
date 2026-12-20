@@ -16,7 +16,7 @@ from app.modules.exams.domain.deadline import (
     normalize_exam_time,
     is_within_grace,
 )
-from app.modules.exams.domain.grading import DEFAULT_SCORING, grade, normalize_short
+from app.modules.exams.domain.grading import DEFAULT_SCORING, QuestionResult, grade, normalize_short, question_result
 from app.modules.exams.domain.receipt import (
     RECEIPT_ALPHABET,
     RECEIPT_LENGTH,
@@ -177,6 +177,30 @@ def test_unanswered_statement_counts_as_wrong():
 def test_unknown_question_ids_in_answers_are_ignored():
     result = grade(GOOD_KEY, DEFAULT_SCORING, {"zzz": "A", "q1": "B"})
     assert result.score == Decimal("0.25")
+
+
+# ----- kết quả từng câu khi luyện -----
+@pytest.mark.parametrize("given, status", [("B", "correct"), ("A", "wrong"), ("", "blank"), (None, "blank"), ({"a": True}, "blank")])
+def test_question_result_multiple_choice(given, status):
+    assert question_result(GOOD_KEY["q1"], given) == QuestionResult(status)
+
+
+@pytest.mark.parametrize("given, status", [("3.5", "correct"), (" 3,50 ", "correct"), ("4", "wrong"), ("  ", "blank")])
+def test_question_result_short_answer(given, status):
+    assert question_result(GOOD_KEY["q3"], given) == QuestionResult(status)
+
+
+@pytest.mark.parametrize("given, expected", [
+    ({"a": True, "b": False, "c": True, "d": False}, QuestionResult("correct", 4, 4)),
+    ({"a": True, "b": True, "c": False, "d": True}, QuestionResult("partial", 1, 4)),
+    ({"a": True, "b": False}, QuestionResult("partial", 2, 4)),  # ý bỏ trống tính là chưa đúng
+    ({"a": False, "b": True, "c": False, "d": True}, QuestionResult("wrong", 0, 4)),
+    ({}, QuestionResult("blank", 0, 4)),
+    (None, QuestionResult("blank", 0, 4)),
+    ({"a": "true"}, QuestionResult("blank", 0, 4)),  # không phải bool thì không tính là đã chọn
+])
+def test_question_result_true_false_counts_correct_statements(given, expected):
+    assert question_result(GOOD_KEY["q2"], given) == expected
 
 
 def test_score_is_exact_decimal():
@@ -670,3 +694,51 @@ def test_paper_file_refuses_word_exam_without_page_view_or_pdf(tmp_path, page_vi
         cached.write_bytes(b"%PDF-1.7")
     with pytest.raises(ExamNotFound):
         service.paper_file(claims=None)
+
+
+def _edit_block(kind: str, text: str = "", latex: str = "", ref: str = "") -> dict:
+    return {"kind": kind, "text": text, "ref": ref, "latex": latex, "needs_conversion": False}
+
+
+def test_asset_tokens_count_each_kind_including_formulas_with_latex():
+    from app.modules.exams.domain.question_edits import asset_tokens
+
+    blocks = [
+        _edit_block("text", "Cho "), _edit_block("formula", latex="x^2", ref="word/media/a.wmf"),
+        _edit_block("formula", ref="word/media/b.wmf"), _edit_block("image", ref="word/media/c.png"),
+        _edit_block("table"),
+    ]
+    assert asset_tokens(blocks) == [None, "[[công thức 1]]", "[[công thức 2]]", "[[hình 1]]", "[[bảng 1]]"]
+
+
+def test_pin_edit_assets_keeps_image_formulas_of_old_edits_before_latex_backfill():
+    from app.modules.exams.domain.question_edits import pin_edit_assets
+
+    stem = [
+        _edit_block("text", "Cho "), _edit_block("formula", latex="x^2", ref="word/media/a.wmf"),
+        _edit_block("text", " và "), _edit_block("formula", ref="word/media/b.wmf"),
+        _edit_block("image", ref="word/media/c.png"), _edit_block("table"),
+    ]
+    option_a = [_edit_block("formula", ref="word/media/d.wmf")]
+    content = {
+        "stem": stem, "options": {"A": option_a, "B": [_edit_block("text", "2")]},
+        # Bản sửa cũ: công thức chỉ có ảnh không nằm trong chữ; hình 1 cô đã đặt mốc (dạng NFD vẫn nhận).
+        "edits": {"stem": "Biết $x^3$ và " + "[[hình 1]]".replace("ì", "i\u0300"), "A": "$[[công thức 1]]$", "B": "3",
+                  "C": "lạ"},
+    }
+    pinned = pin_edit_assets(content)
+    assert pinned["edits"] == {
+        "stem": content["edits"]["stem"] + "[[công thức 2]][[bảng 1]]",
+        # Mốc nằm trong $...$ là chữ của công thức (giống giao diện), nên vẫn thiếu mốc thật.
+        "A": "$[[công thức 1]]$[[công thức 1]]", "B": "3", "C": "lạ",
+    }
+    assert content["edits"]["A"] == "$[[công thức 1]]$"  # không sửa bản gốc
+    assert pin_edit_assets(pinned) == pinned
+    assert pin_edit_assets({"stem": stem, "options": {}}) == {"stem": stem, "options": {}}
+
+
+def test_edit_plain_text_drops_tokens_only():
+    from app.modules.exams.domain.question_edits import edit_plain_text
+
+    assert edit_plain_text("Cho [[hình 1]] và $x$ [[ảnh 2]]").split() == ["Cho", "và", "$x$", "[[ảnh", "2]]"]
+    assert edit_plain_text(" [[hình 1]] ") == ""

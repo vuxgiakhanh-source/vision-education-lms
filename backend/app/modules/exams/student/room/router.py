@@ -5,26 +5,32 @@
 - Lỗi nghiệp vụ được đổi sang mã HTTP ở một chỗ dùng chung (exams/http_errors.py), kèm `code` ổn định.
 """
 
-from pathlib import Path as FilePath
+import asyncio
+from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
-from app.core.dependencies import require_student_access
-from app.database.database import DbSession
+from app.core.dependencies import LoginIdentity, live_identity, require_student_access
+from app.core.clock import center_local_now
+from app.core.realtime import event_stream, read_for_user, shared_tick
+from app.database.database import DbSession, get_session_factory
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
-from app.modules.exams.attempts.token import AttemptClaims, verify_attempt_token
+from app.modules.exams.attempts.token import AttemptClaims, renewed_token, verify_attempt_token
 from app.modules.exams.domain.errors import NotAllowedToEnter
 from app.modules.exams.http_errors import ExamDomainRoute
+from app.modules.exams.source_files.responses import image_response, pdf_response
 
 from .repository import StudentRoomRepository
 from .schemas import (
     AttemptState,
     AttemptTiming,
+    AttemptControl,
     EventsRequest,
     EventsResponse,
     Receipt,
@@ -42,6 +48,7 @@ from .service import StudentRoomService
 
 student_room_router = APIRouter(prefix="/student/exams", route_class=ExamDomainRoute)
 _attempt_bearer = HTTPBearer()
+TIMING_TICKS = 240
 
 
 def get_room_service(db: DbSession) -> StudentRoomService:
@@ -58,22 +65,36 @@ def attempt_claims(
     return claims
 
 
+def _read_exams(factory, student_ids):
+    with factory() as db:
+        return get_room_service(db).list_exams(student_ids)
+
+
 @student_room_router.get("")
-def list_my_exams(
-    student_id: Annotated[int, Depends(require_student_access)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+async def list_my_exams(
+    response: Response,
+    identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory=Depends(get_session_factory),
 ) -> list[StudentExamItem]:
-    return service.list_exams(student_id)
+    student_id = require_student_access(identity)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await read_for_user(factory, _read_exams, student_id)
+
+
+def _read_scores(factory, student_ids):
+    with factory() as db:
+        return get_room_service(db).list_scores(student_ids)
 
 
 @student_room_router.get("/scores")
-def list_my_exam_scores(
+async def list_my_exam_scores(
     response: Response,
-    student_id: Annotated[int, Depends(require_student_access)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory=Depends(get_session_factory),
 ) -> list[StudentExamScore]:
+    student_id = require_student_access(identity)
     response.headers["Cache-Control"] = "private, no-store"
-    return service.list_scores(student_id)
+    return await read_for_user(factory, _read_scores, student_id)
 
 
 @student_room_router.get("/{exam_id}/review")
@@ -94,7 +115,7 @@ def get_review_paper_file(
     service: Annotated[StudentRoomService, Depends(get_room_service)],
     attempt_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> Response:
-    return _pdf_response(service.paper_file(service.review_source_claims(exam_id, student_id, attempt_id)))
+    return pdf_response(service.paper_file(service.review_source_claims(exam_id, student_id, attempt_id)))
 
 
 @student_room_router.get("/{exam_id}/review/paper-image")
@@ -104,17 +125,107 @@ def get_review_paper_image(
     service: Annotated[StudentRoomService, Depends(get_room_service)],
     attempt_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> Response:
-    return _image_response(*service.paper_image(service.review_source_claims(exam_id, student_id, attempt_id), reference))
+    return image_response(*service.paper_image(service.review_source_claims(exam_id, student_id, attempt_id), reference))
+
+
+LOBBY_TICKS = 200
+
+
+@student_room_router.get("/{exam_id}/lobby")
+async def exam_lobby(
+    exam_id: Annotated[int, Path(gt=0)], response: Response,
+    identity: Annotated[LoginIdentity, Depends(live_identity)],
+    stream: bool = False, factory=Depends(get_session_factory),
+):
+    student_id = require_student_access(identity)
+
+    def read():
+        with factory() as db:
+            return StudentRoomRepository(db).lobby(exam_id)
+
+    async def snapshot(delay):
+        rows = await shared_tick(("lobby", factory, exam_id, delay), read, delay)
+        row = rows.get(student_id)
+        if (row is None or not row.is_active or row.must_change_password or row.role != identity.role
+                or row.access_version != identity.access_version):
+            return None
+        return StudentRoomService.lobby_state(row, center_local_now())
+
+    initial = await snapshot(0.025)
+    if initial is None:
+        raise NotAllowedToEnter("Không có quyền vào phòng chờ.")
+    if not stream:
+        response.headers["Cache-Control"] = "private, no-store"
+        return initial
+
+    async def events():
+        previous = None
+        for tick in range(LOBBY_TICKS):
+            current = initial if tick == 0 else await snapshot(0.3)
+            if current is None:
+                yield 'data: {"state":"unavailable"}\n\n'
+                return
+            version = (current.state, current.opens_at, current.closes_at, current.duration_minutes)
+            if version != previous or tick % 25 == 0:
+                yield f"data: {current.model_dump_json()}\n\n"
+                previous = version
+            if current.state in ("cancelled", "closed"):
+                return
+
+    return event_stream(events())
+
+
+_entrants = {}
+
+
+async def _first_entry(factory, exam_id, student_id, device_id):
+    key = asyncio.get_running_loop(), factory, exam_id
+    group = _entrants.get(key)
+    if group is None:
+        devices = {}
+
+        def start():
+            with factory() as db:
+                return get_room_service(db).start_first_group(exam_id, devices)
+
+        async def collect():
+            try:
+                await asyncio.sleep(0.04)
+            finally:
+                if _entrants.get(key) is group:
+                    del _entrants[key]
+            if len(devices) == 1:
+                return {}
+            return await run_in_threadpool(start)
+
+        task = asyncio.create_task(collect())
+        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+        group = _entrants[key] = devices, task
+    devices, task = group
+    owner = devices.setdefault(student_id, device_id)
+    if len(devices) >= 300:
+        del _entrants[key]
+    results = await asyncio.shield(task)
+    return results.get(student_id) if owner == device_id else None
 
 
 @student_room_router.post("/{exam_id}/start")
-def start_exam(
+async def start_exam(
     exam_id: Annotated[int, Path(gt=0)],
     request: StartRequest,
-    student_id: Annotated[int, Depends(require_student_access)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory=Depends(get_session_factory),
 ) -> StartResponse:
-    return service.start(exam_id, student_id, request.device_id)
+    student_id = require_student_access(identity)
+    result = await _first_entry(factory, exam_id, student_id, request.device_id)
+    if result is not None:
+        return result
+
+    def resume():
+        with factory() as db:
+            return get_room_service(db).start(exam_id, student_id, request.device_id)
+
+    return await run_in_threadpool(resume)
 
 
 @student_room_router.post("/attempts/{attempt_id}/take-over")
@@ -131,9 +242,53 @@ def get_attempt_timing(
     response: Response,
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
-) -> AttemptTiming:
+    include_control: bool = False,
+) -> AttemptTiming | AttemptControl:
     response.headers["Cache-Control"] = "private, no-store"
+    if include_control:
+        return service.room_timing(claims)[1]
     return service.timing(claims)
+
+
+@student_room_router.get("/attempts/{attempt_id}/timing/stream")
+def stream_attempt_timing(
+    claims: Annotated[AttemptClaims, Depends(attempt_claims)],
+    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    factory=Depends(get_session_factory),
+):
+    exam_id, initial = service.room_timing(claims)
+
+    def read():
+        with factory() as db:
+            return StudentRoomRepository(db).room_timings(exam_id)
+
+    async def events():
+        yield f"data: {initial.model_dump_json()}\n\n"
+        if isinstance(initial, AttemptControl):
+            return
+        previous = initial.deadline_at
+        topic = ("exam-timing", factory, exam_id)
+        for tick in range(1, TIMING_TICKS + 1):
+            rows = await shared_tick(topic, read, 0.3, topic=topic)
+            if claims.expires_at and datetime.now(timezone.utc) >= claims.expires_at:
+                return
+            row = rows.get((claims.attempt_id, claims.student_id))
+            if row is None:
+                return
+            control = StudentRoomService.control(row)
+            if control:
+                yield f"data: {control.model_dump_json()}\n\n"
+                return
+            deadline = row.deadline_at
+            if deadline > previous:
+                previous = deadline
+                timing = AttemptTiming(deadline_at=deadline, server_now=center_local_now(),
+                                       attempt_token=renewed_token(claims, deadline))
+                yield f"data: {timing.model_dump_json()}\n\n"
+            elif tick % 26 == 0:
+                yield ": keepalive\n\n"
+
+    return event_stream(events())
 
 
 @student_room_router.put("/attempts/{attempt_id}/answers")
@@ -148,10 +303,15 @@ def save_answers(
 @student_room_router.post("/attempts/{attempt_id}/submit")
 def submit_attempt(
     request: SubmitRequest,
+    http_request: Request,
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    factory=Depends(get_session_factory),
 ) -> Receipt:
-    return service.submit(claims, request)
+    # Release the session in the same worker before notifying report subscribers.
+    with factory() as db:
+        result = get_room_service(db).submit(claims, request)
+    http_request.state.login_id = claims.student_id
+    return result
 
 
 @student_room_router.post("/attempts/events")
@@ -167,18 +327,7 @@ def get_paper_file(
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
 ) -> Response:
-    return _pdf_response(service.paper_file(claims))
-
-
-def _pdf_response(path: FilePath) -> Response:
-    headers = {"Cache-Control": "private, no-store"}
-    if settings.exam_file_accel_prefix:
-        # Sau Nginx: chỉ trả đường dẫn nội bộ tương đối với thư mục lưu đề, Nginx tự gửi tệp
-        # (deploy/nginx/lms.conf, mục /protected-exams/). Tiến trình Python không giữ kết nối trong lúc truyền.
-        relative = path.resolve().relative_to(settings.exam_source_storage_root.resolve()).as_posix()
-        accel = f"{settings.exam_file_accel_prefix}{relative}"
-        return Response(media_type="application/pdf", headers={**headers, "X-Accel-Redirect": accel})
-    return FileResponse(path, media_type="application/pdf", headers=headers)
+    return pdf_response(service.paper_file(claims))
 
 
 @student_room_router.get("/attempts/{attempt_id}/paper-image")
@@ -187,11 +336,4 @@ def get_paper_image(
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
     service: Annotated[StudentRoomService, Depends(get_room_service)],
 ) -> Response:
-    return _image_response(*service.paper_image(claims, reference))
-
-
-def _image_response(data: bytes, media_type: str) -> Response:
-    return Response(data, media_type=media_type, headers={
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-    })
+    return image_response(*service.paper_image(claims, reference))

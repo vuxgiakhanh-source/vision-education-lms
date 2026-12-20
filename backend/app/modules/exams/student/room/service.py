@@ -31,6 +31,8 @@ from .repository import StudentRoomRepository
 from .schemas import (
     AttemptState,
     AttemptTiming,
+    AttemptControl,
+    LobbyState,
     EventsRequest,
     ProgressIn,
     Receipt,
@@ -58,10 +60,23 @@ class StudentRoomService:
         self.now_fn = now_fn
 
     # ----- danh sách -----
-    def list_exams(self, student_id: int) -> list[StudentExamItem]:
+    @staticmethod
+    def lobby_state(row, now: datetime) -> LobbyState:
+        if row.status == "cancelled":
+            state = "cancelled"
+        elif in_lobby(now, row.opens_at, row.early_entry):
+            state = "lobby"
+        elif now < row.opens_at:
+            state = "upcoming"
+        else:
+            state = "open" if now < row.closes_at else "closed"
+        return LobbyState(state=state, opens_at=row.opens_at, closes_at=row.closes_at,
+                          duration_minutes=row.duration_minutes, server_now=now)
+
+    def list_exams(self, student_ids: set[int]) -> dict[int, list[StudentExamItem]]:
         now = self.now_fn()
-        items = []
-        for row in self.repository.list_exams(student_id):
+        items = {uid: [] for uid in student_ids}
+        for row in self.repository.list_exams(student_ids):
             if row.attempt_status in ("submitted", "auto_submitted"):
                 state = "submitted"
             elif row.attempt_status == "in_progress":
@@ -74,8 +89,23 @@ class StudentRoomService:
                 state = "open"
             else:
                 state = "closed"
-            items.append(StudentExamItem(
-                exam_id=row.id, title=row.title, opens_at=row.opens_at, closes_at=row.closes_at,
+            homework_due_at = None
+            homework_status = None
+            if row.kind == "homework":
+                homework_due_at = max(row.closes_at, row.deadline_at or row.closes_at)
+                if state == "submitted":
+                    homework_status = "submitted"
+                elif state == "closed" and row.attempt_status == "in_progress":
+                    homework_status = "finalizing"
+                elif now >= homework_due_at:
+                    homework_status = "overdue"
+                elif (homework_due_at - now).total_seconds() <= 24 * 3600:
+                    homework_status = "due_soon"
+                else:
+                    homework_status = "pending"
+            items[row.student_id].append(StudentExamItem(
+                exam_id=row.id, title=row.title, kind=row.kind, opens_at=row.opens_at, closes_at=row.closes_at,
+                homework_due_at=homework_due_at, homework_status=homework_status,
                 duration_minutes=row.duration_minutes, state=state, attempt_id=row.attempt_id,
                 deadline_at=row.deadline_at, receipt_code=row.receipt_code,
                 opens_in_seconds=max(0, ceil((row.opens_at - now).total_seconds())) if state == "lobby" else None,
@@ -83,11 +113,27 @@ class StudentRoomService:
         self.repository.db.rollback()
         return items
 
-    def list_scores(self, student_id: int) -> list[StudentExamScore]:
-        with self.repository.db.begin():
-            return [StudentExamScore.model_validate(row._mapping) for row in self.repository.listed_scores(student_id)]
+    def list_scores(self, student_ids: set[int]) -> dict[int, list[StudentExamScore]]:
+        grouped = {uid: [] for uid in student_ids}
+        for row in self.repository.listed_scores(student_ids):
+            grouped[row.student_id].append(StudentExamScore.model_validate(row._mapping))
+        return grouped
 
     # ----- vào phòng -----
+    def start_first_group(self, exam_id: int, devices: dict[int, str]) -> dict[int, StartResponse]:
+        views = self.attempts.start_first_group(exam_id, devices)
+        if not views:
+            return {}
+        row = self.repository.get_exam_paper(exam_id)
+        self.repository.db.rollback()
+        if row is None:
+            raise NotAllowedToEnter("Kỳ thi chưa có đề.")
+        return {
+            uid: StartResponse(**self._state(view, uid).model_dump(),
+                               paper=build_exam_paper(row, view.shuffle_seed, view.shuffle_version))
+            for uid, view in views.items()
+        }
+
     def start(self, exam_id: int, student_id: int, device_id: str) -> StartResponse:
         view = self.attempts.start(exam_id, student_id, device_id)
         paper = self._paper(exam_id, view)
@@ -130,12 +176,26 @@ class StudentRoomService:
         return AttemptClaims(attempt_id=attempt.id, student_id=student_id)
 
     # ----- làm bài -----
+    @staticmethod
+    def control(row) -> AttemptControl | None:
+        if row.exam_status == "cancelled":
+            return AttemptControl(action="cancelled")
+        if row.status == "auto_submitted":
+            return AttemptControl(action="force_submitted", receipt_code=row.receipt_code)
+        return None
+
     def timing(self, claims: AttemptClaims) -> AttemptTiming:
-        deadline = self.repository.get_active_attempt_deadline(claims.attempt_id, claims.student_id)
-        self.repository.db.rollback()
-        if deadline is None:
+        result = self.room_timing(claims)[1]
+        if isinstance(result, AttemptControl):
             raise NotAllowedToEnter("Lượt thi không còn mở.")
-        return self._timing(claims, deadline)
+        return result
+
+    def room_timing(self, claims: AttemptClaims) -> tuple[int, AttemptTiming | AttemptControl]:
+        row = self.repository.attempt_timing(claims.attempt_id, claims.student_id)
+        self.repository.db.rollback()
+        if row is None:
+            raise NotAllowedToEnter("Lượt thi không còn mở.")
+        return row.exam_id, self.control(row) or self._timing(claims, row.deadline_at)
 
     def _timing(self, claims: AttemptClaims, deadline: datetime) -> AttemptTiming:
         return AttemptTiming(
@@ -164,7 +224,8 @@ class StudentRoomService:
 
     def record_events(self, request: EventsRequest) -> int:
         claims = verify_attempt_token(request.attempt_token)
-        return self.attempts.record_events(claims.attempt_id, claims.student_id, request.events)
+        return self.attempts.record_events(claims.attempt_id, claims.student_id, request.events,
+                                           request.integrity.model_dump() if request.integrity else None)
 
     def paper_file(self, claims: AttemptClaims) -> Path:
         """Tệp PDF gốc của đề, chỉ cho em đang có lượt trong kỳ thi đó."""

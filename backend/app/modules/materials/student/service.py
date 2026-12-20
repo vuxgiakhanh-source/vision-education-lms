@@ -12,10 +12,13 @@ class StudentMaterialService:
         self.repo = repo
         self.root = root
 
-    def library(self, student_id: int) -> StudentMaterialLibrary:
-        grade = self.repo.grade(student_id)
-        items = self.repo.by_grade(grade) if grade is not None else []
-        return StudentMaterialLibrary(grade=grade, materials=[MaterialInfo.model_validate(item) for item in items])
+    def libraries(self, student_ids: set[int]) -> dict[int, StudentMaterialLibrary]:
+        grades = self.repo.grades(student_ids)
+        libraries = {None: StudentMaterialLibrary(grade=None, materials=[])}
+        for grade in set(grades.values()):
+            items = [MaterialInfo.model_validate(item) for item in self.repo.by_grade(grade)]
+            libraries[grade] = StudentMaterialLibrary(grade=grade, materials=items)
+        return {uid: libraries[grades.get(uid)] for uid in student_ids}
 
     def open(self, student_id: int, material_id: int) -> tuple[str, Path]:
         material = self.repo.visible_material(student_id, material_id)

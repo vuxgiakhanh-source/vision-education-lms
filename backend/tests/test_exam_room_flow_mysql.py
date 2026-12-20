@@ -161,6 +161,48 @@ def test_changing_answers_after_publish_regrades_submitted_work_and_keeps_histor
         assert revision.replaced_by == ids["teacher"]
 
 
+def test_live_scores_are_private_and_follow_regrading(room, monkeypatch):
+    import json
+    from app.core import changes
+    from app.modules.exams.student.room.router import _read_scores
+
+    monkeypatch.setattr(changes, "CHECKS", 1)
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    students = [ids["student"], ids["classmate"]]
+
+    def revision(uid):
+        response = client.get("/changes/stream", headers=login(uid))
+        return json.loads(response.text.removeprefix("data: "))
+
+    def scores(uid):
+        response = client.get("/student/exams/scores", headers=login(uid))
+        assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+        return response.json()
+
+    first, second = [start_attempt(client, ids, exam_id, role) for role in ("student", "classmate")]
+    before, other = map(revision, students)
+    assert submit_attempt(client, first, "scores-first").status_code == 200
+    assert revision(students[0])["scores"] != before["scores"]
+    assert revision(students[1])["scores"] == other["scores"]
+    assert scores(students[1]) == []
+    assert submit_attempt(client, second, "scores-second", {"1.1": "C"}).status_code == 200
+    grouped = _read_scores(SessionLocal, set(students))
+    for uid, attempt in zip(students, (first, second)):
+        assert [item.attempt_id for item in grouped[uid]] == [attempt["attempt_id"]]
+        assert set(scores(uid)[0]) == {"title", "score", "max_score", "submitted_at", "attempt_id"}
+    assert scores(ids["outsider"]) == []
+    assert client.get("/student/exams/scores", headers=login(ids["teacher"])).status_code == 403
+    previous = revision(students[0])
+    paper_id, version = paper_of(exam_id)
+    changed = client.put(f"/teacher/exams/papers/{paper_id}/answers", headers=login(ids["teacher"]),
+                         json={"version": version, "answers": {"1.1": "C"}})
+    assert changed.json()["regraded"] == 2
+    assert revision(students[0])["exams"] != previous["exams"]
+    assert float(scores(students[0])[0]["score"]) < float(grouped[students[0]][0].score)
+    assert float(scores(students[1])[0]["score"]) > float(grouped[students[1]][0].score)
+
+
 def test_submission_racing_an_answer_change_is_graded_with_the_final_key(room):
     client, ids = room
     teacher = login(ids["teacher"])
@@ -255,6 +297,83 @@ def test_lobby_opens_ten_minutes_early_but_the_paper_waits_for_the_opening_time(
     with SessionLocal.begin() as db:
         db.get(Exam, lobby).opens_at = center_local_now() - timedelta(seconds=1)
     assert start_attempt(client, ids, lobby, "student")["status"] == "in_progress"
+
+
+def test_monitor_receives_live_counters_without_saving_answers(room):
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    state = start_attempt(client, ids, exam_id, "student")
+
+    def report(seq, exits, epoch=1, away_ms=0):
+        body = {"attempt_token": state["attempt_token"],
+                "events": [{"type": "fullscreen_exit", "seq": seq}] if seq else [],
+                "integrity": {"epoch": epoch, "fullscreen_exit_count": exits, "offline_count": 0,
+                              "away_count": int(away_ms > 0), "away_ms": away_ms}}
+        return client.post("/student/exams/attempts/events", json=body).json()["recorded"]
+
+    def monitor():
+        result = client.get(f"/teacher/exams/{exam_id}/monitor", headers=login(ids["teacher"])).json()
+        return next(s for s in result["students"] if s["student_id"] == ids["student"])
+
+    assert report(1, 1) == 1
+    assert monitor()["integrity"] == "warning"
+    assert report(1, 3) == 0
+    assert report(2, 3, epoch=2) == 1
+    assert monitor()["fullscreen_exit_count"] == 1
+    assert report(None, 0, away_ms=30000) == 0
+    row = monitor()
+    assert row["fullscreen_exit_count"] == 1 and row["integrity"] == "flagged"
+    assert report(3, 3) == 1
+    assert len(monitor()["integrity_reasons"]) == 2
+    with SessionLocal() as db:
+        attempt = db.get(ExamAttempt, state["attempt_id"])
+        assert attempt.answers_version == 0 and attempt.score is None and attempt.status == "in_progress"
+
+
+def test_lobby_stream_and_snapshot_are_private_and_do_not_start_attempts(room, monkeypatch):
+    import json
+    from app.modules.exams.student.room import router
+
+    monkeypatch.setattr(router, "LOBBY_TICKS", 1)
+    client, ids = room
+    exam_id = publish_exam(client, ids, opens_offset=5)
+    url = f"/student/exams/{exam_id}/lobby"
+    student = login(ids["student"])
+    for role in ("outsider", "teacher"):
+        assert client.get(url + "?stream=true", headers=login(ids[role])).status_code == 403
+    initial = client.get(url, headers=student)
+    assert initial.headers["cache-control"] == "private, no-store"
+    assert initial.json()["state"] == "lobby"
+    assert set(initial.json()) == {"state", "opens_at", "closes_at", "duration_minutes", "server_now"}
+    stream = client.get(url + "?stream=true", headers=student)
+    assert json.loads(stream.text.removeprefix("data: "))["state"] == "lobby"
+    assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=login(ids["teacher"]),
+                       json={"reason": "Hủy phòng chờ"}).status_code == 200
+    assert client.get(url, headers=student).json()["state"] == "cancelled"
+    with SessionLocal() as db:
+        assert db.scalar(select(ExamAttempt.id).where(ExamAttempt.exam_id == exam_id)) is None
+
+
+def test_first_entry_group_excludes_outsiders_existing_attempts_and_early_requests(room):
+    from app.modules.exams.student.room.router import get_room_service
+    from app.modules.exams.attempts.token import verify_attempt_token
+
+    client, ids = room
+    exam_id = publish_exam(client, ids, opens_offset=5)
+    devices = {ids[name]: f"device-{name}" for name in ("student", "classmate", "outsider")}
+    with SessionLocal() as db:
+        service = get_room_service(db)
+        assert service.start_first_group(exam_id, devices) == {}
+        with db.begin():
+            db.get(Exam, exam_id).opens_at = center_local_now() - timedelta(seconds=2)
+        results = service.start_first_group(exam_id, devices)
+        assert set(results) == {ids["student"], ids["classmate"]}
+        for uid, result in results.items():
+            claims = verify_attempt_token(result.attempt_token)
+            assert (claims.student_id, claims.attempt_id) == (uid, result.attempt_id)
+        assert service.start_first_group(exam_id, devices) == {}
+    other_device = start_attempt(client, ids, exam_id, "student")
+    assert other_device["takeover_required"] and other_device["write_epoch"] is None
 
 
 def test_teacher_adds_existing_student_to_open_exam_without_creating_an_attempt(room):
@@ -711,6 +830,73 @@ def test_second_device_and_teacher_extension_renew_the_token(room):
     saved = client.put(f"/student/exams/attempts/{first['attempt_id']}/answers", headers=bearer(taken["attempt_token"]),
                        json={"epoch": 2, "base_version": 0, "answers": {"1.1": "B"}})
     assert saved.status_code == 200 and saved.json()["attempt_token"] is not None
+
+
+def test_timing_stream_is_private_and_recovers_after_individual_extension(room, monkeypatch):
+    import json
+    from app.modules.exams.student.room import router
+
+    monkeypatch.setattr(router, "TIMING_TICKS", 1)
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+
+    def start(name):
+        return client.post(f"/student/exams/{exam_id}/start", headers=login(ids[name]),
+                           json={"device_id": f"device-{name}"}).json()
+
+    first, other = start("student"), start("classmate")
+
+    def url(state):
+        return f"/student/exams/attempts/{state['attempt_id']}/timing/stream"
+
+    def snapshot(state):
+        result = client.get(url(state), headers=bearer(state["attempt_token"]))
+        assert result.status_code == 200
+        assert result.headers["cache-control"] == "no-store"
+        return json.loads(result.text.removeprefix("data: "))
+
+    assert client.get(url(first), headers=bearer(other["attempt_token"])).status_code == 403
+    assert snapshot(first)["deadline_at"] == first["deadline_at"]
+    response = client.post(f"/teacher/exams/{exam_id}/attempts/{first['attempt_id']}/extend",
+                           headers=login(ids["teacher"]), json={"minutes": 5, "reason": "Gia hạn riêng"})
+    assert response.status_code == 200
+    resumed = snapshot(first)
+    assert resumed["deadline_at"] == response.json()["deadline_at"]
+    assert resumed["attempt_token"]
+    assert snapshot(other)["deadline_at"] == other["deadline_at"]
+
+
+def test_teacher_control_snapshot_on_reconnect_and_fallback(room, monkeypatch):
+    import json
+    from app.modules.exams.student.room import router
+
+    monkeypatch.setattr(router, "TIMING_TICKS", 1)
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    teacher = login(ids["teacher"])
+    base = f"/teacher/exams/{exam_id}"
+    body = {"reason": "Kiểm tra thu bài"}
+
+    def start(name):
+        return client.post(f"/student/exams/{exam_id}/start", headers=login(ids[name]),
+                           json={"device_id": f"device-{name}"}).json()
+
+    def check(state, expected):
+        url = f"/student/exams/attempts/{state['attempt_id']}/timing"
+        token = bearer(state["attempt_token"])
+        assert client.get(url, headers=token).status_code == 403
+        assert client.get(url + "?include_control=true", headers=token).json() == expected
+        stream = client.get(url + "/stream", headers=token)
+        assert json.loads(stream.text.removeprefix("data: ")) == expected
+
+    first, second = start("student"), start("classmate")
+    result = client.post(f"{base}/attempts/{first['attempt_id']}/force-submit", headers=teacher, json=body)
+    assert result.status_code == 200
+    check(first, {"action": "force_submitted", "receipt_code": result.json()["receipt_code"]})
+    assert client.get(f"/student/exams/attempts/{second['attempt_id']}/timing/stream",
+                      headers=bearer(first["attempt_token"])).status_code == 403
+    assert client.post(f"{base}/cancel", headers=teacher, json=body).status_code == 200
+    check(second, {"action": "cancelled", "receipt_code": None})
 
 
 def test_idle_attempt_can_read_individual_and_room_extensions_without_writing_answers(room):

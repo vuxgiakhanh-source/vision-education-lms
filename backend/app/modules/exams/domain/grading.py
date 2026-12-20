@@ -66,6 +66,39 @@ def _right_statements(given: Any, correct: Mapping[str, bool]) -> int:
     return sum(1 for k, v in correct.items() if k in given and given[k] is v)
 
 
+@dataclass(frozen=True)
+class QuestionResult:
+    """Kết quả một câu khi luyện (không tính điểm). right/total chỉ có ở câu đúng/sai: số ý đúng trên số ý."""
+
+    status: str  # correct | partial | wrong | blank
+    right: int | None = None
+    total: int | None = None
+
+
+def question_result(entry: Mapping[str, Any], given: Any) -> QuestionResult:
+    """Đối chiếu một câu với khóa {"type", "correct"}. Câu đúng/sai tính theo số ý đúng: đủ ý là correct,
+    đúng một phần là partial, không ý nào đúng là wrong, chưa chọn ý nào là blank."""
+    kind, correct = entry["type"], entry["correct"]
+    if kind == "true_false":
+        answered = sum(1 for k in correct if isinstance(given, dict) and isinstance(given.get(k), bool))
+        right = _right_statements(given, correct)
+        total = len(correct)
+        if not answered:
+            status = "blank"
+        elif right == total:
+            status = "correct"
+        else:
+            status = "partial" if right else "wrong"
+        return QuestionResult(status, right, total)
+    if not isinstance(given, str) or not given.strip():
+        return QuestionResult("blank")
+    if kind == "multiple_choice":
+        return QuestionResult("correct" if given == correct else "wrong")
+    if kind == "short_answer":
+        return QuestionResult("correct" if short_matches(given, correct) else "wrong")
+    raise ValueError(f"Loại câu không hỗ trợ: {kind!r}")
+
+
 def _true_false_points(given: Any, correct: Mapping[str, bool], table: list[Any]) -> Decimal:
     return _dec(table[_right_statements(given, correct)]) if isinstance(given, dict) else Decimal(0)
 

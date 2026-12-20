@@ -54,9 +54,13 @@ class PaperService:
         self.attempts = attempts
 
     # ----- tạo đề -----
-    def create(self, teacher_id: int, request: CreatePaperRequest) -> tuple[int, list[str]]:
+    def create(
+        self, teacher_id: int, request: CreatePaperRequest, *, classification: dict[str, str | int] | None = None,
+    ) -> tuple[int, list[str]]:
         client_key = str(request.client_key)
         structure = _build_structure(request)
+        if classification:
+            structure["classification"] = classification
         key = _build_key(structure, dict(_answers_by_id(request)))
         scoring = _build_scoring(structure, request.scoring) if request.scoring else dict(DEFAULT_SCORING)
         try:

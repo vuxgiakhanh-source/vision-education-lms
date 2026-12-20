@@ -216,3 +216,53 @@ def test_upload_of_doc_or_xlsx_explains_what_to_do(upload_client, upload_session
     assert not [path for path in tmp_path.rglob("*") if path.is_file()]
     with upload_session_factory() as db:
         assert db.scalar(select(func.count()).select_from(ExamSourceFile)) == 0
+
+
+def test_student_review_owns_source_and_cannot_use_teacher_route(upload_client):
+    path = "/student/practice/imports/source-files"
+    docx = make_docx(p(run("Câu 1. Tính 1 + 1.")), opts(b="H"))
+    uploaded = upload_client.post(path, files={"file": ("test.docx", docx)}, headers=authorization(2))
+    assert uploaded.status_code == 200, uploaded.text
+    review = f"/{uploaded.json()['source_file_id']}/docx-review"
+    response = upload_client.get(path + review, headers=authorization(2))
+    assert response.status_code == 200
+    question = response.json()["sections"][0]["questions"][0]
+    assert question["has_answer"] is True
+    assert set(question) == {"number", "type", "content", "has_answer"}
+    assert list(question["content"]["options"]) == list("ABCD")
+    assert upload_client.get(path + review, headers=authorization(1)).status_code == 403
+    assert upload_client.get(UPLOAD_URL + review, headers=authorization(1)).status_code == 404
+
+
+def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_client, upload_session_factory):
+    from uuid import uuid4
+    from app.models.exam_paper import ExamAnswerKey
+
+    path = "/student/practice/imports/source-files"
+    headers = authorization(2)
+    docx = make_docx(
+        p(run("PHẦN I. Trắc nghiệm nhiều phương án lựa chọn")),
+        p(run("Câu 1. Tính 1 + 1.")), opts(b="H"),
+        p(run("Câu 2. Tính 2 + 1.")), p(run("Lời giải")), p(run("Chọn A")), opts(b="H"),
+        p(run("PHẦN II. Trắc nghiệm đúng sai")),
+        p(run("Câu 1. Xét các mệnh đề.")), p(run("a) Một. b) Hai. c) Ba. d) Bốn.")),
+        p(run("Lời giải: a) Đúng, b) Sai, c) Đúng.")),
+        p(run("Câu 2. Xét các mệnh đề.")), p(run("a) Một. b) Hai. c) Ba. d) Bốn.")),
+        p(run("Lời giải: a) Đúng, b) Sai, c) Đúng, d) Sai.")),
+    )
+    upload = upload_client.post(path, files={"file": ("de.docx", docx)}, headers=headers)
+    url = f"{path}/{upload.json()['source_file_id']}"
+    preview = upload_client.get(url + "/docx-review", headers=headers)
+    assert all(text not in preview.text for text in ('"answer"', "Lời giải", "Chọn A", "solution"))
+    assert [[q["has_answer"] for q in s["questions"]] for s in preview.json()["sections"]] == [
+        [True, False], [False, True],
+    ]
+    params = {"kind": "docx", "exam": 1, "title": "Đề tự luyện", "client_key": str(uuid4())}
+    saved = upload_client.post(url + "/save", headers=headers, params=params)
+    assert saved.status_code == 201, saved.text
+    assert set(saved.json()["missing"]) == {"1.2", "2.1"}
+    assert upload_client.post(url + "/save", headers=headers, params=params).json() == saved.json()
+    with upload_session_factory() as db:
+        key = db.scalar(select(ExamAnswerKey).where(ExamAnswerKey.paper_id == saved.json()["paper_id"])).key
+        assert key["1.1"]["correct"] == "B"
+        assert key["2.2"]["correct"] == {"a": True, "b": False, "c": True, "d": False}

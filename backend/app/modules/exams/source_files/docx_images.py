@@ -1,10 +1,13 @@
 """Đọc ảnh trong tệp Word (word/media/...) để trình duyệt hiển thị.
 
 Ảnh trình duyệt xem được (PNG, JPEG...) trả nguyên bản. Ảnh WMF/EMF (công thức MathType, hình vẽ Office) được
-đổi sang PNG và lưu đệm tại <storage_root>/_derived/<sha256>/media/<tên ảnh>.png. Thứ tự bộ đổi:
-1. LibreOffice nếu máy có (đổi theo lô các ảnh WMF/EMF của tệp, mỗi lô một lần chạy soffice);
+đổi sang PNG và lưu đệm tại <storage_root>/_derived/<sha256>/media/<tên ảnh>.v3.png. Thứ tự bộ đổi:
+1. LibreOffice nếu máy có (đổi theo lô các ảnh WMF/EMF của tệp sang PDF, mỗi lô một lần chạy soffice, rồi dựng PDF
+   thành PNG bằng pdfium);
 2. trên Windows: GDI của hệ điều hành (cùng bộ vẽ Word dùng), qua ctypes;
 3. không có bộ nào: OfficeConverterUnavailable.
+PNG kết quả được cắt sát phần nét vẽ (chừa lề nhỏ) ở METAFILE_DPI theo kích thước thật ghi trong header, để công
+thức nằm gọn trong dòng chữ.
 """
 
 import io
@@ -15,6 +18,7 @@ import sys
 from functools import cache
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from threading import Lock
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
 from .exceptions import (
@@ -47,6 +51,20 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 METAFILE_DPI = 192  # gấp đôi 96 dpi của trình duyệt: hiển thị ở 1/2 kích thước điểm ảnh để nét trên màn hình dày
 _MAX_RENDER_SIDE = 4096
 _LIBREOFFICE_BATCH = 100
+# Đổi hậu tố khi cách tạo PNG thay đổi để bỏ qua bản đệm cũ: .png là cả trang giấy LibreOffice, .v2.png phóng
+# công thức ngắn vừa khung nên cao gấp tới 2 lần thật.
+_CACHE_SUFFIX = ".v3.png"
+# LibreOffice tự phóng to ảnh nhỏ hơn khoảng 1 inch và thu nhỏ ảnh to hơn trang giấy, không theo tỉ lệ nào cố định.
+# Trước khi chuyển, sửa header WMF để cạnh dài của khung đúng bằng bấy nhiêu inch (nằm giữa hai ngưỡng đó), sau đó
+# dựng PDF ở tỉ lệ bù lại hệ số đã phóng.
+_LIBREOFFICE_FRAME_INCHES = 4.0
+_POINTS_PER_INCH = 72
+# PDFium không an toàn đa luồng (và nhả GIL): request trong threadpool của FastAPI chỉ dùng pdfium khi giữ khóa này,
+# từ lúc mở PDF tới khi đóng. Khóa .media.lock chỉ chặn cùng một tệp đề, không chặn hai tệp khác nhau.
+_PDFIUM_LOCK = Lock()
+_INK_THRESHOLD = 8  # điểm ảnh tối hơn nền trắng quá mức này mới tính là nét vẽ
+_TRIM_PADDING = 4  # lề trắng quanh nét vẽ, theo điểm ảnh METAFILE_DPI (2 px khi hiển thị)
+_BLANK_SIDE = 16
 MEDIA_TIMEOUT_SECONDS = 120.0
 
 
@@ -109,7 +127,7 @@ def _converted_metafile(file_path: Path, reference: str, derived_root: Path) -> 
     except FileNotFoundError as exc:
         raise SourceFileNotFoundError("Không tìm thấy ảnh Word.") from exc
     media_directory = derived_root / sha / "media"
-    cached = media_directory / f"{PurePosixPath(reference).name}.png"
+    cached = _cached_png(media_directory, reference)
     if cached.is_file():
         return cached.read_bytes()
 
@@ -117,12 +135,17 @@ def _converted_metafile(file_path: Path, reference: str, derived_root: Path) -> 
         _convert_batch_with_libreoffice(file_path, reference, derived_root, media_directory)
     elif gdi_available():
         data = _read_metafile(file_path, reference)
-        _write_atomic(cached, render_metafile_with_gdi(data))
+        # GDI vẽ đúng kích thước thật ở METAFILE_DPI: chỉ cần cắt bỏ khoảng trắng quanh nét vẽ.
+        _write_atomic(cached, _png_bytes(_trimmed(_flattened_image(render_metafile_with_gdi(data)))))
     else:
         raise OfficeConverterUnavailable("Máy chủ chưa cài LibreOffice để hiển thị ảnh công thức WMF/EMF.")
     if not cached.is_file():
         raise OfficeConversionFailed("Không đổi được ảnh công thức sang PNG.")
     return cached.read_bytes()
+
+
+def _cached_png(media_directory: Path, reference: str) -> Path:
+    return media_directory / f"{PurePosixPath(reference).name}{_CACHE_SUFFIX}"
 
 
 def gdi_available() -> bool:
@@ -141,7 +164,7 @@ def _convert_batch_with_libreoffice(file_path: Path, reference: str, derived_roo
     """Đổi một lô ảnh WMF/EMF (lô chứa ảnh được hỏi) trong một lần chạy soffice."""
     # Other requests can try again once the active conversion has filled the cache.
     with exclusive_file_lock(media_directory.parent / ".media.lock", BUSY_WAIT_SECONDS):
-        if (media_directory / f"{PurePosixPath(reference).name}.png").is_file():
+        if _cached_png(media_directory, reference).is_file():
             return
         try:
             with ZipFile(file_path) as archive:
@@ -154,14 +177,15 @@ def _convert_batch_with_libreoffice(file_path: Path, reference: str, derived_roo
                 start = names.index(reference) // _LIBREOFFICE_BATCH * _LIBREOFFICE_BATCH
                 batch = [
                     name for name in names[start:start + _LIBREOFFICE_BATCH]
-                    if not (media_directory / f"{PurePosixPath(name).name}.png").is_file()
+                    if not _cached_png(media_directory, name).is_file()
                 ]
                 media_directory.mkdir(mode=0o750, parents=True, exist_ok=True)
                 with TemporaryDirectory(dir=media_directory.parent, prefix="tmp") as temporary:
                     work = Path(temporary)
                     inputs = work / "in"
                     inputs.mkdir()
-                    # Tên tạm theo số thứ tự: tránh trùng image1.wmf/image1.emf (cùng ra image1.png) và tên lạ.
+                    # Tên tạm theo số thứ tự: tránh trùng image1.wmf/image1.emf (cùng ra image1.pdf) và tên lạ.
+                    metafiles: dict[str, tuple[bytes, float]] = {}
                     for index, name in enumerate(batch):
                         try:
                             data = _read_member(archive, archive.getinfo(name))
@@ -169,28 +193,105 @@ def _convert_batch_with_libreoffice(file_path: Path, reference: str, derived_roo
                             if name == reference:
                                 raise
                             continue
-                        (inputs / f"m{index}{PurePosixPath(name).suffix.lower()}").write_bytes(data)
+                        converted, enlarged = _libreoffice_input(data)
+                        metafiles[name] = data, enlarged
+                        (inputs / f"m{index}{PurePosixPath(name).suffix.lower()}").write_bytes(converted)
                     files = sorted(path.name for path in inputs.iterdir())
                     output = work / "out"
                     run_soffice(
-                        ["--convert-to", "png", "--outdir", str(output), *(f"in/{name}" for name in files)],
+                        ["--convert-to", "pdf", "--outdir", str(output), *(f"in/{name}" for name in files)],
                         workdir=work, lock_dir=derived_root, timeout=MEDIA_TIMEOUT_SECONDS,
                     )
                     for index, name in enumerate(batch):
-                        produced = output / f"m{index}.png"
-                        if not produced.is_file() or produced.stat().st_size > _MAX_IMAGE_BYTES:
+                        produced = output / f"m{index}.pdf"
+                        if name not in metafiles or not produced.is_file() or produced.stat().st_size > _MAX_IMAGE_BYTES:
                             continue
                         try:
-                            png = _flatten_png(produced.read_bytes())
+                            png = _render_libreoffice_pdf(produced.read_bytes(), *metafiles[name])
                         except (OSError, ValueError):
                             continue
-                        _write_atomic(media_directory / f"{PurePosixPath(name).name}.png", png)
+                        _write_atomic(_cached_png(media_directory, name), png)
         except (FileNotFoundError, KeyError, BadZipFile, RuntimeError, NotImplementedError) as exc:
             raise SourceFileNotFoundError("Không tìm thấy ảnh Word.") from exc
 
 
-def _flatten_png(data: bytes) -> bytes:
-    """Đặt ảnh lên nền trắng (ảnh trong suốt hiện thành nền đen ở vài trình xem) và ghi lại PNG."""
+def _libreoffice_input(data: bytes) -> tuple[bytes, float]:
+    """(bản gửi LibreOffice, hệ số đã phóng khung ảnh).
+
+    Chỉ sửa WMF có header Aldus: đổi số đơn vị mỗi inch để cạnh dài của khung bằng _LIBREOFFICE_FRAME_INCHES (tính
+    lại checksum), nội dung vẽ giữ nguyên. EMF và WMF không header gửi nguyên bản, hệ số 1.
+    """
+    if data[:4] != b"\xd7\xcd\xc6\x9a" or len(data) < 22:
+        return data, 1.0
+    _, _, left, top, right, bottom, units_per_inch = struct.unpack("<IHhhhhH", data[:16])
+    side = max(abs(right - left), abs(bottom - top))
+    if units_per_inch <= 0 or side <= 0:
+        return data, 1.0
+    adjusted = min(0xFFFF, max(1, round(side / _LIBREOFFICE_FRAME_INCHES)))
+    header = bytearray(data[:22])
+    struct.pack_into("<H", header, 14, adjusted)
+    checksum = 0
+    for (word,) in struct.iter_unpack("<H", bytes(header[:20])):
+        checksum ^= word
+    struct.pack_into("<H", header, 20, checksum)
+    return bytes(header) + data[22:], units_per_inch / adjusted
+
+
+def _render_libreoffice_pdf(pdf: bytes, metafile: bytes, enlarged: float) -> bytes:
+    """Dựng trang PDF LibreOffice xuất cho một ảnh WMF/EMF thành PNG cắt sát nét vẽ, ở METAFILE_DPI cỡ thật.
+
+    PDF giữ nét vector và có kích thước trang theo point, nên không phụ thuộc khổ giấy hay độ phân giải PNG của
+    LibreOffice. Lượt 1 dựng cả trang ở 1 px/point để tìm vùng nét vẽ; lượt 2 chỉ dựng vùng đó ở tỉ lệ
+    METAFILE_DPI / 72 chia cho hệ số đã phóng khung (_libreoffice_input). Nét vẽ không thể to hơn khung trong header:
+    nếu LibreOffice vẫn tự phóng (EMF nhỏ hơn khoảng 1 inch) thì co về vừa khung. WMF không header thì không biết cỡ
+    thật, giữ cỡ LibreOffice tự chọn (có thể đã bị phóng).
+    """
+    import pypdfium2 as pdfium
+
+    with _PDFIUM_LOCK:
+        image = _render_pdf_ink(pdfium, pdf, metafile, enlarged)
+    return _png_bytes(_trimmed(image)) if image is not None else _png_bytes(_blank())
+
+
+def _render_pdf_ink(pdfium, pdf: bytes, metafile: bytes, enlarged: float):
+    """Phần gọi pdfium của _render_libreoffice_pdf (gọi khi đã giữ _PDFIUM_LOCK). None nếu trang trắng trơn."""
+    try:
+        document = pdfium.PdfDocument(pdf)
+    except pdfium.PdfiumError as exc:
+        raise ValueError("PDF LibreOffice hỏng.") from exc
+    try:
+        if len(document) < 1:
+            raise ValueError("PDF LibreOffice không có trang.")
+        page = document[0]
+        width, height = page.get_size()
+        if not (0 < width <= _MAX_RENDER_SIDE and 0 < height <= _MAX_RENDER_SIDE):
+            raise ValueError("Trang PDF quá lớn.")
+        box = _ink_box(page.render(scale=1).to_pil().convert("RGB"))
+        if box is None:
+            return None
+        ink_width, ink_height = box[2] - box[0], box[3] - box[1]
+        scale = METAFILE_DPI / _POINTS_PER_INCH / enlarged
+        try:
+            frame_width, frame_height, _ = metafile_pixel_size(metafile)
+        except OfficeConversionFailed:
+            pass
+        else:
+            scale = min(scale, frame_width / ink_width, frame_height / ink_height)
+        limit = _MAX_RENDER_SIDE - 2 * _TRIM_PADDING
+        scale = min(scale, limit / (ink_width + 2), limit / (ink_height + 2))
+        # Lề 1 point quanh vùng nét vẽ: phần khử răng cưa ở mép không bị cắt mất.
+        crop = (
+            max(0, box[0] - 1), max(0, height - box[3] - 1), max(0, width - box[2] - 1), max(0, box[1] - 1),
+        )
+        return page.render(scale=scale, crop=crop).to_pil().convert("RGB")
+    except pdfium.PdfiumError as exc:
+        raise ValueError("Không dựng được PDF LibreOffice.") from exc
+    finally:
+        document.close()
+
+
+def _flattened_image(data: bytes):
+    """Đặt ảnh PNG lên nền trắng (ảnh trong suốt hiện thành nền đen ở vài trình xem), trả ảnh RGB."""
     from PIL import Image
 
     if not data.startswith(_PNG_SIGNATURE):
@@ -202,8 +303,39 @@ def _flatten_png(data: bytes) -> bytes:
         rgba = image.convert("RGBA")
     flattened = Image.new("RGB", rgba.size, "white")
     flattened.paste(rgba, mask=rgba.getchannel("A"))
+    return flattened
+
+
+def _ink_box(image) -> tuple[int, int, int, int] | None:
+    """Khung bao phần nét vẽ của ảnh RGB nền trắng, None nếu ảnh trắng trơn."""
+    from PIL import ImageOps
+
+    return ImageOps.invert(image.convert("L")).point(lambda value: 255 if value > _INK_THRESHOLD else 0).getbbox()
+
+
+def _trimmed(image):
+    """Cắt ảnh RGB nền trắng sát nét vẽ, chừa lề nhỏ. Ảnh trắng trơn (bộ đổi không vẽ được gì) thành ô trắng nhỏ."""
+    box = _ink_box(image)
+    return _blank() if box is None else _padded(image.crop(box))
+
+
+def _blank():
+    from PIL import Image
+
+    return Image.new("RGB", (_BLANK_SIDE, _BLANK_SIDE), "white")
+
+
+def _padded(image, padding: int = _TRIM_PADDING):
+    from PIL import Image
+
+    framed = Image.new("RGB", (image.width + 2 * padding, image.height + 2 * padding), "white")
+    framed.paste(image, (padding, padding))
+    return framed
+
+
+def _png_bytes(image) -> bytes:
     buffer = io.BytesIO()
-    flattened.save(buffer, "PNG", optimize=True)
+    image.save(buffer, "PNG", optimize=True)
     return buffer.getvalue()
 
 

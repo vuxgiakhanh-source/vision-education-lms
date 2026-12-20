@@ -92,6 +92,7 @@ class ExamImportService:
             result = subprocess.run(
                 [sys.executable, "-m", "app.modules.exams.teacher.imports.readers", str(file_path), "--json"],
                 cwd=_BACKEND_ROOT,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 encoding="utf-8",

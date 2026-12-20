@@ -1,0 +1,173 @@
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from app.core import clock
+from app.core.enums.user_role import UserRole
+from app.core.security import create_access_token
+from app.database.database import get_session_factory
+from app.main import app
+from app.models.classroom import Class
+from app.models.exam import Exam, ExamParticipant
+from app.models.exam_attempt import ExamAttempt
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.student import Student
+from app.models.user import User
+
+URL = "/student/practice/papers"
+NOW = datetime(2027, 3, 10, 9)
+PAST = NOW - timedelta(days=3)
+TEACHER, STUDENT, WITHDRAWN, NO_PROFILE, OTHER = 1, 2, 3, 4, 5
+GRADE_12, GRADE_11 = 1, 2
+STRUCTURE = {"sections": [
+    {"title": "PHẦN I", "questions": [{"id": "1", "number": 1, "type": "multiple_choice"},
+                                      {"id": "2", "number": 2, "type": "multiple_choice"}]},
+    {"title": "PHẦN II", "questions": [{"id": "3", "number": 3, "type": "true_false"}]},
+]}
+
+
+def auth(uid):
+    return {"Authorization": "Bearer " + create_access_token({"id": uid}, timedelta(minutes=5))}
+
+
+def add_paper(db, paper_id, title, *, visibility="bank", status="locked", created_by=TEACHER):
+    db.add(ExamPaper(id=paper_id, created_by=created_by, title=title, kind="pdf", structure=STRUCTURE,
+                     structure_hash="0" * 64, status=status, visibility=visibility, created_at=PAST))
+    db.add(ExamAnswerKey(paper_id=paper_id, key={"1": "A", "2": "B", "3": "correct"}, scoring={}))
+
+
+def add_exam(db, exam_id, paper_id, *, status="published", opens_at=PAST, closes_at=PAST + timedelta(hours=2),
+             results_visible_at=PAST + timedelta(hours=3), class_id=GRADE_12, duration=45, discarded_at=None):
+    db.add(Exam(id=exam_id, paper_id=paper_id, created_by=TEACHER, title=f"Kỳ thi {exam_id}", status=status,
+                opens_at=opens_at, closes_at=closes_at, duration_minutes=duration,
+                results_visible_at=results_visible_at, created_at=PAST - timedelta(days=1),
+                discarded_at=discarded_at))
+    db.flush()
+    if class_id is not None:
+        db.add(ExamParticipant(exam_id=exam_id, student_id=OTHER, added_via="class", class_id=class_id))
+
+
+@pytest.fixture
+def api(sqlite_engine, monkeypatch):
+    factory = sessionmaker(bind=sqlite_engine)
+    with factory.begin() as db:
+        for uid in range(1, 6):
+            db.add(User(id=uid, full_name=f"Người {uid}", phone_number=str(uid), hashed_password="unused",
+                        role=UserRole.TEACHER if uid == TEACHER else UserRole.STUDENT, must_change_password=False))
+        db.flush()
+        db.add_all([Student(user_id=STUDENT, grade=12), Student(user_id=WITHDRAWN, grade=12, withdrawn_at=PAST),
+                    Student(user_id=OTHER, grade=12)])
+        db.add_all([Class(id=GRADE_12, name="12A", grade=12, starts_at=PAST - timedelta(days=90)),
+                    Class(id=GRADE_11, name="11A", grade=11, starts_at=PAST - timedelta(days=90))])
+        db.flush()
+
+        # A: kỳ thi mở ngày mai.
+        add_paper(db, 1, "A")
+        add_exam(db, 1, 1, opens_at=NOW + timedelta(days=1), closes_at=NOW + timedelta(days=1, hours=2),
+                 results_visible_at=None)
+        # B: đề riêng của kỳ thi và đề chưa khóa.
+        add_paper(db, 2, "B riêng", visibility="private")
+        add_exam(db, 2, 2)
+        add_paper(db, 9, "B nháp", status="draft")
+        add_exam(db, 9, 9)
+        # C: thi ở lớp 12, đã đóng, đã công bố điểm. Kỳ thi cũ hơn dùng thời lượng khác.
+        add_paper(db, 3, "C")
+        add_exam(db, 30, 3, opens_at=PAST - timedelta(days=30), closes_at=PAST - timedelta(days=30, hours=-2),
+                 results_visible_at=PAST - timedelta(days=29), duration=90)
+        add_exam(db, 3, 3, closes_at=PAST + timedelta(hours=4), results_visible_at=PAST + timedelta(hours=5), duration=50)
+        # D: chỉ thi ở lớp 11.
+        add_paper(db, 4, "D")
+        add_exam(db, 4, 4, class_id=GRADE_11)
+        # E: như C, cô đang soạn kỳ thi mới dùng lại đề. Bản nháp đã bỏ thì không tính.
+        add_paper(db, 5, "E")
+        add_exam(db, 5, 5)
+        add_exam(db, 50, 5, status="draft", opens_at=None, closes_at=None, results_visible_at=None, duration=None,
+                 class_id=None)
+        # F: như C nhưng chưa công bố điểm.
+        add_paper(db, 6, "F")
+        add_exam(db, 6, 6, results_visible_at=None)
+        # G: như C nhưng còn một lượt cô mở thêm đang làm.
+        add_paper(db, 7, "G")
+        add_exam(db, 7, 7)
+        db.add(ExamAttempt(exam_id=7, student_id=OTHER, attempt_no=2, started_at=NOW - timedelta(minutes=5),
+                           deadline_at=NOW + timedelta(minutes=40), status="in_progress", answers={}))
+        # H: như C, thêm một kỳ thi đã hủy mở ngày mai và một bản nháp đã bỏ.
+        add_paper(db, 8, "H")
+        add_exam(db, 8, 8, duration=60)
+        add_exam(db, 80, 8, status="cancelled", opens_at=NOW + timedelta(days=1),
+                 closes_at=NOW + timedelta(days=1, hours=2), results_visible_at=None)
+        add_exam(db, 81, 8, status="draft", opens_at=None, closes_at=None, results_visible_at=None, duration=None,
+                 class_id=None, discarded_at=PAST)
+        # I: như C nhưng người tạo đề không phải giáo viên.
+        add_paper(db, 10, "I", created_by=OTHER)
+        add_exam(db, 10, 10)
+        # K: thi ở lớp 11; kỳ thi lớp 12 đã hủy không tính là từng thi ở khối 12.
+        add_paper(db, 11, "K")
+        add_exam(db, 11, 11, class_id=GRADE_11)
+        add_exam(db, 110, 11, status="cancelled")
+    monkeypatch.setattr(clock, "center_local_now", lambda: NOW)
+    monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: factory)
+    with TestClient(app) as client:
+        yield client
+
+
+def test_only_finished_grade_papers_are_listed(api):
+    response = api.get(URL, headers=auth(STUDENT))
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["grade"] == 12
+    # C có kỳ thi đóng muộn hơn H nên đứng trước.
+    assert [paper["title"] for paper in body["papers"]] == ["C", "H"]
+    c = next(paper for paper in body["papers"] if paper["title"] == "C")
+    assert c == {"id": 3, "title": "C", "kind": "pdf", "question_count": 3, "duration_minutes": 50, "status": "unattempted"}
+
+
+def test_response_never_carries_structure_or_answer_key(api):
+    text = api.get(URL, headers=auth(STUDENT)).text.lower()
+
+    for word in ("structure", "key", "correct", "sections", "multiple_choice"):
+        assert word not in text
+
+
+def test_teacher_is_rejected(api):
+    assert api.get(URL, headers=auth(TEACHER)).status_code == 403
+
+
+@pytest.mark.parametrize("uid", [WITHDRAWN, NO_PROFILE])
+def test_student_without_current_grade_gets_empty_list(api, uid):
+    assert api.get(URL, headers=auth(uid)).json() == {"grade": None, "papers": []}
+
+
+def test_paper_opens_once_results_are_published(api, monkeypatch):
+    # F công bố điểm sau 1 giờ nữa: trước đó ẩn, sau đó hiện.
+    factory = app.dependency_overrides[get_session_factory]()
+    with factory.begin() as db:
+        db.get(Exam, 6).results_visible_at = NOW + timedelta(hours=1)
+    assert "F" not in [p["title"] for p in api.get(URL, headers=auth(STUDENT)).json()["papers"]]
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: NOW + timedelta(hours=2))
+    assert "F" in [p["title"] for p in api.get(URL, headers=auth(STUDENT)).json()["papers"]]
+
+
+def titles(api):
+    return [paper["title"] for paper in api.get(URL, headers=auth(STUDENT)).json()["papers"]]
+
+
+def test_paper_hidden_while_another_exam_with_it_is_still_open(api):
+    # Cô có thể đặt giờ công bố điểm trước giờ đóng: kỳ thi vẫn đang mở thì đề chưa được luyện.
+    with app.dependency_overrides[get_session_factory]().begin() as db:
+        add_exam(db, 31, 3, opens_at=NOW - timedelta(hours=1), closes_at=NOW + timedelta(hours=1),
+                 results_visible_at=PAST)
+    assert "C" not in titles(api)
+
+
+def test_paper_hidden_while_an_attempt_on_another_finished_exam_is_in_progress(api):
+    with app.dependency_overrides[get_session_factory]().begin() as db:
+        add_exam(db, 32, 3)
+        db.add(ExamAttempt(exam_id=32, student_id=OTHER, attempt_no=2, started_at=NOW - timedelta(minutes=5),
+                           deadline_at=NOW + timedelta(minutes=40), status="in_progress", answers={}))
+    assert "C" not in titles(api)

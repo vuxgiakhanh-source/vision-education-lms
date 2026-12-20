@@ -111,6 +111,27 @@ class AttemptService:
         self.grace_seconds = grace_seconds
 
     # ----- bắt đầu hoặc tiếp tục -----
+    def start_first_group(self, exam_id: int, devices: dict[int, str]) -> dict[int, AttemptView]:
+        """Only new entrants. Existing attempts still follow start() for device ownership."""
+        try:
+            with self.db.begin():
+                exam = self.repo.lock_start_window(exam_id)
+                now = self.now_fn()
+                if not exam or exam.status != "published" or not can_enter(now, exam.opens_at, exam.closes_at):
+                    return {}
+                eligible = self.repo.first_time_participants(exam_id, list(devices))
+                if not eligible:
+                    return {}
+                seeds = {uid: secrets.randbits(62) for uid in sorted(eligible)}
+                deadline = compute_deadline(now, exam.closes_at, exam.duration_minutes)
+                rows = self.repo.insert_first_attempts(exam_id, now, deadline, devices, seeds)
+                return {row.student_id: self._view(row) for row in rows}
+        except IntegrityError as exc:
+            # Another worker inserted a first attempt. Roll back this group and re-read individually.
+            if exc.orig.args[0] != 1062:
+                raise
+            return {}
+
     def start(self, exam_id: int, student_id: int, device_id: str | None = None) -> AttemptView:
         now = self.now_fn()
         exam = self.repo.get_exam_for_participant(exam_id, student_id)
@@ -462,6 +483,29 @@ class AttemptService:
         )
 
     # ----- chốt theo yêu cầu của giáo viên -----
+    def finalize_saved_batch(self, attempts: list[ExamAttempt], teacher_id: int, reasons: dict[int, str]):
+        """Caller holds the attempt and exam locks and commits the entire group."""
+        key = self.answer_key_for(attempts[0].exam_id)
+        if key is None:
+            raise RuntimeError("Thiếu khóa đáp án khi chốt bài.")
+        now = self.now_fn()
+        results = []
+        for attempt in attempts:
+            answers = attempt.answers or {}
+            result = grade(key.key, key.scoring or DEFAULT_SCORING, answers)
+            results.append(SubmitResult(attempt.id, "auto_submitted", new_receipt_code(), now,
+                                        content_digest(answers), result.score, result.max_score))
+        for retry in range(RECEIPT_RETRIES):
+            try:
+                with self.db.begin_nested():
+                    self.repo.finalize_saved_batch(results, key.version, teacher_id, reasons)
+                return results
+            except IntegrityError:
+                if retry == RECEIPT_RETRIES - 1:
+                    raise
+                for result in results:
+                    result.receipt_code = new_receipt_code()
+
     def force_submit(
         self, attempt_id: int, *, reason: str = "teacher_force", audit: Callable[[SubmitResult], None] | None = None
     ) -> SubmitResult:
@@ -491,7 +535,8 @@ class AttemptService:
         return result
 
     # ----- sự kiện do trình duyệt báo -----
-    def record_events(self, attempt_id: int, student_id: int, events: list[dict[str, Any]]) -> int:
+    def record_events(self, attempt_id: int, student_id: int, events: list[dict[str, Any]],
+                      integrity: dict[str, int] | None = None) -> int:
         """Ghi nhật ký sự kiện (rời màn hình, thoát toàn màn hình, mất mạng...). Trả số sự kiện đã ghi.
 
         Gửi lại cùng lô vô hại: sự kiện có client_seq đã ghi bị bỏ qua. Loại sự kiện nằm trong danh sách đóng,
@@ -510,8 +555,8 @@ class AttemptService:
         if self.repo.get_exam_status(attempt.exam_id) != "published":
             self.db.rollback()
             raise NotAllowedToEnter("Kỳ thi không còn mở.")
-        room = MAX_EVENTS_PER_ATTEMPT - self.repo.count_events(attempt_id)
-        last_seq = self.repo.max_client_seq(attempt_id)
+        count, last_seq = self.repo.event_cursor(attempt_id)
+        room = MAX_EVENTS_PER_ATTEMPT - count
         written = 0
         for event in events[:MAX_EVENTS_PER_REQUEST]:
             if written >= room:
@@ -535,5 +580,9 @@ class AttemptService:
                 client_offset_ms=offset if type(offset) is int else None, payload=payload,
             )
             written += 1
+        if ((written or not events) and integrity and attempt.status == "in_progress"
+                and attempt.write_epoch == integrity["epoch"] and now < attempt.deadline_at):
+            for field in ("away_count", "away_ms", "fullscreen_exit_count", "offline_count"):
+                setattr(attempt, field, max(getattr(attempt, field), integrity[field]))
         self.db.commit()
         return written

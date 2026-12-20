@@ -19,7 +19,7 @@ from mtef_fixtures import FIXTURES
 
 from app.modules.exams.teacher.imports.readers.mathtype import formula_from_equation_stream, tex_from_equation_stream
 from app.modules.exams.teacher.imports.readers.mtef import MtefError, UnsupportedFormula, parse
-from app.modules.exams.teacher.imports.readers.mtef_latex import VERIFIED_FEATURES, decode
+from app.modules.exams.teacher.imports.readers.mtef_latex import VERIFIED_FEATURES, VISUALLY_VERIFIED, decode
 
 
 def stream(name: str) -> bytes:
@@ -75,8 +75,9 @@ def test_verified_features_are_exactly_those_with_real_evidence():
     seen: set[str] = set()
     for name in VERIFIED:
         seen |= decode(stream(name)).features
-    # mọi tính năng được tin cậy phải xuất hiện trong ít nhất một công thức thật đã khớp
-    assert VERIFIED_FEATURES <= seen
+    # mọi tính năng được tin cậy phải xuất hiện trong ít nhất một công thức thật đã khớp (LaTeX của MathType),
+    # trừ nhóm đã so bằng mắt với ảnh gốc (test riêng bên dưới)
+    assert VERIFIED_FEATURES - VISUALLY_VERIFIED <= seen
 
 
 @pytest.mark.parametrize("name", ["paren_no_tex", "hat_no_tex"])
@@ -92,44 +93,67 @@ def test_trailing_space_never_leaves_a_lone_backslash():
     assert decoded.unverified == set()
 
 
-# ----- cấu trúc chưa có công thức thật để đối chiếu -----
-# tên công thức thật -> (LaTeX khóa lại, đúng tập cấu trúc bị gắn cờ)
-UNVERIFIED = {
-    "unverified_bar": (r"\left| \overrightarrow{AB} \right|", {"fence:bar"}),
-    "embell_color": (r"f'\left( x \right)", {"embell:prime"}),  # có bản ghi màu trong danh sách viền chữ
-    "cases": (
-        r"\begin{cases} -2m+n=2 \\ n=-2 \end{cases}\Leftrightarrow\begin{cases} m=-2 \\ n=-2 \end{cases}",
-        {"cases", "pile"},
-    ),
-    "pile_bracket": (r"\left[ \begin{array}{l} x=0 \\ x=-4 \end{array} \right.", {"pile", "fence:brack", "fence:onesided"}),
+# ----- cấu trúc đã so bằng mắt với ảnh gốc (20/12/2026) -----
+# Các công thức này không mang LaTeX của MathType. Ảnh WMF gốc được vẽ lại và so từng ký tự với LaTeX giải ra
+# (281 công thức bị gắn cờ khác nhau trên 8 tệp thật, không công thức nào lệch). LaTeX khóa lại ở đây.
+# tên công thức thật -> LaTeX khóa lại
+VISUAL = {
+    "unverified_bar": r"\left| \overrightarrow{AB} \right|",
+    "embell_color": r"f'\left( x \right)",  # có bản ghi màu trong danh sách viền chữ
+    "double_prime": r"y''=-12x+6",
+    "cases": r"\begin{cases} -2m+n=2 \\ n=-2 \end{cases}\Leftrightarrow\begin{cases} m=-2 \\ n=-2 \end{cases}",
+    "pile_bracket": r"\left[ \begin{array}{l} x=0 \\ x=-4 \end{array} \right.",
     "pile_root": (
         r"\begin{array}{l} \overrightarrow{EF}=\left( 2b-4a;4-4b-4a;3,2-1,6b-1,6a \right) \\ "
-        r"\overrightarrow{AA'}=\left( 0;0;3,2 \right) \end{array}",
-        {"pile", "embell:prime"},
+        r"\overrightarrow{AA'}=\left( 0;0;3,2 \right) \end{array}"
     ),
-    "degree": (r"60^{\circ}", {"degree"}),
-    "degree_in_sup": (
-        r"\cos30^{\circ}=\frac{OH}{OB}\Rightarrow OH=OB\cdot\cos30^{\circ}=\frac{15\sqrt{3}}{2}",
-        {"degree", "function"},
-    ),
-    "circ_sup": (r"120^{\circ}", {"circ"}),
-    "mathbb_n": (r"x\in\mathbb{N}", {"mathbb:N"}),
-    "ruler": (
-        r"\overrightarrow{MN}+\overrightarrow{PQ}+\overrightarrow{RN}+\overrightarrow{NP}+\overrightarrow{QR}",
-        {"ruler"},
-    ),
+    "degree": r"60^{\circ}",
+    "degree_in_sup": r"\cos30^{\circ}=\frac{OH}{OB}\Rightarrow OH=OB\cdot\cos30^{\circ}=\frac{15\sqrt{3}}{2}",
+    "circ_sup": r"120^{\circ}",
+    "mathbb_n": r"x\in\mathbb{N}",
+    "ruler": r"\overrightarrow{MN}+\overrightarrow{PQ}+\overrightarrow{RN}+\overrightarrow{NP}+\overrightarrow{QR}",
+    "greek_delta": r"\Delta ABC",
+    "greek_pi": r"\frac{2.10\pi}{4}=5\pi",
+    "fence_brace": r"m\in\left\{ 0;1 \right\}",
+    "fence_interval": r"\left[ 12;+\infty \right)",
+    "overbar": r"\overline{C}\left( x \right)=\frac{C\left( x \right)}{x}",
 }
 
 
-@pytest.mark.parametrize("name", sorted(UNVERIFIED))
-def test_unverified_structures_are_decoded_but_marked(name):
-    latex, flagged = UNVERIFIED[name]
-    assert truth(name) == ""  # không có LaTeX của MathType để đối chiếu
+@pytest.mark.parametrize("name", sorted(VISUAL))
+def test_structures_checked_against_the_original_image_are_trusted(name):
+    assert truth(name) == ""  # không có LaTeX của MathType: bằng chứng là ảnh gốc
     decoded = decode(stream(name))
-    assert decoded.latex == latex
-    assert decoded.unverified == flagged
+    assert decoded.latex == VISUAL[name]
+    assert decoded.unverified == set()
     formula = formula_from_equation_stream(stream(name))
-    assert formula is not None and formula.source == "mtef_decoded" and set(formula.unverified) == flagged
+    assert formula is not None and formula.source == "mtef_decoded" and formula.unverified == ()
+
+
+def test_visually_verified_features_all_have_a_real_formula():
+    seen: set[str] = set()
+    for name in VISUAL:
+        seen |= decode(stream(name)).features
+    assert VISUALLY_VERIFIED <= seen
+
+
+# ----- cấu trúc chưa có công thức thật để đối chiếu: vẫn giải nhưng gắn cờ -----
+def test_greek_letter_with_two_shapes_stays_flagged():
+    data = stream("greek_pi")
+    pi = bytes.fromhex("020484c00370")  # π (kèm mã 8 bit của phông Symbol)
+    assert data.count(pi) == 2
+    decoded = decode(data.replace(pi, bytes.fromhex("020484b50365")))  # ε: U+03B5
+    assert decoded.latex == r"\frac{2.10\varepsilon}{4}=5\varepsilon"
+    assert decoded.unverified == {"greek:variant"}
+
+
+def test_triple_prime_stays_flagged():
+    data = stream("double_prime")
+    y_double_prime = bytes.fromhex("020183790006000600")  # y có viền chữ 6 (hai dấu phẩy)
+    assert data.count(y_double_prime) == 1
+    decoded = decode(data.replace(y_double_prime, bytes.fromhex("020183790006001200")))  # viền 18: ba dấu phẩy
+    assert decoded.latex == "y" + "'" * 3 + "=-12x+6"
+    assert decoded.unverified == {"embell:prime3"}
 
 
 def test_hat_over_one_letter_stays_flagged():
@@ -155,13 +179,68 @@ def test_latex_written_by_mathtype_is_preferred_over_decoding():
     assert formula.source == "mathtype_tex" and formula.unverified == ()
 
 
-# ----- từ chối thay vì đoán -----
-def test_old_equation_editor_format_is_an_error_not_a_guess():
+# ----- Microsoft Equation 3.0 (MTEF v3) -----
+# Ba công thức thật (đã so với ảnh gốc): vectơ AB, CD và vectơ không. Chỉ nhận đúng những gì đã gặp.
+V3 = {"v3": r"\overrightarrow{AB}", "v3_cd": r"\overrightarrow{CD}", "v3_zero": r"\overrightarrow{0}"}
+
+
+@pytest.mark.parametrize("name", sorted(V3))
+def test_equation_editor_3_vectors_are_decoded(name):
+    data = stream(name)
+    assert data[28:33] == bytes.fromhex("030101030a")  # tiêu đề v3: 5 byte
+    decoded = decode(data)
+    assert decoded.latex == V3[name]
+    assert decoded.unverified == set()
+    formula = formula_from_equation_stream(data)
+    assert formula is not None and formula.source == "mtef_decoded" and formula.latex == V3[name]
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("032f0100", "032f0200"),  # biến thể khác của mũi tên trên
+        ("032f0100", "030e0000"),  # mẫu khác (phân số theo cách đánh số v3)
+        ("032f0100", "032f0101"),  # tùy chọn mẫu khác 0
+        ("12834100", "92834100"),  # ký tự có chỉnh vị trí tay
+        ("12834100", "22834100"),  # ký tự có viền chữ
+        ("12834100", "12862b00"),  # dấu + ở kiểu ký hiệu: chưa gặp trong đề thật
+        ("12834100", "12844100"),  # kiểu Hy Lạp: mã ký tự v3 chưa kiểm chứng
+        ("12834100", "12034100"),  # phông chỉ định riêng (kiểu < 128)
+        ("0a01032f", "0a04032f"),  # khối nhiều dòng
+        ("0a01032f", "0a21032f"),  # dòng có thước
+    ],
+)
+def test_equation_editor_3_refuses_anything_not_seen_in_real_files(old, new):
+    data = stream("v3")
+    assert data.count(bytes.fromhex(old)) == 1
+    with pytest.raises((MtefError, UnsupportedFormula)):
+        decode(data.replace(bytes.fromhex(old), bytes.fromhex(new)))
+
+
+def test_equation_editor_3_template_needs_exactly_one_content_line():
+    data = stream("v3")
+    line_end = bytes.fromhex("1283420000")  # B rồi kết thúc dòng trong mẫu
+    assert data.count(line_end) == 1
+    with pytest.raises(UnsupportedFormula):  # thêm dòng thứ hai "A" vào mẫu
+        decode(data.replace(line_end, line_end + bytes.fromhex("011283410000")))
+
+
+def test_equation_editor_3_allows_only_zero_padding_after_the_end():
+    data = stream("v3")
+    assert decode(data + b"\x00\x00").latex == r"\overrightarrow{AB}"
     with pytest.raises(MtefError):
-        decode(stream("v3"))
-    assert formula_from_equation_stream(stream("v3")) is None
+        decode(data + b"\x01")
 
 
+def test_unknown_mtef_version_is_an_error_not_a_guess():
+    data = bytearray(stream("v3"))
+    data[28] = 4
+    with pytest.raises(MtefError):
+        decode(bytes(data))
+    assert formula_from_equation_stream(bytes(data)) is None
+
+
+# ----- từ chối thay vì đoán -----
 def test_tab_character_is_still_refused_after_skipping_the_ruler():
     data = stream("ruler")
     line_with_ruler = bytes.fromhex("010201006c0f")  # LINE có thước: 1 điểm dừng
@@ -171,13 +250,13 @@ def test_tab_character_is_still_refused_after_skipping_the_ruler():
         decode(data.replace(line_with_ruler, line_with_ruler + tab))
 
 
-def test_ruler_on_a_pile_is_skipped_and_flagged():
+def test_ruler_on_a_pile_is_skipped():
     data = stream("pile_bracket")
     pile = bytes.fromhex("04000101")  # PILE: tùy chọn 0, căn trái
     assert data.count(pile) == 1
     decoded = decode(data.replace(pile, bytes.fromhex("0402010101006c0f")))
-    assert decoded.latex == UNVERIFIED["pile_bracket"][0]
-    assert "ruler" in decoded.unverified
+    assert decoded.latex == VISUAL["pile_bracket"]
+    assert "ruler" in decoded.features and decoded.unverified == set()
 
 
 def test_pile_aligned_other_than_left_is_refused():
@@ -206,7 +285,7 @@ def test_trailing_data_and_missing_terminator_are_rejected(name):
         parse(good[:-1])
 
 
-@pytest.mark.parametrize("name", ["vector_eq", "cases", "ruler", "embell_color"])
+@pytest.mark.parametrize("name", ["vector_eq", "cases", "ruler", "embell_color", "v3", "v3_zero"])
 def test_truncating_a_real_formula_anywhere_never_gives_a_wrong_answer(name):
     """Cắt cụt ở MỌI vị trí: hoặc báo lỗi, hoặc (chỉ khi cắt đúng chỗ kết thúc hợp lệ) ra đúng công thức."""
     good = stream(name)
@@ -221,7 +300,7 @@ def test_truncating_a_real_formula_anywhere_never_gives_a_wrong_answer(name):
 
 def test_random_corruption_only_ever_raises_the_two_expected_errors():
     rng = random.Random(20261124)
-    names = VERIFIED + sorted(UNVERIFIED) + ["paren_no_tex", "hat_no_tex", "trailing_space", "v3"]
+    names = VERIFIED + sorted(VISUAL) + sorted(V3) + ["paren_no_tex", "hat_no_tex", "trailing_space"]
     started = time.perf_counter()
     for _ in range(4000):
         data = bytearray(stream(rng.choice(names)))

@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
 
+from app.modules.exams.domain.kind import ExamKind
 from app.core.clock import CENTER_TZ, to_center_iso
 from app.modules.exams.domain.deadline import normalize_exam_time
 from app.modules.exams.student.room.schemas import StudentPaper
@@ -19,6 +20,7 @@ class _CenterTime(BaseModel):
 
 
 class TeacherExamItem(_CenterTime):
+    kind: ExamKind = "exam"
     exam_id: int
     title: str
     status: Literal["published", "cancelled"]

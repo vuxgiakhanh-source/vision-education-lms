@@ -40,6 +40,7 @@ class Exam(Base):
         Index("ix_exams_status_opens_at", "status", "opens_at"),
         CheckConstraint("opens_at < closes_at", name="ck_exams_window"),
         CheckConstraint("duration_minutes > 0", name="ck_exams_duration"),
+        CheckConstraint("kind IN ('exam', 'homework', 'practice')", name="ck_exams_kind"),
         CheckConstraint("status IN ('draft', 'published', 'cancelled')", name="ck_exams_status"),
         CheckConstraint(
             "status = 'draft' OR (paper_id IS NOT NULL AND title IS NOT NULL "
@@ -56,6 +57,7 @@ class Exam(Base):
     created_by: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False, server_default="exam")
     opens_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     closes_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     schedule_inputs: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)

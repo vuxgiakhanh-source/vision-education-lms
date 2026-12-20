@@ -8,10 +8,11 @@ Quy ước: repository không commit. Service quyết định ranh giới giao d
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import exists, func, insert, select, text, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
@@ -59,6 +60,26 @@ class AttemptRepository:
         # Shared across entrants, exclusive against a schedule change until the first attempt commits.
         return self.db.execute(select(Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes)
                                .where(Exam.id == exam_id).with_for_update(read=True)).first()
+
+    def first_time_participants(self, exam_id: int, ids: list[int]):
+        return set(self.db.scalars(
+            select(ExamParticipant.student_id).where(
+                ExamParticipant.exam_id == exam_id, ExamParticipant.student_id.in_(ids),
+                ~exists().where(ExamAttempt.exam_id == exam_id,
+                                ExamAttempt.student_id == ExamParticipant.student_id),
+            )
+        ))
+
+    def insert_first_attempts(self, exam_id, now, deadline, devices, seeds):
+        self.db.execute(insert(ExamAttempt), [
+            dict(exam_id=exam_id, student_id=uid, attempt_no=1, started_at=now, deadline_at=deadline,
+                 status="in_progress", answers={}, answers_version=0, write_epoch=1, device_id=devices[uid],
+                 shuffle_seed=seed, shuffle_version=DOCX_SHUFFLE_VERSION, last_seen_at=now)
+            for uid, seed in seeds.items()
+        ])
+        return self.db.scalars(select(ExamAttempt).where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.student_id.in_(list(seeds)), ExamAttempt.attempt_no == 1,
+        )).all()
 
     def create_first_attempt_if_absent(
         self, *, exam_id: int, student_id: int, now: datetime, deadline_at: datetime,
@@ -225,6 +246,41 @@ class AttemptRepository:
         if result.rowcount != 1:
             raise RuntimeError("Lượt thi không còn ở trạng thái đang làm khi chốt.")
 
+    def lock_room_attempts(self, exam_id: int, ids: list[int]) -> list[ExamAttempt]:
+        return list(self.db.scalars(
+            select(ExamAttempt).where(ExamAttempt.exam_id == exam_id, ExamAttempt.id.in_(ids))
+            .order_by(ExamAttempt.id).with_for_update().execution_options(populate_existing=True)
+        ))
+
+    def finalize_saved_batch(self, results, key_version: int, teacher_id: int, reasons: dict[int, str]):
+        # The locked answers are already stored. Only the grading and receipt fields change.
+        now = results[0].submitted_at
+        payload = json.dumps([dict(id=r.attempt_id, code=r.receipt_code, digest=r.content_digest,
+                                   score=str(r.score), maximum=str(r.max_score)) for r in results])
+        # MySQL 8: one indexed join instead of four CASE lists with thousands of binds.
+        changed = self.db.execute(text("""
+            UPDATE exam_attempts AS a
+            JOIN JSON_TABLE(:payload, '$[*]' COLUMNS (
+                id INT PATH '$.id', code VARCHAR(16) PATH '$.code', digest CHAR(64) PATH '$.digest',
+                score DECIMAL(6,2) PATH '$.score', maximum DECIMAL(6,2) PATH '$.maximum'
+            )) AS batch ON batch.id = a.id
+            SET a.status = 'auto_submitted', a.answers_version = a.answers_version + 1,
+                a.submitted_at = :now, a.submit_request_id = NULL, a.receipt_code = batch.code,
+                a.content_digest = batch.digest, a.score = batch.score, a.max_score = batch.maximum
+            WHERE a.status = 'in_progress'
+        """), {"payload": payload, "now": now})
+        if changed.rowcount != len(results):
+            raise RuntimeError("Số lượt được chốt không khớp.")
+        self.db.execute(insert(ExamGradeHistory), [
+            dict(attempt_id=r.attempt_id, answer_key_version=key_version, score=r.score,
+                 graded_at=now, reason="teacher_force") for r in results
+        ])
+        self.db.execute(insert(ExamAttemptEvent), [
+            dict(attempt_id=r.attempt_id, type="teacher_force_submit", server_at=now,
+                 payload=dict(teacher_id=teacher_id, reason=reasons[r.attempt_id], receipt=r.receipt_code))
+            for r in results
+        ])
+
     def replace_final_answers(
         self, *, attempt_id: int, answers: dict[str, Any], digest: str, score: Any, max_score: Any,
     ) -> int:
@@ -281,15 +337,11 @@ class AttemptRepository:
         return [r[0] for r in rows]
 
     # ----- sự kiện từ trình duyệt -----
-    def count_events(self, attempt_id: int) -> int:
-        return self.db.scalar(
-            select(func.count()).select_from(ExamAttemptEvent).where(ExamAttemptEvent.attempt_id == attempt_id)
-        )
-
-    def max_client_seq(self, attempt_id: int) -> int:
-        return self.db.scalar(
-            select(func.coalesce(func.max(ExamAttemptEvent.client_seq), 0)).where(ExamAttemptEvent.attempt_id == attempt_id)
-        )
+    def event_cursor(self, attempt_id: int):
+        return self.db.execute(
+            select(func.count(), func.coalesce(func.max(ExamAttemptEvent.client_seq), 0))
+            .where(ExamAttemptEvent.attempt_id == attempt_id)
+        ).one()
 
     def add_event(
         self, *, attempt_id: int, type: str, now: datetime, client_seq: int | None = None,

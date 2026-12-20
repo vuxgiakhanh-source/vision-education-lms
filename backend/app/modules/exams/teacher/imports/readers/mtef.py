@@ -1,4 +1,4 @@
-"""Giải mã nhị phân MTEF v5 (công thức MathType) thành LaTeX.
+"""Giải mã nhị phân MTEF v5 (công thức MathType) và v3 (Microsoft Equation 3.0) thành LaTeX.
 
 Dùng khi đối tượng MathType không mang sẵn LaTeX (mathtype.py). Đây là bộ giải mã tự viết theo đặc tả MTEF, đối
 chiếu với 73 công thức có LaTeX sẵn trong đề thật của cô (xem tests/test_exam_mtef.py).
@@ -144,8 +144,10 @@ def parse(stream: bytes) -> tuple[Header, Node]:
     version, platform, product = r.u8(), r.u8(), r.u8()
     r.u8()  # phiên bản sản phẩm
     r.u8()  # phiên bản phụ
+    if version == 3:
+        return Header(version, platform, product, ""), _parse_v3(r)
     if version != 5:
-        raise MtefError(f"Chỉ hỗ trợ MTEF v5, gặp v{version}.")
+        raise MtefError(f"Chỉ hỗ trợ MTEF v3 và v5, gặp v{version}.")
     app_key = r.cstring().decode("ascii", "replace")
     r.u8()  # tùy chọn công thức
     header = Header(version, platform, product, app_key)
@@ -288,3 +290,96 @@ def parse(stream: bytes) -> tuple[Header, Node]:
     return header, root
 
 
+
+
+# ----- MTEF v3 (Microsoft Equation 3.0, ProgID "Equation.3") -----
+# Khác v5: tiêu đề chỉ 5 byte; mã bản ghi ở 4 bit thấp, tùy chọn ở 4 bit cao của cùng byte; không có bản ghi
+# định nghĩa màu/phông/tùy chọn công thức. Bộ đọc này CHỈ nhận những gì đã gặp trong đề thật (20/12/2026: vectơ
+# AB, CD, 0 trong 3 đối tượng, đã so với ảnh gốc). Mọi thứ khác ném lỗi để giữ ảnh như trước.
+V3_LMOVE = 0x08  # chỉnh vị trí tay
+V3_CHAR_AUTO = 0x01  # Equation Editor tự nhận dạng (tên hàm); không ảnh hưởng nội dung
+V3_CHAR_EMBELL = 0x02
+V3_LINE_NULL = 0x01
+V3_LINE_RULER = 0x02
+V3_LINE_LSPACE = 0x04
+V3_FONT, V3_SIZE = 8, 9
+V3_TM_ARROW_OVER = 0x2F  # mũi tên trên (vectơ); biến thể 1 = mũi tên sang phải, đã gặp trong đề thật
+# Ký tự nhận theo kiểu chữ: chỉ chữ cái ở kiểu biến, chữ số ở kiểu số (mã ASCII trùng Unicode, không phụ thuộc phông).
+V3_CHARS = {
+    FN_VARIABLE: frozenset(range(0x41, 0x5B)) | frozenset(range(0x61, 0x7B)),
+    FN_NUMBER: frozenset(range(0x30, 0x3A)),
+}
+
+
+def _parse_v3(r: _Reader) -> Node:
+    root = Node("ROOT")
+    stack: list[Node] = [root]
+    nodes = 0
+    while not r.done():
+        nodes += 1
+        if nodes > MAX_NODES:
+            raise MtefError("Công thức quá lớn.")
+        byte = r.u8()
+        tag, options = byte & 0x0F, byte >> 4
+        if not stack:
+            # Equation Editor có thể ghi thêm byte 0 sau bản ghi kết thúc cuối; byte khác 0 là dữ liệu lạ.
+            if byte != END:
+                raise MtefError("Còn dữ liệu sau khi công thức kết thúc.")
+            continue
+        if options & V3_LMOVE:
+            raise UnsupportedFormula("Có chỉnh vị trí tay (nudge).")
+        if tag == END:
+            node = stack.pop()
+            if node.kind == "TMPL" and (len(node.children) != 1 or node.children[0].kind != "LINE" or node.children[0].null):
+                raise UnsupportedFormula("Mẫu Equation 3.0 có ngăn lạ.")
+            continue
+        if FULL <= tag <= SUBSYM:
+            continue  # cỡ chữ: LaTeX tự lo
+        if tag == V3_FONT:
+            r.u8()  # kiểu chữ
+            r.u8()  # đậm/nghiêng
+            r.cstring()
+            continue
+        if tag == V3_SIZE:
+            lsize = r.u8()
+            if lsize == 101:
+                r.u16()
+            elif lsize == 100:
+                r.u8()
+                r.u16()
+            else:
+                r.u8()
+            continue
+
+        parent = stack[-1]
+        if len(stack) > MAX_DEPTH:
+            raise MtefError("Công thức lồng quá sâu.")
+        if tag == LINE:
+            if options & (V3_LINE_RULER | V3_LINE_LSPACE):
+                raise UnsupportedFormula("Dòng Equation 3.0 có thước hoặc giãn dòng.")
+            node = Node("LINE", null=bool(options & V3_LINE_NULL))
+            parent.children.append(node)
+            if not node.null:
+                stack.append(node)
+        elif tag == CHAR:
+            if options & V3_CHAR_EMBELL:
+                raise UnsupportedFormula("Ký tự Equation 3.0 có viền chữ.")
+            typeface, code = r.u8(), r.u16()
+            if typeface < 128 or code not in V3_CHARS.get(typeface - 128, ()):
+                raise UnsupportedFormula(f"Ký tự Equation 3.0 chưa hỗ trợ: kiểu {typeface}, mã U+{code:04X}.")
+            parent.children.append(Node("CHAR", typeface=typeface - 128, code=code))
+        elif tag == TMPL:
+            selector, variation, tmpl_options = r.u8(), r.u8(), r.u8()
+            if (selector, variation, tmpl_options) != (V3_TM_ARROW_OVER, 1, 0):
+                raise UnsupportedFormula(f"Mẫu Equation 3.0 chưa hỗ trợ: loại {selector}, biến thể {variation}.")
+            node = Node("TMPL", selector=TM_VEC, variation=2)  # cùng nút với vectơ v5: \overrightarrow
+            parent.children.append(node)
+            stack.append(node)
+        elif tag in (PILE, MATRIX, EMBELL, RULER):
+            raise UnsupportedFormula(f"Bản ghi Equation 3.0 loại {tag} chưa được hỗ trợ.")
+        else:
+            raise MtefError(f"Mã bản ghi lạ: {tag}.")
+
+    if stack:
+        raise MtefError("Cấu trúc không cân bằng (thiếu bản ghi kết thúc).")
+    return root

@@ -41,6 +41,12 @@ class MonitorRepository:
         )
         return self.db.scalar(statement.with_for_update() if for_update else statement)
 
+    def lock_published_for_submission(self, exam_id: int, teacher_id: int) -> bool:
+        # Multiple attempts may finish together. Cancellation must wait for their commits.
+        return self.db.scalar(select(Exam.id).where(
+            Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status == "published",
+        ).with_for_update(read=True)) is not None
+
     def has_attempt(self, exam_id: int) -> bool:
         return self.db.scalar(select(ExamAttempt.id).where(ExamAttempt.exam_id == exam_id).limit(1)) is not None
 
@@ -81,7 +87,7 @@ class MonitorRepository:
         )
         return list(self.db.execute(
             select(
-                Exam.id, Exam.title, Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes,
+                Exam.id, Exam.title, Exam.kind, Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes,
                 Exam.results_visible_at, Exam.audience,
                 func.coalesce(participants.c.participants, 0).label("participants"),
                 func.coalesce(attempts.c.started, 0).label("started"),

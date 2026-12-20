@@ -90,11 +90,12 @@ for name in args[args.index("--outdir") + 2:]:
     if capture:
         (Path(capture) / source.name).write_bytes(source.read_bytes())
     produced = outdir / (source.stem + "." + target)
-    if target == "pdf":
-        produced.write_bytes(b"<html>not a pdf</html>" if mode == "garbage" else b"%PDF-1.4\n% stub\n")
-    else:
+    if source.suffix in (".wmf", ".emf"):
+        # Ảnh WMF/EMF: PDF thật (trang trắng) để pdfium dựng được.
         from PIL import Image
-        Image.new("RGBA", (4, 2), (0, 0, 0, 0)).save(produced)
+        Image.new("RGB", (40, 20), "white").save(produced, "PDF", resolution=72)
+    elif target == "pdf":
+        produced.write_bytes(b"<html>not a pdf</html>" if mode == "garbage" else b"%PDF-1.4\n% stub\n")
 '''
 
 
@@ -292,6 +293,10 @@ def test_wmf_reference_is_converted_in_a_batch_and_cached(upload_client, stub_so
     document = make_docx(media=media)
     source_id = upload(upload_client, document)
     headers = authorization(1)
+    media_cache = tmp_path / "_derived" / sha256(document).hexdigest() / "media"
+    # Bản đệm kiểu cũ (cả trang giấy) bị bỏ qua và giữ nguyên trên đĩa.
+    media_cache.mkdir(parents=True)
+    (media_cache / "image1.wmf.png").write_bytes(b"ban cu")
 
     response = upload_client.get(image_url(source_id), headers=headers, params={"reference": "word/media/image1.wmf"})
     assert response.status_code == 200
@@ -300,8 +305,10 @@ def test_wmf_reference_is_converted_in_a_batch_and_cached(upload_client, stub_so
         # Nền trong suốt của LibreOffice được đặt lên nền trắng.
         assert image.mode == "RGB" and image.getpixel((0, 0)) == (255, 255, 255)
     assert len(stub_soffice.runs()) == 1
-    media_cache = tmp_path / "_derived" / sha256(document).hexdigest() / "media"
-    assert sorted(path.name for path in media_cache.iterdir()) == ["image1.emf.png", "image1.wmf.png"]
+    assert sorted(path.name for path in media_cache.iterdir()) == [
+        "image1.emf.v3.png", "image1.wmf.png", "image1.wmf.v3.png",
+    ]
+    assert (media_cache / "image1.wmf.png").read_bytes() == b"ban cu"
 
     # Cùng lô: ảnh EMF đã có sẵn; gọi lại ảnh WMF cũng không chạy soffice nữa.
     for reference in ("word/media/image1.emf", "word/media/image1.wmf"):
@@ -362,10 +369,137 @@ def test_wmf_is_drawn_with_windows_gdi_when_libreoffice_is_missing(upload_client
     )
     assert response.status_code == 200 and response.headers["Content-Type"] == "image/png"
     with Image.open(io.BytesIO(response.content)) as image:
-        assert image.size == (192, 96)  # 1 x 0,5 inch ở 192 dpi
+        # Khung 1 x 0,5 inch ở 192 dpi là 192 x 96; hình chữ nhật khoảng 96 x 48 ở giữa (GDI có thể bỏ cạnh
+        # phải/dưới), cắt sát và chừa lề 4 px.
+        assert abs(image.width - 104) <= 1 and abs(image.height - 56) <= 1
         assert image.getpixel((0, 0)) == (255, 255, 255)
-        assert image.getpixel((96, 48)) == (0, 0, 0)
-    assert (tmp_path / "_derived" / sha256(document).hexdigest() / "media" / "image1.wmf.png").is_file()
+        assert image.getpixel((4, 4)) == (0, 0, 0) and image.getpixel((image.width - 5, image.height - 5)) == (0, 0, 0)
+    assert (tmp_path / "_derived" / sha256(document).hexdigest() / "media" / "image1.wmf.v3.png").is_file()
+
+
+def libreoffice_pdf(page_points: tuple[int, int], ink_points: tuple[int, int]) -> bytes:
+    """PDF vector kiểu LibreOffice: một trang, hình chữ nhật đen tô kín ở giữa (đơn vị point)."""
+    width, height = page_points
+    content = b""
+    if ink_points != (0, 0):
+        left, bottom = (width - ink_points[0]) / 2, (height - ink_points[1]) / 2
+        content = f"0 g {left} {bottom} {ink_points[0]} {ink_points[1]} re f".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Contents 4 0 R >>".encode(),
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+    ]
+    output = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(output))
+        output += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(output)
+    output += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    output += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    output += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(output)
+
+
+def test_placeable_wmf_frame_is_enlarged_before_libreoffice():
+    original = placeable_wmf()
+    converted, enlarged = docx_images._libreoffice_input(original)
+    # Khung 1 x 0,5 inch được khai thành 4 x 2 inch, phần vẽ giữ nguyên, checksum Aldus vẫn đúng.
+    assert enlarged == 4.0 and converted[22:] == original[22:]
+    assert docx_images.metafile_pixel_size(converted) == (768, 384, 192.0)
+    checksum = 0
+    for (word,) in struct.iter_unpack("<H", converted[:20]):
+        checksum ^= word
+    assert struct.unpack_from("<H", converted, 20)[0] == checksum
+    assert docx_images._libreoffice_input(b"wmf" * 50) == (b"wmf" * 50, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("ink_points", "metafile", "enlarged", "expected_size"),
+    [
+        # Khung đã phóng 4 lần thành 288 x 144 pt; chữ có khoảng trống quanh nét nên nét vẽ chỉ 48 x 72 pt.
+        # Cỡ thật 12 x 18 pt = 32 x 48 px ở 192 dpi (cộng lề 4 px), không bị kéo cho vừa khung 192 x 96.
+        ((48, 72), "placeable", 4.0, (40, 56)),
+        # LibreOffice vẫn tự phóng (nét vẽ 300 x 150 pt vượt khung 1 x 0,5 inch): co về vừa khung 192 x 96.
+        ((300, 150), "placeable", 1.0, (200, 104)),
+        # Không đọc được header: giữ cỡ trong PDF, 30 x 15 pt = 80 x 40 px.
+        ((30, 15), "unknown", 1.0, (88, 48)),
+        # Trang trắng trơn: ô trắng nhỏ, không lỗi.
+        ((0, 0), "placeable", 4.0, (16, 16)),
+    ],
+)
+def test_libreoffice_pdf_is_trimmed_at_true_size(ink_points, metafile, enlarged, expected_size):
+    data = placeable_wmf() if metafile == "placeable" else b"wmf" * 50
+    png = docx_images._render_libreoffice_pdf(libreoffice_pdf((400, 300), ink_points), data, enlarged)
+    with Image.open(io.BytesIO(png)) as image:
+        assert image.mode == "RGB"
+        assert abs(image.width - expected_size[0]) <= 1 and abs(image.height - expected_size[1]) <= 1
+        assert image.getpixel((0, 0)) == (255, 255, 255)
+        if ink_points != (0, 0):
+            assert image.getpixel((image.width // 2, image.height // 2)) == (0, 0, 0)
+
+
+def test_batch_sends_enlarged_frame_and_renders_with_that_factor(upload_client, stub_soffice, monkeypatch):
+    capture = stub_soffice.directory / "seen"
+    capture.mkdir()
+    monkeypatch.setenv("STUB_SOFFICE_CAPTURE", str(capture))
+    factors = []
+    render = docx_images._render_libreoffice_pdf
+
+    def recording_render(pdf, metafile, enlarged):
+        factors.append(enlarged)
+        return render(pdf, metafile, enlarged)
+
+    monkeypatch.setattr(docx_images, "_render_libreoffice_pdf", recording_render)
+    metafile = placeable_wmf()
+    source_id = upload(upload_client, make_docx(media={"word/media/image1.wmf": metafile}))
+    response = upload_client.get(
+        image_url(source_id), headers=authorization(1), params={"reference": "word/media/image1.wmf"},
+    )
+    assert response.status_code == 200
+    # soffice nhận khung 4 x 2 inch (1440 đơn vị, 360 đơn vị/inch), phần vẽ giữ nguyên; lúc dựng bù đúng hệ số 4.
+    sent = (capture / "m0.wmf").read_bytes()
+    assert struct.unpack_from("<H", sent, 14)[0] == 360 and sent[22:] == metafile[22:]
+    assert factors == [4.0]
+
+
+def test_pdfium_is_only_used_while_holding_the_module_lock(monkeypatch):
+    import pypdfium2
+
+    opened = []
+    real_document = pypdfium2.PdfDocument
+
+    def checking_document(*args, **kwargs):
+        opened.append(docx_images._PDFIUM_LOCK.locked())
+        return real_document(*args, **kwargs)
+
+    monkeypatch.setattr(pypdfium2, "PdfDocument", checking_document)
+    docx_images._render_libreoffice_pdf(libreoffice_pdf((400, 300), (48, 72)), placeable_wmf(), 4.0)
+    assert opened == [True] and not docx_images._PDFIUM_LOCK.locked()
+
+
+def test_broken_libreoffice_pdf_is_a_value_error():
+    with pytest.raises(ValueError):
+        docx_images._render_libreoffice_pdf(b"%PDF-1.4\n% stub\n", placeable_wmf(), 1.0)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="So với GDI chỉ có trên Windows")
+def test_real_libreoffice_matches_gdi_size(tmp_path, monkeypatch):
+    """Có LibreOffice thật thì nét vẽ phải gần bằng bản GDI (cỡ như Word), kể cả khung nhỏ hơn 1 inch."""
+    monkeypatch.setattr(settings, "libreoffice_path", "")
+    if libreoffice.find_soffice() is None:
+        pytest.skip("Máy chưa cài LibreOffice")
+    metafile = placeable_wmf()
+    source = tmp_path / "de.docx"
+    source.write_bytes(make_docx(media={"word/media/image1.wmf": metafile}))
+    png, _ = docx_images.read_docx_image(source, "word/media/image1.wmf", tmp_path / "_derived")
+    with Image.open(io.BytesIO(png)) as image:
+        produced = docx_images._ink_box(image.convert("RGB"))
+    expected = docx_images._ink_box(docx_images._flattened_image(docx_images.render_metafile_with_gdi(metafile)))
+    for axis in (0, 1):
+        size, reference = produced[axis + 2] - produced[axis], expected[axis + 2] - expected[axis]
+        assert abs(size - reference) <= max(2, reference * 0.1), (produced, expected)
 
 
 # ----- phòng thi học sinh -----

@@ -3,6 +3,7 @@
 Hai mức tin cậy:
 - VERIFIED_FEATURES: cấu trúc đã có công thức thật mà LaTeX giải ra khớp với LaTeX do chính MathType ghi sẵn
   (đối chiếu trên đề thật của cô ngày 24/11/2026). Dùng thẳng.
+- VISUALLY_VERIFIED: không có LaTeX của MathType nhưng đã so bằng mắt với ảnh gốc của công thức thật (20/12/2026).
 - Cấu trúc còn lại được giải theo đặc tả nhưng CHƯA có công thức thật để đối chiếu. Vẫn trả LaTeX nhưng
   `unverified` khác rỗng, nơi gọi phải gắn cờ để cô so với ảnh gốc trước khi phát đề.
 Cấu trúc không có trong bảng nào ném UnsupportedFormula: nơi gọi giữ ảnh.
@@ -40,15 +41,22 @@ TM_LIM, TM_SUB, TM_SUP, TM_VEC, TM_HAT = 23, 27, 28, 31, 33
 # Chỉ những cấu trúc đã có công thức thật khớp với LaTeX do MathType ghi sẵn (98/98 công thức có đáp án,
 # đề thật ngày 24/11/2026). Ngày 03/12/2026 đối chiếu lại trên 10 tệp thật: 177/177 công thức có đáp án khớp,
 # thêm ngoặc tròn hai bên, mũ trên nhiều ký tự, chỉ số dưới, ℝ, \backslash và { } (mỗi loại có công thức thật
-# khớp, không công thức nào lệch). Chữ Hy Lạp, hàm (sin, cos), dấu phẩy trên, ngoặc vuông, trị tuyệt đối, khối
-# nhiều dòng, dấu độ... chưa có công thức thật để đối chiếu nên KHÔNG nằm ở đây: công thức dùng chúng bị gắn cờ.
+# khớp, không công thức nào lệch).
+# Ngày 20/12/2026 so bằng mắt ảnh gốc (WMF) với LaTeX giải ra trên 8 tệp thật (2937 công thức, 281 công thức bị
+# gắn cờ khác nhau): các cấu trúc trong VISUALLY_VERIFIED không có công thức nào lệch nên bỏ cờ. Cấu trúc còn lại
+# (mũ trên một ký tự, căn bậc n, ngoặc ‖ ‖ ⌊ ⌋ ⌈ ⌉ ⟨ ⟩, gạch dưới, các viền chữ khác, ba dấu phẩy, chữ Hy Lạp có
+# hai dạng viết...) chưa có công thức thật để đối chiếu nên vẫn bị gắn cờ.
+VISUALLY_VERIFIED = frozenset(
+    {"fence:bar", "greek", "embell:prime", "cases", "pile", "degree", "circ", "function", "fence:brack",
+     "fence:brace", "fence:interval", "fence:onesided", "mathbb:N", "overbar", "ruler"}
+)
 VERIFIED_FEATURES = frozenset(
     {"char", "text", "symbol", "space", "vec", "frac", "sqrt", "sup", "lim", "embell:rarrow", "embell:bar",
      "fence:paren", "hat", "sub", "mathbb:R", "backslash", "brace-char"}
-)
+) | VISUALLY_VERIFIED
 
 GREEK = {
-    0x3B1: r"\alpha", 0x3B2: r"\beta", 0x3B3: r"\gamma", 0x3B4: r"\delta", 0x3B5: r"\epsilon", 0x3B6: r"\zeta",
+    0x3B1: r"\alpha", 0x3B2: r"\beta", 0x3B3: r"\gamma", 0x3B4: r"\delta", 0x3B5: r"\varepsilon", 0x3B6: r"\zeta",
     0x3B7: r"\eta", 0x3B8: r"\theta", 0x3B9: r"\iota", 0x3BA: r"\kappa", 0x3BB: r"\lambda", 0x3BC: r"\mu",
     0x3BD: r"\nu", 0x3BE: r"\xi", 0x3C0: r"\pi", 0x3C1: r"\rho", 0x3C3: r"\sigma", 0x3C4: r"\tau",
     0x3C5: r"\upsilon", 0x3C6: r"\varphi", 0x3C7: r"\chi", 0x3C8: r"\psi", 0x3C9: r"\omega",
@@ -56,6 +64,9 @@ GREEK = {
     0x393: r"\Gamma", 0x394: r"\Delta", 0x398: r"\Theta", 0x39B: r"\Lambda", 0x39E: r"\Xi", 0x3A0: r"\Pi",
     0x3A3: r"\Sigma", 0x3A6: r"\Phi", 0x3A8: r"\Psi", 0x3A9: r"\Omega",
 }
+# Chữ có hai dạng viết (ε/ϵ, φ/ϕ, θ/ϑ): chọn nhầm lệnh là sai hình chữ. Đề thật chưa có chữ nào trong số này nên
+# vẫn gắn cờ riêng. U+03B5 là ε (dạng tròn) nên dịch thành \varepsilon, U+03F5 là ϵ nên dịch thành \epsilon.
+GREEK_VARIANTS = frozenset({0x3B5, 0x3F5, 0x3C6, 0x3D5, 0x3B8, 0x3D1})
 SYMBOLS = {
     0x2212: "-", 0xB1: r"\pm", 0xD7: r"\times", 0xF7: r"\div", 0x22C5: r"\cdot", 0xB7: r"\cdot",
     0x2260: r"\neq", 0x2264: r"\leq", 0x2265: r"\geq", 0x2248: r"\approx", 0x2261: r"\equiv",
@@ -100,6 +111,8 @@ EMBELLS = {
     3: (r"\ddot", "embell:ddot"),
 }
 PRIMES = {5: "'", 6: "''", 18: "'''"}
+# Đề thật có ' và '' (đã so với ảnh gốc); ''' chưa gặp nên gắn cờ riêng.
+PRIME_FEATURE = {5: "embell:prime", 6: "embell:prime", 18: "embell:prime3"}
 # Ký tự ngoặc thật trong mẫu ngoặc (kiểu EXPAND). U+EC07/EC08 là thanh dọc riêng của MathType.
 FENCE_GLYPHS = {
     0x28: "(", 0x29: ")", 0x5B: "[", 0x5D: "]", 0x7B: r"\{", 0x7D: r"\}", 0x7C: "|",
@@ -141,7 +154,7 @@ class _Translator:
         if tf in (FN_LCGREEK, FN_UCGREEK):
             if code not in GREEK:
                 raise UnsupportedFormula(f"Chữ Hy Lạp chưa hỗ trợ: U+{code:04X}.")
-            self.features.add("greek")
+            self.features.add("greek:variant" if code in GREEK_VARIANTS else "greek")
             return GREEK[code]
         if code in SYMBOLS and tf in (FN_SYMBOL, FN_VARIABLE, FN_FUNCTION, FN_NUMBER, FN_MTEXTRA, FN_TEXT):
             self.features.add("symbol")
@@ -161,7 +174,7 @@ class _Translator:
                 self.features.add(feature)
                 base = f"{macro}{{{base}}}"
             elif embell in PRIMES:
-                self.features.add("embell:prime")
+                self.features.add(PRIME_FEATURE[embell])
                 base = base + PRIMES[embell]
             else:
                 raise UnsupportedFormula(f"Viền chữ chưa hỗ trợ: {embell}.")
