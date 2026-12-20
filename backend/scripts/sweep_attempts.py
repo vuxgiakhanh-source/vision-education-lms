@@ -1,9 +1,9 @@
 """Chốt các lượt thi đã quá hạn (học sinh bỏ ngang, mất mạng lúc hết giờ).
 
-Chạy một lần rồi thoát, để systemd timer gọi lại mỗi 30 giây (deploy/systemd/lms-sweeper.timer):
+Chạy một lần rồi thoát, để systemd timer gọi lại (deploy/systemd/lms-sweeper.timer):
     cd backend && python -m scripts.sweep_attempts
 Hoặc chạy lặp khi phát triển:
-    python -m scripts.sweep_attempts --loop 30
+    python -m scripts.sweep_attempts --loop 1
 
 Tự mở phiên DB bằng get_session_factory(), không dùng DbSession của request. Chạy nhiều bản cùng lúc vẫn an toàn:
 mỗi lượt chỉ một người quét khóa được (SELECT ... FOR UPDATE SKIP LOCKED). Lượt lỗi được ghi log và bỏ qua.

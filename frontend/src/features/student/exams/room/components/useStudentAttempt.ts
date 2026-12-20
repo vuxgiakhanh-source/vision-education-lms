@@ -61,6 +61,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     const attemptEnded = !inProgress || deadlineReached
     const hasResult = receipt !== null || control?.action === 'force_submitted'
     const scoreRevision = useLiveRevision(hasResult, 'scores', 'exams')
+    const settlementRevision = useLiveRevision(deadlineReached && !hasResult, 'exams')
 
     useEffect(() => {
         if (!hasResult) return
@@ -208,7 +209,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             controller.abort()
             window.clearTimeout(timer)
         }
-    }, [attemptId, clearDraft, control, deadlineReached, examId, locked, retrySubmit, score, started.status, working])
+    }, [attemptId, clearDraft, control, deadlineReached, examId, locked, retrySubmit, score, settlementRevision, started.status, working])
 
     useEffect(() => {
         if (!inProgress) return
