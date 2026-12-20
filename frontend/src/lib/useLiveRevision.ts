@@ -53,7 +53,10 @@ function connect() {
                         const next = JSON.parse(frame.slice(6)) as Record<Topic, string>
                         received = true
                         for (const listener of listeners) {
-                            if (previous && listener.topics.some(key => next[key] !== previous?.[key])) {
+                            if (!previous) {
+                                // A write can land between the page's initial GET and the SSE baseline.
+                                listener.refresh()
+                            } else if (listener.topics.some(key => next[key] !== previous?.[key])) {
                                 listener.changed?.(listener.topics.filter(key => next[key] !== previous?.[key]))
                                 listener.refresh(
                                     listener.topics.includes('scores') && next.scores !== previous.scores,
