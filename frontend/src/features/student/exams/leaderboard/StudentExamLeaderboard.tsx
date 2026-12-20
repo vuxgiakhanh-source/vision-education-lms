@@ -1,6 +1,7 @@
 import { Award, BarChart3, ChevronDown, Clock3, Trophy, Users } from 'lucide-react'
-import { useState } from 'react'
-import { allExamsId, getSampleLeaderboard, sampleClasses, sampleExams } from './sampleLeaderboard'
+import { useEffect, useState } from 'react'
+import { authenticatedApi } from '../../../auth/session/authenticatedApi'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import styles from './StudentExamLeaderboard.module.css'
 import layout from '../overview/components/StudentExamOverview.module.css'
 
@@ -12,15 +13,33 @@ function formatDuration(seconds: number) {
     return `${Math.floor(roundedSeconds / 60)}:${String(roundedSeconds % 60).padStart(2, '0')}`
 }
 
-function initials(name: string) {
-    return name.split(' ').slice(-2).map(word => word[0]).join('')
-}
+type Choice = { id: number; name: string }
+type RankingRow = { rank: number; score: number; seconds: number; is_self: boolean }
+type Ranking = { class_id: number | null; classes: Choice[]; exams: Choice[]; rows: RankingRow[] }
 
 export function StudentExamLeaderboard() {
-    const [examId, setExamId] = useState('exam-03')
-    const [classId, setClassId] = useState<'12a' | '12b'>('12a')
-    const isOverall = examId === allExamsId
-    const ranking = getSampleLeaderboard(examId, classId)
+    const [examId, setExamId] = useState('')
+    const [classId, setClassId] = useState('')
+    const [data, setData] = useState<Ranking>()
+    const [error, setError] = useState(false)
+    const [retry, setRetry] = useState(0)
+    const live = useLiveRevision(true, 'exams', 'scores')
+    useEffect(() => {
+        const controller = new AbortController()
+        authenticatedApi.get<Ranking>('/student/exams/leaderboard', {
+            signal: controller.signal,
+            params: { class_id: classId || undefined, exam_id: examId || undefined },
+        }).then(response => {
+            if (controller.signal.aborted) return
+            setData(response.data)
+            setError(false)
+        }).catch(() => {
+            if (!controller.signal.aborted) setError(true)
+        })
+        return () => controller.abort()
+    }, [classId, examId, live, retry])
+    const isOverall = examId === ''
+    const ranking = data?.rows ?? []
     const leaders = ranking.slice(0, 3)
     const otherStudents = ranking.slice(3)
 
@@ -31,34 +50,43 @@ export function StudentExamLeaderboard() {
                     <h2 id="student-leaderboard-title" className={`${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`}>
                         <BarChart3 aria-hidden="true" />Bảng xếp hạng
                     </h2>
-                    <p className={styles.sample}>Dữ liệu mẫu</p>
+                    <p className={styles.sample}>Kỳ thi tập trung đã công bố kết quả</p>
                 </div>
                 <div className={styles.filters}>
                     <span className={styles.select}>
                         <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={examId} onChange={event => setExamId(event.target.value)} aria-label="Kỳ thi xếp hạng">
-                            {sampleExams.map(exam => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
+                            <option value="">Tất cả kỳ thi</option>
+                            {data?.exams.map(exam => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
                         </select>
                         <ChevronDown aria-hidden="true" />
                     </span>
                     <span className={styles.select}>
-                        <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={classId} onChange={event => setClassId(event.target.value === '12b' ? '12b' : '12a')} aria-label="Lớp xếp hạng">
-                            {sampleClasses.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
+                        <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={classId || data?.class_id || ''} onChange={event => {
+                            setData(undefined)
+                            setClassId(event.target.value)
+                            setExamId('')
+                        }} aria-label="Lớp xếp hạng">
+                            {!data?.classes.length && <option value="">Chưa có lớp</option>}
+                            {data?.classes.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
                         </select>
                         <ChevronDown aria-hidden="true" />
                     </span>
                 </div>
             </header>
 
+            {error ? <p role="alert">Chưa tải được xếp hạng. <button type="button" onClick={() => setRetry(n => n + 1)}>Thử lại</button></p>
+                : !data ? <p role="status">Đang tải xếp hạng…</p>
+                : !ranking.length && <p>Chưa có kết quả kỳ thi đủ điều kiện xếp hạng.</p>}
+            {ranking.length > 0 && <>
             <ol className={styles.leaders} aria-label="Ba học sinh dẫn đầu">
                 {leaders.map((entry, index) => (
-                    <li key={entry.name} className="border-[#e3ebf7]! bg-[#f8fafd]!">
-                        <span className={`grid size-[2.15rem] place-items-center rounded-[.55rem] ${rankTones[index]}`} aria-label={`Hạng ${index + 1}`} role="img">
+                    <li key={index} className="border-[#e3ebf7]! bg-[#f8fafd]!">
+                        <span className={`grid size-[2.15rem] place-items-center rounded-[.55rem] ${rankTones[index]}`} aria-label={`Hạng ${entry.rank}`} role="img">
                             {index === 0 ? <Trophy className="size-[52%]" aria-hidden="true" /> : <Award className="size-[52%]" aria-hidden="true" />}
                         </span>
-                        <span className={`${styles.avatar} bg-[#e3eeff]! text-[.82rem]! text-[#225fc7]!`} aria-hidden="true">{initials(entry.name)}</span>
+                        <span className={`${styles.avatar} bg-[#e3eeff]! text-[.82rem]! text-[#225fc7]!`} aria-hidden="true">{entry.rank}</span>
                         <span className={`${styles.identity} text-[.95rem]! tracking-[-.02em]`}>
-                            <strong className="font-bold">{entry.name}</strong>
-                            {entry.isSelf && <span className={`${styles.selfBadge} text-[.69rem]!`}>Bạn (mẫu)</span>}
+                            <strong className="font-bold">{entry.is_self ? 'Bạn' : 'Học sinh'}</strong>
                         </span>
                         <strong className={`${styles.points} text-[.95rem]! font-bold!`}>{points.format(entry.score)}</strong>
                     </li>
@@ -78,12 +106,11 @@ export function StudentExamLeaderboard() {
                     </thead>
                     <tbody className="text-[.84rem] [&_tr:hover]:bg-[#f2f7ff] [&_th]:font-semibold!">
                         {otherStudents.map((entry, index) => (
-                            <tr key={entry.name} data-self={entry.isSelf || undefined}>
-                                <td>{index + 4}</td>
+                            <tr key={index} data-self={entry.is_self || undefined}>
+                                <td>{entry.rank}</td>
                                 <th scope="row">
                                     <span className={styles.identity}>
-                                        <span>{entry.name}</span>
-                                        {entry.isSelf && <span className={`${styles.selfBadge} text-[.69rem]!`}>Bạn (mẫu)</span>}
+                                        <span>{entry.is_self ? 'Bạn' : 'Học sinh'}</span>
                                     </span>
                                 </th>
                                 <td className={`${styles.points} font-bold! text-[#17345b]`}>{points.format(entry.score)}</td>
@@ -93,6 +120,7 @@ export function StudentExamLeaderboard() {
                     </tbody>
                 </table>
             </div>
+            </>}
         </section>
     )
 }

@@ -30,6 +30,35 @@ def auth(uid):
     return {"Authorization": "Bearer " + create_access_token({"id": uid}, timedelta(minutes=5))}
 
 
+def test_leaderboard_exposes_only_released_class_results_without_names(api):
+    client, factory = api
+    start = NOW - timedelta(hours=2)
+    with factory.begin() as db:
+        db.add(ExamPaper(id=1, created_by=1, title="Test", kind="structured", structure={},
+                         structure_hash="abc", created_at=start))
+        db.flush()
+        for exam_id, kind, release in [(1, "exam", NOW), (2, "homework", NOW), (3, "exam", NOW + timedelta(days=1))]:
+            db.add(Exam(id=exam_id, title=f"Kỳ {exam_id}", kind=kind, created_by=1, status="published",
+                        paper_id=1, created_at=start, opens_at=start, closes_at=NOW - timedelta(hours=1),
+                        duration_minutes=30, results_visible_at=release))
+            db.flush()
+            for uid, score in [(2, 8), (5, 10)]:
+                db.add(ExamParticipant(exam_id=exam_id, student_id=uid, class_id=1, added_via="class"))
+                db.add(ExamAttempt(exam_id=exam_id, student_id=uid, started_at=start, deadline_at=start + timedelta(minutes=30),
+                                   submitted_at=start + timedelta(minutes=10), status="submitted",
+                                   score=score, max_score=10, answers={}))
+    url = "/student/exams/leaderboard"
+    assert client.get(url).status_code == 403
+    data = client.get(url, headers=auth(2)).json()
+    assert data["exams"] == [{"id": 1, "name": "Kỳ 1"}]
+    assert data["rows"] == [
+        {"rank": 1, "is_self": False, "seconds": 600, "score": 10.0},
+        {"rank": 2, "is_self": True, "seconds": 600, "score": 8.0},
+    ]
+    assert client.get(url, headers=auth(3)).json()["rows"] == []
+    assert client.get(url + "?exam_id=3", headers=auth(2)).json()["rows"] == []
+
+
 @pytest.fixture
 def api(sqlite_engine, monkeypatch, tmp_path):
     factory = sessionmaker(bind=sqlite_engine)

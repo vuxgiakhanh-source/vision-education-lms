@@ -15,6 +15,7 @@ from app.modules.classes.teacher.promotion.router import router as teacher_promo
 from app.modules.dashboard.student.attendance.router import student_attendance_router
 from app.modules.exams.teacher.imports.router import exam_import_router, practice_import_router
 from app.modules.exams.student.room.router import student_room_router
+from app.modules.exams.student.leaderboard.router import router as student_leaderboard_router
 from app.modules.exams.teacher.drafts.router import exam_drafts_router
 from app.modules.exams.teacher.exam_bank.router import exam_bank_router
 from app.modules.exams.teacher.monitor.router import exam_monitor_router
@@ -82,6 +83,7 @@ app.include_router(exam_drafts_router)
 app.include_router(exam_bank_router)
 app.include_router(exam_import_router)
 app.include_router(exam_papers_router)
+app.include_router(student_leaderboard_router)
 app.include_router(student_room_router)
 
 
