@@ -8,9 +8,21 @@ import { clearPendingExamDrafts, readPendingDrafts } from '../../../features/tea
 import { signOut } from '../../../features/auth/session/accessToken'
 import { TeacherSearchResults } from './TeacherSearchResults'
 import { searchText } from '../../../lib/text'
+import { useLiveNotices } from '../../../lib/useLiveRevision'
+
+const teacherNotices = {
+    integrity: ['Có sự kiện giám sát thi', '/teacher-exams'],
+    monitor: ['Phòng thi có cập nhật', '/teacher-exams'],
+    reports: ['Dữ liệu báo cáo có thay đổi', '/teacher-classes'],
+    schedule: ['Lịch dạy có cập nhật', '/teacher-schedule'],
+    directory: ['Danh sách học sinh có cập nhật', '/teacher-students'],
+    materials: ['Kho tài liệu có cập nhật', '/teacher-materials'],
+    questions: ['Ngân hàng câu hỏi đã thay đổi', '/teacher-materials?tab=questions'],
+} as const
 
 export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onOpenMenu: () => void }) {
     const profile = useAuthProfile()
+    const { notices, clear } = useLiveNotices(Boolean(profile), teacherNotices)
     const router = useRouter()
     const pathname = usePathname()
     const [search, setSearch] = useState('')
@@ -62,7 +74,7 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
         <div data-teacher-header-actions className="flex shrink-0 items-center gap-6 max-lg:gap-2 max-[480px]:gap-1.5">
             <button type="button" aria-label="Thông báo" popoverTarget="teacher-notifications" className={`relative ${iconButton}`}>
                 <Bell className="size-[26px] max-[480px]:size-5" strokeWidth={1.8} aria-hidden="true" />
-                <span className="absolute top-[5px] right-[1px] size-3 rounded-full border-2 border-white bg-[#fa515b]" aria-hidden="true" />
+                {notices.length > 0 && <span className="absolute top-[5px] right-[1px] size-3 rounded-full border-2 border-white bg-[#fa515b]" aria-hidden="true" />}
             </button>
             <button type="button" popoverTarget="teacher-profile" aria-label={`Tài khoản ${teacherName}`} className="flex items-center gap-3.5">
                 <span aria-hidden="true" className="grid size-[48px] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[20px] font-extrabold tracking-[-.08em] text-[#153568] max-[480px]:size-[37px] max-[480px]:text-base">{initials}</span>
@@ -71,7 +83,11 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
             </button>
             <div id="teacher-notifications" popover="auto" className={popoverClass}>
                 <h2 className="font-bold">Thông báo</h2>
-                <p className="mt-2 text-sm text-[#536b8d]">Xác nhận điểm danh buổi 4 (12B).</p>
+                {notices.map(([text, href]) => (
+                    <a key={text} className="mt-2 block text-sm text-[#075dc6]" href={href}>{text}</a>
+                ))}
+                {notices.length ? <button type="button" onClick={clear} className="mt-3 text-sm">Đánh dấu đã đọc</button>
+                    : <p className="mt-2 text-sm text-[#536b8d]">Chưa có cập nhật mới trong phiên này.</p>}
             </div>
             <div id="teacher-profile" popover="auto" className={popoverClass}>
                 <h2 className="font-bold">GV. {teacherName}</h2>

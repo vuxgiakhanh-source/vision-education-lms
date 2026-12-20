@@ -4,9 +4,21 @@ import Link from 'next/link'
 import { Bell, Menu, Search } from 'lucide-react'
 import { useId, useState } from 'react'
 import { searchText } from '../../../lib/text'
+import { useLiveNotices } from '../../../lib/useLiveRevision'
+import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { StudentProfileDropdown } from './StudentProfileDropdown'
 import type { StudentHeaderData, UserProfile } from './layoutTypes'
 import styles from './StudentLayout.module.css'
+
+const studentNotices = {
+  schedule: ['Trung tâm vừa cập nhật lịch học', '/student-schedule'],
+  personal: ['Thông tin lớp hoặc buổi học của em có thay đổi', '/student-schedule'],
+  attendance: ['Điểm danh của em đã cập nhật', '/student-schedule'],
+  materials: ['Kho tài liệu của trung tâm có thay đổi', '/student-materials'],
+  exams: ['Trung tâm vừa cập nhật kỳ thi hoặc bài tập', '/student-exams'],
+  scores: ['Bài làm của em đã cập nhật', '/student-exams'],
+  practice: ['Tự luyện của em có cập nhật', '/student-practice'],
+} as const
 
 export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMenu }: {
   data?: StudentHeaderData
@@ -16,6 +28,8 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
   onOpenMobileMenu: () => void
 }) {
   const noticesId = useId()
+  const profile = useAuthProfile()
+  const { notices, clear } = useLiveNotices(Boolean(profile), studentNotices)
   const resultsId = useId()
   const [query, setQuery] = useState('')
   const [showResults, setShowResults] = useState(false)
@@ -63,16 +77,20 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
       <div className={styles.headerActions}>
         <button type="button" aria-label="Thông báo" popoverTarget={noticesId} className={styles.iconButton + ' ' + styles.noticeTrigger}>
           <Bell className={styles.icon} aria-hidden="true" />
-          {dashboard && data?.notice && <span className={styles.redDot} />}
+          {(notices.length > 0 || (dashboard && data?.notice)) && <span className={styles.redDot} />}
         </button>
         <div id={noticesId} className={styles.headerPopover} popover="auto">
           <h2>Thông báo</h2>
+          {notices.map(([text, href]) => (
+            <a key={text} className="mt-2 block text-sm font-semibold text-[#075dc6]" href={href}>{text}</a>
+          ))}
+          {notices.length > 0 && <button type="button" className="mt-3 text-sm" onClick={clear}>Đánh dấu đã đọc</button>}
           {dashboard && data?.notice ? (
             <>
               <p>{data.notice.text}</p>
               <a href={'#' + data.notice.panel} className="text-sm font-semibold text-[#075dc6]">Xem bài tập</a>
             </>
-          ) : <p>{data ? 'Chưa có thông báo mới.' : 'Tính năng thông báo chưa được bật.'}</p>}
+          ) : !notices.length && <p>Chưa có cập nhật mới trong phiên này.</p>}
         </div>
         <StudentProfileDropdown user={user} />
       </div>

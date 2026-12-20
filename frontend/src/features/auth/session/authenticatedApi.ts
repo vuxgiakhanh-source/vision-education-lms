@@ -34,6 +34,14 @@ authenticatedApi.interceptors.response.use(undefined, async (error: unknown) => 
 
     const { response } = error
     const config: SessionRequest | undefined = error.config
+    // A rejected SSE connection also returns its JSON error as a stream.
+    if (response?.status === 403 && config?.responseType === 'stream' && response.data instanceof ReadableStream) {
+        try {
+            response.data = await new Response(response.data).json()
+        } catch {
+            return Promise.reject(error)
+        }
+    }
     const accountLocked = response?.status === 403 && response.data?.detail?.code === 'ACCOUNT_LOCKED'
     if (response?.status !== 401 && !accountLocked) return Promise.reject(error)
 

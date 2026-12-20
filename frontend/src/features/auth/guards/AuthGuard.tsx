@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { meService } from '../me/services/meService'
+import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { getAccessToken, refreshAccessToken, subscribeAccessToken, tokenUserId, signOut } from '../session/accessToken'
 import type { MeResponse, UserRole } from '../me/types/meTypes'
 
@@ -50,6 +51,21 @@ export function AuthGuard({ children, requiredRole }: AuthGuardProps) {
 function PasswordChangeGuard({ children, requiredRole }: AuthGuardProps) {
     const router = useRouter()
     const [profileCheck, setProfileCheck] = useState<MeResponse | 'checking' | 'failed'>('checking')
+    const studentId = typeof profileCheck === 'object' && profileCheck.role === 'student' ? profileCheck.id : null
+    const accountRevision = useLiveRevision(studentId !== null, 'profile', 'account')
+
+    useEffect(() => {
+        if (!accountRevision || studentId === null) return
+        const controller = new AbortController()
+        void meService.getMe(controller.signal).then(profile => {
+            if (controller.signal.aborted || profile.id !== studentId) return
+            setProfileCheck(current => typeof current === 'object' && current.id === studentId
+                ? { ...current, full_name: profile.full_name } : current)
+        }).catch(() => {
+            // authenticatedApi handles revoked sessions. A network failure alone must not sign out.
+        })
+        return () => controller.abort()
+    }, [studentId, accountRevision])
 
     useEffect(() => {
         if (profileCheck !== 'checking') return
