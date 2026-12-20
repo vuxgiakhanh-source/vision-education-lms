@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import styles from '../../../../components/exams/StudentExamAttempt.module.css'
 import { StudentPracticeAttempt } from '../components/StudentPracticeAttempt'
 import { StudentPracticeResult } from '../components/StudentPracticeResult'
@@ -36,18 +37,23 @@ export function StudentPracticeRoomPage({ attemptId }: { attemptId: number }) {
     const [revision, setRevision] = useState(0)
     const [retrying, setRetrying] = useState(false)
     const [retryError, setRetryError] = useState('')
+    const active = typeof view === 'object' && view.status === 'in_progress'
+    const live = useLiveRevision(!active, 'practice', 'exams', 'classes', 'personal')
 
     useEffect(() => {
+        if (active) return
         const controller = new AbortController()
         getStudentPracticeAttempt(attemptId, controller.signal).then(state => {
             if (!controller.signal.aborted) setView(state)
         }).catch(reason => {
             if (controller.signal.aborted) return
             const { status, detail } = practiceError(reason)
-            setView(status === 404 ? 'not-found' : status === 410 && detail.code === 'practice_paper_closed' ? 'paper-closed' : 'failed')
+            if (status === 404) setView('not-found')
+            else if (status === 410 && detail.code === 'practice_paper_closed') setView('paper-closed')
+            else setView(previous => typeof previous === 'object' ? previous : 'failed')
         })
         return () => controller.abort()
-    }, [attemptId, revision])
+    }, [active, attemptId, revision, live])
 
     const showPaperClosed = useCallback(() => setView('paper-closed'), [])
 
