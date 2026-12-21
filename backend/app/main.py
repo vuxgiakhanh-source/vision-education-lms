@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.modules.auth.login.router import login_router
 from app.modules.auth.session.router import session_router
@@ -12,7 +12,9 @@ from app.modules.classes.teacher.reports.router import router as teacher_reports
 from app.modules.classes.score_forms.router import router as score_forms_router
 from app.modules.classes.teacher.grades.router import router as teacher_class_grades_router
 from app.modules.classes.teacher.promotion.router import router as teacher_promotion_router
+from app.modules.dashboard.teacher.router import teacher_dashboard_router
 from app.modules.dashboard.student.attendance.router import student_attendance_router
+from app.modules.dashboard.student.live_reads import router as student_live_reads_router
 from app.modules.exams.teacher.imports.router import exam_import_router, practice_import_router
 from app.modules.exams.student.room.router import student_room_router
 from app.modules.exams.student.leaderboard.router import router as student_leaderboard_router
@@ -41,13 +43,24 @@ from app.modules.students.teacher.results.router import router as student_result
 from app.core.config import settings
 from app.core.error_middleware import UnhandledErrorMiddleware
 from app.core.changes import ChangeNotifications, router as changes_router
+from app.database.database import get_session_factory
+from app.modules.notifications.router import router as notification_router
+
+
+async def notification_context(request: Request, factory=Depends(get_session_factory)):
+    # Share the request's factory, never its open transaction, with the post-commit middleware.
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        request.state.notification_factory = factory
+
 
 # Production không công khai tài liệu API (/docs, /redoc, /openapi.json).
 docs_urls = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.is_production else {}
-app = FastAPI(**docs_urls)
+app = FastAPI(**docs_urls, dependencies=[Depends(notification_context)])
 
 app.include_router(health_router)
 app.include_router(changes_router)
+app.include_router(notification_router)
+app.include_router(student_live_reads_router)
 app.include_router(student_directory_router)
 app.include_router(student_import_router)
 app.include_router(student_account_router)
@@ -65,6 +78,7 @@ app.include_router(permanent_transfer_router)
 app.include_router(teacher_schedule_router)
 app.include_router(teaching_session_router)
 app.include_router(teacher_attendance_router)
+app.include_router(teacher_dashboard_router)
 app.include_router(teacher_classes_router)
 app.include_router(teacher_class_students_router)
 app.include_router(teacher_class_grades_router)

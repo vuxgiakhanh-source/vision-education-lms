@@ -6,12 +6,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.dependencies import LoginIdentity, live_identity
 from app.core.enums.user_role import UserRole
-from app.core.realtime import event_stream, shared_tick
+from app.core.realtime import event_stream, read_for_user, shared_tick
 
 
 router = APIRouter()
@@ -20,7 +22,7 @@ CHECKS = round(60 / INTERVAL)
 KEEPALIVE = round(9 / INTERVAL)
 
 
-_COMMON = ("materials", "schedule", "classes", "exams", "roster")
+_COMMON = ("materials", "schedule", "classes", "class_catalog", "exams", "roster")
 _TEACHER = ("directory", "monitor", "reports", "integrity", "account")
 _subscribers = {}
 
@@ -31,7 +33,7 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
     if isinstance(student, str) and student.isdecimal():
         student = int(student)
     personal = (f"personal-{student}",) if isinstance(student, int) else ()
-    if path == "/teacher/questions/papers" and isinstance(actor, int):
+    if (path == "/teacher/questions/papers" or path.startswith("/teacher/exam-bank/papers/")) and isinstance(actor, int):
         return (f"papers-{actor}",)
     if path.startswith("/teacher/questions/") and isinstance(actor, int):
         return (f"questions-{actor}",)
@@ -55,8 +57,12 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
             return ("directory",)
         return ("directory",)
     if path.startswith("/teacher/classes"):
+        if path in ("/teacher/classes", "/teacher/classes/{class_id}", "/teacher/classes/promotion"):
+            return ("classes", "class_catalog", "schedule", "directory", "reports")
         return ("classes", "schedule", "directory", "reports")
     if path.startswith("/teacher/sessions/"):
+        if path.endswith("/cancel"):
+            return ("schedule", "reports", "classes")
         if "/attendance" not in path:
             return ("schedule", "reports")
         if path.endswith("/note"):
@@ -107,6 +113,34 @@ def publish(topics: tuple[str, ...]):
         logger.warning("Cannot signal changes for {}: {}", topics, exc)
 
 
+@event.listens_for(Session, "after_commit")
+def signal_bell_notices(session):
+    if not session.in_nested_transaction():
+        ids = session.info.pop("bell_notices", None)
+        if ids:
+            publish(tuple(f"notices-{uid}" for uid in sorted(ids)))
+
+
+@event.listens_for(Session, "after_rollback")
+def clear_bell_notices(session):
+    session.info.pop("bell_notices", None)
+
+
+def _submission_updates(factory, student_ids):
+    # Refresh each submitter without generating a bell message for their own action.
+    topics = ("monitor", "reports", *(f"scores-{uid}" for uid in sorted(student_ids)))
+    publish(topics)
+    return {}
+
+
+def _enrollment_updates(factory, student_ids):
+    # Only committed writes reach this batch. Broadcast the common revisions once,
+    # keeping a separate private revision for every affected student.
+    topics = ("directory", "classes", "reports", *(f"personal-{uid}" for uid in sorted(student_ids)))
+    publish(topics)
+    return {}
+
+
 class ChangeNotifications:
     def __init__(self, app):
         self.app = app
@@ -121,10 +155,19 @@ class ChangeNotifications:
                                     scope.get("state", {}).get("login_id"),
                                     scope.get("path_params", {}).get("student_id"),
                                     profile_renamed=scope.get("state", {}).get("profile_renamed", False))
-                if topics and scope.get("path", "").endswith(("/force-submit", "/start", "/attempts/events")):
+                factory = scope.get("state", {}).get("notification_factory")
+                student_id = scope.get("path_params", {}).get("student_id")
+                if (getattr(scope.get("route"), "path", "") == "/teacher/students/{student_id}/enrollment"
+                        and str(student_id).isdecimal()):
+                    await read_for_user(factory, _enrollment_updates, int(student_id))
+                elif (getattr(scope.get("route"), "path", "") == "/student/exams/attempts/{attempt_id}/submit"
+                      and isinstance(scope["state"].get("login_id"), int)):
+                    await read_for_user(factory, _submission_updates, scope["state"]["login_id"])
+                elif topics and (getattr(scope.get("route"), "path", "") == "/student/score-forms/{sid}"
+                                 or scope.get("path", "").endswith(("/force-submit", "/start", "/attempts/events"))):
                     # Each successful response follows its commit. Merge only hints still waiting
                     # to be published, never join a filesystem write already in flight.
-                    await shared_tick(("exam-change", topics), lambda: publish(topics), 0.01)
+                    await shared_tick(("exam-change", factory, topics), lambda: publish(topics), 0.01)
                 elif topics:
                     await run_in_threadpool(publish, topics)
             await send(message)
@@ -143,11 +186,17 @@ def _versions(topics):
     return result
 
 
+def notice_source_versions():
+    # Only source revisions. Never wake the producer for its own notices-<uid> signals.
+    return _versions(("monitor", "integrity", "reports", "directory", "schedule", "exams"))
+
+
 @router.get("/changes/stream")
 async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
     if identity.must_change_password or identity.role not in (UserRole.STUDENT, UserRole.TEACHER):
         raise HTTPException(403, "Không có quyền theo dõi cập nhật.")
     topics = {key: key for key in _COMMON}
+    topics["notices"] = f"notices-{identity.user_id}"
     if identity.role == UserRole.TEACHER:
         topics.update({key: key for key in _TEACHER})
         topics["questions"] = f"questions-{identity.user_id}"

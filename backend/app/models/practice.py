@@ -3,7 +3,7 @@
 Quy ước giờ và trạng thái giống các bảng Phòng thi ảo (app/models/exam.py).
 """
 
-from sqlalchemy import JSON, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 
 from app.core.base import Base
 
@@ -22,6 +22,7 @@ class PracticeAttempt(Base):
     __table_args__ = (
         UniqueConstraint("student_id", "paper_id", "open_key", name="uq_practice_attempts_open"),
         Index("ix_practice_attempts_student_started", "student_id", "started_at"),
+        Index("ix_practice_attempts_status_deadline", "status", "deadline_at"),
         CheckConstraint(
             "status IN ('in_progress', 'submitted', 'auto_submitted', 'cancelled')", name="ck_practice_attempts_status"
         ),
@@ -65,3 +66,36 @@ class PracticeQuestionEvent(Base):
     created_at = Column(DateTime, nullable=False)
     action = Column(String(12), nullable=False)
     data = Column(JSON, nullable=False)
+
+
+class PracticeCollection(Base):
+    """Store references only so access to teacher questions can expire."""
+    __tablename__ = "practice_collections"
+    student_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    id = Column(String(36), primary_key=True)
+    title = Column(String(120), nullable=False)
+    grade = Column(Integer, nullable=False)
+    questions = Column(JSON, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    removed = Column(Boolean, nullable=False, default=False)
+
+
+class PracticeRandomSet(Base):
+    """Ordered references to answer events, without copying questions or solutions."""
+    __tablename__ = "practice_random_sets"
+    __table_args__ = (
+        UniqueConstraint("student_id", "client_key", name="uq_random_set_student_key"),
+        Index("ix_random_set_history", "student_id", "submitted_at"),
+    )
+    id = Column(Integer, primary_key=True)
+    student_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    client_key = Column(String(36), nullable=False)
+    title = Column(String(255), nullable=False)
+    question_count = Column(Integer, nullable=False)
+    collection_id = Column(String(36))
+    draw = Column(JSON(none_as_null=True), nullable=True)
+    answer_keys = Column(JSON, nullable=False)
+    started_at = Column(DateTime, nullable=False)
+    submitted_at = Column(DateTime)
+    checked = Column(Integer, nullable=False)
+    correct = Column(Integer, nullable=False)

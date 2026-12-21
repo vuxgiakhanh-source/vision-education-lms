@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Column, ForeignKey, Integer, String, Text
 
 from app.core.base import Base
 
@@ -12,5 +12,6 @@ class TeacherQuestion(Base):
     topic = Column(String(200), nullable=False)
     level = Column(String(30), nullable=False)
     content = Column(Text, nullable=False)
+    options = Column(JSON(none_as_null=True), nullable=True)
     answer = Column(Text, nullable=False)
     version = Column(Integer, nullable=False)

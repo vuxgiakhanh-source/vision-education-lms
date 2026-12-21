@@ -19,8 +19,13 @@ engine = create_engine(
 SessionLocal = sessionmaker(bind=engine)
 
 
-def get_session_factory() -> sessionmaker[Session]:
+def get_worker_session_factory() -> sessionmaker[Session]:
     return SessionLocal
+
+
+async def get_session_factory() -> sessionmaker[Session]:
+    # Lấy factory không chạy I/O. Giữ việc mở và dùng phiên đồng bộ trong worker.
+    return get_worker_session_factory()
 
 
 def get_db(
@@ -38,5 +43,5 @@ def get_db(
 # Trả đối tượng ORM với response_model vẫn an toàn vì serialize xảy ra TRƯỚC khi đóng phiên.
 # Cái bẫy thật là mọi thứ chạy SAU khi phiên đã đóng: BackgroundTasks và StreamingResponse.
 # Session.close() không làm phiên hỏng, lần dùng sau âm thầm mở kết nối mới và không ai đóng
-# (rò rỉ kết nối). Việc chạy nền phải tự mở phiên bằng get_session_factory(), không dùng DbSession.
+# (rò rỉ kết nối). Việc chạy nền phải tự mở phiên bằng get_worker_session_factory(), không dùng DbSession.
 DbSession = Annotated[Session, Depends(get_db, scope="function")]

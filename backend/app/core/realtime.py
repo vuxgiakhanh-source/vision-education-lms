@@ -18,10 +18,10 @@ class _PendingRead:
 
 
 _pending: dict[tuple, _PendingRead] = {}
-_reads: dict[tuple, tuple[set[int | tuple[int, int]], asyncio.Task]] = {}
+_reads: dict[tuple, tuple[set[int | tuple[int, ...]], asyncio.Task]] = {}
 
 
-async def read_for_user(factory, read: Callable, user_id: int | tuple[int, int], *params):
+async def read_for_user(factory, read: Callable, user_id: int | tuple[int, ...], *params):
     """Batch simultaneous GETs. No cached result, shared session or cross-user return value."""
     loop = asyncio.get_running_loop()
     key = loop, factory, read, params
@@ -95,7 +95,7 @@ async def shared_tick(key, read: Callable, interval: float, *, topic: tuple | No
             pending.task.cancel()
 
 
-def change_stream(key, read: Callable, unavailable: type[Exception]):
+def change_stream(key, read: Callable, unavailable: type[Exception], *, interval: float = 1):
     """Initial read runs in the sync route so permission errors retain their HTTP status."""
     initial, payload = read()
 
@@ -104,7 +104,7 @@ def change_stream(key, read: Callable, unavailable: type[Exception]):
         yield f"data: {payload}\n\n"
         for tick in range(1, TICKS + 1):
             try:
-                previous, update = await shared_tick((key, previous), lambda state=previous: read(state), 1)
+                previous, update = await shared_tick((key, previous), lambda state=previous: read(state), interval)
             except unavailable:
                 yield "data: refresh\n\n"
                 return

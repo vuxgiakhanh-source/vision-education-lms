@@ -38,6 +38,7 @@ class Exam(Base):
     __tablename__ = "exams"
     __table_args__ = (
         Index("ix_exams_status_opens_at", "status", "opens_at"),
+        Index("ix_exams_status_results_scheduled_at", "status", "results_scheduled_at"),
         CheckConstraint("opens_at < closes_at", name="ck_exams_window"),
         CheckConstraint("duration_minutes > 0", name="ck_exams_duration"),
         CheckConstraint("kind IN ('exam', 'homework', 'practice')", name="ck_exams_kind"),
@@ -60,11 +61,16 @@ class Exam(Base):
     kind: Mapped[str] = mapped_column(String(12), nullable=False, server_default="exam")
     opens_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     closes_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    homework_week: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    homework_mode: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    practice_grade: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    practice_tags: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     schedule_inputs: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     audience: Mapped[dict[str, list[int]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     late_entry_policy: Mapped[str] = mapped_column(String(20), nullable=False, default="cut_at_close")
     results_visible_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    results_scheduled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     show_correct_answers: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
     # Học sinh vào phòng chờ trước giờ mở EARLY_ENTRY_MINUTES phút. Đề và giờ làm bài vẫn bắt đầu đúng opens_at.
     early_entry: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
@@ -87,9 +93,13 @@ class ExamParticipant(Base):
 
     __tablename__ = "exam_participants"
     __table_args__ = (
+        Index("ix_homework_lesson", "homework_session_id", "student_id"),
         CheckConstraint("added_via IN ('class', 'student')", name="ck_exam_participants_added_via"),
     )
     exam_id = Column(Integer, ForeignKey("exams.id"), primary_key=True)
     student_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    # Original lesson stays fixed when a student temporarily transfers to another class.
+    homework_session_id = Column(Integer, nullable=True)
+    homework_due_at = Column(DateTime, nullable=True)
     added_via = Column(String(10), nullable=False)
     class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)

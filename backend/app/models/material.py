@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
 
 from app.core.base import Base
 
@@ -28,3 +28,13 @@ class GradeMaterial(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, nullable=False)
     updated_at = Column(DateTime, nullable=False)
+
+
+class TeacherFolderTree(Base):
+    __tablename__ = "teacher_folder_trees"
+
+    teacher_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    scope = Column(String(12), primary_key=True)
+    version = Column(Integer, nullable=False)
+    nodes = Column(JSON, nullable=False)
+    assignments = Column(JSON, nullable=False)
