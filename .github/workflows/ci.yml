@@ -55,27 +55,29 @@ jobs:
         run: alembic upgrade head
       - name: Model và migration phải khớp nhau
         run: alembic check
-      - run: python -m pytest -q
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Cài Playwright cho Chrome có sẵn trên runner
+        run: |
+          google-chrome --version
+          npm ci --prefix ../frontend
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.66.0
       - name: Thi PDF trên Chrome cảm ứng với API và MySQL thử
         env:
           EXAM_BROWSER_TEST: "1"
+          BROWSER_CHANNEL: chrome
           ALLOWED_ORIGINS: http://localhost:5173
           NEXT_PUBLIC_API_URL: http://localhost:8000
         run: |
-          npm ci --prefix ../frontend
-          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
-          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.56.1
-          "$NODE_PATH/.bin/playwright" install --with-deps chromium
           npm --prefix ../frontend run dev &
           web=$!
           trap 'kill "$web" || true' EXIT
-          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 http://localhost:5173/student-exams >/dev/null
-          python -m pytest -q tests/test_exam_room_flow_mysql.py::test_mobile_pdf_lobby_browser
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:5173/student-exams >/dev/null
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" python -m pytest -qs --tb=short tests/test_exam_room_flow_mysql.py::test_mobile_pdf_lobby_browser
+      - run: python -m pytest -q
 
   frontend:
     runs-on: ubuntu-latest
