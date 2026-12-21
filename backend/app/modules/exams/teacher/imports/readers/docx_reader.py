@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 
+from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.source_files.safety import open_docx_parts, read_docx_part
 
 from .model import (
@@ -46,6 +47,7 @@ from .headings import (
 )
 from .mathtype import MAX_OBJECT_BYTES, Formula, formula_from_ole
 from .validators import validate
+from .vector_check import verified_vector_choice
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
@@ -706,8 +708,14 @@ class _Builder:
             if q.kind == "unknown":
                 q.kind = "short_answer"
             value, flag, message = _short_answer_suggestion(cells, short.start(1))
-            if value is not None:
-                q.answer = Answer("suggested", value, ["text"], message)
+            if value is not None and q.answer.status != "conflict":
+                previous = q.answer.value
+                if isinstance(previous, str) and not short_matches(value, previous):
+                    note = f"Hai đáp số khác nhau trong cùng câu ({previous} và {value}). Cô kiểm lại lời giải."
+                    q.answer = Answer("conflict", None, ["text"], note)
+                    q.add_flag("answer_sources_disagree", note)
+                else:
+                    q.answer = Answer("suggested", value, ["text"], message)
             if flag:
                 q.add_flag(flag, message, "info" if flag == "answer_unit_removed" else "error")
             return
@@ -913,7 +921,18 @@ class _Builder:
         for color in colors.values():
             counts[color] = counts.get(color, 0) + 1
         odd = [label for label, color in colors.items() if counts[color] == 1]
-        return odd[0] if len(odd) == 1 and len(counts) == 2 else None
+        if len(odd) != 1 or len(counts) != 2:
+            return None
+        label = odd[0]
+        color = colors[label]
+        common = next(c for c in counts if c != color) or "000000"
+        # Đề 8 không có đáp án: riêng A thiếu màu hoặc dùng 0000CC thay vì 0000FF.
+        # Yêu cầu màu tường minh và chênh ít nhất 80/255 ở một kênh RGB.
+        if (not re.fullmatch("[0-9A-F]{6}", color) or not re.fullmatch("[0-9A-F]{6}", common)
+                or max(abs(a - b) for a, b in zip(bytes.fromhex(color), bytes.fromhex(common))) < 80):
+            q.add_flag("ambiguous_label_color", f"Nhãn {label} khác định dạng nhưng màu chưa đủ rõ để chọn đáp án.", "info")
+            return None
+        return label
 
     def _decide_answer(self, q: Question) -> None:
         if q.kind == "multiple_choice":
@@ -963,7 +982,7 @@ class _Builder:
             else:
                 q.answer = Answer("missing", None, [], "Không có ý nào được đánh dấu.")
         elif q.kind == "short_answer":
-            if q.answer.status != "suggested":
+            if q.answer.status == "missing":
                 q.answer = Answer("missing", None, [], "Không có đáp số trong tệp.")
         # loại chưa rõ: giữ "missing" mặc định
 
@@ -1016,6 +1035,16 @@ def read_docx(data: bytes, source_name: str = "") -> ParsedDocument:
             builder.handle_table(el)
     builder.finish_question()
     _apply_key_tables(doc, builder.key_tables)
+    for q in doc.questions:
+        if q.answer.status != "conflict":
+            continue
+        if choice := verified_vector_choice(q):
+            note = f"Đối chiếu bằng phép cộng vectơ cho duy nhất phương án {choice} theo thứ tự trong tệp."
+            q.answer = Answer("suggested", choice, ["vector_check"], note)
+            q.add_flag("vector_verified", note, "info")
+            for flag in q.flags:
+                if flag.code in {"multiple_marked", "answer_sources_disagree"}:
+                    flag.severity = "info"
 
     if not doc.questions:
         doc.add_flag("no_questions", "Không tìm thấy câu hỏi nào có dạng \"Câu n.\".")

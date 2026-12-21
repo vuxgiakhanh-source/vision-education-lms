@@ -2,11 +2,35 @@
 
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from 'pdfjs-dist'
 
 const pageButton = 'grid size-10 cursor-pointer place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:cursor-default disabled:opacity-40'
 
 type PdfState = { url: string; document: PDFDocumentProxy | null } | 'loading' | 'failed'
+
+async function pdfViewer() {
+    const viewer = await import('pdfjs-dist')
+    viewer.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href
+    return viewer
+}
+
+// A spare worker contains no document. Only hand it to one viewer, after the file is authorized.
+let spare: { worker: PDFWorker; timer: number } | undefined
+
+export async function preparePdfViewer() {
+    const { PDFWorker } = await pdfViewer()
+    if (spare) return
+    const worker = new PDFWorker()
+    const timer = window.setTimeout(discard, 12 * 60_000)
+    function discard() {
+        if (spare?.worker !== worker) return
+        spare = undefined
+        window.clearTimeout(timer)
+        worker.destroy()
+    }
+    spare = { worker, timer }
+    await worker.promise.catch(discard)
+}
 
 // onFailed: không tải hoặc không mở được tệp, để nơi gọi chuyển sang cách xem khác (ví dụ xem từng câu).
 export function ExamPdf({ loadPdf, initialPage = 1, allowExternal = true, allowZoom = false, onFailed }: {
@@ -26,19 +50,24 @@ export function ExamPdf({ loadPdf, initialPage = 1, allowExternal = true, allowZ
         const controller = new AbortController()
         let url: string | undefined
         let task: PDFDocumentLoadingTask | undefined
+        let worker: PDFWorker | undefined
 
         async function load() {
-            const [file, { getDocument, GlobalWorkerOptions }] = await Promise.all([
+            const [file, { getDocument }] = await Promise.all([
                 loadPdf(controller.signal),
-                import('pdfjs-dist'),
+                pdfViewer(),
             ])
             if (controller.signal.aborted) return
             url = URL.createObjectURL(file)
             const data = new Uint8Array(await file.arrayBuffer())
             if (controller.signal.aborted) return
             try {
-                GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href
-                task = getDocument({ data })
+                if (spare) {
+                    worker = spare.worker
+                    window.clearTimeout(spare.timer)
+                    spare = undefined
+                }
+                task = getDocument({ data, worker })
                 const document = await task.promise
                 if (!controller.signal.aborted) {
                     setPageNumber(Math.min(initialPage, document.numPages))
@@ -59,7 +88,9 @@ export function ExamPdf({ loadPdf, initialPage = 1, allowExternal = true, allowZ
         return () => {
             controller.abort()
             if (url) URL.revokeObjectURL(url)
-            void task?.destroy().catch(() => {})
+            // PDF.js destroys its own workers, but callers must dispose of a supplied one.
+            if (task) void task.destroy().catch(() => {}).finally(() => worker?.destroy())
+            else worker?.destroy()
         }
     }, [loadPdf, revision, allowExternal, initialPage])
 

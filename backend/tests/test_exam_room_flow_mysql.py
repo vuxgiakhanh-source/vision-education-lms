@@ -183,6 +183,38 @@ def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5,
 FULL = {"1.1": "B", "2.1": {"a": True, "b": False, "c": True, "d": False}, "3.1": "3.5"}
 
 
+@pytest.mark.skipif(os.getenv("EXAM_BROWSER_TEST") != "1", reason="cần Next local và Playwright")
+def test_mobile_pdf_lobby_browser(room, monkeypatch):
+    import subprocess
+    import threading
+    from pathlib import Path
+
+    import uvicorn
+    from reportlab.pdfgen.canvas import Canvas
+
+    client, ids = room
+    data = BytesIO()
+    page = Canvas(data)
+    page.drawString(50, 720, "1 + 1 = ?    A. 1    B. 2    C. 3    D. 4")
+    page.save()
+    monkeypatch.setitem(globals(), "PDF", data.getvalue())
+    exam = publish_exam(client, ids, opens_offset=0.5)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=33921, access_log=False))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        script = Path(__file__).resolve().parents[2] / "frontend/tests/examRoom.e2e.cjs"
+        subprocess.run(["node", str(script)], input=login(ids["student"])["Authorization"].split()[1],
+                       text=True, timeout=110, check=True)
+        monitor = client.get(f"/teacher/exams/{exam}/monitor", headers=login(ids["teacher"]))
+        submitted = [s for s in monitor.json()["students"] if s["state"] == "submitted"]
+        assert len(submitted) == 1 and submitted[0]["receipt_code"]
+        assert submitted[0]["answered"] == 3 and submitted[0]["score"] == "1.75"
+    finally:
+        server.should_exit = True
+        thread.join(5)
+
+
 def start_attempt(client, ids, exam_id, role):
     response = client.post(f"/student/exams/{exam_id}/start", headers=login(ids[role]), json={"device_id": f"d-{role}"})
     assert response.status_code == 200, response.text
@@ -362,6 +394,8 @@ def test_lobby_opens_ten_minutes_early_but_the_paper_waits_for_the_opening_time(
     assert 280 <= listed[lobby]["opens_in_seconds"] <= 300
     assert listed[no_lobby]["state"] == "upcoming" and listed[no_lobby]["opens_in_seconds"] is None
     assert listed[later]["state"] == "upcoming"
+    for exam in (no_lobby, later):
+        assert client.get(f"/student/exams/{exam}/lobby/pdf", headers=login(ids["student"])).status_code == 204
     early = client.post(f"/student/exams/{lobby}/start", headers=login(ids["student"]), json={"device_id": "d-student"})
     assert early.status_code == 403
 
@@ -1302,3 +1336,81 @@ def test_concurrent_material_groups_remain_unique_and_fresh(room):
         assert len(first[uid].items) == len(latest[uid].items) == 1
         assert latest[uid].items[0].id > first[uid].items[0].id
         assert first[uid].items[0].body == latest[uid].items[0].body == "Multiple files"
+
+
+def test_lobby_pdf_requires_matching_live_attempt(room):
+    import gzip
+    from base64 import b64decode
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from app.modules.exams.student.room.router import _release_keys
+
+    client, ids = room
+    exam = publish_exam(client, ids, opens_offset=5)
+    url = f"/student/exams/{exam}/lobby/pdf"
+    student = login(ids["student"])
+    assert client.get(url, headers=login(ids["outsider"])).status_code == 204
+    sealed = client.get(url, headers=student)
+    assert sealed.status_code == 200 and sealed.headers["cache-control"] == "private, no-store"
+    data = sealed.content
+    assert PDF not in data and data != client.get(url, headers=student).content
+    start = f"/student/exams/{exam}/start"
+    body = {"device_id": "device-student", "has_lobby_pdf": True}
+    assert client.post(start, headers=student, json=body).status_code == 403
+    with SessionLocal.begin() as db:
+        assert db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == exam)) is None
+        db.get(Exam, exam).opens_at = center_local_now() - timedelta(seconds=1)
+    assert client.get(url, headers=student).status_code == 204
+    assert client.post(start, headers=login(ids["outsider"]), json=body).status_code == 403
+    response = client.post(start, headers=student, json=body)
+    assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+    attempt = response.json()
+    key = b64decode(attempt["lobby_pdf_key"])
+    assert gzip.decompress(AESGCM(key).decrypt(data[:12], data[12:], None)) == PDF
+    pairs = {(ids["student"], attempt["attempt_id"]), (ids["classmate"], attempt["attempt_id"])}
+    assert _release_keys(SessionLocal, pairs, exam + 1) == {}
+    assert len(_release_keys(SessionLocal, pairs, exam)) == 1
+    assert "lobby_pdf_key" not in start_attempt(client, ids, exam, "classmate")
+    second = client.post(start, headers=student, json={**body, "device_id": "device-other"}).json()
+    assert second["takeover_required"] and "lobby_pdf_key" not in second
+    assert submit_attempt(client, attempt, str(uuid.uuid4())).status_code == 200
+    assert "lobby_pdf_key" not in client.post(start, headers=student, json=body).json()
+    assert _release_keys(SessionLocal, pairs, exam) == {}
+
+
+def test_lobby_pdf_skips_changed_or_oversized_source(room, monkeypatch):
+    from app.modules.exams.student.room import lobby_pdf
+
+    client, ids = room
+    exam = publish_exam(client, ids, opens_offset=5)
+    url = f"/student/exams/{exam}/lobby/pdf"
+    headers = login(ids["student"])
+    with SessionLocal() as db:
+        paper = db.get(ExamPaper, db.get(Exam, exam).paper_id)
+        source = db.get(ExamSourceFile, paper.source_file_id)
+        path = settings.exam_source_storage_root / source.storage_path
+    with monkeypatch.context() as patch:
+        patch.setattr(lobby_pdf, "MAX_BYTES", len(PDF) - 1)
+        assert client.get(url, headers=headers).status_code == 204
+    path.write_bytes(PDF + b"changed")
+    assert client.get(url, headers=headers).status_code == 204
+
+
+@pytest.mark.parametrize("event", ["expired", "cancelled", "locked"])
+def test_lobby_key_rechecks_access_after_start(room, event):
+    from app.modules.exams.student.room.router import _release_keys
+
+    client, ids = room
+    exam = publish_exam(client, ids)
+    attempt_id = start_attempt(client, ids, exam, "student")["attempt_id"]
+    pairs = {(ids["student"], attempt_id)}
+    assert _release_keys(SessionLocal, pairs, exam)
+    with SessionLocal.begin() as db:
+        if event == "expired":
+            attempt = db.get(ExamAttempt, attempt_id)
+            attempt.started_at = center_local_now() - timedelta(minutes=3)
+            attempt.deadline_at = center_local_now() - timedelta(seconds=1)
+        elif event == "cancelled":
+            db.get(Exam, exam).status = "cancelled"
+        else:
+            db.get(User, ids["student"]).is_active = False
+    assert _release_keys(SessionLocal, pairs, exam) == {}

@@ -6,6 +6,7 @@
 """
 
 import asyncio
+from base64 import b64encode
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -27,6 +28,7 @@ from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.http_errors import ExamDomainRoute
 from app.modules.exams.source_files.responses import accepts_zstd, compressed_pdf, image_response, pdf_response
 
+from .lobby_pdf import paper_key
 from .repository import StudentRoomRepository
 from .schemas import (
     AttemptState,
@@ -211,6 +213,30 @@ def get_review_paper_image(
 LOBBY_TICKS = 200
 
 
+def _lobby_pdfs(factory, identities, exam_id):
+    with factory() as db:
+        return get_room_service(db).lobby_pdf(exam_id, identities)
+
+
+def _release_keys(factory, pairs, exam_id):
+    with factory() as db:
+        digests = get_room_service(db).pdf_files(pairs, None, digest_only=True, release_exam_id=exam_id)
+    return {pair: b64encode(paper_key(exam_id, digest)).decode("ascii") for pair, digest in digests.items()}
+
+
+@student_room_router.get("/{exam_id}/lobby/pdf")
+async def preload_lobby_pdf(
+    exam_id: Annotated[int, Path(gt=0)], identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory=Depends(get_session_factory),
+):
+    student_id = require_student_access(identity)
+    data = await read_for_user(
+        factory, _lobby_pdfs, (student_id, identity.access_version, identity.role), exam_id,
+    )
+    return Response(data, status_code=200 if data else 204, media_type="application/octet-stream",
+                    headers={"Cache-Control": "private, no-store"})
+
+
 @student_room_router.get("/{exam_id}/lobby")
 async def exam_lobby(
     exam_id: Annotated[int, Path(gt=0)], response: Response,
@@ -293,19 +319,26 @@ async def _first_entry(factory, exam_id, student_id, device_id):
 async def start_exam(
     exam_id: Annotated[int, Path(gt=0)],
     request: StartRequest,
+    response: Response,
     identity: Annotated[LoginIdentity, Depends(live_identity)],
     factory=Depends(get_session_factory),
 ) -> StartResponse:
     student_id = require_student_access(identity)
     result = await _first_entry(factory, exam_id, student_id, request.device_id)
-    if result is not None:
-        return result
 
     def resume():
         with factory() as db:
             return get_room_service(db).start(exam_id, student_id, request.device_id)
 
-    return await run_in_threadpool(resume)
+    if result is None:
+        result = await run_in_threadpool(resume)
+    response.headers["Cache-Control"] = "private, no-store"
+    if request.has_lobby_pdf and result.status == "in_progress" and not result.takeover_required:
+        # Recheck access after start commits. Never mutate a shared first-entry result.
+        key = await read_for_user(factory, _release_keys, (student_id, result.attempt_id), exam_id)
+        if key:
+            return result.model_copy(update={"lobby_pdf_key": key})
+    return result
 
 
 @student_room_router.post("/attempts/{attempt_id}/take-over")

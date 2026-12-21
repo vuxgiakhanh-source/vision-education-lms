@@ -13,6 +13,8 @@ from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.user import User
 
+from .lobby_pdf import MAX_BYTES
+
 
 class StudentRoomRepository:
     def __init__(self, db: Session) -> None:
@@ -63,15 +65,26 @@ class StudentRoomRepository:
                    ~newer_attempt, ~exam_has_active)
         ).all()
 
-    def lobby(self, exam_id: int):
-        rows = self.db.execute(
+    def lobby(self, exam_id: int, student_ids: set[int] | None = None):
+        query = (
             select(User.id, User.access_version, User.role, User.is_active, User.must_change_password,
                    Exam.status, Exam.opens_at, func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at).label("closes_at"), Exam.duration_minutes, Exam.early_entry)
             .select_from(Exam).join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
             .join(User, User.id == ExamParticipant.student_id)
             .where(Exam.id == exam_id, Exam.kind != "practice", Exam.status.in_(("published", "cancelled")))
         )
-        return {row.id: row for row in rows}
+        if student_ids is not None:
+            query = query.where(User.id.in_(student_ids))
+        return {row.id: row for row in self.db.execute(query)}
+
+    def lobby_source(self, exam_id: int):
+        return self.db.execute(
+            select(ExamSourceFile.storage_path, ExamSourceFile.owner_id, ExamSourceFile.sha256,
+                   ExamSourceFile.size_bytes)
+            .select_from(Exam).join(ExamPaper, ExamPaper.id == Exam.paper_id)
+            .join(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
+            .where(Exam.id == exam_id, Exam.status == "published", ExamSourceFile.kind == "pdf")
+        ).first()
 
     def list_exams(self, student_ids: set[int]) -> Sequence[Row]:
         """Kỳ thi đã phát hành mà em có tên, kèm lượt hiện hành (attempt_no lớn nhất) nếu đã vào."""
@@ -153,10 +166,10 @@ class StudentRoomRepository:
             .where(ExamSourceFile.id == source_file_id)
         ).first()
 
-    def pdf_sources(self, pairs: set[tuple[int, int]], review_exam_id: int | None):
+    def pdf_sources(self, pairs: set[tuple[int, int]], review_exam_id: int | None, *, release_exam_id: int | None = None):
         # A zero attempt means the latest attempt, including one still in progress.
         a = ExamAttempt
-        query = (select(a.student_id, a.id.label("attempt_id"), a.attempt_no, a.status,
+        query = (select(a.student_id, a.id.label("attempt_id"), a.attempt_no, a.status, a.deadline_at,
                         Exam.page_view, Exam.shuffle_questions, ExamSourceFile.id.label("source_id"),
                         ExamSourceFile.owner_id, ExamSourceFile.storage_path, ExamSourceFile.kind, ExamSourceFile.sha256)
                  .select_from(a)
@@ -165,7 +178,13 @@ class StudentRoomRepository:
                  .join(ExamPaper, ExamPaper.id == Exam.paper_id)
                  .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
                  .where(User.is_active.is_(True), Exam.status == "published"))
-        if review_exam_id is None:
+        if release_exam_id is not None:
+            query = (query.join(ExamParticipant, and_(ExamParticipant.exam_id == a.exam_id,
+                                                      ExamParticipant.student_id == a.student_id))
+                     .where(a.exam_id == release_exam_id, a.status == "in_progress", Exam.early_entry.is_(True),
+                            ExamSourceFile.kind == "pdf", ExamSourceFile.size_bytes <= MAX_BYTES,
+                            tuple_(a.student_id, a.id).in_(sorted(pairs))))
+        elif review_exam_id is None:
             query = query.where(tuple_(a.student_id, a.id).in_(sorted(pairs)))
         else:
             query = (query.join(ExamParticipant, and_(ExamParticipant.exam_id == a.exam_id,

@@ -28,6 +28,7 @@ from app.modules.exams.source_files.exceptions import (
 from app.modules.exams.source_files.libreoffice import derived_root, is_sha256
 from app.modules.exams.source_files.repository import resolve_owned_file
 
+from .lobby_pdf import MAX_BYTES, seal_pdf
 from .repository import StudentRoomRepository
 from .schemas import (
     AttemptState,
@@ -274,11 +275,33 @@ class StudentRoomService:
         paper, source = self._attempt_paper_and_source(claims)
         return self._pdf_path(paper, source)
 
-    def pdf_files(self, pairs: set[tuple[int, int]], review_exam_id: int | None, *, digest_only=False):
-        rows = self.repository.pdf_sources(pairs, review_exam_id)
+    def lobby_pdf(self, exam_id, identities):
+        rows = self.repository.lobby(exam_id, {uid for uid, _, _ in identities})
+        now = self.now_fn()
+        allowed = [identity for identity in identities
+                   if (row := rows.get(identity[0])) and row.is_active and not row.must_change_password
+                   and row.access_version == identity[1] and row.role == identity[2]
+                   and row.status == "published" and in_lobby(now, row.opens_at, row.early_entry)]
+        source = self.repository.lobby_source(exam_id) if allowed else None
         self.repository.db.rollback()
+        if source is None or source.size_bytes > MAX_BYTES or not is_sha256(source.sha256):
+            return {}
+        path = resolve_owned_file(self.storage_root, source.owner_id, source.storage_path)
+        if not path:
+            return {}
+        payload = seal_pdf(path, exam_id, source.sha256)
+        return dict.fromkeys(allowed, payload) if payload else {}
+
+    def pdf_files(self, pairs: set[tuple[int, int]], review_exam_id: int | None, *,
+                  digest_only=False, release_exam_id: int | None = None):
+        rows = self.repository.pdf_sources(pairs, review_exam_id, release_exam_id=release_exam_id)
+        self.repository.db.rollback()
+        now = self.now_fn() if release_exam_id is not None else None
         selected = {}
         for row in rows:
+            # The sweeper may not yet have finalized a timed-out attempt.
+            if now is not None and now >= row.deadline_at:
+                continue
             if (row.student_id, row.attempt_id) in pairs:
                 selected[row.student_id, row.attempt_id] = row
             if review_exam_id is not None and (row.student_id, 0) in pairs:

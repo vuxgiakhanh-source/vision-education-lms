@@ -94,14 +94,80 @@ export async function loadStudentReviewImage(examId: number, attemptId: number, 
 }
 
 export async function startStudentExam(examId: number, signal: AbortSignal): Promise<StartedExam> {
-    const { data } = await authenticatedApi.post<StartedExam>(
-        `${studentExams}/${examId}/start`, { device_id: getDeviceId() }, { signal },
+    const token = getAccessToken()
+    const entry = lobbyPdf?.examId === examId && lobbyPdf.token === token ? lobbyPdf : undefined
+    const { data } = await authenticatedApi.post<StartedExam & { lobby_pdf_key?: string }>(
+        `${studentExams}/${examId}/start`, { device_id: getDeviceId(), has_lobby_pdf: !!entry?.bytes }, { signal },
     )
-    return data
+    if (signal.aborted || !sameSession(token)) throw new CanceledError()
+    // Keep the key out of React state and the draft in sessionStorage.
+    const { lobby_pdf_key: key, ...attempt } = data
+    if (entry && lobbyPdf === entry) {
+        if (key && entry.bytes) entry.release = { attemptId: attempt.attempt_id, key }
+        else entry.clear()
+    }
+    return attempt
 }
 
-export async function loadStudentExamPdf(attemptId: number, attemptToken: string, signal: AbortSignal): Promise<Blob> {
+let lobbyPdf: {
+    examId: number
+    token: string
+    bytes?: ArrayBuffer
+    release?: { attemptId: number; key: string }
+    clear: () => void
+} | undefined
+
+export function preloadLobbyPdf(examId: number, onReady?: () => void) {
     const token = getAccessToken()
+    if (!token || !globalThis.crypto?.subtle || typeof DecompressionStream === 'undefined'
+        || typeof navigator === 'undefined'
+        || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
+    if (lobbyPdf?.examId === examId && lobbyPdf.token === token) return
+    lobbyPdf?.clear()
+    const controller = new AbortController()
+    const unsubscribe = subscribeAccessToken(() => {
+        if (getAccessToken() !== token) clear()
+    })
+    const timer = window.setTimeout(clear, 12 * 60_000)
+    function clear() {
+        controller.abort()
+        unsubscribe()
+        window.clearTimeout(timer)
+        if (lobbyPdf?.clear === clear) lobbyPdf = undefined
+    }
+    lobbyPdf = { examId, token, clear }
+    void authenticatedApi.get<ArrayBuffer>(`${studentExams}/${examId}/lobby/pdf`, {
+        responseType: 'arraybuffer', signal: controller.signal, timeout: pdfTimeoutMs,
+    }).then(({ data }) => {
+        if (lobbyPdf?.clear !== clear || !data || data.byteLength <= 28) return clear()
+        lobbyPdf.bytes = data
+        onReady?.()
+    }).catch(clear)
+}
+
+async function openLobbyPdf(bytes: ArrayBuffer, encodedKey: string) {
+    const raw = Uint8Array.from(atob(encodedKey), char => char.charCodeAt(0))
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])
+    const compressed = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12),
+    )
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
+    const pdf = await new Response(stream).blob()
+    return requirePdf(pdf.slice(0, pdf.size, 'application/pdf'))
+}
+
+export async function loadStudentExamPdf(attemptId: number, attemptToken: string, signal: AbortSignal, examId?: number): Promise<Blob> {
+    const token = getAccessToken()
+    const entry = lobbyPdf
+    if (entry?.bytes && entry.examId === examId && entry.token === token && entry.release?.attemptId === attemptId) {
+        const file = await openLobbyPdf(entry.bytes, entry.release.key).catch(() => undefined)
+        if (signal.aborted || !sameSession(token)) throw new CanceledError()
+        entry.clear()
+        if (file) {
+            rememberPdf(attemptId, file, token)
+            return file
+        }
+    }
     // Đường tải đề cần token lượt thi. Client xác thực chung sẽ gắn token đăng nhập thay thế.
     const { data } = await api.get<Blob>(`${studentExams}/attempts/${attemptId}/paper-file`, {
         headers: { Authorization: `Bearer ${attemptToken}` },
@@ -109,8 +175,9 @@ export async function loadStudentExamPdf(attemptId: number, attemptToken: string
         timeout: pdfTimeoutMs,
         signal,
     })
+    if (signal.aborted || !sameSession(token)) throw new CanceledError()
     const file = requirePdf(data)
-    if (!signal.aborted) rememberPdf(attemptId, file, token)
+    rememberPdf(attemptId, file, token)
     return file
 }
 

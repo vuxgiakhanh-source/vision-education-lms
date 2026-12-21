@@ -25,8 +25,9 @@ RE_SHORT_ANSWER_ANYWHERE = re.compile(r"(?:Đáp\s*số|ĐS|Đáp\s*án|Kết\s*
 # Trong khối lời giải, đáp số còn được ghi "Trả lời: 0" hoặc thiếu dấu hai chấm "Đáp số 4" (đề thật 6802, 9d3e).
 # Chỉ dùng trong lời giải: ở phần đề, "Trả lời: ……" là chỗ trống cho học sinh. Dạng thiếu dấu chỉ nhận khi ngay sau
 # là số hoặc công thức (, ký tự giữ chỗ công thức của bộ đọc Word), để "Kết quả 3 lần đo" không thành đáp số.
+# Đề 8 có ba dòng gõ nhầm "Đán án:". Chỉ nhận trong lời giải, có dấu hai chấm.
 RE_SOLUTION_SHORT_ANSWER = re.compile(
-    r"^\s*(?:(?:Đáp\s*số|ĐS|Đáp\s*án|Trả\s*lời|Kết\s*quả)\s*[:.]|(?:Đáp\s*số|ĐS|Đáp\s*án)\s+(?=[+\-−]?\d|))\s*(.+)$",
+    r"^\s*(?:Đán\s+án\s*:|(?:Đáp\s*số|ĐS|Đáp\s*án|Trả\s*lời|Kết\s*quả)\s*[:.]|(?:Đáp\s*số|ĐS|Đáp\s*án)\s+(?=[+\-−]?\d|))\s*(.+)$",
     re.IGNORECASE,
 )
 RE_CHOSEN = re.compile(r"(?:Chọn|Đáp án)\s*[:.]?\s*([A-D])\b")

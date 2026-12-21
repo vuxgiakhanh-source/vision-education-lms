@@ -96,7 +96,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     const loadImage = useCallback<LoadExamImage>((reference, signal) =>
         loadStudentExamImage(attemptId, auth.current.token, reference, signal), [attemptId])
     const loadPdf = useCallback((signal: AbortSignal) =>
-        loadStudentExamPdf(attemptId, auth.current.token, signal), [attemptId])
+        loadStudentExamPdf(attemptId, auth.current.token, signal, examId), [attemptId, examId])
 
     const persistDraft = useCallback(() => {
         const { epoch, version } = auth.current

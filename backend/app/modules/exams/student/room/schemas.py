@@ -58,6 +58,7 @@ class StudentExamStatistics(BaseModel):
 
 class StartRequest(BaseModel):
     device_id: DeviceId
+    has_lobby_pdf: bool = Field(default=False, strict=True)
 
 
 class StudentQuestionBlock(BaseModel):
@@ -133,6 +134,7 @@ class AttemptState(_CenterTime):
 
 class StartResponse(AttemptState):
     paper: StudentPaper
+    lobby_pdf_key: str | None = Field(default=None, repr=False, exclude_if=lambda value: value is None)
 
 
 class TakeOverRequest(BaseModel):

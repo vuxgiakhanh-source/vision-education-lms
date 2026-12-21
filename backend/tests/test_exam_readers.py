@@ -123,6 +123,24 @@ def test_no_mark_is_missing_never_a_default():
     assert q.needs_review
 
 
+@pytest.mark.parametrize(("first", "others", "expected"), [
+    ("0000CC", "0000FF", None), ("", "0000FF", None), ("000000", "0000FF", None),
+    ("invalid", "0000FF", None), ("FF0000", "0000FF", "A"), ("FF0000", "", "A"),
+])
+def test_label_color_requires_an_explicit_distinct_mark(first, others, expected):
+    def option(label, color):
+        if not color:
+            return run(f"{label}. x ")
+        return f'<w:r><w:rPr><w:color w:val="{color}"/></w:rPr><w:t>{label}. x </w:t></w:r>'
+
+    q = only_question(read(p(run("Câu 1. Chọn đúng.")),
+                           p(option("A", first), *(option(label, others) for label in "BCD"))))
+    assert q.answer.value == expected
+    if expected is None:
+        assert q.answer.status == "missing" and q.needs_review
+        assert any(f.code == "ambiguous_label_color" for f in q.flags)
+
+
 def test_two_marked_options_is_conflict_with_no_value():
     q = only_question(read(p(run("Câu 1. x")), opts(a="H", c="H")))
     assert q.answer.status == "conflict"
@@ -480,6 +498,25 @@ def test_short_answer_solution_accepts_explicit_value_without_colon():
         p(run("Trả lời: ....")), p(run("Giải")), p(run("Đáp số 4")),
     ))
     assert q.answer.value == "4"
+
+
+@pytest.mark.parametrize("number", ["16", "2037", "75,6"])
+def test_short_answer_mistyped_label_only_in_solution(number):
+    head = [p(run("PHẦN III. Trả lời ngắn")), p(run("Câu 1. Tính."))]
+    line = p(run("Đán "), run("án:"), run(number))
+    assert only_question(read(*head, line)).answer.status == "missing"
+    q = only_question(read(*head, p(run("Lời giải")), line))
+    assert q.answer.status == "suggested" and q.answer.value == number
+    assert number not in plain(q.stem)
+
+
+def test_contradictory_short_answers_are_never_overwritten():
+    head = [p(run("PHẦN III. Trả lời ngắn")), p(run("Câu 1. Tính.")),
+            p(run("Lời giải")), p(run("Đáp số: 3,5")), p(run("Đán án: 3.50"))]
+    assert only_question(read(*head)).answer.status == "suggested"
+    q = only_question(read(*head, p(run("Đáp án: 4")), p(run("Đáp số: 4"))))
+    assert q.answer.status == "conflict" and q.answer.value is None
+    assert any(f.code == "answer_sources_disagree" for f in q.flags)
 
 
 @pytest.mark.parametrize("answer", ["4 hoặc 7", "5 x 2", "4 cm hoặc 7 cm", "3 nhân 2"])
@@ -1145,3 +1182,36 @@ def test_docx_bai_heading_and_numbered_steps_are_distinct():
     assert [q.number for q in doc.questions] == [1, 2]
     assert doc.questions[0].import_tags == {"knowledge": "f-123", "type": "-", "level": "2"}
     assert [q.answer.value for q in doc.questions] == ["B", "C"]
+
+def test_verify_vector_conflicts_only_when_unique():
+    from app.modules.exams.teacher.imports.readers.model import Block, Question
+    from app.modules.exams.teacher.imports.readers.vector_check import verified_vector_choice
+
+    def formula(value):
+        import re
+        return Block("formula", latex=re.sub(r"[A-Z]{2}|0", lambda m: "\\overrightarrow{" + m[0] + "}", value))
+
+    def options(*values):
+        return {label: [formula(v)] for label, v in zip("ABCD", values)}
+
+    q = Question(1, "multiple_choice", [
+        Block("text", "Cho tam giác "), Block("formula", latex="WUV"),
+        Block("text", ". Chọn phát biểu đúng trong các phát biểu sau."),
+    ], options("WU+UV=VW", "WV+VU=UW", "WU-UV=WV", "WU+UV=WV"))
+    assert verified_vector_choice(q) == "D"
+    q.options["A"] = [formula("VW+WU=VU")]
+    assert verified_vector_choice(q) is None
+
+    q.stem = [Block("text", "Vectơ tổng "), formula("MN+PQ+RN+NP+QR"), Block("text", " bằng:")]
+    q.options = options("NM", "MN", "PQ", "RN")
+    assert verified_vector_choice(q) == "B"
+    q.stem[0].text = "Vectơ tổng không "
+    assert verified_vector_choice(q) is None
+
+    q.stem = [Block("text", "Cho tam giác "), Block("formula", latex="ABC"), Block("text", " và điểm "),
+              Block("formula", latex="M"), Block("text", " thỏa mãn điều kiện "), formula("MA-MB+MC=0"),
+              Block("text", ". Mệnh đề nào sau đây đúng?")]
+    q.options = options("MA=BC", "MA=CB", "MA=AB", "MA=AC")
+    assert verified_vector_choice(q) == "B"
+    q.options["A"][0].latex_unverified.append("unknown")
+    assert verified_vector_choice(q) is None

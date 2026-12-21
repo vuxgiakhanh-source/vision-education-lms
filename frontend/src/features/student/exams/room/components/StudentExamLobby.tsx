@@ -3,7 +3,8 @@
 import { Clock3 } from 'lucide-react'
 import { isAxiosError } from 'axios'
 import { useEffect, useState } from 'react'
-import { loadLobby, watchLobby } from '../services/studentExamRoomService'
+import { preparePdfViewer } from '../../../../../components/exams/ExamPdf'
+import { loadLobby, preloadLobbyPdf, watchLobby } from '../services/studentExamRoomService'
 import type { LobbyState } from '../types/studentExamRoomTypes'
 import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
 
@@ -31,6 +32,7 @@ export function StudentExamLobby({ title, examId, starting, error, onStart, onBa
         let watchdog: number | undefined
         let clock: number | undefined
         let ended = false
+        let requestedPdf = false
 
         function receive(value: LobbyState) {
             window.clearInterval(clock)
@@ -38,6 +40,10 @@ export function StudentExamLobby({ title, examId, starting, error, onStart, onBa
             setConnected(true)
             ended = ['closed', 'cancelled', 'unavailable'].includes(value.state)
             if (value.state === 'lobby') {
+                if (!requestedPdf && Date.parse(value.opens_at) - Date.parse(value.server_now) > 5000) {
+                    requestedPdf = true
+                    preloadLobbyPdf(examId, () => { void preparePdfViewer().catch(() => {}) })
+                }
                 const opensAt = performance.now() + Date.parse(value.opens_at) - Date.parse(value.server_now)
                 setLeft(remainingSeconds(opensAt))
                 clock = window.setInterval(() => setLeft(remainingSeconds(opensAt)), 250)

@@ -5,10 +5,11 @@ const test = require('node:test')
 const ts = require('typescript')
 const axios = require('axios')
 
-function services(get) {
+function services(get, post = assert.fail) {
     let token = '1'
+    const listeners = new Set()
     const timers = []
-    const window = { setTimeout: fn => timers.push(fn) }
+    const window = { setTimeout: fn => timers.push(fn), clearTimeout: () => {} }
     let live
     function load(file) {
         const source = fs.readFileSync(path.join(__dirname, '../src/features/student', file), 'utf8')
@@ -20,10 +21,13 @@ function services(get) {
             if (key === 'axios') return axios
             if (key.endsWith('/studentLiveReads')) return live
             if (key.endsWith('/accessToken')) return {
-                getAccessToken: () => token, tokenUserId: Number, subscribeAccessToken: () => () => {},
+                getAccessToken: () => token, tokenUserId: Number, subscribeAccessToken: fn => {
+                    listeners.add(fn)
+                    return () => listeners.delete(fn)
+                },
             }
             if (key.endsWith('/lib/axios')) return { api: { get } }
-            return { authenticatedApi: { get } }
+            return { authenticatedApi: { get, post } }
         }, window)
         return exports
     }
@@ -31,7 +35,7 @@ function services(get) {
     return {
         ...live, ...load('exams/room/services/studentExamRoomService.ts'),
         flush: () => timers.splice(0).forEach(fn => fn()),
-        switchUser: () => { token = '2' },
+        switchUser: () => { token = '2'; listeners.forEach(fn => fn()) },
     }
 }
 
@@ -138,4 +142,57 @@ test('a changed account cannot receive pending data or start a fallback', async 
     const jobs = ['notifications', 'review_pdf'].map(k => api.readStudentLive(k, assert.fail))
     api.flush()
     await Promise.all(jobs.map(job => assert.rejects(job, axios.isCancel)))
+})
+
+test('lobby PDF opens only with the attempt key and falls back on a stale revision', async () => {
+    const { gzipSync } = require('node:zlib')
+    const raw = crypto.getRandomValues(new Uint8Array(32))
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt'])
+    const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, gzipSync('%PDF-before'))
+    const bytes = await new Blob([iv, encrypted]).arrayBuffer()
+    for (const scenario of ['valid', 'changed', 'logout', 'no-key', 'late', 'failed', 'different-attempt']) {
+        const calls = []
+        const api = services(async (url, options) => {
+            calls.push(url)
+            if (url.endsWith('/lobby/pdf')) {
+                if (scenario === 'failed') throw Error('offline')
+                return { data: bytes }
+            }
+            assert.match(url, /paper-file$/)
+            assert.equal(options.headers.Authorization, 'Bearer attempt')
+            return { data: new Blob(['%PDF-current'], { type: 'application/pdf' }) }
+        }, async (url, body) => {
+            assert.equal(url, '/student/exams/7/start')
+            assert.equal(body.has_lobby_pdf, !['late', 'logout', 'failed'].includes(scenario))
+            const data = { attempt_id: 9 }
+            if (body.has_lobby_pdf && scenario !== 'no-key') {
+                data.lobby_pdf_key = Buffer.from(scenario === 'changed' ? new Uint8Array(32) : raw).toString('base64')
+            }
+            return { data }
+        })
+        let prepared = 0
+        if (scenario !== 'late') api.preloadLobbyPdf(7, () => { prepared++ })
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(prepared, ['late', 'failed'].includes(scenario) ? 0 : 1)
+        if (scenario === 'logout') api.switchUser()
+        const { signal } = new AbortController()
+        const attempt = await api.startStudentExam(7, signal)
+        assert.equal('lobby_pdf_key' in attempt, false)
+        const file = await api.loadStudentExamPdf(scenario === 'different-attempt' ? 10 : 9, 'attempt', signal, 7)
+        assert.equal(await file.text(), scenario === 'valid' ? '%PDF-before' : '%PDF-current')
+        assert.equal(calls.some(url => url.endsWith('/paper-file')), scenario !== 'valid')
+    }
+})
+
+test('switching accounts during start or file download cancels delivery', async () => {
+    const change = async () => {
+        api.switchUser()
+        return { data: new Blob(['%PDF'], { type: 'application/pdf' }) }
+    }
+    let api = services(change, change)
+    const { signal } = new AbortController()
+    await assert.rejects(api.startStudentExam(7, signal), axios.isCancel)
+    api = services(change)
+    await assert.rejects(api.loadStudentExamPdf(9, 'attempt', signal, 7), axios.isCancel)
 })
