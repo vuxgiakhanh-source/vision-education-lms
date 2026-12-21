@@ -8,6 +8,8 @@ import { readStudentLive, sameSession } from '../../../studentLiveReads'
 import type { AttemptControl, AttemptState, AttemptTiming, LobbyState, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
 
 const studentExams = '/student/exams'
+// A cold PDF download can exceed the normal 15 s API timeout during simultaneous starts.
+const pdfTimeoutMs = 60_000
 const deviceStorageKey = 'lms-exam-device-id'
 let temporaryDeviceId: string | undefined
 
@@ -60,7 +62,7 @@ function rememberPdf(attemptId: number, file: Blob, token: string | null) {
 export async function loadStudentReviewPdf(examId: number, attemptId: number, signal: AbortSignal, size?: number): Promise<Blob> {
     const token = getAccessToken()
     const load = () => authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-file`, {
-        params: { attempt_id: attemptId }, responseType: 'blob', signal,
+        params: { attempt_id: attemptId }, responseType: 'blob', signal, timeout: pdfTimeoutMs,
     }).then(({ data }) => data)
     const options = { review_exam_id: examId, review_attempt_id: attemptId }
     const cached = lastPdf
@@ -104,6 +106,7 @@ export async function loadStudentExamPdf(attemptId: number, attemptToken: string
     const { data } = await api.get<Blob>(`${studentExams}/attempts/${attemptId}/paper-file`, {
         headers: { Authorization: `Bearer ${attemptToken}` },
         responseType: 'blob',
+        timeout: pdfTimeoutMs,
         signal,
     })
     const file = requirePdf(data)

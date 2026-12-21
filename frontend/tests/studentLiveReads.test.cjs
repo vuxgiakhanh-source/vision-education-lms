@@ -105,6 +105,18 @@ test('large cold PDF starts before the JSON flush and reuse needs a fresh author
     assert.equal(calls.at(-1), path)
 })
 
+test('direct exam and review PDF downloads allow slow transfers and remain cancellable', async () => {
+    const signal = new AbortController().signal
+    const api = services(async (url, config) => {
+        assert.match(url, /paper-file$/)
+        assert.equal(config.timeout, 60000)
+        assert.equal(config.signal, signal)
+        return { data: new Blob(['pdf'], { type: 'application/pdf' }) }
+    })
+    await api.loadStudentExamPdf(12, 'attempt', signal)
+    await api.loadStudentReviewPdf(11, 13, signal, 80000)
+})
+
 test('a missing permission never returns the file from the exam attempt', async () => {
     const api = services(async url => {
         if (url.includes('/attempts/')) return { data: new Blob([new Uint8Array(80000)], { type: 'application/pdf' }) }
