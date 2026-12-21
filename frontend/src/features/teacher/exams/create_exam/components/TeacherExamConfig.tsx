@@ -6,7 +6,7 @@ type ConfigField = 'early_entry' | 'show_correct_answers' | 'save_to_bank'
 
 /** Thẻ "Cấu hình kỳ thi": các công tắc lưu cùng bản nháp. */
 export function TeacherExamConfig({ fields, onChange, onShuffleChange, pageView, onPageViewChange }: {
-    fields: Pick<ExamDraftFields, ConfigField | 'shuffle_questions'>
+    fields: Pick<ExamDraftFields, ConfigField | 'kind' | 'shuffle_questions'>
     onChange: (name: ConfigField, value: boolean) => void
     onShuffleChange: (value: boolean) => void
     pageView?: boolean
@@ -25,10 +25,11 @@ export function TeacherExamConfig({ fields, onChange, onShuffleChange, pageView,
                     <span>Tự động nộp bài khi hết giờ <small>Luôn bật</small></span>
                     <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} defaultChecked disabled />
                 </label>
-                <label>
+                {fields.kind === 'exam' && <label>
                     <span>Cho phép vào phòng chờ trước 10 phút <small>Đề vẫn mở đúng giờ thi</small></span>
                     <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} {...toggle('early_entry')} />
-                </label>
+                </label>}
+                {fields.kind !== 'practice' && <>
                 <label>
                     <span>Cho học sinh xem đáp án <small>Khi mọi em đã nộp hoặc phòng đã đóng và các lượt đã chốt</small></span>
                     <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} {...toggle('show_correct_answers')} />
@@ -39,11 +40,12 @@ export function TeacherExamConfig({ fields, onChange, onShuffleChange, pageView,
                     <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }}
                         checked={fields.shuffle_questions !== false} onChange={event => onShuffleChange(event.target.checked)} />
                 </label>
+                </>}
                 <label>
                     <span>Lưu đề vào Kho đề &amp; câu hỏi <small>Đề mới tải vào Kho khi phát hành</small></span>
                     <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }} {...toggle('save_to_bank')} />
                 </label>
-                {pageView !== undefined && (
+                {fields.kind !== 'practice' && pageView !== undefined && (
                     <label>
                         <span>Cho học sinh xem cả trang <small>Tôi đã kiểm tra tệp Word gốc và xác nhận không có đáp án hay lời giải.</small></span>
                         <input className="exam-config-switch" type="checkbox" role="switch" {...{ switch: '' }}

@@ -73,6 +73,7 @@ export type DocxReviewBlock = {
 }
 
 export type DocxReviewQuestion = {
+    import_tags?: { knowledge: string; type: string; level: string } | null
     number: number
     kind: PdfQuestionKind
     stem: DocxReviewBlock[]

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../../../../components/confirmDialog'
 import { useRef, useState } from 'react'
 import type { PaperScoring } from '../../scoring/services/paperScoringService'
 import {
@@ -8,7 +9,7 @@ import {
 type ReadAnswers = (paper: SavedReviewPaper) => Record<string, PaperAnswer | null>
 type SavedPaper = Awaited<ReturnType<typeof saveReviewPaper>>
 
-export function useReviewSave() {
+export function useReviewSave(bankOnly = false) {
     const publishedPaper = useRef<SavedReviewPaper | null>(null)
     const requests = useRef(new Map<number, { fingerprint: string; key: string }>())
     const saveInProgress = useRef(false)
@@ -53,7 +54,7 @@ export function useReviewSave() {
             setSavedMessage('Chưa có đáp án nào thay đổi.')
             return
         }
-        if (!window.confirm(`Đổi đáp án ${count} câu và chấm lại mọi bài đã nộp theo đáp án mới?`)) return
+        if (!await confirmDialog(`Đổi đáp án ${count} câu và chấm lại mọi bài đã nộp theo đáp án mới?`)) return
         await runSave(async () => {
             const saved = await updatePublishedAnswers(paper, changed)
             publishedPaper.current = saved
@@ -68,8 +69,8 @@ export function useReviewSave() {
             const previous = requests.current.get(exam)
             const key = previous?.fingerprint === fingerprint ? previous.key : crypto.randomUUID()
             requests.current.set(exam, { fingerprint, key })
-            onSaved(await saveReviewPaper(paper, key, scoring))
-        })
+            onSaved(await saveReviewPaper(paper, key, scoring, bankOnly))
+        }, bankOnly ? 'Chưa lưu được đề. Bấm Lưu vào Kho đề để thử lại.' : undefined)
     }
 
     return {

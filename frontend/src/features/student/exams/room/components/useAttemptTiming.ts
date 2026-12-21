@@ -4,7 +4,7 @@ import { examTiming } from '../../../../../components/exams/examTiming'
 import { loadStudentAttemptTiming, watchAttemptTiming } from '../services/studentExamRoomService'
 import type { AttemptControl, AttemptTiming, StartedExam } from '../types/studentExamRoomTypes'
 
-/** Nhận gia hạn qua SSE, dùng GET dự phòng khi mất luồng. */
+/** Nhận thay đổi hạn qua SSE, dùng GET dự phòng khi mất luồng. */
 export function useAttemptTiming({ started, active, getToken, setToken }: {
     started: StartedExam
     active: boolean
@@ -13,13 +13,17 @@ export function useAttemptTiming({ started, active, getToken, setToken }: {
 }) {
     const startedAt = started.started_at ?? started.server_now
     const [timing, setTiming] = useState(() => examTiming(started.deadline_at, started.server_now, startedAt))
+    const latestServerTime = useRef(Date.parse(started.server_now))
     const latestDeadline = useRef(Date.parse(started.deadline_at))
     const { attempt_id: attemptId } = started
     const [control, setControl] = useState<AttemptControl | null>(null)
 
     const applyTiming = useCallback((response: AttemptTiming) => {
         const deadline = Date.parse(response.deadline_at)
-        if (!Number.isFinite(deadline) || deadline < latestDeadline.current) return
+        // A transfer can shorten a deadline. Ignore older responses, not earlier deadlines.
+        const serverTime = Date.parse(response.server_now)
+        if (!Number.isFinite(deadline) || !Number.isFinite(serverTime) || serverTime < latestServerTime.current) return
+        latestServerTime.current = serverTime
         if (response.attempt_token) setToken(response.attempt_token)
         if (deadline === latestDeadline.current) return
         latestDeadline.current = deadline

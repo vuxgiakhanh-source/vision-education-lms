@@ -42,6 +42,14 @@ export async function updateExamSchedule(examId: number, fields: ScheduleChange)
     await authenticatedApi.put(`/teacher/exams/${examId}/schedule`, fields)
 }
 
+export async function releaseExamResults(examId: number) {
+    await authenticatedApi.post(`/teacher/exams/${examId}/release-results`)
+}
+
+export async function scheduleExamResults(examId: number, visibleAt: string | null) {
+    await authenticatedApi.put(`/teacher/exams/${examId}/results-publication-schedule`, { visible_at: visibleAt })
+}
+
 export async function applyExamSetting(examId: number, action: ExamSettingAction, fields: {
     reason: string; minutes: number; target: number | null
 }) {

@@ -17,7 +17,12 @@ export type ReviewPaperQuestion = {
 
 export type PaperAnswer = string | string[] | Record<string, boolean>
 
+export type QuestionLevel = 'Nhận biết' | 'Thông hiểu' | 'Vận dụng' | 'Vận dụng cao'
+export type QuestionClassification = { knowledge_id: string; type_id: string | null }
+
 export type SavedReviewPaper = {
+    question_levels?: Record<string, QuestionLevel>
+    question_classification?: Record<string, QuestionClassification>
     paper_id: number
     version: number
     source_file_id: number | null
@@ -40,14 +45,16 @@ export async function getSavedReviewPaper(id: number | null, sourceFileId: numbe
 }
 
 export type ReviewPaper = {
+    question_levels?: Record<string, QuestionLevel>
+    question_classification?: Record<string, QuestionClassification>
     title: string
     source_file_id: number
     sections: { title: string; questions: ReviewPaperQuestion[] }[]
 }
 
-export async function saveReviewPaper(paper: ReviewPaper, clientKey: string, scoring: PaperScoring) {
+export async function saveReviewPaper(paper: ReviewPaper, clientKey: string, scoring: PaperScoring, bankOnly = false) {
     const { data } = await authenticatedApi.post<{ paper_id: number; missing: string[] }>(
-        `${examWorkspaceUrl()}/papers`, { ...paper, client_key: clientKey, visibility: 'private', scoring },
+        `${examWorkspaceUrl()}/papers${bankOnly ? '/bank' : ''}`, { ...paper, client_key: clientKey, visibility: 'private', scoring },
     )
     return data
 }

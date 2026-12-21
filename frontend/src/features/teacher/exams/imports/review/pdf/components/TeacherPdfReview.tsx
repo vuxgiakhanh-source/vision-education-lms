@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '../../../../../../../components/confirmDialog'
 import { Check, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { getPaperScoring, type PaperScoring } from '../../../../scoring/services/paperScoringService'
@@ -12,6 +13,9 @@ import {
     restoreWorksheetParts, withMissingQuestions, type WorksheetPart,
 } from '../pdfWorksheetParts'
 import type { PdfQuestionDraft } from './TeacherPdfQuestionCard'
+import { useTeacherFolders } from '../../../../../materials/components/TeacherFolders'
+import { TeacherReviewQuestionTags } from '../../components/TeacherReviewQuestionTags'
+import type { QuestionClassification } from '../../services/reviewPaperService'
 import { TeacherPdfQuestionReview } from './TeacherPdfQuestionReview'
 import { TeacherPdfSourcePane } from './TeacherPdfSourcePane'
 import { readPdfWorksheetAnswers, TeacherPdfWorksheetPart } from './TeacherPdfWorksheet'
@@ -21,8 +25,9 @@ import { usePdfQuestionReview, type ReviewablePdfKind } from '../usePdfQuestionR
  * Duyệt đề PDF. Tab "Duyệt câu" xem từng câu bộ đọc tìm được; tab "Phiếu trả lời" khai số câu, loại câu, đáp án và
  * điểm từng phần rồi lưu thành đề. Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
  */
-export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
+export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
     pdfUrl: string
+    bankOnly?: boolean
     practice?: boolean
     filename: string
     sourceFileId: number
@@ -39,7 +44,7 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
     const {
         publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
         setSavedMessage, showSaveError, savePublishedAnswers, saveDraft,
-    } = useReviewSave()
+    } = useReviewSave(bankOnly)
     const worksheetChanged = useRef(false)
     const worksheet = useRef<HTMLFormElement>(null)
     const reviewBody = useRef<HTMLDivElement>(null)
@@ -48,6 +53,8 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
     const [worksheetParts, setWorksheetParts] = useState<WorksheetPart[] | null>(null)
     const [partScores, setPartScores] = useState<Record<string, ReviewPartScore>>({})
     const pdf = usePdfDocument(pdfUrl)
+    const folders = useTeacherFolders('questions', 0, open && !practice && !published)
+    const [tags, setTags] = useState<Record<string, QuestionClassification | undefined>>({})
     const review = usePdfQuestionReview(sourceFileId, published)
     const { sections, sectionIndex, currentExam, detectedExams } = review
 
@@ -80,6 +87,9 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
     const worksheetAnswers = linkedPart && worksheetParts
         ? linkedPart.answers?.[worksheetQuestion] ?? [] : undefined
     const totalPoints = reviewTotalPoints(scoredParts.map(({ scoring }) => scoring))
+    const tagKey = reviewedPart?.source && cardQuestion
+        ? `${reviewedPart.source.page}:${reviewedPart.source.top}:${cardQuestion.number}`
+        : undefined
     const preparingWorksheet = restoring || (!published && review.result === null && worksheetParts === null)
 
     useEffect(() => {
@@ -99,6 +109,15 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
             if (controller.signal.aborted) return
             if (published) publishedPaper.current = paper
             const restored = restoreWorksheetParts(paper)
+            const restoredTags: typeof tags = {}
+            restored.forEach((part, index) => {
+                const source = part.source
+                if (!source) return
+                paper.sections[index].questions.forEach(question => {
+                    restoredTags[`${source.page}:${source.top}:${question.number}`] = paper.question_classification?.[question.id]
+                })
+            })
+            setTags(restoredTags)
             if (response.custom) {
                 setPartScores(Object.fromEntries(restored.map((part, index) =>
                     [pdfPartScoreKey(part), restoreReviewPartScore(response.scoring.sections[index])])))
@@ -121,19 +140,19 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
         requestAnimationFrame(() => worksheet.current?.querySelector('input')?.focus())
     }
 
-    function applySuggestions() {
+    async function applySuggestions() {
         if (!canUseSuggestions(worksheetSuggestions)) return
-        if (worksheetParts && questionCount > 0 && !window.confirm('Thay các phần và đáp án trong phiếu bằng gợi ý từ PDF?')) return
+        if (worksheetParts && questionCount > 0 && !await confirmDialog('Thay các phần và đáp án trong phiếu bằng gợi ý từ PDF?')) return
         worksheetChanged.current = true
         setWorksheetParts(worksheetSuggestions.map(part => ({ ...part, id: nextPartId.current++ })))
         openWorksheet()
     }
 
-    function chooseWorksheetExam(exam: number) {
+    async function chooseWorksheetExam(exam: number) {
         if (exam === worksheetExam) return
         const index = sections.findIndex(item => (item.exam ?? 1) === exam)
         if (index < 0 || (worksheetParts && worksheetChanged.current
-            && !window.confirm('Đổi đề sẽ thay phiếu trả lời đang chỉnh. Tiếp tục?'))) return
+            && !await confirmDialog('Đổi đề sẽ thay phiếu trả lời đang chỉnh. Tiếp tục?'))) return
         worksheetChanged.current = true
         review.selectSection(index)
         setWorksheetParts(null)
@@ -167,8 +186,8 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
         if (worksheetParts && linkedPart) changeWorksheetAnswer(linkedPart, worksheetQuestion, draft.answers, true)
     }
 
-    function changeQuestionKind(kind: ReviewablePdfKind) {
-        if (!review.changeSectionKind(kind, reviewedPart?.answers?.some(answers => answers.some(Boolean)))) return
+    async function changeQuestionKind(kind: ReviewablePdfKind) {
+        if (!await review.changeSectionKind(kind, reviewedPart?.answers?.some(answers => answers.some(Boolean)))) return
         worksheetChanged.current = true
         if (worksheetParts && reviewedPart) {
             updateWorksheetPart(reviewedPart.id, part => ({ ...part, kind, answers: undefined, statementCounts: undefined }))
@@ -196,11 +215,20 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
             return
         }
         const title = filename.replace(/\.pdf$/i, '').trim().slice(0, 255) || 'Đề PDF'
-        let paper: { title: string; source_file_id: number; sections: ReturnType<typeof readWorksheetSections> }
+        let paper: Parameters<typeof saveDraft>[1]
         let scoring: PaperScoring
         try {
             const sections = readWorksheetSections(new FormData(event.currentTarget), parts)
-            paper = { title, source_file_id: sourceFileId, sections }
+            const question_classification: Record<string, QuestionClassification> = {}
+            sections.forEach((section, index) => {
+                const source = parts[index].source
+                if (!source) return
+                section.questions.forEach((question, qIndex) => {
+                    const value = tags[`${source.page}:${source.top}:${question.number}`]
+                    if (value) question_classification[`${index + 1}.${qIndex + 1}`] = value
+                })
+            })
+            paper = { title, source_file_id: sourceFileId, sections, question_classification }
             // Luôn gửi thang theo quy tắc mới, kể cả khi cô chưa sửa điểm hay công tắc (dùng điểm phần gợi ý).
             scoring = buildReviewScoring(sections.map(({ questions }, index) => reviewPartScore(
                 questions.map(question => ({ type: question.type, statementCount: question.statements?.length })),
@@ -228,7 +256,7 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
             <h1 id="exam-review-title" className="sr-only">Duyệt đề</h1>
             <div className="exam-review-grid">
                 <TeacherPdfSourcePane pdfUrl={pdfUrl} document={pdf} jump={review.jump} open={open}
-                    backLabel={published ? 'Quay lại Cài đặt kỳ thi' : practice ? 'Quay lại tải đề' : 'Quay lại Tạo kỳ thi'} backDisabled={saving}
+                    backLabel={published ? 'Quay lại Cài đặt kỳ thi' : (practice || bankOnly) ? 'Quay lại tải đề' : 'Quay lại Tạo kỳ thi'} backDisabled={saving}
                     onBack={() => { setMode('review'); onBack() }} />
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-review-questions-title">
                     <header className="exam-review-toolbar" inert={saving}>
@@ -298,6 +326,12 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
                                 />
                             ))}
                         </form>}
+                        {mode === 'review' && tagKey && !practice && !published && <TeacherReviewQuestionTags
+                            key={tagKey} folders={folders} value={tags[tagKey]}
+                            onChange={value => {
+                                worksheetChanged.current = true
+                                setTags(current => ({ ...current, [tagKey]: value }))
+                            }} />}
                         {mode === 'review' && <TeacherPdfQuestionReview review={{ ...review, question: cardQuestion }} document={pdf} partScore={activeScoredPart?.scoring}
                             worksheetAnswers={worksheetAnswers} onDraftChange={changeQuestionDraft} onKindChange={changeQuestionKind}
                             onPartScore={score => activeScoredPart && editPartScore(activeScoredPart.part, score)} onOpenWorksheet={openWorksheet} />}
@@ -321,10 +355,10 @@ export function TeacherPdfReview({ practice = false, pdfUrl, filename, sourceFil
                             <>
                                 {saveError && <p ref={errorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
                                 {savedMessage && <p role="status" className="exam-review-note">{savedMessage}</p>}
-                                {!savedMessage && <p className="exam-review-note">{practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
+                                {!savedMessage && <p className="exam-review-note">{bankOnly ? 'Sau khi lưu, đề chỉ hiển thị cho giáo viên.' : practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
                                 {!published && worksheetParts && canUseSuggestions(worksheetSuggestions) && <button className="exam-button" type="button" disabled={saving} onClick={applySuggestions}>Dùng gợi ý</button>}
                                 <button className="exam-button exam-primary" type="submit" form="exam-pdf-worksheet" disabled={saving || preparingWorksheet}>
-                                    <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : practice ? 'Lưu đề' : 'Dùng đề này'}
+                                    <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : bankOnly ? 'Lưu vào Kho đề' : practice ? 'Lưu đề' : 'Dùng đề này'}
                                 </button>
                             </>
                         )}

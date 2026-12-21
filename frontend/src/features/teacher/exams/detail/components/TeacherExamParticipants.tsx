@@ -1,11 +1,11 @@
 import { examClassKey, examClassLabels } from '../../examClasses'
 import { TeacherAttemptDialog } from './TeacherAttemptDialog'
 import type { AttemptAction } from '../services/teacherAttemptService'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { CalendarDays, CircleCheck, Clock, MonitorCheck, Search, WifiOff } from 'lucide-react'
 import { searchText } from '../../../../../lib/text'
-import type { ExamMonitorStudent } from '../../overview/services/publishedExamService'
+import { readExamLog, type ExamLogEntry, type ExamMonitorStudent } from '../../overview/services/publishedExamService'
 import { examProgressGroups, examScoreNumber, examStudentGroup, type ExamStudentFilter } from '../teacherExamStatus'
 import styles from '../TeacherExamDetails.module.css'
 
@@ -35,6 +35,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
     const [selectedClass, setSelectedClass] = useState('')
     const [query, setQuery] = useState('')
     const [action, setAction] = useState<Extract<AttemptAction, { attemptId: number }> | null>(null)
+    const [log, setLog] = useState<{ attemptId: number; name: string }>()
     const [message, setMessage] = useState('')
     const current = students.find(student => student.attempt_id === action?.attemptId)
     const changed = !canExtend || !current || (action?.kind === 'reopen'
@@ -55,6 +56,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
     return (
         <section className={styles.panel} aria-labelledby="teacher-exam-students-title">
             <h2 id="teacher-exam-students-title"><CalendarDays aria-hidden="true" />Danh sách học sinh</h2>
+            {log && <AttemptLog key={log.attemptId} examId={examId} {...log} close={() => setLog(undefined)} />}
             {message && <p role="status" className={styles.notice}>{message}</p>}
             {action && <TeacherAttemptDialog examId={examId} action={action} changed={changed}
                 onClose={() => setAction(null)} onRefresh={onRefresh}
@@ -104,6 +106,13 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
                                                 <span className={styles.avatar} aria-hidden="true">{student.full_name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi')}</span>
                                                 {student.full_name}
                                             </span>
+                                            {student.homework_due_at && <small className="block font-normal">
+                                                Hạn nộp {student.homework_due_at.slice(11, 16)} · {student.homework_due_at.slice(0, 10).split('-').reverse().join('/')}
+                                            </small>}
+                                            {attemptId != null && <button type="button"
+                                                className="block py-1 text-sm font-semibold text-blue-700 hover:underline"
+                                                aria-label={'Nhật ký thi của ' + student.full_name}
+                                                onClick={() => setLog({ attemptId, name: student.full_name })}>Nhật ký thi</button>}
                                             {student.integrity_reasons?.length > 0 && (
                                                 <details className={styles.integrity} data-level={student.integrity}>
                                                     <summary>{student.integrity === 'flagged' ? 'Cần xem lại' : 'Cảnh báo'}</summary>
@@ -141,4 +150,67 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
             </p>}
         </section>
     )
+}
+
+
+const eventLabels: Record<string, string> = {
+    visibility_hidden: 'Ẩn trang thi', visibility_visible: 'Hiện lại trang thi',
+    blur: 'Rời cửa sổ', focus: 'Quay lại cửa sổ', fullscreen_exit: 'Thoát toàn màn hình',
+    fullscreen_enter: 'Vào toàn màn hình', offline: 'Mất mạng', online: 'Có mạng trở lại',
+    pagehide: 'Rời trang', copy: 'Sao chép', paste: 'Dán', contextmenu: 'Mở menu ngữ cảnh',
+}
+
+function AttemptLog({ examId, attemptId, name, close }: { examId: number; attemptId: number; name: string; close: () => void }) {
+    const modal = useRef<HTMLDialogElement>(null)
+    const pending = useRef<AbortController | null>(null)
+    const [entries, setEntries] = useState<ExamLogEntry[]>([])
+    const [before, setBefore] = useState<number | null>(null)
+    const [busy, setBusy] = useState(false)
+    const [failed, setFailed] = useState(false)
+    const load = useCallback(async (cursor: number | null) => {
+        pending.current?.abort()
+        const controller = new AbortController()
+        pending.current = controller
+        setBusy(true)
+        setFailed(false)
+        if (!cursor) { setEntries([]); setBefore(null) }
+        try {
+            const page = await readExamLog(examId, attemptId, cursor, controller.signal)
+            if (controller.signal.aborted) return
+            setEntries(old => cursor ? [...old, ...page.items] : page.items)
+            setBefore(page.before)
+        } catch {
+            if (!controller.signal.aborted) setFailed(true)
+        } finally {
+            if (!controller.signal.aborted) setBusy(false)
+        }
+    }, [examId, attemptId])
+    useEffect(() => {
+        modal.current?.showModal()
+        const timer = window.setTimeout(() => void load(null), 0)
+        return () => {
+            window.clearTimeout(timer)
+            pending.current?.abort()
+        }
+    }, [load])
+    return <dialog ref={modal} onClose={close} aria-label={'Nhật ký thi của ' + name}
+            className="m-auto w-[min(94vw,32rem)] rounded-2xl bg-white p-5 text-left text-sm font-normal whitespace-normal text-slate-800 shadow-xl backdrop:bg-slate-950/40">
+            <div className="flex items-center justify-between gap-2">
+                <h3 className="text-lg font-bold">Nhật ký thi · {name}</h3>
+                <button type="button" className="p-2 text-blue-700" onClick={() => modal.current?.close()}>Đóng</button>
+            </div>
+            <p className="my-3 text-slate-600">Giờ máy chủ nhận sự kiện, mới nhất trước. Mất mạng có thể làm sự kiện đến muộn. Cần đối chiếu trước khi kết luận.</p>
+            <ol className="max-h-[48dvh] divide-y divide-blue-100 overflow-auto overscroll-contain">
+                {entries.map(row => <li className="flex flex-wrap justify-between gap-2 py-3" key={row.id}>
+                    <span>{eventLabels[row.type] ?? row.type}</span>
+                    <time className="tabular-nums text-slate-600">{row.server_at.slice(8,10)}/{row.server_at.slice(5,7)} · {row.server_at.slice(11,19)}</time>
+                </li>)}
+            </ol>
+            {busy ? <p role="status">Đang tải…</p> : failed ? <p role="alert">Chưa tải được nhật ký.</p>
+                : !entries.length && <p>Chưa ghi nhận sự kiện trình duyệt.</p>}
+            <div className="mt-3 flex justify-end gap-3">
+                {before && <button type="button" disabled={busy} onClick={() => void load(before)}>Xem cũ hơn</button>}
+                <button type="button" disabled={busy} className="rounded-xl bg-blue-700 px-4 py-3 text-white" onClick={() => void load(null)}>Làm mới</button>
+            </div>
+    </dialog>
 }

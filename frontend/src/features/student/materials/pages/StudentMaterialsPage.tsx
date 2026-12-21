@@ -40,11 +40,18 @@ function fileRow(material: StudentMaterial) {
 
 type StudentFile = ReturnType<typeof fileRow>
 
-function StudentMaterialFiles({ library, referenceOnly }: {
+function libraryGrades(current: number | null | undefined) {
+    return current == null ? [] : [12, 11, 10].filter(grade => grade <= current)
+}
+
+function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: {
+    week?: string
+    grade: number
+    onGrade: (grade: number) => void
     library: StudentMaterialLibrary
     referenceOnly: boolean
 }) {
-    const [folder, setFolder] = useState('all')
+    const [folder, setFolder] = useState(week ? 'week:' + week : 'all')
     const [query, setQuery] = useState('')
     const [kind, setKind] = useState('')
     const [topic, setTopic] = useState('')
@@ -55,7 +62,9 @@ function StudentMaterialFiles({ library, referenceOnly }: {
     const [downloadError, setDownloadError] = useState('')
     const dialog = useRef<HTMLDialogElement>(null)
 
-    const files = library.materials.filter(file => !referenceOnly || file.is_reference).map(fileRow)
+    const libraryFiles = library.materials.filter(file => !referenceOnly || file.is_reference)
+    const availableGrades = libraryGrades(library.grade)
+    const files = libraryFiles.filter(file => !grade || file.grade === grade).map(fileRow)
     const folders = [...new Set(files.flatMap(file => file.folders))]
     const weeks = folders.filter(id => id.startsWith('week:')).map(id => Number(id.slice(5))).sort((a, b) => a - b)
     const topics = folders.filter(id => id.startsWith('topic:')).map(id => id.slice(6)).sort((a, b) => a.localeCompare(b, 'vi'))
@@ -99,14 +108,18 @@ function StudentMaterialFiles({ library, referenceOnly }: {
     return (
         <div className="material-file-browser">
             <div className="files-workspace">
-                <MaterialFolders grade={library.grade ?? 0} active folder={currentFolder} files={files}
+                <MaterialFolders grade={grade} active folder={currentFolder} files={files}
+                    library={availableGrades.length ? {
+                        grades: availableGrades.map(id => ({ id, count: libraryFiles.filter(file => file.grade === id).length })),
+                        onSelectGrade: onGrade, referenceOnly, listWeeks: true,
+                    } : undefined}
                     weeks={weeks} topics={topics} folderName={id => referenceOnly && id === 'all' ? heading : folderName(id)}
                     referenceOnly={referenceOnly} hideReferenceFolder showUnassigned onSelect={id => { setFolder(id); setChecked([]) }} />
                 <section className="class-card files-card" aria-labelledby="student-materials-title">
                     <header className="files-toolbar">
                         <div className="files-heading">
                             <span className="class-row-icon"><FolderOpen aria-hidden="true" /></span>
-                            <div><h2 id="student-materials-title">{heading}</h2><p aria-live="polite">{inFolder.length} tài liệu{latest !== undefined ? ' · Cập nhật: ' + updatedDate.format(latest) : ''}</p></div>
+                            <div><h2 id="student-materials-title">{heading}</h2><p aria-live="polite">{grade ? 'Khối ' + grade : 'Tất cả khối'} · {inFolder.length} tài liệu{latest !== undefined ? ' · Cập nhật: ' + updatedDate.format(latest) : ''}</p></div>
                         </div>
                         <div className="files-tools">
                             <label className="class-search"><Search aria-hidden="true" /><input type="search" aria-label="Tìm trong thư mục"
@@ -135,7 +148,7 @@ function StudentMaterialFiles({ library, referenceOnly }: {
                         onDownload={file => void download([file])} downloading={downloading} />
                     {visible.length === 0 && <p className="class-empty">{term || kind || currentTopic
                         ? 'Không tìm thấy tài liệu phù hợp.'
-                        : library.grade === null ? 'Chưa có kho tài liệu dành cho tài khoản này.' : 'Thư mục này chưa có tài liệu.'}</p>}
+                        : library.grade === null ? 'Chưa có kho tài liệu dành cho tài khoản này.' : grade && grade !== library.grade && !files.length ? 'Chưa có tài liệu khối này theo lịch sử lớp của em.' : 'Thư mục này chưa có tài liệu.'}</p>}
                 </section>
             </div>
             <dialog ref={dialog} className="lesson-dialog class-files-form-dialog" aria-labelledby="student-file-details" onClose={() => setPreview(undefined)}>
@@ -156,8 +169,11 @@ function StudentMaterialFiles({ library, referenceOnly }: {
     )
 }
 
-export function StudentMaterialsPage({ tab }: { tab: MaterialTab }) {
+export function StudentMaterialsPage({ tab, week }: { tab: MaterialTab; week?: string }) {
     const [library, setLibrary] = useState<StudentMaterialLibrary>()
+    const [selectedGrade, setSelectedGrade] = useState<number>()
+    const grade = selectedGrade !== undefined && (selectedGrade === 0 || libraryGrades(library?.grade).includes(selectedGrade))
+        ? selectedGrade : library?.grade ?? 0
     const live = useLiveRevision(true, 'materials', 'classes')
     const [loadFailed, setLoadFailed] = useState(false)
     const [revision, setRevision] = useState(0)
@@ -207,7 +223,9 @@ export function StudentMaterialsPage({ tab }: { tab: MaterialTab }) {
                     <button className="underline" type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
                 </p>}
                 {!library && !loadFailed && <p className="class-card" role="status">Đang tải tài liệu…</p>}
-                {library && <StudentMaterialFiles key={tab + library.grade} library={library} referenceOnly={tab === 'reference'} />}
+                {library && <StudentMaterialFiles key={tab + grade + (week ?? '')}
+                    week={grade === library.grade ? week : undefined} grade={grade} onGrade={setSelectedGrade}
+                    library={library} referenceOnly={tab === 'reference'} />}
             </div>
         </div>
     )

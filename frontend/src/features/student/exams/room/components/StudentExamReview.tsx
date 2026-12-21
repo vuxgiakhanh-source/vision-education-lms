@@ -85,7 +85,8 @@ function ReviewedPaper({ examId, attemptId, result }: { examId: number; attemptI
     const questions = questionEntries.map(item => item.question)
     const question = questions[index]
     const released = result.correct_answers !== undefined
-    const loadPdf = useCallback((signal: AbortSignal) => loadStudentReviewPdf(examId, attemptId, signal), [attemptId, examId])
+    const loadPdf = useCallback((signal: AbortSignal) =>
+        loadStudentReviewPdf(examId, attemptId, signal, result.pdf_size), [attemptId, examId, result.pdf_size])
     const loadImage = useCallback((reference: string, signal: AbortSignal) =>
         loadStudentReviewImage(examId, attemptId, reference, signal), [attemptId, examId])
 

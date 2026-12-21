@@ -1,9 +1,10 @@
 import type { DocxReviewBlock, PdfQuestionKind, UploadedExamSource } from '../../../teacher/exams/imports/services/sourceFileService'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
+import { readStudentLive } from '../../studentLiveReads'
 import type { ExamAnswer, ExamAnswers } from '../../../../components/exams/examPaperTypes'
 import type {
-    BankQuestion, BankResult, QuestionSummary, PracticeAttemptState, PracticeHistoryItem, PracticeSaveResult, StudentPracticePapers,
+    BankQuestion, BankResult, PendingRandom, RandomProgress, RandomReview, QuestionSummary, PracticeAttemptState, PracticeHistoryItem, PracticeSaveResult, StudentPracticePapers,
 } from '../types/studentPracticeTypes'
 
 const practice = '/student/practice'
@@ -20,14 +21,19 @@ async function withServerNowAtArrival(request: () => Promise<{ data: PracticeAtt
     return { ...data, server_now: new Date(serverNow + (performance.now() - sent) / 2).toISOString() }
 }
 
-export async function getPracticeHistory(signal: AbortSignal) {
-    const { data } = await authenticatedApi.get<PracticeHistoryItem[]>(`${practice}/history`, { signal })
-    return data
+export async function getPracticeHistory(signal: AbortSignal, days = 30) {
+    if (days > 30) return (await authenticatedApi.get<PracticeHistoryItem[]>(
+        `${practice}/history/extended`, { signal, params: { days } },
+    )).data
+    return readStudentLive('history', () => authenticatedApi.get<PracticeHistoryItem[]>(
+        `${practice}/history`, { signal },
+    ).then(({ data }) => data), signal)
 }
 
 export async function getStudentPracticePapers(signal: AbortSignal) {
-    const { data } = await authenticatedApi.get<StudentPracticePapers>(`${practice}/papers`, { signal })
-    return data
+    return readStudentLive('papers', () => authenticatedApi.get<StudentPracticePapers>(
+        `${practice}/papers`, { signal },
+    ).then(({ data }) => data), signal)
 }
 
 /** Trả lượt đang làm của đề nếu có, không thì mở lượt mới. */
@@ -36,7 +42,11 @@ export async function startStudentPractice(paperId: number, duration?: number) {
 }
 
 export async function getStudentPracticeAttempt(attemptId: number, signal?: AbortSignal) {
-    return withServerNowAtArrival(() => authenticatedApi.get<PracticeAttemptState>(`${practice}/attempts/${attemptId}`, { signal }))
+    return withServerNowAtArrival(async () => ({
+        data: await readStudentLive('practice_attempt', () => authenticatedApi.get<PracticeAttemptState>(
+            `${practice}/attempts/${attemptId}`, { signal },
+        ).then(({ data }) => data), signal, { attempt_id: attemptId }),
+    }))
 }
 
 export async function saveStudentPracticeAnswers(attemptId: number, answers: ExamAnswers, version: number) {
@@ -82,17 +92,41 @@ export async function getPracticeQuestions(signal: AbortSignal) {
     return (await authenticatedApi.get<BankQuestion[]>(`${practice}/questions`, { signal })).data
 }
 
-export async function getQuestionSummary(signal: AbortSignal) {
-    return (await authenticatedApi.get<QuestionSummary[]>(`${practice}/question-summary`, { signal })).data
+export async function getQuestionSummary(signal: AbortSignal, days = 30) {
+    return (await authenticatedApi.get<QuestionSummary[]>(`${practice}/question-summary`, { signal, params: { days } })).data
+}
+
+export async function getPendingRandom(signal: AbortSignal) {
+    return (await authenticatedApi.get<PendingRandom | null>(`${practice}/random/current`, { signal })).data
+}
+
+export async function saveCollection(id: string, title: string, questions: [number, string][]) {
+    await authenticatedApi.post(practice + '/collections', { id, title, questions })
+}
+
+export async function removeCollection(id: string) {
+    await authenticatedApi.delete(practice + '/collections/' + id)
+}
+
+export async function startRandom(body: {
+    collection_id?: string
+    key: string; replace_key?: string; questions: [number, string][]; topic: string; difficulty: string | null
+}) {
+    return (await authenticatedApi.post<PendingRandom>(`${practice}/random/current`, body)).data
+}
+
+export async function getRandomReview(id: number, signal: AbortSignal) {
+    return (await authenticatedApi.get<RandomReview[]>(`${practice}/history/random/${id}`, { signal })).data
 }
 
 export async function questionAction(item: BankQuestion, clientKey: string, body:
     | { action: 'tag'; chapter: string; topic: string }
     | { action: 'remove' }
-    | { action: 'answer' | 'key'; answer: ExamAnswer }
+    | { action: 'answer' | 'key'; answer: ExamAnswer },
+    randomSet?: RandomProgress,
 ) {
     const path = `${practice}/questions/${item.paper_id}/${encodeURIComponent(item.question.id)}`
-    return (await authenticatedApi.post<BankResult>(path, { ...body, client_key: clientKey })).data
+    return (await authenticatedApi.post<BankResult>(path, { ...body, client_key: clientKey, random_set: randomSet })).data
 }
 
 export async function addPracticeQuestion(form: FormData, clientKey: string) {
@@ -117,12 +151,17 @@ export async function loadQuestionMedia(paperId: number, signal: AbortSignal, re
     return (await authenticatedApi.get<Blob>(path, { signal, responseType: 'blob', params: { reference } })).data
 }
 
+export async function getWordPrompt() {
+  return (await authenticatedApi.get<{ prompt: string }>(`${practice}/imports/word-prompt`)).data.prompt
+}
+
 export type PreviewSection = {
   exam: number
   questions: {
     number: number
     type: PdfQuestionKind
     has_answer: boolean
+    classification?: { labels: string[]; issues: string[] }
     excerpt?: string
     content?: { stem: DocxReviewBlock[]; options: Record<string, DocxReviewBlock[]> }
   }[]

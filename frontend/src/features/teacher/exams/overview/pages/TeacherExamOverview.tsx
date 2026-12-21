@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CalendarPlus, Layers, MonitorCheck } from 'lucide-react'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import Link from 'next/link'
+import { TeacherClassificationPrompt } from '../../../materials/components/TeacherClassificationPrompt'
 import { startExamDraft } from '../../drafts/startExamDraft'
 import { listExamDrafts, type ExamDraft, type ExamDraftFields } from '../../drafts/services/draftService'
 import { TeacherExamDraftPanel, type DraftCard } from '../../drafts/components/TeacherExamDraftPanel'
@@ -132,6 +133,9 @@ export function TeacherExamOverview({ preview, query, createdId }: {
                 </span>
                 <div>
                     <h1>Phòng thi ảo</h1>
+                </div>
+                <div style={{ marginInlineStart: 'auto' }}>
+                    <TeacherClassificationPrompt />
                 </div>
             </header>
             <div className="room-actions">

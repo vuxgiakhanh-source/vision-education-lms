@@ -1,1 +1,6 @@
-export { default } from '../../../features/student/practice/StudentPractice'
+import StudentPractice from '../../../features/student/practice/StudentPractice'
+
+export default async function StudentPracticePage({ searchParams }: { searchParams: Promise<{ source?: string }> }) {
+  const { source } = await searchParams
+  return <StudentPractice key={source} fromTeacher={source === 'teacher'} />
+}

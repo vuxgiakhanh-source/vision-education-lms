@@ -1,8 +1,6 @@
 import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { schoolTerm, useTermScores } from './useTermScores'
-import { useLiveRevision } from '../../../../../lib/useLiveRevision'
-import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { ExamScore } from '../services/studentExamStatisticsService'
 import { EmptyState } from '../../../../../components/EmptyState'
 import { formatCenterDate, formatDayMonth } from '../../../../../lib/date'
@@ -22,29 +20,11 @@ const topicTones = {
 
 export function StudentExamStatistics({ preview, term }: { preview?: StatisticsPreview; term: string }) {
     const [expandedTerm, setExpandedTerm] = useState<string | null>(null)
-    const { rows, attempts, graded, average, best, retry } = useTermScores(term, preview?.scores)
+    const { rows, attempts, graded, average, best, retry, topics: topicRows } = useTermScores(term, preview?.scores, true)
     const allTopics = expandedTerm === term
-    const [topicRows, setTopicRows] = useState<(Topic & { submitted_at: string })[]>()
-    const [topicError, setTopicError] = useState(false)
-    const [topicRetry, setTopicRetry] = useState(0)
-    const live = useLiveRevision(!preview, 'exams', 'scores')
-    useEffect(() => {
-        if (preview) return
-        const controller = new AbortController()
-        authenticatedApi.get<(Topic & { submitted_at: string })[]>('/student/exams/topic-breakdown', {
-            signal: controller.signal,
-        }).then(response => {
-            if (controller.signal.aborted) return
-            setTopicRows(response.data)
-            setTopicError(false)
-        }).catch(() => {
-            if (!controller.signal.aborted) setTopicError(true)
-        })
-        return () => controller.abort()
-    }, [preview, live, topicRetry])
     const currentYear = schoolTerm(formatCenterDate(new Date())).year
     const grouped = new Map<string, Topic>()
-    for (const item of topicRows ?? []) {
+    for (const item of topicRows) {
         const period = schoolTerm(item.submitted_at)
         if (period.term !== term || period.year !== currentYear) continue
         const totals = grouped.get(item.name) ?? { name: item.name, correct: 0, total: 0 }
@@ -99,8 +79,8 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                         {topics.length > 6 && <button type="button" className={styles.topicsAction} aria-expanded={allTopics}
                             aria-controls="student-exam-topics" onClick={() => setExpandedTerm(allTopics ? null : term)}>{allTopics ? 'Thu gọn' : 'Xem tất cả'}</button>}
                     </div>
-                    {topicError ? <p role="alert">Chưa tải được chủ đề. <button type="button" onClick={() => setTopicRetry(n => n + 1)}>Thử lại</button></p>
-                        : !topicRows && !preview ? <p role="status">Đang tải thống kê…</p>
+                    {rows === 'failed' ? <p>Chưa tải được chủ đề.</p>
+                        : rows === null ? <p role="status">Đang tải thống kê…</p>
                         : topics.length === 0 && <p>Chưa có câu hỏi được gắn chủ đề trong kết quả đã công bố.</p>}
                     <ul id="student-exam-topics" className={styles.topics}>
                         {displayedTopics.map(({ name, correct, total }) => {

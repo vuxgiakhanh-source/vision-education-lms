@@ -2,6 +2,7 @@ import type { ExamAnswer, ExamAnswers, ExamPaper, ExamQuestion } from '../../../
 
 export type StudentPracticePaper = {
     owner?: 'student'
+    grade?: number
     chapters?: string[]
     id: number
     title: string
@@ -12,8 +13,9 @@ export type StudentPracticePaper = {
 }
 
 export type PracticeHistoryItem = {
-    attempt_id: number
-    paper_id: number
+    random_id?: number
+    attempt_id: number | null
+    paper_id: number | null
     paper_title: string
     submitted_at: string
     available: boolean
@@ -25,7 +27,16 @@ export type PracticeHistoryItem = {
     question_count: number
 }
 
+export type SavedCollection = {
+    id: string
+    title: string
+    questions: [number, string][]
+    grade: number
+    status: StudentPracticePaper['status']
+}
+
 export type StudentPracticePapers = {
+    collections?: SavedCollection[]
     grade: number | null
     papers: StudentPracticePaper[]
 }
@@ -68,6 +79,9 @@ export type PracticeAttemptState = {
 export type PracticeSaveResult = { answers_version: number; deadline_at: string; server_now: string }
 
 export type QuestionSummary = {
+    grade?: number | null
+    lesson?: string
+    exercise_type?: string
     chapter: string
     topic: string
     checks: [number, boolean][]
@@ -75,6 +89,7 @@ export type QuestionSummary = {
 }
 
 export type BankQuestion = QuestionSummary & {
+    difficulty?: 'Nhận biết' | 'Thông hiểu' | 'Vận dụng' | 'Vận dụng cao' | null
     paper_id: number
     title: string
     grade: number
@@ -82,6 +97,31 @@ export type BankQuestion = QuestionSummary & {
     kind: 'pdf' | 'structured'
     question: ExamQuestion
     status: 'correct' | 'incorrect' | 'pending' | 'unattempted'
+}
+
+export type PendingRandom = {
+    collection_id?: string
+    key: string
+    title: string
+    questions: [number, string][]
+    answered: number
+    checked: number
+    correct: number
+    elapsed: number
+}
+
+export type RandomProgress = {
+    key: string
+    index: number
+    total: number
+    topic: string
+    difficulty: string | null
+    elapsed: number
+}
+
+export type RandomReview = {
+    item: BankQuestion | null
+    result: (BankResult & { answer: ExamAnswer }) | null
 }
 
 export type BankResult = {

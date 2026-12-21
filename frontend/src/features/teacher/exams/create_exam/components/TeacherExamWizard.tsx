@@ -8,7 +8,8 @@ import type { AttachedExamPaper } from '../../imports/review/services/reviewPape
 import type { UploadedExamSource } from '../../imports/services/sourceFileService'
 import { TeacherExamAudience } from './TeacherExamAudience'
 import { TeacherExamConfig } from './TeacherExamConfig'
-import { TeacherExamPaperPicker } from './TeacherExamPaperPicker'
+import { practiceDefaults, type BankLabels } from '../../exam_bank/services/examBankService'
+import { TeacherExamPaperPicker, usePaperChoices } from './TeacherExamPaperPicker'
 import { TeacherExamSaveStatus } from './TeacherExamSaveStatus'
 import { TeacherExamSchedule } from './TeacherExamSchedule'
 import { TeacherExamSourceUpload } from './TeacherExamSourceUpload'
@@ -31,8 +32,8 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     attachedPaper: AttachedExamPaper | null
     onDiscard: () => Promise<void>
     onReview: (file: File, source: UploadedExamSource) => void
-    confirmDiscardReview: () => boolean
-    onSourceChange: (sourceFileId: number | null, paperId?: number | null) => void
+    confirmDiscardReview: () => Promise<boolean>
+    onSourceChange: (sourceFileId: number | null, paperId?: number | null, labels?: BankLabels | null) => void
     onPublished: (id: number) => void
 }) {
     const { fields, status, message, invalidField, hasDraft, edit, editFields, flush, publish } = draft
@@ -42,6 +43,8 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     const uploadedPaper = fields.source_file_id !== null && attachedPaper?.sourceFileId === fields.source_file_id
         ? attachedPaper : null
     const selectedPaperId = source === 'upload' ? uploadedPaper?.id ?? null : fields.source_file_id === null ? fields.paper_id : null
+    const papers = usePaperChoices()
+    const labelsFor = (id: number | null) => Array.isArray(papers) ? papers.find(item => item.paper_id === id)?.labels : undefined
     const readiness = examPublishProblems({ ...fields, paper_id: selectedPaperId }, { missingAnswers: uploadedPaper?.missing })
     const [publishing, setPublishing] = useState(false)
     // Công tắc xem cả trang lưu cùng nháp. Chỉ hiện với đề Word vừa tải và đã tắt đảo câu.
@@ -86,7 +89,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     return (
         <form id="exam-event-form" className="exam-wizard-form" noValidate onSubmit={(event) => void submit(event)}
             inert={status === 'deleting' || publishing}>
-            <div className="exam-wizard-layout">
+            <div className="exam-wizard-layout" data-kind={fields.kind}>
                 <div className="exam-create-sections">
                     <section className="exam-card exam-fields" aria-labelledby="exam-event-info-title">
                         <header className="exam-card-head">
@@ -103,7 +106,13 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                         </label>
                         <label>
                             <span>Loại bài</span>
-                            <select value={fields.kind} onChange={event => edit('kind', event.target.value as ExamKind)}>
+                            <select value={fields.kind} onChange={event => {
+                                const kind = event.target.value as ExamKind
+                                editFields({ kind, homework_week: null,
+                                    ...practiceDefaults(kind === 'practice' && source === 'library' ? labelsFor(selectedPaperId) : null),
+                                    homework_mode: kind === 'homework' ? 'next_lesson' : null, opens_at: null, closes_at: null, early_entry: false,
+                                    audience: kind === 'homework' || fields.kind === 'homework' ? null : fields.audience })
+                            }}>
                                 {Object.entries(examKindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                             </select>
                         </label>
@@ -130,17 +139,17 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                                     openReviewRef={openSourceReview} confirmDiscardReview={confirmDiscardReview} onSourceChange={onSourceChange} />
                             </div>
                             <div data-source-panel="library" hidden={source !== 'library'}>
-                                <TeacherExamPaperPicker paperId={fields.source_file_id === null ? fields.paper_id : null} attachedTitle={fields.source_file_id === null ? attachedPaper?.title : undefined}
+                                <TeacherExamPaperPicker papers={papers} paperId={fields.source_file_id === null ? fields.paper_id : null} attachedTitle={fields.source_file_id === null ? attachedPaper?.title : undefined}
                                     invalidMessage={invalidField === 'paper_id' ? message : null} confirmDiscardReview={confirmDiscardReview}
-                                    onPick={(paperId) => onSourceChange(null, paperId)} />
+                                    onPick={(paperId) => onSourceChange(null, paperId, labelsFor(paperId))} />
                             </div>
                         </fieldset>
                     </section>
-                    <TeacherExamAudience value={fields.audience} onChange={(audience) => edit('audience', audience)}
+                    <TeacherExamAudience homework={fields.kind === 'homework'} value={fields.audience} onChange={(audience) => edit('audience', audience)}
                         sectionAlert={readiness.audience.length > 0 && sectionAlert} />
                 </div>
                 <div className="exam-create-sections">
-                    <TeacherExamSchedule fields={fields} edit={edit} sectionAlert={readiness.schedule.length > 0 && sectionAlert} />
+                    <TeacherExamSchedule editFields={editFields} fields={fields} edit={edit} sectionAlert={readiness.schedule.length > 0 && sectionAlert} />
                     <TeacherExamConfig fields={fields} onChange={edit}
                         // Bật lại đảo câu thì không thể xem cả trang (chữ A–D trên trang không khớp nữa): tắt luôn.
                         onShuffleChange={value => editFields(value ? { shuffle_questions: true, page_view: false } : { shuffle_questions: false })}
@@ -154,7 +163,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                 <Link className="exam-button" href="/teacher-exams" onClick={() => void flush()}>Quay lại</Link>
                 <button className="exam-button exam-primary" type="submit" disabled={publishing}>
                     <CalendarPlus aria-hidden="true" />
-                    Tạo kỳ thi
+                    {fields.kind === 'practice' ? 'Đăng đề tự luyện' : fields.kind === 'homework' ? 'Giao bài tập' : 'Tạo kỳ thi'}
                 </button>
             </footer>
             <dialog className="exam-card exam-publish-dialog" ref={problemsDialog} aria-labelledby="exam-publish-title"

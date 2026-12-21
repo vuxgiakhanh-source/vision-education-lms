@@ -2,6 +2,7 @@ import { Award, BarChart3, ChevronDown, Clock3, Trophy, Users } from 'lucide-rea
 import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { readStudentLive } from '../../studentLiveReads'
 import styles from './StudentExamLeaderboard.module.css'
 import layout from '../overview/components/StudentExamOverview.module.css'
 
@@ -15,31 +16,48 @@ function formatDuration(seconds: number) {
 
 type Choice = { id: number; name: string }
 type RankingRow = { rank: number; score: number; seconds: number; is_self: boolean }
-type Ranking = { class_id: number | null; classes: Choice[]; exams: Choice[]; rows: RankingRow[] }
+type Ranking = { class_id: number | null; exam_id: number | null; classes: Choice[]; exams: Choice[]; rows: RankingRow[]; total_rows: number }
 
 export function StudentExamLeaderboard() {
     const [examId, setExamId] = useState('')
     const [classId, setClassId] = useState('')
-    const [data, setData] = useState<Ranking>()
-    const [error, setError] = useState(false)
+    const [data, setData] = useState<{ filter: string; ranking: Ranking }>()
+    const [failedFilter, setFailedFilter] = useState<string>()
     const [retry, setRetry] = useState(0)
-    const live = useLiveRevision(true, 'exams', 'scores')
+    const [limit, setLimit] = useState(30)
+    const live = useLiveRevision(true, 'exams', 'scores', 'class_catalog')
+    const filter = `${classId}/${examId}`
     useEffect(() => {
         const controller = new AbortController()
-        authenticatedApi.get<Ranking>('/student/exams/leaderboard', {
+        const params = { class_id: classId || undefined, exam_id: examId || undefined, limit }
+        readStudentLive('leaderboard', () => authenticatedApi.get<Ranking>('/student/exams/leaderboard', {
             signal: controller.signal,
-            params: { class_id: classId || undefined, exam_id: examId || undefined },
-        }).then(response => {
+            params,
+        }).then(({ data }) => data), controller.signal, params).then(ranking => {
             if (controller.signal.aborted) return
-            setData(response.data)
-            setError(false)
+            setFailedFilter(undefined)
+            if (classId && ranking.class_id !== Number(classId)) {
+                setClassId('')
+                setExamId('')
+                setLimit(30)
+                return
+            }
+            if (examId && ranking.exam_id !== Number(examId)) {
+                setExamId('')
+                setLimit(30)
+                return
+            }
+            setData({ filter, ranking })
         }).catch(() => {
-            if (!controller.signal.aborted) setError(true)
+            if (!controller.signal.aborted) setFailedFilter(filter)
         })
         return () => controller.abort()
-    }, [classId, examId, live, retry])
+    }, [classId, examId, filter, live, retry, limit])
     const isOverall = examId === ''
-    const ranking = data?.rows ?? []
+    const current = data?.filter === filter ? data.ranking : undefined
+    const classes = data?.ranking.classes ?? []
+    const exams = !classId || data?.ranking.class_id === Number(classId) ? data?.ranking.exams : undefined
+    const ranking = current?.rows ?? []
     const leaders = ranking.slice(0, 3)
     const otherStudents = ranking.slice(3)
 
@@ -54,28 +72,35 @@ export function StudentExamLeaderboard() {
                 </div>
                 <div className={styles.filters}>
                     <span className={styles.select}>
-                        <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={examId} onChange={event => setExamId(event.target.value)} aria-label="Kỳ thi xếp hạng">
+                        <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={examId} onChange={event => {
+                            if (!classId && data?.ranking.class_id) setClassId(String(data.ranking.class_id))
+                            setExamId(event.target.value)
+                            setLimit(30)
+                        }} aria-label="Kỳ thi xếp hạng">
                             <option value="">Tất cả kỳ thi</option>
-                            {data?.exams.map(exam => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
+                            {exams?.map(exam => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
                         </select>
                         <ChevronDown aria-hidden="true" />
                     </span>
                     <span className={styles.select}>
-                        <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={classId || data?.class_id || ''} onChange={event => {
-                            setData(undefined)
+                        <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={classId || data?.ranking.class_id || ''} onChange={event => {
                             setClassId(event.target.value)
                             setExamId('')
+                            setLimit(30)
                         }} aria-label="Lớp xếp hạng">
-                            {!data?.classes.length && <option value="">Chưa có lớp</option>}
-                            {data?.classes.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
+                            {!classes.length && <option value="">Chưa có lớp</option>}
+                            {classes.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
                         </select>
                         <ChevronDown aria-hidden="true" />
                     </span>
                 </div>
             </header>
 
-            {error ? <p role="alert">Chưa tải được xếp hạng. <button type="button" onClick={() => setRetry(n => n + 1)}>Thử lại</button></p>
-                : !data ? <p role="status">Đang tải xếp hạng…</p>
+            {failedFilter === filter ? <p role="alert">Chưa tải được xếp hạng. <button type="button" onClick={() => {
+                setFailedFilter(undefined)
+                setRetry(n => n + 1)
+            }}>Thử lại</button></p>
+                : !current ? <p role="status">Đang tải xếp hạng…</p>
                 : !ranking.length && <p>Chưa có kết quả kỳ thi đủ điều kiện xếp hạng.</p>}
             {ranking.length > 0 && <>
             <ol className={styles.leaders} aria-label="Ba học sinh dẫn đầu">
@@ -120,6 +145,8 @@ export function StudentExamLeaderboard() {
                     </tbody>
                 </table>
             </div>
+            {current && current.rows.length < current.total_rows && limit < 500 &&
+                <button type="button" onClick={() => setLimit(current => Math.min(500, current + 30))}>Xem thêm hạng</button>}
             </>}
         </section>
     )

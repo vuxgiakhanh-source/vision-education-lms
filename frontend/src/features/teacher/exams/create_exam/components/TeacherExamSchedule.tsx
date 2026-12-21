@@ -1,4 +1,4 @@
-import { CalendarDays, Clock } from 'lucide-react'
+import { CalendarDays, Clock, Info } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { minutesBetweenCenterTimes } from '../../../../../lib/date'
 import { joinSchedule, splitSchedule, type ScheduleField } from '../../drafts/services/draftService'
@@ -78,14 +78,60 @@ function ExamTimePicker({ label, value, onChange }: {
     )
 }
 
+const suggestedTags = [
+    'Đại số', 'Hình học', 'Giải tích', 'Xác suất và thống kê',
+    'Ôn giữa kì 1', 'Ôn cuối kì 1', 'Ôn giữa kì 2', 'Ôn cuối kì 2', 'Ôn thi tốt nghiệp',
+]
+
+function PracticeTags({ tags, onChange }: { tags: string[]; onChange: (tags: string[] | null) => void }) {
+    const [custom, setCustom] = useState('')
+    const normalized = custom.trim().replace(/\s+/g, ' ')
+    const choices = [...new Set([...suggestedTags, ...tags])]
+    const full = tags.length >= 12
+
+    function toggle(tag: string) {
+        const next = tags.includes(tag) ? tags.filter(item => item !== tag) : [...tags, tag]
+        onChange(next.length ? next : null)
+    }
+
+    function add() {
+        if (!normalized || full) return
+        const tag = choices.find(item => item.toLowerCase() === normalized.toLowerCase()) ?? normalized
+        if (!tags.includes(tag)) toggle(tag)
+        setCustom('')
+    }
+
+    return <fieldset className="exam-tag-picker">
+        <legend>Thẻ phân loại · chọn một hoặc nhiều</legend>
+        <div className="exam-tag-options">
+            {choices.map(tag => <button type="button" key={tag} aria-pressed={tags.includes(tag)}
+                disabled={full && !tags.includes(tag)} onClick={() => toggle(tag)}>{tag}</button>)}
+        </div>
+        <div className="exam-add-tag">
+            <input aria-label="Thẻ khác" placeholder={full ? 'Đã chọn đủ 12 thẻ' : 'Thẻ khác, ví dụ Đạo hàm'}
+                maxLength={50} disabled={full} value={custom} onChange={event => setCustom(event.target.value)}
+                onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                        event.preventDefault()
+                        add()
+                    }
+                }} />
+            <button type="button" disabled={full || !normalized} onClick={add}>Thêm thẻ</button>
+        </div>
+    </fieldset>
+}
+
 export function TeacherExamSchedule({
+    editFields,
     fields,
     edit,
     sectionAlert,
-}: Pick<ReturnType<typeof useExamDraft>, 'fields' | 'edit'> & { sectionAlert: ReactNode }) {
+}: Pick<ReturnType<typeof useExamDraft>, 'fields' | 'edit' | 'editFields'> & { sectionAlert: ReactNode }) {
     const [date, time] = splitSchedule(fields.opens_at)
     const [closeDate, closeTime] = splitSchedule(fields.closes_at)
     const { duration_minutes: duration } = fields
+    const fixed = fields.kind === 'homework' && fields.homework_mode === 'fixed'
+    const timedExam = fields.kind === 'exam'
     const windowMinutes =
         date && time && closeDate && closeTime
             ? minutesBetweenCenterTimes(fields.opens_at ?? '', fields.closes_at ?? '')
@@ -99,12 +145,45 @@ export function TeacherExamSchedule({
         <section className="exam-card exam-fields" aria-labelledby="exam-event-schedule-title">
             <header className="exam-card-head">
                 <h2 id="exam-event-schedule-title">
-                    <CalendarDays aria-hidden="true" />
-                    Thời gian thi
+                    {timedExam ? <CalendarDays aria-hidden="true" /> : <Clock aria-hidden="true" />}
+                    {fields.kind === 'exam' ? 'Thời gian thi' : 'Thời gian làm bài'}
                     {sectionAlert}
                 </h2>
             </header>
-            <fieldset className="exam-timing-window">
+            {fields.kind === 'practice' && <>
+                <label>Khối của đề
+                    <select value={fields.practice_grade ?? ''} required
+                        onChange={event => edit('practice_grade', Number(event.target.value) || null)}>
+                        <option value="">Chọn khối</option>
+                        {[10, 11, 12].map(grade => <option key={grade} value={grade}>Khối {grade}</option>)}
+                    </select>
+                </label>
+                <PracticeTags tags={fields.practice_tags ?? []} onChange={tags => edit('practice_tags', tags)} />
+            </>}
+            {fields.kind === 'homework' && <>
+                <label>Tuần học
+                    <input type="number" name="homeworkWeek" inputMode="numeric" min={1} step={1} required
+                        placeholder="Ví dụ 8" value={fields.homework_week ?? ''}
+                        onChange={event => edit('homework_week', event.target.value ? event.target.valueAsNumber : null)} />
+                </label>
+                <label>Hạn nộp
+                    <select value={fields.homework_mode ?? 'next_lesson'} onChange={event => editFields({
+                        homework_mode: event.target.value === 'fixed' ? 'fixed' : 'next_lesson', closes_at: null,
+                    })}>
+                        <option value="next_lesson">Theo buổi học tiếp theo của từng em</option>
+                        <option value="fixed">Cô đặt hạn chung cho cả khối</option>
+                    </select>
+                </label>
+                {fixed && <div className="exam-timing-row">
+                    <label>Ngày hết hạn
+                        <input name="closeDate" type="date" required value={closeDate}
+                            onChange={event => updateDateTime('closes_at', event.target.value, closeTime)} />
+                    </label>
+                    <ExamTimePicker label="Giờ hết hạn" value={closeTime}
+                        onChange={time => updateDateTime('closes_at', closeDate, time)} />
+                </div>}
+            </>}
+            {fields.kind === 'exam' && <fieldset className="exam-timing-window">
                 <legend>Khung giờ mở kỳ thi</legend>
                 <div className="exam-timing-row">
                     <label>
@@ -146,32 +225,51 @@ export function TeacherExamSchedule({
                         onChange={(nextTime) => updateDateTime('closes_at', closeDate, nextTime)}
                     />
                 </div>
-            </fieldset>
+            </fieldset>}
             <label>
-                Thời lượng làm bài mỗi học sinh (phút)
-                <input
-                    name="duration"
-                    type="number"
-                    min={1}
-                    step={1}
-                    required
-                    value={duration ?? ''}
-                    onChange={(event) =>
-                        edit(
-                            'duration_minutes',
-                            Number.isFinite(event.target.valueAsNumber)
-                                ? event.target.valueAsNumber
-                                : null,
-                        )
-                    }
-                />
+                {timedExam ? 'Thời lượng làm bài mỗi học sinh (phút)' : 'Thời lượng mỗi lượt làm bài'}
+                <span className={timedExam ? undefined : 'exam-duration-input'}>
+                    <input
+                        name="duration"
+                        type="number"
+                        inputMode="numeric"
+                        placeholder={timedExam ? undefined : 'Nhập số phút'}
+                        min={1}
+                        step={1}
+                        required
+                        value={duration ?? ''}
+                        onChange={(event) =>
+                            edit(
+                                'duration_minutes',
+                                Number.isFinite(event.target.valueAsNumber)
+                                    ? event.target.valueAsNumber
+                                    : null,
+                            )
+                        }
+                    />
+                    {!timedExam && <span>phút</span>}
+                </span>
             </label>
+            {!timedExam && (
+                <div className="exam-duration-options" role="group" aria-label="Chọn nhanh thời lượng">
+                    {[15, 30, 45, 60, 90].map(value => (
+                        <button key={value} type="button" aria-pressed={duration === value}
+                            onClick={() => edit('duration_minutes', value)}>
+                            {value} phút
+                        </button>
+                    ))}
+                </div>
+            )}
             <p
                 className="exam-wizard-selection exam-timing-summary"
                 id="exam-event-end-time"
                 role="status"
             >
-                {!Number.isFinite(windowMinutes) || !duration ? (
+                {!timedExam && <Info size={16} aria-hidden="true" />}
+                {fields.kind === 'practice' ? 'Đề hiện trong Tự luyện ngay khi phát hành. Học sinh có thể làm lại nhiều lần, không có hạn nộp.'
+                  : fixed ? 'Giao ngay khi phát hành. Hạn nộp chung theo giờ Việt Nam, không thay đổi khi học sinh đổi ca.'
+                  : fields.kind === 'homework' ? 'Giao ngay khi phát hành. Học sinh nộp trước buổi học tiếp theo. Nếu đổi ca tạm thời, hạn nộp tự cập nhật theo ca mới.'
+                  : !Number.isFinite(windowMinutes) || !duration ? (
                     'Chọn giờ mở, giờ đóng và nhập thời lượng làm bài.'
                 ) : windowMinutes <= 0 ? (
                     'Giờ đóng phải sau giờ mở.'

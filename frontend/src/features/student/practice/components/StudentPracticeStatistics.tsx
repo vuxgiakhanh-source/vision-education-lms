@@ -3,34 +3,7 @@ import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, C
 import type { PracticeHistoryItem, QuestionSummary } from '../types/studentPracticeTypes'
 import styles from '../StudentPractice.module.css'
 
-type Totals = { correct: number; wrong: number }
-
-export function practiceBreakdown(summary: QuestionSummary[], period: number) {
-  const groups = new Map<string, Totals & { chapter: string; type: string }>()
-  for (const { chapter, topic, checks } of summary) {
-    if (!chapter) continue
-    const key = JSON.stringify([chapter, topic])
-    const group = groups.get(key) ?? { chapter, type: topic, correct: 0, wrong: 0 }
-    for (const [days, right] of checks) {
-      if (days >= period) continue
-      if (right) group.correct++
-      else group.wrong++
-    }
-    if (group.correct + group.wrong) groups.set(key, group)
-  }
-  const breakdown = Array.from(groups.values())
-  const chapters = [...new Set(breakdown.map(item => item.chapter))].map(chapter => {
-    const types = breakdown.filter(item => item.chapter === chapter)
-    const correct = types.reduce((sum, item) => sum + item.correct, 0)
-    const wrong = types.reduce((sum, item) => sum + item.wrong, 0)
-    return { chapter, types, correct, checked: correct + wrong }
-  })
-  const suggestions = breakdown.filter(item => item.type && item.wrong > 0).sort((first, second) =>
-    accuracy(first.correct, first.correct + first.wrong) - accuracy(second.correct, second.correct + second.wrong) || second.wrong - first.wrong,
-  )
-  chapters.sort((a, b) => a.correct / a.checked - b.correct / b.checked)
-  return { chapters, suggestions: suggestions.slice(0, 3) }
-}
+import { practiceBreakdown, type Totals } from '../practiceStatistics'
 
 const countFormat = new Intl.NumberFormat('vi-VN')
 const accuracy = (correct: number, checked: number) => checked ? Math.round(100 * correct / checked) : 0
@@ -144,18 +117,20 @@ export function StudentPracticeStatistics({ items, summary, period, onPractice, 
   summary: QuestionSummary[]
   items: PracticeHistoryItem[]
   period: number
-  onPractice: (chapter: string, type: string) => void
+  onPractice: (chapter: string, type: string, lesson: string, grade: number) => void
   children: ReactNode
 }) {
   const { chapters, suggestions } = practiceBreakdown(summary, period)
   const singles = summary.flatMap(item => item.singles).filter(([, days]) => days < period)
-  const papers = new Set(items.map(item => item.paper_id)).size
+  // Random answers are already counted in singles, including unfinished sets.
+  const regular = items.filter(item => !item.random_id)
+  const papers = new Set(regular.map(item => item.paper_id)).size + items.length - regular.length
   const minutes = Math.round(items.reduce((sum, item) => sum + item.seconds, 0) / 60)
-  const practiced = singles.length + items.reduce((sum, item) => sum + item.practiced, 0)
-  const correct = singles.filter(([, , right]) => right).length + items.reduce((sum, item) => sum + item.correct, 0)
-  const checked = singles.filter(([, , right]) => right !== null).length + items.reduce((sum, item) => sum + item.checked, 0)
+  const practiced = singles.length + regular.reduce((sum, item) => sum + item.practiced, 0)
+  const correct = singles.filter(([, , right]) => right).length + regular.reduce((sum, item) => sum + item.correct, 0)
+  const checked = singles.filter(([, , right]) => right !== null).length + regular.reduce((sum, item) => sum + item.checked, 0)
   const days = new Map<string, Totals>()
-  for (const item of items) {
+  for (const item of regular) {
     if (!item.checked) continue
     const date = item.submitted_at.slice(0, 10)
     const day = days.get(date) ?? { correct: 0, wrong: 0 }
@@ -196,14 +171,14 @@ export function StudentPracticeStatistics({ items, summary, period, onPractice, 
           {!chapters.length && <p>Gắn chương cho câu đã làm trong Ngân hàng câu hỏi để xem kết quả.</p>}
           {chapters.map(({ chapter, types, correct: right, checked: total }, index) => <details key={chapter} className={styles.statsChapter} open={index === 0}>
             <summary>
-              <strong>{chapter}</strong>
+              <strong>{chapter || 'Chưa gắn chương'}</strong>
               <span>{right}/{total} câu</span>
-              <progress aria-label={`Tỷ lệ đúng chương ${chapter}`} data-attention={accuracy(right, total) < 60} value={accuracy(right, total)} max={100} />
+              <progress aria-label={`Tỷ lệ đúng chương ${chapter || 'chưa gắn'}`} data-attention={accuracy(right, total) < 60} value={accuracy(right, total)} max={100} />
               <b>{accuracy(right, total)}%</b>
               <ChevronDown size={16} aria-hidden="true" />
             </summary>
-            <ul>{types.map(item => <li key={item.type}>
-              <span>{item.type || 'Chưa gắn dạng'}</span><strong>{item.correct}/{item.correct + item.wrong} câu đúng</strong>
+            <ul>{types.map(item => <li key={JSON.stringify([item.lesson, item.type])}>
+              <span>{[item.lesson, item.type || 'Chưa gắn dạng'].filter(Boolean).join(' · ')}</span><strong>{item.correct}/{item.correct + item.wrong} câu đúng</strong>
             </li>)}</ul>
           </details>)}
         </div>
@@ -213,10 +188,10 @@ export function StudentPracticeStatistics({ items, summary, period, onPractice, 
         <header className={styles.statsPanelHead}><h2 id="practice-suggestions" className={styles.statsTitle}><Target size={19} aria-hidden="true" /> Gợi ý ôn tập</h2></header>
         <ul className={styles.statsSuggestions}>
           {!suggestions.length && <li>Chưa có câu sai đã gắn dạng trong kỳ này.</li>}
-          {suggestions.map(({ chapter, type, correct: right, wrong }) => <li key={`${chapter}-${type}`}>
+          {suggestions.map(({ chapter, type, lesson, grade, correct: right, wrong }) => <li key={JSON.stringify([grade, chapter, lesson, type])}>
             <span className={styles.statsSuggestionIcon}><BookOpen size={17} aria-hidden="true" /></span>
-            <div><strong>{type}</strong><small>{chapter} · {right}/{right + wrong} câu đúng</small></div>
-            <button className={styles.statsAction} onClick={() => onPractice(chapter, type)} aria-label={`Luyện ngay ${type}`}>Luyện ngay <ArrowRight size={15} aria-hidden="true" /></button>
+            <div><strong>{type}</strong><small>{[grade && 'Khối ' + grade, chapter, lesson].filter(Boolean).join(' · ')} · {right}/{right + wrong} câu đúng</small></div>
+            <button className={styles.statsAction} onClick={() => onPractice(chapter, type, lesson, grade)} aria-label={`Luyện ngay ${type}`}>Luyện ngay <ArrowRight size={15} aria-hidden="true" /></button>
           </li>)}
         </ul>
       </section>

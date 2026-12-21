@@ -7,7 +7,8 @@ export function useTeacherExamList(preview: boolean) {
     const [exams, setExams] = useState<PublishedExam[] | null>(null)
     const [failed, setFailed] = useState(false)
     const [reload, setReload] = useState(0)
-    const live = useLiveRevision(!preview, 'exams', 'monitor')
+    const live = useLiveRevision(!preview, 'exams', 'monitor', 'schedule', 'directory')
+    const classesRevision = useLiveRevision(!preview, 'classes')
     const [catalog, setCatalog] = useState<TeacherAttendanceClass[]>([])
     useEffect(() => {
         if (preview) return
@@ -18,7 +19,7 @@ export function useTeacherExamList(preview: boolean) {
             // The exam list remains usable without the optional grade lookup.
         })
         return () => controller.abort()
-    }, [preview])
+    }, [preview, classesRevision])
 
     useEffect(() => {
         if (preview) return
@@ -46,7 +47,7 @@ export function useTeacherExamList(preview: boolean) {
             window.clearInterval(interval)
             document.removeEventListener('visibilitychange', refresh)
         }
-    }, [preview, reload, live])
+    }, [preview, reload, live, classesRevision])
 
     function retry() {
         setReload(value => value + 1)

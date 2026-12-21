@@ -27,7 +27,7 @@ export function TeacherExamSourceUpload({
     onReview: (file: File, source: ExamSourceInfo) => void
     openReviewRef: Ref<() => Promise<void>>
     // Hỏi trước khi bỏ đáp án đã nhập ở màn duyệt của tệp cũ; trả false nếu cô chọn ở lại.
-    confirmDiscardReview: () => boolean
+    confirmDiscardReview: () => Promise<boolean>
     // Tệp nguồn đổi hoặc bị bỏ: màn duyệt của tệp cũ không còn dùng được.
     onSourceChange: (sourceFileId: number | null) => void
 }) {
@@ -44,8 +44,8 @@ export function TeacherExamSourceUpload({
         previewButton.current?.focus()
     }
 
-    function removeSource() {
-        if (!confirmDiscardReview()) return
+    async function removeSource() {
+        if (!await confirmDiscardReview()) return
         removeFile()
         requestAnimationFrame(() => chooseButton.current?.focus())
     }
@@ -142,8 +142,8 @@ export function TeacherExamSourceUpload({
                             aria-label="Đổi tệp"
                             title="Đổi tệp"
                             disabled={busy}
-                            onClick={() => {
-                                if (confirmDiscardReview()) input.current?.click()
+                            onClick={async () => {
+                                if (await confirmDiscardReview()) input.current?.click()
                             }}
                         >
                             <FileUp aria-hidden="true" />

@@ -12,7 +12,7 @@ const missingClassLabel = 'Chưa xác định lớp'
 function useExamRows<T>(examId: number, revision: number, load: (id: number, signal: AbortSignal) => Promise<T[]>) {
     const [data, setData] = useState<T[] | null>(null)
     const [failed, setFailed] = useState(false)
-    const live = useLiveRevision(true, 'monitor', 'exams')
+    const live = useLiveRevision(true, 'monitor', 'exams', 'classes', 'directory')
     const requestRefresh = useRef<() => void>(() => {})
 
     useEffect(() => {

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../../../../../components/confirmDialog'
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { Ban, BarChart3, CalendarDays, Clock, Eye, FileText, Pencil, RotateCcw, UserPlus, Users } from 'lucide-react'
@@ -7,7 +8,7 @@ import { TeacherAddExamStudentDialog } from './TeacherAddExamStudentDialog'
 import { TeacherExamScheduleDialog } from './TeacherExamScheduleDialog'
 import { TeacherExamSettingsDialog } from './TeacherExamSettingsDialog'
 import { TeacherExtraExamAttemptDialog } from './TeacherExtraExamAttemptDialog'
-import type { ExamSettingAction } from '../services/teacherExamSettingsService'
+import { examSettingsError, releaseExamResults, scheduleExamResults, type ExamSettingAction } from '../services/teacherExamSettingsService'
 import styles from './TeacherExamSettings.module.css'
 import detailStyles from '../../TeacherExamDetails.module.css'
 import { TeacherPaperTopicsDialog } from '../../../paper_topics/TeacherPaperTopicsDialog'
@@ -32,6 +33,12 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
     )
     const [message, setMessage] = useState('')
     const [tagging, setTagging] = useState(false)
+    const [releasing, setReleasing] = useState(false)
+    const [releaseError, setReleaseError] = useState('')
+    const [publicationDraft, setPublicationDraft] = useState<string>()
+    const scheduled = exam.results_scheduled_at
+    const released = Boolean(exam.results_visible_at && Date.parse(exam.results_visible_at) <= Date.parse(serverNow))
+    const canRelease = exam.state === 'ended' && doing.length === 0 && !released
     const canExtendStudent = exam.state !== 'cancelled' && doing.some(student =>
         Date.parse(student.deadline_at ?? '') > Date.parse(serverNow),
     )
@@ -41,13 +48,46 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
     const canControl = exam.state === 'open' || exam.state === 'ended'
     const finished = students.filter(student => student.attempt_id != null &&
         (student.state === 'submitted' || student.state === 'auto_submitted'))
-    const schedule = formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
+    const practice = exam.kind === 'practice'
+    const fixedWindow = exam.kind === 'exam' || !exam.kind
+    const schedule = practice ? 'Không hạn nộp' : fixedWindow ? formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
+        : exam.homework_mode === 'fixed' ? `Hạn chung ${exam.closes_at.slice(11, 16)} ngày ${formatDayMonthYear(exam.closes_at.slice(0, 10))}`
+        : 'Trước giờ bắt đầu buổi học tiếp theo của từng em'
     const closesAt = `${exam.closes_at.slice(11, 16)} · ${formatDayMonthYear(exam.closes_at.slice(0, 10))}`
 
     function complete(text: string) {
         setActive(null)
         setMessage(text)
         onRefresh()
+    }
+
+    async function release() {
+        if (!canRelease || releasing || !await confirmDialog('Công bố kết quả kỳ thi này cho học sinh?')) return
+        setReleasing(true)
+        setReleaseError('')
+        try {
+            await releaseExamResults(examId)
+            complete('Đã công bố kết quả.')
+        } catch (reason) {
+            setReleaseError(examSettingsError(reason))
+        } finally {
+            setReleasing(false)
+        }
+    }
+
+    async function savePublicationTime(value: string | null) {
+        if (releasing) return
+        setReleasing(true)
+        setReleaseError('')
+        try {
+            await scheduleExamResults(examId, value)
+            setPublicationDraft(undefined)
+            complete(value ? 'Đã lưu lịch công bố.' : 'Đã hủy lịch công bố.')
+        } catch (reason) {
+            setReleaseError(examSettingsError(reason))
+        } finally {
+            setReleasing(false)
+        }
     }
 
     return (
@@ -57,11 +97,12 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                 <div className={styles.row}>
                     <SettingsIcon><CalendarDays /></SettingsIcon>
                     <div><h3>Lịch thi</h3><p>{schedule} · {exam.duration_minutes} phút/em</p></div>
-                    <button type="button" className={styles.action} disabled={!!scheduleBlock}
+                    {fixedWindow && <button type="button" className={styles.action} disabled={!!scheduleBlock}
                         title={scheduleBlock || undefined} onClick={() => setActive('schedule')}>
                         <Pencil size={17} aria-hidden="true" />Chỉnh lịch thi
-                    </button>
+                    </button>}
                 </div>
+                {fixedWindow && <>
                 <div className={styles.row}>
                     <SettingsIcon><Clock /></SettingsIcon>
                     <div><h3>Gia hạn cả phòng</h3><p>Giờ đóng hiện tại {closesAt}</p></div>
@@ -72,14 +113,42 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                     <div><h3>Gia hạn riêng</h3><p>Cộng phút cho lượt đang làm</p></div>
                     <button type="button" className={styles.action} disabled={!canExtendStudent} onClick={() => setActive('student')}>Chọn học sinh</button>
                 </div>
+                </>}
             </section>
-            <div className={styles.right}>
+            {!practice && <div className={styles.right}>
                 <section className={detailStyles.panel} aria-labelledby="exam-settings-answers">
                     <h2 id="exam-settings-answers"><SettingsIcon><FileText /></SettingsIcon>Điểm và đáp án</h2>
                     <div className={styles.row}>
                         <BarChart3 className={styles.rowIcon} aria-hidden="true" />
                         <h3>Hiện điểm</h3><span className={styles.value}>Sau khi nộp bài</span>
                     </div>
+                    <div className={styles.row}>
+                        <BarChart3 className={styles.rowIcon} aria-hidden="true" />
+                        <div><h3>Công bố kết quả</h3><p>{released
+                            ? 'Đã công bố cho học sinh.'
+                            : scheduled ? `Đã hẹn ${scheduled.slice(11, 16)} ngày ${formatDayMonthYear(scheduled.slice(0, 10))} (giờ Việt Nam). Nếu còn lượt đang làm, hệ thống sẽ chờ chốt hết.`
+                            : 'Sau khi đóng kỳ thi và chốt hết lượt, công bố để cập nhật xếp hạng, thống kê và xét mở đề trong Tự luyện.'}</p></div>
+                        {!released && <button type="button" className={styles.action} disabled={!canRelease || releasing}
+                            onClick={() => void release()}>{releasing ? 'Đang công bố…' : 'Công bố kết quả'}</button>}
+                    </div>
+                    {!released && exam.state !== 'cancelled' && (
+                        <form className={styles.publicationSchedule} onSubmit={event => {
+                            event.preventDefault()
+                            const value = publicationDraft ?? scheduled?.slice(0, 16)
+                            if (value) void savePublicationTime(value)
+                        }}>
+                            <label>Giờ công bố (giờ Việt Nam)
+                                <input type="datetime-local" required value={publicationDraft ?? scheduled?.slice(0, 16) ?? ''}
+                                    onChange={event => setPublicationDraft(event.target.value)} disabled={releasing} />
+                            </label>
+                            <div className={styles.actions}>
+                                {scheduled && <button type="button" className={styles.action} disabled={releasing}
+                                    onClick={() => void savePublicationTime(null)}>Hủy lịch</button>}
+                                <button className={styles.action} disabled={releasing}>Lưu lịch</button>
+                            </div>
+                        </form>
+                    )}
+                    {releaseError && <p role="alert">{releaseError}</p>}
                     <div className={styles.row}>
                         <Eye className={styles.rowIcon} aria-hidden="true" />
                         <div><h3>Cho xem đáp án</h3><p id="exam-answer-visibility-hint">Khi mọi em đã nộp hoặc phòng đã đóng và mọi lượt đã chốt.</p></div>
@@ -98,8 +167,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                     <div><h2 id="exam-settings-topics">Chủ đề câu hỏi</h2><p>Dùng cho thống kê sau khi công bố đáp án.</p></div>
                     <button type="button" className={styles.action} onClick={() => setTagging(true)}>Gắn chủ đề</button>
                 </section>
-            </div>
-            <section className={detailStyles.panel} aria-labelledby="exam-settings-participants">
+            </div>}
+            {fixedWindow && <section className={detailStyles.panel} aria-labelledby="exam-settings-participants">
                 <h2 id="exam-settings-participants"><SettingsIcon><Users /></SettingsIcon>Học sinh dự thi</h2>
                 <div className={styles.row}>
                     <UserPlus className={styles.rowIcon} aria-hidden="true" />
@@ -113,12 +182,12 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                     <button type="button" className={styles.action} disabled={!canControl || !finished.length}
                         onClick={() => setActive('extra-attempt')}>Thêm lượt thi</button>
                 </div>
-            </section>
+            </section>}
             <section className={`${detailStyles.panel} ${styles.operation} ${styles.cancelPanel}`} aria-labelledby="exam-settings-cancel">
                 <SettingsIcon><Ban /></SettingsIcon>
-                <div><h2 id="exam-settings-cancel">Trạng thái kỳ thi</h2><p>Hủy kỳ thi sẽ ngừng nhận bài.</p></div>
+                <div><h2 id="exam-settings-cancel">Trạng thái kỳ thi</h2><p>{practice ? 'Thu hồi để ngừng giao đề này trong Tự luyện.' : 'Hủy kỳ thi sẽ ngừng nhận bài.'}</p></div>
                 <button type="button" className={styles.danger} disabled={exam.state === 'cancelled' || exam.state === 'ended'}
-                    onClick={() => setActive('cancel')}>Hủy kỳ thi</button>
+                    onClick={() => setActive('cancel')}>{practice ? 'Thu hồi đề' : 'Hủy kỳ thi'}</button>
             </section>
             {message && <p className={styles.feedback} role="status">{message}</p>}
             {tagging && <TeacherPaperTopicsDialog paper={exam} onClose={() => setTagging(false)} />}

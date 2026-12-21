@@ -1,6 +1,8 @@
 'use client'
 
+import { confirmDialog } from '../../../../../components/confirmDialog'
 import Link from 'next/link'
+import { practiceDefaults, type BankLabels } from '../../exam_bank/services/examBankService'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { MonitorCheck } from 'lucide-react'
@@ -57,17 +59,21 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
         return () => controller.abort()
     }, [paperId, sourceFileId, attachedPaper?.id])
 
-    function confirmDiscardReview() {
-        return !reviewDirty || window.confirm(leaveReviewMessage)
+    async function confirmDiscardReview() {
+        return !reviewDirty || await confirmDialog(leaveReviewMessage)
     }
 
-    function changeSource(nextSourceFileId: number | null, nextPaperId?: number | null) {
+    function changeSource(nextSourceFileId: number | null, nextPaperId?: number | null, labels?: BankLabels | null) {
         if (nextPaperId === undefined && nextSourceFileId === sourceFileId) return
         setReview(null)
         setReviewOpen(false)
         setReviewDirty(false)
         // Xác nhận "tệp không có đáp án" gắn với tệp cũ: đổi tệp thì cô phải xác nhận lại.
-        draft.editFields({ paper_id: nextPaperId ?? null, source_file_id: nextSourceFileId, page_view: false })
+        draft.editFields({
+            paper_id: nextPaperId ?? null, source_file_id: nextSourceFileId, page_view: false,
+            ...(draft.fields.kind === 'practice' && nextPaperId !== draft.fields.paper_id && (labels || draft.fields.paper_id && !sourceFileId)
+                ? practiceDefaults(labels) : {}),
+        })
         void flush()
     }
 
@@ -145,7 +151,7 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                                 router.replace(`/teacher-exams?created=${id}`)
                             }}
                             onDiscard={async () => {
-                                if (window.confirm('Xóa bản nháp này?') && (await draft.discard())) router.replace('/teacher-exams')
+                                if (await confirmDialog('Xóa bản nháp này?') && (await draft.discard())) router.replace('/teacher-exams')
                             }}
                         />
                     )}

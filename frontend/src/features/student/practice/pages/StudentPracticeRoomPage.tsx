@@ -1,5 +1,6 @@
 'use client'
 
+import { useInputDialog } from '../../../../components/useInputDialog'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
@@ -33,12 +34,13 @@ function Message({ title, text, onRetry, retrying, retryLabel = 'Thử lại', e
 
 export function StudentPracticeRoomPage({ attemptId }: { attemptId: number }) {
     const router = useRouter()
+    const { ask, inputDialog } = useInputDialog()
     const [view, setView] = useState<View>('loading')
     const [revision, setRevision] = useState(0)
     const [retrying, setRetrying] = useState(false)
     const [retryError, setRetryError] = useState('')
     const active = typeof view === 'object' && view.status === 'in_progress'
-    const live = useLiveRevision(!active, 'practice', 'exams', 'classes', 'personal')
+    const live = useLiveRevision(!active, 'practice', 'exams', 'class_catalog', 'personal')
 
     useEffect(() => {
         if (active) return
@@ -59,9 +61,9 @@ export function StudentPracticeRoomPage({ attemptId }: { attemptId: number }) {
 
     /** Lượt mới cho cùng đề; máy chủ trả lượt đang làm nếu em đã mở ở tab khác. */
     async function retry(paperId: number) {
-        let duration: number | undefined
+        let duration = typeof view === 'object' ? view.duration_minutes : undefined
         if (typeof view === 'object' && view.personal) {
-            const input = window.prompt('Thời lượng luyện tập (1–1440 phút)', String(view.duration_minutes))
+            const input = await ask({ title: 'Luyện lại đề', label: 'Thời lượng (1–1440 phút)', initial: String(view.duration_minutes), max: 1440, submit: 'Bắt đầu luyện' })
             if (input === null) return
             duration = Number(input)
             if (!Number.isInteger(duration) || duration < 1 || duration > 1440) {
@@ -91,9 +93,9 @@ export function StudentPracticeRoomPage({ attemptId }: { attemptId: number }) {
         return <StudentPracticeAttempt key={view.attempt_id} initial={view} onFinished={setView} onPaperClosed={showPaperClosed} />
     }
     if (view.result) {
-        return <StudentPracticeResult state={{ ...view, result: view.result }} retrying={retrying} retryError={retryError}
-            onRetry={() => void retry(view.paper_id)} />
+        return <>{inputDialog}<StudentPracticeResult state={{ ...view, result: view.result }} retrying={retrying} retryError={retryError}
+            onRetry={() => void retry(view.paper_id)} /></>
     }
-    return <Message title="Lượt luyện đã bị hủy" text="Đề từng tạm đóng trong lúc em làm nên lượt này không được chấm. Em có thể làm lại đề."
-        onRetry={() => void retry(view.paper_id)} retrying={retrying} retryLabel="Làm lại" error={retryError} />
+    return <>{inputDialog}<Message title="Lượt luyện đã bị hủy" text="Đề từng tạm đóng trong lúc em làm nên lượt này không được chấm. Em có thể làm lại đề."
+        onRetry={() => void retry(view.paper_id)} retrying={retrying} retryLabel="Làm lại" error={retryError} /></>
 }

@@ -2,6 +2,10 @@ import { joinSchedule, splitSchedule, toDraftFields, type ExamDraftAudience, typ
 
 const fieldLabels = {
     kind: 'Loại bài',
+    homework_week: 'Tuần học',
+    homework_mode: 'Cách đặt hạn',
+    practice_grade: 'Khối của đề',
+    practice_tags: 'Thẻ phân loại',
     title: 'Tên kỳ thi',
     description: 'Mô tả',
     paper_id: 'Đề thi',
@@ -45,6 +49,7 @@ export function mergeDraftEdits(
     function merge<Key extends keyof typeof mine>(key: Key) {
         const same = (first: typeof mine, second: typeof mine | undefined) => key === 'audience'
             ? sameAudience(first.audience, second?.audience)
+            : key === 'practice_tags' ? JSON.stringify(first[key]) === JSON.stringify(second?.[key])
             : first[key] === second?.[key]
         if (same(mine, theirs) || (before && same(mine, before))) return theirs[key]
         if (before && same(theirs, before)) return mine[key]
@@ -54,6 +59,10 @@ export function mergeDraftEdits(
 
     const fields: ExamDraftFields = {
         kind: merge('kind'),
+        homework_week: merge('homework_week'),
+        homework_mode: merge('homework_mode'),
+        practice_grade: merge('practice_grade'),
+        practice_tags: merge('practice_tags'),
         paper_id: merge('paper_id'),
         source_file_id: merge('source_file_id'),
         title: merge('title'),
@@ -72,11 +81,12 @@ export function mergeDraftEdits(
 }
 
 export function sameDraftFields(first: ExamDraftFields, second: ExamDraftFields) {
-    return sameAudience(first.audience, second.audience) &&
+    return JSON.stringify(first.practice_tags ?? null) === JSON.stringify(second.practice_tags ?? null) &&
+        sameAudience(first.audience, second.audience) &&
         (first.source_file_id ?? null) === (second.source_file_id ?? null) &&
         (first.show_correct_answers ?? false) === (second.show_correct_answers ?? false) &&
         (Object.keys(first) as (keyof ExamDraftFields)[]).every((key) =>
-            key === 'audience' || key === 'source_file_id' || key === 'show_correct_answers' || first[key] === second[key],
+            key === 'practice_tags' || key === 'audience' || key === 'source_file_id' || key === 'show_correct_answers' || first[key] === second[key],
         )
 }
 

@@ -50,7 +50,7 @@ export function usePracticeAttempt({ initial, onFinished, onPaperClosed }: {
     const conflictPending = useRef(false)
     const mounted = useRef(true)
 
-    const live = useLiveRevision(true, 'draft', 'practice', 'exams')
+    const live = useLiveRevision(true, 'draft', 'practice', 'exams', 'personal', 'class_catalog')
     useEffect(() => {
         if (!live) return
         const controller = new AbortController()

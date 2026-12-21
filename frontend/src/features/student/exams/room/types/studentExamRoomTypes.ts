@@ -4,7 +4,9 @@ import type { IntegrityCounters } from '../integrity/integrityTracker'
 import type { ExamKind } from '../../../../../components/exams/examKind'
 
 export type StudentExam = {
+    next_change_ms?: number | null
     kind?: ExamKind
+    homework_week?: number | null
     homework_due_at?: string | null
     homework_status?: 'pending' | 'due_soon' | 'overdue' | 'submitted' | 'finalizing' | null
     exam_id: number
@@ -50,4 +52,4 @@ export type AttemptState = {
 }
 
 export type StartedExam = AttemptState & { paper: ExamPaper }
-export type StudentExamReviewData = ExamReviewData & { receipt_code: string | null }
+export type StudentExamReviewData = ExamReviewData & { receipt_code: string | null; pdf_size?: number }

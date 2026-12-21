@@ -2,6 +2,7 @@ import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
 export type StudentMaterial = {
     id: number
+    grade: number
     name: string
     description: string
     kind: 'lesson' | 'exercise' | 'review' | 'summary' | 'other'

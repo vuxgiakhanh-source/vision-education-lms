@@ -97,11 +97,25 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
               questions={parts[active.part].questions.map(q => ({ number: q.number, reviewed: q.has_answer }))}
               onSelect={j => setIndex(start + j)} />
           </div>
+          {questions.some(q => q.classification?.issues.length) && <details className="my-2 text-sm text-amber-800">
+            <summary className="cursor-pointer">Cần kiểm tra mã phân loại ({questions.filter(q => q.classification?.issues.length).length} câu)</summary>
+            <div className="mt-2 flex max-h-28 flex-wrap gap-2 overflow-auto">
+              {questions.map((q, i) => q.classification?.issues.length ?
+                <button className="exam-button" key={i} onClick={() => setIndex(i)}>Phần {q.part + 1} · Câu {q.number}</button> : null)}
+            </div>
+          </details>}
           {source.kind === 'pdf' && <p className="exam-review-note">Bản xem trước PDF chỉ hiển thị phần đầu mỗi câu.</p>}
           <article className="exam-review-pdf-card" aria-live="polite" key={index}>
             <header className="exam-review-pdf-card-title">
               <h3>Câu {active.number}</h3><span className="exam-review-badge">{labels[active.type]}</span>
             </header>
+            {active.classification && <div className="my-3 flex flex-wrap items-center gap-2">
+              {active.classification.labels.map((label, i) =>
+                <span key={i} className="exam-review-badge">{label}</span>)}
+              {!!active.classification.issues.length && <p className="w-full text-sm text-amber-800">
+                Câu {active.number} · {active.classification.issues.join(' · ')}
+              </p>}
+            </div>}
             <QuestionBody question={active} sourceId={source.source_file_id} />
           </article>
           <nav className={styles.navigation} aria-label="Chuyển câu">

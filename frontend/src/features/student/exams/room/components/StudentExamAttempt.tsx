@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '../../../../../components/confirmDialog'
 import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, Send, Trash2 } from 'lucide-react'
 import Image from 'next/image'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -127,8 +128,8 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             {!attemptEnded && !canWrite && started.takeover_required && (
                 <div className={styles.deviceNotice}>
                     <span>Lượt thi đang mở trên thiết bị khác.</span>
-                    <button type="button" className={styles.secondary} disabled={working} onClick={() => {
-                        if (window.confirm('Thiết bị này sẽ tiếp tục từ đáp án đã đồng bộ. Đáp án chưa đồng bộ trên máy cũ sẽ không chuyển sang. Bạn muốn đổi thiết bị?')) {
+                    <button type="button" className={styles.secondary} disabled={working} onClick={async () => {
+                        if (await confirmDialog('Thiết bị này sẽ tiếp tục từ đáp án đã đồng bộ. Đáp án chưa đồng bộ trên máy cũ sẽ không chuyển sang. Bạn muốn đổi thiết bị?')) {
                             void attempt.changeDevice()
                         }
                     }}>Tiếp tục trên thiết bị này</button>

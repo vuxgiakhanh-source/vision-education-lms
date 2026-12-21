@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { BarChart3, Home, MonitorCheck, Settings, Timer, Users } from 'lucide-react'
 import { isAxiosError } from 'axios'
-import { formatLocalDateTimeRange } from '../../../../../lib/date'
+import { formatDayMonthYear, formatLocalDateTimeRange } from '../../../../../lib/date'
 import { getExamMonitor, type ExamMonitor } from '../../overview/services/publishedExamService'
 import { TeacherExamProgress } from '../components/TeacherExamProgress'
 import { TeacherExamParticipants } from '../components/TeacherExamParticipants'
@@ -58,7 +58,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
     const [data, setData] = useState<(ExamMonitor & { roomEndsAt: number | null }) | null>(null)
     const [error, setError] = useState<'missing' | 'network' | null>(null)
     const [revision, setRevision] = useState(0)
-    const live = useLiveRevision(!editAnswers, 'monitor', 'exams', 'integrity')
+    const live = useLiveRevision(!editAnswers, 'monitor', 'exams', 'integrity', 'classes', 'directory', 'schedule', 'account')
     const refreshMonitor = useRef<() => void>(() => {})
 
     useEffect(() => {
@@ -79,7 +79,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
             try {
                 const next = await getExamMonitor(examId, controller.signal)
                 if (controller.signal.aborted) return
-                const remaining = next.exam?.state === 'open'
+                const remaining = next.exam?.state === 'open' && next.exam.kind === 'exam'
                     ? Date.parse(next.exam.closes_at) - Date.parse(next.server_now)
                     : 0
                 setData(next.exam ? {
@@ -117,7 +117,12 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
 
     const exam = data?.exam
     const students = data?.students ?? []
-    const schedule = exam && formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
+    const schedule = exam?.kind === 'practice' ? 'Tự luyện · Không hạn nộp'
+        : exam?.kind === 'homework' ? (exam.homework_week ? `Tuần ${exam.homework_week} · ` : '') +
+            (exam.homework_mode === 'fixed'
+                ? `Hạn chung ${exam.closes_at.slice(11, 16)} ngày ${formatDayMonthYear(exam.closes_at.slice(0, 10))}`
+                : 'Nộp trước buổi học tiếp theo của từng em')
+        : exam && formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
 
     if (editAnswers && exam) {
         return <TeacherPublishedExamReview key={exam.paper_id} examId={examId} paperId={exam.paper_id} />
@@ -156,15 +161,18 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
             </div>}
             {!data && !error && <p className={styles.notice} role="status">Đang tải kỳ thi…</p>}
             {exam && <>
-                <nav className={styles.tabs} aria-label="Các mục của kỳ thi">
+                {exam.kind !== 'practice' && <nav className={styles.tabs} aria-label="Các mục của kỳ thi">
                     {views.map(({ id, label, icon: Icon }) => (
                         <Link key={id} href={id === 'students' ? `/teacher-exams/${examId}` : `/teacher-exams/${examId}?tab=${id}`}
                             aria-current={view === id ? 'page' : undefined} scroll={false}>
                             <Icon aria-hidden="true" />{label}
                         </Link>
                     ))}
-                </nav>
-                {view === 'students' ? (
+                </nav>}
+                {exam.kind === 'practice' ? (
+                    <TeacherExamSettings examId={examId} exam={exam} students={students}
+                        serverNow={data?.server_now ?? ''} onRefresh={() => setRevision(value => value + 1)} />
+                ) : view === 'students' ? (
                     <TeacherExamParticipants key={studentFilter} examId={examId} students={students} initialFilter={studentFilter}
                         serverNow={data?.server_now ?? ''} canExtend={exam.state !== 'cancelled'}
                         onRefresh={() => setRevision(value => value + 1)} />

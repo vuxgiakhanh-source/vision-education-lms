@@ -1,7 +1,10 @@
 import { api } from '../../../../../lib/axios'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
+import { getAccessToken, subscribeAccessToken } from '../../../../auth/session/accessToken'
+import { CanceledError } from 'axios'
 import type { ExamScore } from '../../../../../components/exams/examPaperTypes'
+import { readStudentLive, sameSession } from '../../../studentLiveReads'
 import type { AttemptControl, AttemptState, AttemptTiming, LobbyState, StartedExam, StudentAnswers, StudentExam, StudentExamReviewData } from '../types/studentExamRoomTypes'
 
 const studentExams = '/student/exams'
@@ -23,8 +26,7 @@ function getDeviceId(): string {
 }
 
 export async function listStudentExams(signal: AbortSignal): Promise<StudentExam[]> {
-    const { data } = await authenticatedApi.get<StudentExam[]>(studentExams, { signal })
-    return data
+    return readStudentLive('exams', () => authenticatedApi.get<StudentExam[]>(studentExams, { signal }).then(({ data }) => data), signal)
 }
 
 export async function loadStudentExamReview(examId: number, attemptId: number, includeAnswers: boolean, signal: AbortSignal) {
@@ -33,11 +35,54 @@ export async function loadStudentExamReview(examId: number, attemptId: number, i
     })).data
 }
 
-export async function loadStudentReviewPdf(examId: number, attemptId: number, signal: AbortSignal): Promise<Blob> {
-    const { data } = await authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-file`, {
-        params: { attempt_id: attemptId }, responseType: 'blob', signal,
+const inlineLimit = 64 * 1024
+let lastPdf: { attemptId: number; token: string; file: Blob; digest: Promise<string | null>; unsubscribe: () => void } | undefined
+
+function forgetPdf() {
+    lastPdf?.unsubscribe()
+    lastPdf = undefined
+}
+
+// Keep at most the last large exam in this tab. A digest is never an access credential.
+function rememberPdf(attemptId: number, file: Blob, token: string | null) {
+    if (!token || getAccessToken() !== token || file.size <= inlineLimit || file.size > 16 * 1024 * 1024
+        || !globalThis.crypto?.subtle) return
+    forgetPdf()
+    const digest = file.arrayBuffer().then(bytes => crypto.subtle.digest('SHA-256', bytes))
+        .then(hash => Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''))
+        .catch(() => null)
+    const unsubscribe = subscribeAccessToken(() => {
+        if (getAccessToken() !== token) forgetPdf()
     })
-    return requirePdf(data)
+    lastPdf = { attemptId, token, file, digest, unsubscribe }
+}
+
+export async function loadStudentReviewPdf(examId: number, attemptId: number, signal: AbortSignal, size?: number): Promise<Blob> {
+    const token = getAccessToken()
+    const load = () => authenticatedApi.get<Blob>(`${studentExams}/${examId}/review/paper-file`, {
+        params: { attempt_id: attemptId }, responseType: 'blob', signal,
+    }).then(({ data }) => data)
+    const options = { review_exam_id: examId, review_attempt_id: attemptId }
+    const cached = lastPdf
+    const large = size !== undefined && size > inlineLimit
+    if (large && cached?.attemptId === attemptId && cached.token === token && cached.file.size === size) {
+        const [current, digest] = await Promise.all([
+            readStudentLive<string | null>('review_pdf_sha256', async () => null, signal, options),
+            cached.digest,
+        ])
+        if (signal.aborted || !sameSession(token)) throw new CanceledError()
+        if (current && current === digest && cached === lastPdf) return cached.file
+    }
+    // Cold large files start immediately, in parallel with the live JSON request.
+    const data = large ? await load() : await readStudentLive<Blob | string>('review_pdf', load, signal, options)
+    if (signal.aborted || !sameSession(token)) throw new CanceledError()
+    if (typeof data === 'string') {
+        const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0))
+        return requirePdf(new Blob([bytes], { type: 'application/pdf' }))
+    }
+    const file = requirePdf(data)
+    rememberPdf(attemptId, file, token)
+    return file
 }
 
 export async function loadStudentReviewImage(examId: number, attemptId: number, reference: string, signal: AbortSignal): Promise<Blob> {
@@ -54,13 +99,16 @@ export async function startStudentExam(examId: number, signal: AbortSignal): Pro
 }
 
 export async function loadStudentExamPdf(attemptId: number, attemptToken: string, signal: AbortSignal): Promise<Blob> {
+    const token = getAccessToken()
     // Đường tải đề cần token lượt thi. Client xác thực chung sẽ gắn token đăng nhập thay thế.
     const { data } = await api.get<Blob>(`${studentExams}/attempts/${attemptId}/paper-file`, {
         headers: { Authorization: `Bearer ${attemptToken}` },
         responseType: 'blob',
         signal,
     })
-    return requirePdf(data)
+    const file = requirePdf(data)
+    if (!signal.aborted) rememberPdf(attemptId, file, token)
+    return file
 }
 
 function requirePdf(data: Blob) {

@@ -91,6 +91,22 @@ a.action { text-decoration: none; }
 .cancelPanel { align-self: start; }
 .cancelPanel .icon { background: #fff2f4; color: #a92438; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
+.publicationSchedule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .65rem;
+    padding-block-end: .75rem;
+}
+.publicationSchedule label { display: grid; gap: .25rem; min-inline-size: 0; font-size: .87rem; font-weight: 680; }
+.publicationSchedule input {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    min-block-size: 2.4rem;
+    padding-inline: .5rem;
+    border: 1px solid #b9ccec;
+    border-radius: .55rem;
+}
 .layout .feedback {
     margin: 0;
     padding: .65rem .8rem;

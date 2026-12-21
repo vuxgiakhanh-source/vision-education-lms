@@ -12,6 +12,10 @@ export type ExamAudienceOptions = {
 
 export type ExamDraftFields = {
     kind: ExamKind
+    homework_week: number | null
+    homework_mode: 'next_lesson' | 'fixed' | null
+    practice_grade: number | null
+    practice_tags: string[] | null
     paper_id: number | null
     source_file_id: number | null
     title: string | null
@@ -40,6 +44,10 @@ export type ScheduleField = 'opens_at' | 'closes_at'
 
 export const emptyExamDraft: ExamDraftFields = {
     kind: 'exam',
+    homework_week: null,
+    homework_mode: null,
+    practice_grade: null,
+    practice_tags: null,
     paper_id: null,
     source_file_id: null,
     title: null,
@@ -123,6 +131,10 @@ export function toDraftFields(
         joinSchedule(...splitSchedule(exam[field] ?? exam.schedule_inputs?.[field] ?? null))
     return {
         kind: exam.kind ?? 'exam',
+        homework_week: exam.kind === 'homework' ? exam.homework_week ?? null : null,
+        homework_mode: exam.kind === 'homework' ? exam.homework_mode ?? 'next_lesson' : null,
+        practice_grade: exam.kind === 'practice' ? exam.practice_grade ?? null : null,
+        practice_tags: exam.kind === 'practice' && exam.practice_tags?.length ? exam.practice_tags : null,
         paper_id: exam.paper_id,
         source_file_id: exam.source_file_id ?? null,
         title: exam.title?.trim() || null,
@@ -227,10 +239,24 @@ export function examPublishProblems(
     } else if (windowMinutes <= 0) schedule.push('Giờ đóng phòng phải sau giờ mở phòng.')
     else if (fields.closes_at && minutesBetweenCenterTimes(formatCenterDateTime(now), fields.closes_at) <= 0)
         schedule.push('Giờ đóng phòng đã qua.')
+    if (fields.kind !== 'exam') schedule.length = 0
+    if (fields.kind === 'homework') {
+        if (!Number.isInteger(fields.homework_week) || (fields.homework_week ?? 0) < 1)
+            schedule.push('Nhập tuần học của bài tập.')
+        if (fields.homework_mode === 'fixed') {
+            if (!fields.closes_at || !closeDate || !closeTime) schedule.push('Chọn ngày và giờ hết hạn nộp.')
+            else if (!(minutesBetweenCenterTimes(formatCenterDateTime(now), fields.closes_at) > 0))
+                schedule.push('Hạn nộp phải sau thời điểm giao bài.')
+        }
+    }
+    if (fields.kind === 'practice') {
+        if (!fields.practice_grade) schedule.push('Chọn khối của đề luyện tập.')
+        if (!fields.practice_tags?.length) schedule.push('Chọn ít nhất một thẻ phân loại đề.')
+    }
     if (fields.duration_minutes === null) schedule.push('Chưa nhập thời lượng làm bài.')
     else if (!Number.isInteger(fields.duration_minutes) || fields.duration_minutes < 1)
         schedule.push('Thời lượng làm bài phải là số nguyên dương.')
-    else if (windowMinutes > 0 && windowMinutes < fields.duration_minutes)
+    else if (fields.kind === 'exam' && windowMinutes > 0 && windowMinutes < fields.duration_minutes)
         schedule.push('Thời lượng làm bài dài hơn khung mở phòng.')
     const paper: string[] = []
     if (!fields.paper_id) {

@@ -12,17 +12,25 @@ import { buildReviewScoring, restoreReviewPartScore, reviewTotalPoints, type Rev
 import { getSavedReviewPaper, type AttachedExamPaper } from '../../services/reviewPaperService'
 import { useReviewSave } from '../../useReviewSave'
 import { TeacherDocxAnswerSheet } from './TeacherDocxAnswerSheet'
+import { useTeacherFolders } from '../../../../../materials/components/TeacherFolders'
+import { TeacherReviewQuestionTags } from '../../components/TeacherReviewQuestionTags'
+import type { QuestionClassification, QuestionLevel } from '../../services/reviewPaperService'
 import { TeacherDocxQuestionCard } from './TeacherDocxQuestionCard'
 import { TeacherDocxSourcePreview } from './TeacherDocxSourcePreview'
 import { loadDocxReview, type DocxReviewResult } from '../../../services/sourceFileService'
+
+const levelCodes: Record<string, QuestionLevel> = {
+    '1': 'Nhận biết', '2': 'Thông hiểu', '3': 'Vận dụng', '4': 'Vận dụng cao',
+}
 
 /**
  * Duyệt đề Word: xem đề gốc, đặt đáp án và điểm từng phần rồi lưu thành đề. Tệp có nhiều đề thì lưu từng đề.
  * Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
  */
-export function TeacherDocxReview({ practice = false, url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper, shuffleQuestions }: {
+export function TeacherDocxReview({ practice = false, bankOnly = false, url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper, shuffleQuestions }: {
     url: string
     file: File
+    bankOnly?: boolean
     practice?: boolean
     filename: string
     sourceFileId: number
@@ -37,7 +45,7 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
     const backButton = useRef<HTMLButtonElement>(null)
     const savedDrafts = useRef<Record<string, DocxDraft>>({})
     // Bản nháp tự điền từ gợi ý của bộ đọc. Câu còn giữ đúng bản này (cô chưa sửa) hiện nhãn Tự điền.
-    const suggestedDrafts = useRef<Record<string, DocxDraft>>({})
+    const [suggestedDrafts, setSuggestedDrafts] = useState<Record<string, DocxDraft>>({})
     const savedPartScores = useRef<Record<number, ReviewPartScore>>({})
     const initialPaperId = useRef(savedPaperId)
     const savedPapers = useRef(new Map<number, AttachedExamPaper>())
@@ -45,7 +53,7 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
     const {
         publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
         setSavedMessage, showSaveError, savePublishedAnswers, saveDraft,
-    } = useReviewSave()
+    } = useReviewSave(bankOnly)
     const [result, setResult] = useState<DocxReviewResult | 'failed' | null>(null)
     const [attempt, setAttempt] = useState(0)
     // Từng câu: xem nội dung và đặt đáp án từng câu. Phiếu: điền nhanh mọi câu của đề đang chọn.
@@ -53,6 +61,11 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
     const [partIndex, setPartIndex] = useState(0)
     const [questionIndex, setQuestionIndex] = useState(0)
     const [visitedQuestions, setVisitedQuestions] = useState<Set<string>>(() => new Set())
+    const folders = useTeacherFolders('questions', 0, open && !practice && !published)
+    const [tags, setTags] = useState<Record<string, QuestionClassification | undefined>>({})
+    const savedTags = useRef<typeof tags>({})
+    const [levels, setLevels] = useState<Record<string, QuestionLevel | undefined>>({})
+    const savedLevels = useRef<typeof levels>({})
     const [drafts, setDrafts] = useState<Record<string, DocxDraft>>({})
     const [partScores, setPartScores] = useState<Record<number, ReviewPartScore>>({})
     const [loadError, setLoadError] = useState('')
@@ -72,7 +85,7 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
     const exams = [...new Set(parts.map(item => item.exam ?? 1))]
     // Tệp có dấu đáp án hoặc lời giải (kể cả lời giải tự luận): nếu học sinh xem nguyên trang sẽ thấy hết.
     const fileHasAnswers = parts.some(item => item.questions.some(entry => entry.has_solution || entry.answer.status !== 'missing'))
-    const isAutoFilled = (draftKey: string) => drafts[draftKey] !== undefined && drafts[draftKey] === suggestedDrafts.current[draftKey]
+    const isAutoFilled = (draftKey: string) => drafts[draftKey] !== undefined && drafts[draftKey] === suggestedDrafts[draftKey]
     const examAutoFilledCount = examParts.reduce((count, { item, index }) =>
         count + item.questions.filter((_, questionIndex) => isAutoFilled(`${index}:${questionIndex}`)).length, 0)
 
@@ -93,9 +106,45 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
         selectQuestion(nextPart, nextQuestion)
     }
 
+    function classification(entry: (typeof parts)[number]['questions'][number], questionKey: string) {
+        const imported = entry.import_tags
+        const fromSaved = Object.hasOwn(tags, questionKey)
+        const requestedKnowledge = fromSaved ? tags[questionKey]?.knowledge_id : imported?.knowledge
+        const requestedType = fromSaved ? tags[questionKey]?.type_id : imported?.type
+        const known = folders.options.find(node => node.id === requestedKnowledge && node.kind === 'folder' && node.depth === 2)
+        const type = folders.options.find(node => node.id === requestedType && node.kind === 'type' && node.parent === known?.id)
+        const level = Object.hasOwn(levels, questionKey) ? levels[questionKey]
+            : imported?.level && Object.hasOwn(levelCodes, imported.level) ? levelCodes[imported.level] : undefined
+        const issues: string[] = []
+        if (entry.flags.some(flag => flag.code === 'invalid_import_tag') && !known && !level) {
+            issues.push('Thẻ LMS sai cú pháp.')
+        }
+        if (!known) {
+            issues.push(requestedKnowledge && requestedKnowledge !== '-'
+                ? 'Mã bài không có trong cây kiến thức.' : 'Thiếu mã bài.')
+        }
+        if (requestedType && requestedType !== '-' && !type) issues.push('Mã dạng sai hoặc không thuộc bài.')
+        if (known && !type && (!requestedType || requestedType === '-') &&
+            folders.options.some(node => node.kind === 'type' && node.parent === known.id)) issues.push('Chưa chọn dạng bài.')
+        if (!level) issues.push(imported?.level && imported.level !== '-' && !Object.hasOwn(levelCodes, imported.level)
+            ? 'Mã mức độ không hợp lệ.' : 'Thiếu mức độ.')
+        const tag = known ? { knowledge_id: known.id, type_id: type?.id ?? null } : undefined
+        return { tag, level, issues }
+    }
+
+    const activeClassification = question && classification(question, key)
+    const needsClassification = folders.ready ? examParts.flatMap(({ item, index }) =>
+        item.questions.flatMap((entry, questionIndex) => {
+            const { issues } = classification(entry, `${index}:${questionIndex}`)
+            return issues.length ? [{ partIndex: index, questionIndex, label: item.title, number: entry.number, issues }] : []
+        }),
+    ) : []
+
     function hasPartEdits(item: typeof parts[number], index: number) {
         return JSON.stringify(partScores[index]) !== JSON.stringify(savedPartScores.current[index]) || item.questions.some((_, questionIndex) =>
-            drafts[`${index}:${questionIndex}`] !== savedDrafts.current[`${index}:${questionIndex}`])
+            drafts[`${index}:${questionIndex}`] !== savedDrafts.current[`${index}:${questionIndex}`]
+            || tags[`${index}:${questionIndex}`] !== savedTags.current[`${index}:${questionIndex}`]
+            || levels[`${index}:${questionIndex}`] !== savedLevels.current[`${index}:${questionIndex}`])
     }
 
     function selectQuestion(nextPart: number, nextQuestion: number) {
@@ -134,6 +183,18 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
                         savedPartScores.current = { ...restored }
                         setPartScores(restored)
                     }
+                    const restoredTags: typeof tags = {}
+                    const restoredLevels: typeof levels = {}
+                    saved.partIndexes.forEach((partIndex, index) => {
+                        paper.sections[index]?.questions.forEach((question, qIndex) => {
+                            restoredTags[`${partIndex}:${qIndex}`] = paper.question_classification?.[question.id]
+                            restoredLevels[`${partIndex}:${qIndex}`] = paper.question_levels?.[question.id]
+                        })
+                    })
+                    savedTags.current = restoredTags
+                    setTags(restoredTags)
+                    savedLevels.current = restoredLevels
+                    setLevels(restoredLevels)
                     savedDrafts.current = saved.drafts
                     if (published) publishedPaper.current = paper
                     setDrafts(saved.drafts)
@@ -159,7 +220,7 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
             if (!published) {
                 // Tự điền câu chưa có đáp án; đáp án đã lưu hoặc cô đã điền luôn được giữ.
                 const suggested = suggestedDocxDrafts(value)
-                suggestedDrafts.current = suggested
+                setSuggestedDrafts(suggested)
                 setDrafts(previous => ({ ...suggested, ...previous }))
             }
             setResult(value)
@@ -203,7 +264,17 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
 
         const suffix = hasMultipleExams ? ` · Đề ${currentExam}` : ''
         const title = filename.replace(/\.docx$/i, '').trim().slice(0, 240) + suffix || 'Đề Word'
-        const paper = { title, source_file_id: sourceFileId, sections }
+        const question_classification: Record<string, QuestionClassification> = {}
+        const question_levels: Record<string, QuestionLevel> = {}
+        examParts.forEach(({ item, index }, sectionIndex) => {
+            item.questions.forEach((entry, questionIndex) => {
+                const { tag, level } = classification(entry, `${index}:${questionIndex}`)
+                const id = `${sectionIndex + 1}.${questionIndex + 1}`
+                if (tag) question_classification[id] = tag
+                if (level) question_levels[id] = level
+            })
+        })
+        const paper = { title, source_file_id: sourceFileId, sections, question_classification, question_levels }
         // Luôn gửi thang theo quy tắc mới, kể cả khi cô chưa sửa điểm hay công tắc (dùng điểm phần gợi ý).
         let scoring: PaperScoring
         try {
@@ -221,6 +292,8 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
             for (const { item, index } of examParts) {
                 item.questions.forEach((_, i) => {
                     const draftKey = `${index}:${i}`
+                    savedTags.current[draftKey] = tags[draftKey]
+                    savedLevels.current[draftKey] = levels[draftKey]
                     if (drafts[draftKey]) savedDrafts.current[draftKey] = drafts[draftKey]
                 })
             }
@@ -238,7 +311,7 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
                 <section className="exam-card exam-review-pane" aria-labelledby="exam-docx-source-title">
                     <header className="exam-review-toolbar">
                         <div className="exam-review-source-heading">
-                            <button ref={backButton} className="exam-button" type="button" aria-label={published ? 'Quay lại Cài đặt kỳ thi' : practice ? 'Quay lại tải đề' : 'Quay lại Tạo kỳ thi'} onClick={onBack} disabled={saving}>
+                            <button ref={backButton} className="exam-button" type="button" aria-label={published ? 'Quay lại Cài đặt kỳ thi' : (practice || bankOnly) ? 'Quay lại tải đề' : 'Quay lại Tạo kỳ thi'} onClick={onBack} disabled={saving}>
                                 <ChevronLeft aria-hidden="true" />
                             </button>
                             <h2 id="exam-docx-source-title">Đề gốc</h2>
@@ -328,6 +401,32 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
                                     onSelect={(index) => selectQuestion(partIndex, index)}
                                     completedLabel="Đã có đáp án"
                                 />
+                                {!practice && !published && activeClassification && <>
+                                    {!folders.ready && <p className="exam-review-note">Đang tải cây kiến thức để đối chiếu mã Word.</p>}
+                                    {!!needsClassification.length && <details className="exam-review-tag-check">
+                                        <summary>{needsClassification.length} câu cần rà nhãn</summary>
+                                        <ul>{needsClassification.map(issue => <li key={issue.partIndex + ':' + issue.questionIndex}>
+                                            <button className="exam-button" type="button" onClick={() =>
+                                                selectQuestion(issue.partIndex, issue.questionIndex)}>
+                                                {issue.label} · Câu {issue.number}
+                                            </button>
+                                            <span>{issue.issues.join(' ')}</span>
+                                        </li>)}</ul>
+                                    </details>}
+                                    <TeacherReviewQuestionTags key={'tags-' + key}
+                                        folders={folders} value={activeClassification.tag}
+                                        onChange={value => setTags(current => ({ ...current, [key]: value }))} />
+                                    <label className="exam-review-pdf-extracted-label">Mức độ
+                                        <select value={activeClassification.level ?? ''} onChange={event =>
+                                            setLevels(current => ({ ...current, [key]: event.target.value as QuestionLevel || undefined }))}>
+                                            <option value="">Chưa chọn mức độ</option>
+                                            {Object.values(levelCodes).map(level => <option key={level}>{level}</option>)}
+                                        </select>
+                                    </label>
+                                    {folders.ready && !!activeClassification.issues.length && <p className="exam-review-note">
+                                        Câu {question.number}: {activeClassification.issues.join(' ')}
+                                    </p>}
+                                </>}
                                 <TeacherDocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
                                     contentLocked={published}
                                     onChange={(draft) => editDraft(key, draft)} />
@@ -341,11 +440,11 @@ export function TeacherDocxReview({ practice = false, url, file, filename, sourc
                             {question && (
                                 <>
                                     {!savedMessage && <p className="exam-review-note">
-                                        {practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.'
+                                        {bankOnly ? 'Sau khi lưu, đề chỉ hiển thị cho giáo viên.' : practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.'
                                             : hasMultipleExams ? `Lưu và gắn Đề ${currentExam} vào kỳ thi nháp.` : 'Lưu và gắn đề vào kỳ thi nháp.'}
                                     </p>}
                                     <button className="exam-button exam-primary" type="submit" disabled={saving}>
-                                        <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : practice ? 'Lưu đề' : 'Dùng đề này'}
+                                        <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : bankOnly ? 'Lưu vào Kho đề' : practice ? 'Lưu đề' : 'Dùng đề này'}
                                     </button>
                                 </>
                             )}

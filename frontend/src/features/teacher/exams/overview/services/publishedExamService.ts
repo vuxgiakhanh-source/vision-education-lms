@@ -4,6 +4,8 @@ import type { ExamKind } from '../../../../../components/exams/examKind'
 
 export type PublishedExam = {
     kind?: ExamKind
+    homework_week?: number | null
+    homework_mode?: 'fixed' | 'next_lesson' | null
     exam_id: number
     title: string
     state: 'upcoming' | 'open' | 'ended' | 'cancelled'
@@ -32,18 +34,21 @@ export type ExamMonitorStudent = {
     class_name: string | null
     attempt_id: number | null
     deadline_at: string | null
+    homework_due_at?: string | null
     started_at: string | null
     submitted_at: string | null
     score: string | number | null
     max_score: string | number | null
 }
 
-export type ExamMonitorInfo = Pick<PublishedExam, 'title' | 'state' | 'opens_at' | 'closes_at' | 'class_names'> & {
+export type ExamMonitorInfo = Pick<PublishedExam, 'homework_week' | 'homework_mode' | 'kind' | 'title' | 'state' | 'opens_at' | 'closes_at' | 'class_names'> & {
     paper_id: number
     version: number
     duration_minutes: number
     description: string | null
     show_correct_answers: boolean
+    results_visible_at?: string | null
+    results_scheduled_at?: string | null
 }
 
 export type ExamMonitor = { exam: ExamMonitorInfo | null; students: ExamMonitorStudent[]; server_now: string }
@@ -53,4 +58,13 @@ export async function getExamMonitor(examId: number, signal: AbortSignal): Promi
         `/teacher/exams/${examId}/monitor`, { signal },
     )
     return data
+}
+
+
+export type ExamLogEntry = { id: number; type: string; server_at: string }
+
+export async function readExamLog(examId: number, attemptId: number, before: number | null, signal: AbortSignal) {
+    return (await authenticatedApi.get<{items: ExamLogEntry[]; before: number | null}>(
+        `/teacher/exams/${examId}/attempts/${attemptId}/events`, { params: { before }, signal },
+    )).data
 }

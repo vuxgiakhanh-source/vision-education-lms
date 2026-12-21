@@ -1,3 +1,4 @@
+import { useTeacherFolders } from './TeacherFolders'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { TeacherClassFiles, type LessonTopic } from '../../classes/files/components/TeacherClassFiles'
@@ -17,6 +18,7 @@ export function TeacherMaterialLibrary({ initialQuery, referenceOnly = false }: 
     const [lessons, setLessons] = useState<LessonTopic[]>([])
     const [failed, setFailed] = useState(false)
     const [revision, setRevision] = useState(0)
+    const folders = useTeacherFolders('documents', grade, !referenceOnly)
     const live = useLiveRevision(true, 'materials')
 
     useEffect(() => {
@@ -86,8 +88,17 @@ export function TeacherMaterialLibrary({ initialQuery, referenceOnly = false }: 
             library={{
                 grades: grades.map(id => ({ id, count: libraryFiles?.filter(file => file.grade === id).length })),
                 onSelectGrade: selectGrade,
+                editor: !referenceOnly && folders.control,
+                custom: grade && !referenceOnly ? folders.options : [],
                 referenceOnly,
             }}
-            source={{ files: selectedFiles, lessons, ...gradeMaterialActions(grade, refresh) }} />
+            assign={(ids, done) => {
+                if (referenceOnly) return null
+                const grades = new Set(selectedFiles.filter(f => ids.includes(f.id)).map(f => f.grade))
+                return grades.size === 1 ? folders.picker(ids, String([...grades][0]), done) : null
+            }}
+            source={{ files: selectedFiles.map(file => ({
+                ...file, folders: [...file.folders, ...folders.ancestors(file.id, String(file.grade))],
+            })), lessons, ...gradeMaterialActions(grade, refresh) }} />
     </div>
 }

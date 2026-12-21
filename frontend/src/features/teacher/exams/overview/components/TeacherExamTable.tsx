@@ -36,13 +36,16 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
     }))), 'Giao riêng')
     const rows = preview ? previewExams : (exams ?? []).map((exam): ExamRow => ({
         id: exam.exam_id,
-        title: exam.title,
+        title: exam.homework_week ? `Tuần ${exam.homework_week} · ${exam.title}` : exam.title,
         kind: exam.kind,
         audience: exam.class_names.join(', ') || 'Giao riêng',
         classIds: exam.class_ids,
         groups: exam.class_ids.map(id => classLabels.get(String(id))!),
         date: formatDayMonthYear(exam.opens_at.slice(0, 10)),
-        time: formatLocalTimeRange(exam.opens_at, exam.closes_at),
+        time: exam.kind === 'practice' ? 'Không hạn nộp'
+            : exam.homework_mode === 'fixed' ? `Hạn ${exam.closes_at.slice(11, 16)} · ${formatDayMonthYear(exam.closes_at.slice(0, 10))}`
+            : exam.kind === 'homework' ? 'Theo lịch từng em'
+            : formatLocalTimeRange(exam.opens_at, exam.closes_at),
         durationMinutes: exam.duration_minutes,
         state: exam.state,
         submitted: exam.submitted_students,

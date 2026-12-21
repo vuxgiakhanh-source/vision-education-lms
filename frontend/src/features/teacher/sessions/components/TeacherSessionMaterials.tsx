@@ -1,3 +1,4 @@
+import { useInputDialog } from '../../../../components/useInputDialog'
 import { Folder, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -7,6 +8,7 @@ import type { GradeFilePreview } from '../../materials/types/gradeFilePreview'
 import styles from './TeacherSessionDialog.module.css'
 
 export function TeacherSessionMaterials({ grade, week, disabled }: { grade: number; week: number; disabled: boolean }) {
+    const { ask, confirmAction, inputDialog } = useInputDialog()
     const live = useLiveRevision(true, 'materials')
     const [revision, setRevision] = useState(0)
     const [files, setFiles] = useState<GradeFilePreview[]>()
@@ -39,7 +41,15 @@ export function TeacherSessionMaterials({ grade, week, disabled }: { grade: numb
         }
     }
 
-    return <section className={styles['dialog-section']}>
+    useEffect(() => {
+        if (window.location.hash === '#tai-lieu-buoi-hoc') {
+            const frame = requestAnimationFrame(() => document.getElementById('tai-lieu-buoi-hoc')?.scrollIntoView({ block: 'nearest' }))
+            return () => cancelAnimationFrame(frame)
+        }
+    }, [])
+
+    return <section id="tai-lieu-buoi-hoc" className={styles['dialog-section']}>
+        {inputDialog}
         <div className={styles['dialog-section-head']}>
             <h3><Folder aria-hidden="true" />Tài liệu buổi học</h3>
             <button className={styles['dialog-button']} type="button" disabled={busy || disabled}
@@ -73,12 +83,13 @@ export function TeacherSessionMaterials({ grade, week, disabled }: { grade: numb
                     onClick={() => void run(() => actions.download(file))}>{file.name}</button>
                     {file.description && <small className="block">{file.description}</small>}</strong>
                 <span>{fileSize(file.size)}</span>
-                <button type="button" disabled={busy || disabled} onClick={() => {
-                    const text = window.prompt('Mô tả tài liệu dùng chung cho ' + scope, file.description)
+                <button type="button" disabled={busy || disabled} onClick={async () => {
+                    const text = await ask({ title: 'Sửa mô tả tài liệu', label: 'Dùng chung cho ' + scope,
+                        initial: file.description, optional: true, maxLength: 250, submit: 'Lưu mô tả' })
                     if (text !== null && text.trim() !== file.description) void run(() => actions.save(file, text.trim()))
                 }}>Sửa</button>
-                <button type="button" disabled={busy || disabled} onClick={() => {
-                    if (window.confirm(`Xóa “${file.name}” khỏi kho khối ${grade} và mọi buổi dùng tệp này?`)) void run(() => actions.remove(file))
+                <button type="button" disabled={busy || disabled} onClick={async () => {
+                    if (await confirmAction(`Xóa “${file.name}” khỏi kho khối ${grade} và mọi buổi dùng tệp này?`, 'Xóa tài liệu', true)) void run(() => actions.remove(file))
                 }}>Xóa</button>
             </li>)}</ul>}
     </section>

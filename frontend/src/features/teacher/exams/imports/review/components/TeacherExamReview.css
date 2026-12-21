@@ -683,3 +683,47 @@
         }
     }
 }
+
+.exam-review-question-tags {
+    display: grid;
+    gap: .5rem;
+    margin-block: .35rem .6rem;
+}
+.exam-review-question-tags > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+.exam-review-question-tags button {
+    border: 1px solid #cbdcf6;
+    background: #edf4ff;
+    color: #17477e;
+    border-radius: 1rem;
+    padding: .3rem .7rem;
+    font-weight: 650;
+}
+.exam-review-question-tags button:disabled {
+    opacity: .55;
+}
+.exam-review-question-tags label {
+    display: grid;
+    gap: .3rem;
+}
+.exam-review-question-tags select {
+    border: 1px solid #cbdcf6;
+    border-radius: .55rem;
+    padding: .45rem .6rem;
+    width: 100%;
+}
+
+.exam-review-tag-check {
+    margin-block: .45rem;
+    border: 1px solid #eddbad;
+    border-radius: .65rem;
+    padding: .5rem .65rem;
+    background: #fff9eb;
+    color: #76521a;
+}
+.exam-review-tag-check summary { cursor: pointer; font-weight: 700; }
+.exam-review-tag-check ul { max-height: 13rem; overflow: auto; margin-top: .45rem; }
+.exam-review-tag-check li { display: flex; align-items: center; gap: .6rem; padding-block: .3rem; }

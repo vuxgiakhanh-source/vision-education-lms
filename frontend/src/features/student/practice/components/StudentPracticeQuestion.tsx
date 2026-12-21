@@ -1,21 +1,28 @@
+import { useInputDialog } from '../../../../components/useInputDialog'
 import { useCallback, useRef, useState } from 'react'
 import { ExamAnswerFields } from '../../../../components/exams/ExamAnswerFields'
 import { ExamQuestionText } from '../../../../components/exams/ExamQuestionText'
 import { ExamPdf } from '../../../../components/exams/ExamPdf'
 import type { ExamAnswer } from '../../../../components/exams/examPaperTypes'
 import { addPracticeQuestion, loadQuestionMedia, questionAction } from '../services/studentPracticeService'
-import type { BankQuestion, BankResult } from '../types/studentPracticeTypes'
+import type { BankQuestion, BankResult, RandomProgress, RandomReview } from '../types/studentPracticeTypes'
+import paper from '../../../../components/exams/ExamPaper.module.css'
 import styles from '../StudentPractice.module.css'
 
-export function StudentPracticeQuestion({ item, refresh, close }: {
+export function StudentPracticeQuestion({ item, refresh, close, onChecked, progress, review, reloadProgress }: {
+  reloadProgress?: () => void
+  progress?: () => RandomProgress
+  review?: NonNullable<RandomReview['result']>
+  onChecked?: (result: BankResult) => void
   item: BankQuestion
   refresh: () => void
   close: () => void
 }) {
-  const [answer, setAnswer] = useState<ExamAnswer>()
+  const { confirmAction, inputDialog } = useInputDialog()
+  const [answer, setAnswer] = useState<ExamAnswer | undefined>(review?.answer)
   const [keyAnswer, setKeyAnswer] = useState<ExamAnswer>()
   const [keyAdded, setKeyAdded] = useState(false)
-  const [result, setResult] = useState<BankResult>()
+  const [result, setResult] = useState<BankResult | undefined>(review)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const request = useRef<{ body: string; key: string }>(undefined)
@@ -24,6 +31,10 @@ export function StudentPracticeQuestion({ item, refresh, close }: {
     loadQuestionMedia(paperId, signal, reference), [paperId])
   const loadPdf = useCallback((signal: AbortSignal) => loadQuestionMedia(paperId, signal), [paperId])
 
+  const ready = question.type === 'true_false'
+    ? typeof answer === 'object' && (question.statements ?? ['a', 'b', 'c', 'd']).every(key => typeof answer[key] === 'boolean')
+    : typeof answer === 'string' && !!answer.trim()
+
   async function save(body: Parameters<typeof questionAction>[2]) {
     if (busy) return
     setBusy(true)
@@ -31,9 +42,12 @@ export function StudentPracticeQuestion({ item, refresh, close }: {
     try {
       const fingerprint = JSON.stringify(body)
       if (request.current?.body !== fingerprint) request.current = { body: fingerprint, key: crypto.randomUUID() }
-      const data = await questionAction(item, request.current.key, body)
+      const data = await questionAction(item, request.current.key, body, progress?.())
       request.current = undefined
-      if (body.action === 'answer') setResult(data)
+      if (body.action === 'answer') {
+        setResult(data)
+        onChecked?.(data)
+      }
       if (body.action === 'key') {
         setKeyAdded(true)
         if (result) setResult(data)
@@ -49,31 +63,34 @@ export function StudentPracticeQuestion({ item, refresh, close }: {
     }
   }
 
-  return <div className="grid gap-4">
+  return <div className={`${styles.practiceItem} ${paper.compactPaper}`}>
+    {inputDialog}
     {item.kind === 'pdf' ? <>
       <strong>{item.title}</strong>
       <ExamPdf loadPdf={loadPdf} initialPage={question.page ?? 1} allowExternal={false} allowZoom />
-    </> : <ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} />}
+    </> : <div className={styles.practiceStem}>
+      <ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} />
+    </div>}
     <ExamAnswerFields question={question} answer={answer} onAnswer={setAnswer} disabled={busy || !!result}
       loadImage={loadImage} correct={result?.correct}
       shortAnswerMatches={result?.status ? result.status === 'correct' : undefined} />
-    {result ? <p role="status" className="font-bold">
+    {result ? <p role="status" className={styles.practiceFeedback} data-result={result.status}>
       {result.status === 'correct' ? 'Chính xác' : result.status === 'partial'
         ? `Đúng ${result.right}/${result.total} ý` : result.status ? 'Chưa đúng' : 'Đã làm · Chưa có đáp án để đối chiếu'}
       {question.type === 'short_answer' && result.correct && ` · Đáp án ${String(result.correct)}`}
-    </p> : <button className={styles.libraryPrimary} disabled={busy || !answer}
+    </p> : <button className={`${styles.libraryPrimary} ${styles.practiceAction}`} disabled={busy || !ready}
       onClick={() => answer && void save({ action: 'answer', answer })}>Kiểm tra</button>}
-    {item.owner === 'student' && !keyAdded && (result ? !result.status : item.status === 'pending') &&
+    {!progress && !review && item.owner === 'student' && !keyAdded && (result ? !result.status : item.status === 'pending') &&
       <details>
         <summary className="cursor-pointer font-bold">Bổ sung đáp án đúng</summary>
         <ExamAnswerFields question={question} answer={keyAnswer} onAnswer={setKeyAnswer} disabled={busy} loadImage={loadImage} />
-        <button className={styles.libraryOutline} disabled={busy || !keyAnswer} onClick={() => {
-          if (keyAnswer && window.confirm('Dùng đáp án này để đối chiếu lượt gần nhất và những lần làm sau?')) {
+        <button className={styles.libraryOutline} disabled={busy || !keyAnswer} onClick={async () => {
+          if (keyAnswer && await confirmAction('Dùng đáp án này để đối chiếu lượt gần nhất và những lần làm sau?', 'Lưu đáp án')) {
             void save({ action: 'key', answer: keyAnswer })
           }
         }}>Xác nhận đáp án</button>
       </details>}
-    <form className="flex flex-wrap gap-2"  onSubmit={event => {
+    {!onChecked && !review && <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
       void save({ action: 'tag', chapter: String(form.get('chapter')), topic: String(form.get('topic')) })
@@ -81,11 +98,14 @@ export function StudentPracticeQuestion({ item, refresh, close }: {
       <input name="chapter" aria-label="Chương" placeholder="Chương" defaultValue={item.chapter} maxLength={100} className={styles.librarySelect} />
       <input name="topic" aria-label="Dạng bài" placeholder="Dạng bài" defaultValue={item.topic} maxLength={100} className={styles.librarySelect} />
       <button className={styles.libraryOutline} disabled={busy}>Lưu phân loại</button>
-    </form>
+    </form>}
     {notice && <p role="status">{notice}</p>}
-    <button disabled={busy} className="justify-self-start text-red-700" onClick={() => {
-      if (window.confirm('Bỏ câu này khỏi ngân hàng của em? Đề chứa câu này vẫn được giữ.')) void save({ action: 'remove' })
-    }}>Bỏ khỏi ngân hàng</button>
+    {notice && reloadProgress && <button type="button" className={styles.libraryOutline} onClick={reloadProgress}>
+      Tải lại tiến độ đã lưu
+    </button>}
+    {!onChecked && !review && <button disabled={busy} className="justify-self-start text-red-700" onClick={async () => {
+      if (await confirmAction('Bỏ câu này khỏi ngân hàng của em? Đề chứa câu này vẫn được giữ.', 'Bỏ câu', true)) void save({ action: 'remove' })
+    }}>Bỏ khỏi ngân hàng</button>}
   </div>
 }
 

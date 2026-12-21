@@ -1,15 +1,18 @@
 import { ChevronRight, UserRoundPlus, Users, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { searchText } from '../../../../../lib/text'
+import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { getExamAudienceOptions, type ExamAudienceOptions, type ExamDraftAudience } from '../../drafts/services/draftService'
 
 const emptyAudience: ExamDraftAudience = { class_ids: [], student_ids: [] }
 
 export function TeacherExamAudience({
+    homework,
     value,
     onChange,
     sectionAlert,
 }: {
+    homework?: boolean
     value: ExamDraftAudience | null
     onChange: (audience: ExamDraftAudience | null) => void
     sectionAlert: ReactNode
@@ -18,6 +21,7 @@ export function TeacherExamAudience({
     const [options, setOptions] = useState<ExamAudienceOptions | 'loading' | 'failed'>('loading')
     const [query, setQuery] = useState('')
     const [attempt, setAttempt] = useState(0)
+    const live = useLiveRevision(true, 'classes', 'directory', 'account')
     const loaded = typeof options !== 'string' ? options : null
     const term = searchText(query)
     const matchingStudents = term && loaded
@@ -27,10 +31,31 @@ export function TeacherExamAudience({
     useEffect(() => {
         const controller = new AbortController()
         getExamAudienceOptions(controller.signal)
-            .then(setOptions)
+            .then(data => { if (!controller.signal.aborted) setOptions(data) })
             .catch(() => { if (!controller.signal.aborted) setOptions('failed') })
         return () => controller.abort()
-    }, [attempt])
+    }, [attempt, live])
+
+    if (homework) {
+        const chosen = loaded?.classes.find(row => classes.includes(row.id))?.grade
+        return <section className="exam-card exam-fields">
+            <h2>Giao bài theo khối {sectionAlert}</h2>
+            {options === 'failed' ? <button type="button" onClick={() => setAttempt(n => n + 1)}>Tải lại danh sách lớp</button>
+              : <label>Khối nhận bài
+                <select disabled={!loaded} value={chosen ?? ''} onChange={event => {
+                    const ids = loaded?.classes.filter(row => row.grade === Number(event.target.value)).map(row => row.id)
+                    onChange(ids?.length ? { class_ids: ids, student_ids: [] } : null)
+                }}>
+                    <option value="">{loaded ? 'Chọn khối' : 'Đang tải lớp…'}</option>
+                    {[10, 11, 12].map(grade => <option key={grade} value={grade}
+                        disabled={!loaded?.classes.some(row => row.grade === grade)}>Khối {grade}</option>)}
+                </select>
+              </label>}
+            <p className="exam-wizard-selection">{chosen
+                ? 'Các lớp nhận bài: ' + loaded?.classes.filter(row => row.grade === chosen).map(row => row.name).join(', ')
+                : 'Giao cùng một bài cho tất cả các lớp trong khối.'}</p>
+        </section>
+    }
 
     function updateSelection(key: keyof ExamDraftAudience, id: number, enabled: boolean) {
         const selection = value ?? emptyAudience

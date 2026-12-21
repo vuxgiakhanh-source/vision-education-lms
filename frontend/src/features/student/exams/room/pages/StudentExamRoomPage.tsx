@@ -10,13 +10,12 @@ import { StudentExamAttempt } from '../components/StudentExamAttempt'
 import { StudentExamLobby } from '../components/StudentExamLobby'
 import { StudentExamReview } from '../components/StudentExamReview'
 import { exitFullscreen, isFullscreen, isFullscreenSupported, requestFullscreen } from '../integrity/fullscreen'
-import { listStudentExams, startStudentExam } from '../services/studentExamRoomService'
+import { watchStudentExams } from '../services/watchStudentExams'
+import { startStudentExam } from '../services/studentExamRoomService'
 import { readStudentAttemptDraft, writeStudentAttemptDraft, type StudentAttemptDraft } from '../services/studentAttemptDraft'
 import type { StartedExam, StudentExam } from '../types/studentExamRoomTypes'
 
 type ExamList = StudentExam[] | 'loading' | 'failed'
-const EXAM_LIST_REFRESH_MIN_MS = 5_000
-const EXAM_LIST_REFRESH_JITTER_MS = 3_000
 
 function startErrorMessage(error: unknown): string {
     if (isAxiosError(error)) {
@@ -51,7 +50,7 @@ export function StudentExamRoomPage() {
     const review = !started && !lobby && Number.isSafeInteger(examId) && examId > 0
         && Number.isSafeInteger(attemptId) && attemptId > 0
     const showingExamList = !started && !review && !lobby
-    const live = useLiveRevision(showingExamList, 'exams', 'scores')
+    const live = useLiveRevision(showingExamList, 'exams', 'scores', 'personal', 'schedule')
     const entryRequest = useRef<AbortController | null>(null)
     const enteredFullscreen = useRef(false)
     const leaveFullscreen = useCallback(() => {
@@ -62,31 +61,9 @@ export function StudentExamRoomPage() {
 
     useEffect(() => {
         if (!showingExamList) return
-        const controller = new AbortController()
-        let pending = false
-        async function refresh() {
-            if (pending || document.hidden || controller.signal.aborted) return
-            pending = true
-            try {
-                const items = await listStudentExams(controller.signal)
-                if (!controller.signal.aborted) setExams(items)
-            } catch {
-                if (!controller.signal.aborted) setExams(previous => Array.isArray(previous) ? previous : 'failed')
-            } finally {
-                pending = false
-            }
-        }
-        void refresh()
-        const refreshInterval = EXAM_LIST_REFRESH_MIN_MS + Math.random() * EXAM_LIST_REFRESH_JITTER_MS
-        const timer = window.setInterval(refresh, refreshInterval)
-        document.addEventListener('visibilitychange', refresh)
-        window.addEventListener('online', refresh)
-        return () => {
-            controller.abort()
-            window.clearInterval(timer)
-            document.removeEventListener('visibilitychange', refresh)
-            window.removeEventListener('online', refresh)
-        }
+        return watchStudentExams('all', setExams, () => {
+            setExams(previous => Array.isArray(previous) ? previous : 'failed')
+        })
     }, [revision, showingExamList, live])
 
     useEffect(() => () => {

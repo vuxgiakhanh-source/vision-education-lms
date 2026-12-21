@@ -11,10 +11,13 @@ import {
   ArrowRight, ChartColumn, ChartNoAxesCombined, ChevronDown, ChevronRight,
   Clock, FileText, FolderOpen, House, Pencil, Target, Upload,
 } from 'lucide-react'
-import { StudentPracticeLibrary, type PracticeQuestionFilter, type PracticeSource } from './StudentPracticeLibrary'
-import { practiceBreakdown, StudentPracticeStatistics } from './components/StudentPracticeStatistics'
+import { StudentPracticeLibrary, StudentPracticePrompt, type PracticeQuestionFilter, type PracticeSource } from './StudentPracticeLibrary'
+import { formatCenterDate } from '../../../lib/date'
+import { practiceBreakdown, studyTerms } from './practiceStatistics'
+import { StudentPracticeStatistics } from './components/StudentPracticeStatistics'
 import styles from './StudentPractice.module.css'
 
+const StudentRandomReview = dynamic(() => import('./components/StudentRandomReview'))
 const StudentPracticeUpload = dynamic(() => import('./components/StudentPracticeUpload'))
 
 const tabs = [
@@ -27,6 +30,7 @@ const submittedTime = new Intl.DateTimeFormat('vi-VN', {
 })
 
 function HistoryRows({ items }: { items: PracticeHistoryItem[] }) {
+  const [review, setReview] = useState<PracticeHistoryItem>()
   if (!items.length) return <p>Chưa có bài luyện nào đã nộp trong khoảng này.</p>
   return <div className="max-h-80 overflow-y-auto">
     {items.map(item => {
@@ -39,14 +43,17 @@ function HistoryRows({ items }: { items: PracticeHistoryItem[] }) {
           {item.correct}/{item.question_count} câu đúng
         </span>
       </>)
+      if (item.random_id) return <button type="button" key={'random-' + item.random_id}
+        className={styles.result + ' w-full text-left'} onClick={() => setReview(item)}>{content}</button>
       return item.available
         ? <Link key={item.attempt_id} href={`/student-practice/attempts/${item.attempt_id}`} className={styles.result}>{content}</Link>
         : <div key={item.attempt_id} className={styles.result}>{content}</div>
     })}
+    {review?.random_id && <StudentRandomReview id={review.random_id} title={review.paper_title} close={() => setReview(undefined)} />}
   </div>
 }
 
-export default function StudentPractice() {
+export default function StudentPractice({ fromTeacher = false }: { fromTeacher?: boolean }) {
   const [panel, setPanel] = useState<{ filename: string; source: UploadedExamSource }>()
   const [uploadError, setUploadError] = useState('')
   const picker = useRef<HTMLInputElement>(null)
@@ -74,9 +81,14 @@ export default function StudentPractice() {
       if (!controller.signal.aborted) setUploading(false)
     }
   }
-  const [tab, setTab] = useState('Tổng quan')
-  const [statisticsPeriod, setStatisticsPeriod] = useState(30)
-  const [libraryEntry, setLibraryEntry] = useState<{ source: PracticeSource; questions?: PracticeQuestionFilter }>({ source: 'all' })
+  const [tab, setTab] = useState(fromTeacher ? 'Kho đề & câu hỏi' : 'Tổng quan')
+  const [range, setStatisticsPeriod] = useState(30)
+  const terms = studyTerms(formatCenterDate(new Date()))
+  const term = range < 0 ? terms[-range - 1] : undefined
+  const statisticsPeriod = term?.days ?? range
+  const daysBack = Math.max(30, statisticsPeriod)
+  const [loadedDays, setLoadedDays] = useState(0)
+  const [libraryEntry, setLibraryEntry] = useState<{ source: PracticeSource; questions?: PracticeQuestionFilter }>({ source: fromTeacher ? 'teacher' : 'all' })
 
   function select(tabName: string) {
     if (tabName !== 'Thống kê') setStatisticsPeriod(30)
@@ -94,26 +106,32 @@ export default function StudentPractice() {
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
   const showHistory = overview || stats
-  const live = useLiveRevision(showHistory, 'practice', 'exams')
+  const live = useLiveRevision(showHistory, 'practice', 'exams', 'personal', 'class_catalog')
   useEffect(() => {
     if (!showHistory) return
     const controller = new AbortController()
-    Promise.all([getPracticeHistory(controller.signal), getQuestionSummary(controller.signal)])
+    Promise.all([getPracticeHistory(controller.signal, daysBack), getQuestionSummary(controller.signal, daysBack)])
       .then(([items, breakdown]) => {
         if (controller.signal.aborted) return
+        setLoadedDays(daysBack)
         setSummary(breakdown)
         setHistory(items)
         setFailed(false)
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()
-  }, [showHistory, revision, live])
+  }, [showHistory, revision, live, daysBack])
   const feedback = failed ? <p role="alert">Chưa tải được lịch sử. <button className="underline" onClick={() => {
     setFailed(false)
     setRevision(value => value + 1)
-  }}>Thử lại</button></p> : !history ? <p role="status">Đang tải lịch sử…</p> : null
+  }}>Thử lại</button></p> : !history || loadedDays < daysBack ? <p role="status">Đang tải lịch sử…</p> : null
   const { chapters, suggestions } = practiceBreakdown(summary, 30)
-  const visible = history?.filter(item => item.days_ago < statisticsPeriod) ?? []
+  const exclude = term?.exclude ?? 0
+  const visible = history?.filter(item => item.days_ago >= exclude && item.days_ago < statisticsPeriod) ?? []
+  const scoped = exclude ? summary.map(item => ({
+    ...item, checks: item.checks.filter(([day]) => day >= exclude),
+    singles: item.singles.filter(([, day]) => day >= exclude),
+  })) : summary
 
   if (panel) {
     return <StudentPracticeUpload {...panel} onBack={() => setPanel(undefined)} onSaved={() => {
@@ -127,6 +145,7 @@ export default function StudentPractice() {
       <header className={styles.banner}>
         <span><Pencil size={18} aria-hidden="true" /></span>
         <h1>Tự luyện</h1>
+        <StudentPracticePrompt />
       </header>
       <nav aria-label="Tự luyện" className={styles.tabs}>
         {tabs.map(([name, Icon, shortName]) => (
@@ -135,9 +154,10 @@ export default function StudentPractice() {
           </button>
         ))}
         {stats && <label className={styles.statsRange}>
-          <select aria-label="Khoảng thời gian thống kê" value={statisticsPeriod} onChange={event => setStatisticsPeriod(Number(event.target.value))}>
+          <select aria-label="Khoảng thời gian thống kê" value={range} onChange={event => setStatisticsPeriod(Number(event.target.value))}>
             <option value={7}>7 ngày gần nhất</option>
             <option value={30}>30 ngày gần nhất</option>
+            {terms.map((entry, i) => <option key={entry.label} value={-i-1} disabled={entry.days < 1}>{entry.label}</option>)}
           </select>
           <ChevronDown aria-hidden="true" />
         </label>}
@@ -163,7 +183,7 @@ export default function StudentPractice() {
             const color = ['#ff6868', '#ffac49', '#ffc414'][index]
             const percent = Math.round(correct / total * 100)
             return <div key={name} className={styles.chapter}>
-              <strong>{name}</strong><span>{correct}/{total} câu</span>
+              <strong>{name || 'Chưa gắn chương'}</strong><span>{correct}/{total} câu</span>
               <div style={{ backgroundColor: color + '24' }}><div style={{ width: percent + '%', backgroundColor: color }} /></div>
               <b>{percent}%</b>
             </div>
@@ -173,12 +193,12 @@ export default function StudentPractice() {
           <h2><Target />Gợi ý luyện tập cho bạn
             <button onClick={() => openLibrary('all', { reviewWrong: true })}>Ôn câu sai <ArrowRight /></button>
           </h2>
-          {!suggestions.length && <p>Gợi ý sẽ hiện khi có câu sai đã gắn chương và dạng.</p>}
-          {suggestions.map(({ chapter, type, correct, wrong }) => (
-            <button key={JSON.stringify([chapter, type])} className={`${styles.result} w-full text-left`}
-              onClick={() => openLibrary('all', { chapter, type })}>
+          {!suggestions.length && <p>Gợi ý sẽ hiện khi có câu sai đã gắn dạng bài.</p>}
+          {suggestions.map(({ grade, chapter, lesson, type, correct, wrong }) => (
+            <button key={JSON.stringify([grade, chapter, lesson, type])} className={`${styles.result} w-full text-left`}
+              onClick={() => openLibrary('all', { grade, chapter, lesson, type })}>
               <span className={styles.symbol}><Target /></span>
-              <strong>{type}</strong><small>{chapter}</small>
+              <strong>{type}</strong><small>{[grade && 'Khối ' + grade, chapter, lesson].filter(Boolean).join(' · ')}</small>
               <span className={styles.badge} data-tone="orange">{correct}/{correct + wrong} câu đúng</span>
             </button>
           ))}
@@ -191,7 +211,7 @@ export default function StudentPractice() {
         </section>
       </div>}
       {tab === 'Kho đề & câu hỏi' && <StudentPracticeLibrary uploading={uploading} onUpload={() => picker.current?.click()} initialSource={libraryEntry.source} questionFilter={libraryEntry.questions} />}
-      {stats && (feedback ?? <StudentPracticeStatistics summary={summary} items={visible} period={statisticsPeriod} onPractice={(chapter, type) => openLibrary('all', { chapter, type })}>
+      {stats && (feedback ?? <StudentPracticeStatistics summary={scoped} items={visible} period={statisticsPeriod} onPractice={(chapter, type, lesson, grade) => openLibrary('all', { chapter, type, lesson, grade })}>
         <HistoryRows items={visible} />
       </StudentPracticeStatistics>)}
 

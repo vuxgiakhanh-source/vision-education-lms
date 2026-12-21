@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../../../../../components/confirmDialog'
 import { useEffect, useState } from 'react'
 import { loadPdfReview, type PdfQuestionKind, type PdfReviewResult } from '../../services/sourceFileService'
 import type { PdfQuestionDraft } from './components/TeacherPdfQuestionCard'
@@ -82,11 +83,11 @@ export function usePdfQuestionReview(sourceFileId: number, published: boolean) {
         setJump({ page: nextQuestion.page })
     }
 
-    function changeSectionKind(kind: ReviewablePdfKind, hasWorksheetAnswers = false) {
+    async function changeSectionKind(kind: ReviewablePdfKind, hasWorksheetAnswers = false) {
         const keyPrefix = `${sectionKey}:`
         const draftsInSection = Object.entries(drafts).filter(([key]) => key.startsWith(keyPrefix))
         if ((hasWorksheetAnswers || draftsInSection.some(([, draft]) => draft.answers.some((answer) => answer.trim())))
-            && !window.confirm('Đổi loại câu sẽ xóa đáp án đã nhập ở phần này. Tiếp tục?')) return false
+            && !await confirmDialog('Đổi loại câu sẽ xóa đáp án đã nhập ở phần này. Tiếp tục?')) return false
 
         setSectionKindOverrides((previous) => ({ ...previous, [sectionKey]: kind }))
         if (draftsInSection.length) {

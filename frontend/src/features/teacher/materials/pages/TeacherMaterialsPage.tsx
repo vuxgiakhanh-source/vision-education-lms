@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { Bookmark, BookOpen, ClipboardList, FileText, Layers } from 'lucide-react'
+import { TeacherClassificationPrompt } from '../components/TeacherClassificationPrompt'
 import { TeacherMaterialLibrary } from '../components/TeacherMaterialLibrary'
 import { TeacherPaperBank } from '../components/TeacherPaperBank'
 import { TeacherQuestionBank } from '../components/TeacherQuestionBank'
@@ -21,6 +22,9 @@ export function TeacherMaterialsPage({ tab, initialQuery = '' }: { tab: (typeof 
             <header className={s.banner}>
                 <FileText aria-hidden="true" />
                 <h1>Tài liệu</h1>
+                <div className={s.bannerAction}>
+                    <TeacherClassificationPrompt />
+                </div>
             </header>
             <nav className="materials-tabs" aria-label="Kho tài liệu">
                 {tabs.map(([key, label, Icon]) => (

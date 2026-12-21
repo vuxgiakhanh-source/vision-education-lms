@@ -72,7 +72,7 @@ export function StudentExamList({
                         <span className={styles.selectWrap}>
                             <select aria-label="Lọc kỳ thi theo loại" value={kindFilter} onChange={event => onKindFilterChange(event.target.value)} disabled={!sorted.length}>
                                 <option value="all">Tất cả loại bài</option>
-                                {Object.entries(examKindLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                                {Object.entries(examKindLabels).filter(([kind]) => kind !== 'practice').map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                             </select>
                             <ChevronDown aria-hidden="true" />
                         </span>
@@ -146,7 +146,7 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
             <div className={styles.examCopy}>
                 <div className={styles.examHeading}>
                     <h3 className={`${styles.examTitle} text-[.95rem]! font-bold! leading-[1.35]! tracking-[-.02em]!`}>{exam.title}</h3>
-                    <span className={`${styles.kindBadge} px-[.4rem]! py-[.1rem]! text-[.69rem]! tracking-normal! ${kindColors[kind]}`} data-kind={kind}>{examKindLabels[kind]}</span>
+                    <span className={`${styles.kindBadge} px-[.4rem]! py-[.1rem]! text-[.69rem]! tracking-normal! ${kindColors[kind]}`} data-kind={kind}>{examKindLabels[kind]}{isHomework && exam.homework_week ? ` · Tuần ${exam.homework_week}` : null}</span>
                 </div>
                 <div className={`${styles.examMeta} mt-[.28rem]! text-[.82rem]! tracking-normal!`}>
                     {isHomework ? (

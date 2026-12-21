@@ -1,43 +1,106 @@
+import { useInputDialog } from '../../../components/useInputDialog'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  ArrowDownUp, BookOpen, ChartNoAxesCombined, Clock, ChartSpline, ChevronDown, ChevronLeft, ChevronRight,
-  CirclePlus, CloudUpload, FileText, Layers, LayoutGrid, List, Play, RotateCcw, SlidersHorizontal, UserRound, X,
+  ArrowDownUp, BookOpen, ClipboardCopy, Eye, ChartNoAxesCombined, Clock, ChartSpline, ChevronDown, ChevronLeft, ChevronRight,
+  CirclePlus, CloudUpload, Shuffle, FileText, Layers, LayoutGrid, List, Play, RotateCcw, SlidersHorizontal, UserRound, X,
 } from 'lucide-react'
 import { searchText } from '../../../lib/text'
+import { MathFormula } from '../../../lib/math'
+import { questionEditText } from '../../../components/exams/ExamQuestionText'
 import controls from '../../../components/LearningLibrary.module.css'
+import { KnowledgeFilter, type KnowledgeNode } from '../../../components/KnowledgeFilter'
 import { LearningLibrarySearch } from '../../../components/LearningLibrarySearch'
+import { StudentRandomPractice } from './components/StudentRandomPractice'
 import { StudentAddQuestion, StudentPracticeQuestion } from './components/StudentPracticeQuestion'
-import { getPracticeQuestions, getStudentPracticePapers, practiceError, removePracticePaper, startStudentPractice } from './services/studentPracticeService'
-import type { BankQuestion, StudentPracticePaper } from './types/studentPracticeTypes'
+import { getWordPrompt, saveCollection, removeCollection, getPracticeQuestions, getStudentPracticePapers, practiceError, removePracticePaper, startStudentPractice } from './services/studentPracticeService'
+import type { SavedCollection, BankQuestion, StudentPracticePaper } from './types/studentPracticeTypes'
 import styles from './StudentPractice.module.css'
 
 
 const sources = [
-  { value: 'all', label: 'Tất cả', Icon: LayoutGrid },
-  { value: 'teacher', label: 'Của cô', Icon: BookOpen },
-  { value: 'student', label: 'Của em', Icon: UserRound },
+  { value: 'all', label: 'Tất cả' },
+  { value: 'teacher', label: 'Của cô' },
+  { value: 'student', label: 'Của em' },
 ] as const
 
 export type PracticeSource = (typeof sources)[number]['value']
-export type PracticeQuestionFilter = { chapter?: string; type?: string; reviewWrong?: boolean }
+export type PracticeQuestionFilter = { grade?: number; lesson?: string; chapter?: string; type?: string; reviewWrong?: boolean }
 type Owner = Exclude<PracticeSource, 'all'>
 type PaperStatus = 'unattempted' | 'in-progress' | 'attempted'
 type Entry = {
   id: string; title: string; owner: Owner; grade: number; chapters: string[]; count: number;
-  type?: string; bank?: BankQuestion; paperStatus?: PaperStatus
-  durationMinutes?: number | null; paperId?: number
+  type?: string; lesson?: string; bank?: BankQuestion; paperStatus?: PaperStatus
+  durationMinutes?: number | null; paperId?: number; collection?: SavedCollection
 }
 
 const attemptFilters = [
-  { value: 'all', label: 'Tất cả' },
-  { value: 'unattempted', label: 'Chưa làm' },
-  { value: 'attempted', label: 'Đã làm' },
-  { value: 'correct', label: 'Làm đúng' },
-  { value: 'incorrect', label: 'Làm sai' },
+  [{ value: 'all', label: 'Tất cả' }],
+  [{ value: 'unattempted', label: 'Chưa làm' }, { value: 'attempted', label: 'Đã làm' }],
+  [{ value: 'correct', label: 'Làm đúng' }, { value: 'incorrect', label: 'Làm sai' }],
 ] as const
-type AttemptFilter = (typeof attemptFilters)[number]['value']
+type AttemptFilter = (typeof attemptFilters)[number][number]['value']
+const formats = { multiple_choice: 'Trắc nghiệm', true_false: 'Đúng/Sai', short_answer: 'Trả lời ngắn' } as const
+
+function questionBranch(entry: Entry) {
+  return [entry.lesson, entry.type].filter(Boolean).join(' / ')
+}
+
+function QuestionPreview({ entry }: { entry: Entry }) {
+  const content = entry.bank?.question.content
+  if (!content) return entry.title
+
+  const preview = content.edits.stem ?? questionEditText(content.stem)
+  return preview.trim() ? preview.split(/(\$[^$]+\$)/g).map((part, index) =>
+    part.startsWith('$') && part.endsWith('$') && part.length > 2
+      ? <MathFormula key={index} latex={part.slice(1, -1)} />
+      : part,
+  ) : entry.title
+}
+
+function StudentBankFilter({ label, selected, choices, change }: {
+  label: string
+  selected: string[]
+  choices: Record<string, string>
+  change: (values: string[]) => void
+}) {
+  const picker = useRef<HTMLDetailsElement>(null)
+  const summary = selected.length ? selected.map(key => choices[key]).join(', ') : label
+
+  useEffect(() => {
+    function closeOutside(event: PointerEvent) {
+      const element = picker.current
+      if (element?.open && event.target instanceof Node && !element.contains(event.target)) element.open = false
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [])
+
+  return <details ref={picker} className={styles.chapterPicker}
+    onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+    }}
+    onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.currentTarget.open = false
+        event.currentTarget.querySelector('summary')?.focus()
+      }
+    }}>
+    <summary title={summary}><span>{summary}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+    <div className={styles.chapterOptions}>
+      <label className={styles.chapterOption}>
+        <input type="checkbox" checked={!selected.length} onChange={() => change([])} />{label}
+      </label>
+      {Object.entries(choices).map(([value, name]) => <label className={styles.chapterOption} key={value}>
+        <input type="checkbox" checked={selected.includes(value)} onChange={event =>
+          change(event.target.checked ? [...selected, value] : selected.filter(item => item !== value))
+        } />{name}
+      </label>)}
+    </div>
+  </details>
+}
+
 const comparisonLabels = { correct: 'Làm đúng', incorrect: 'Làm sai', pending: 'Chưa đối chiếu', unattempted: 'Chưa làm' }
 const paperStatusLabels: Record<PaperStatus, string> = {
   unattempted: 'Chưa làm', 'in-progress': 'Đang làm', attempted: 'Đã làm',
@@ -48,15 +111,24 @@ const paperFilters = [{ value: 'all', label: 'Tất cả' }, ...Object.entries(p
 
 function paperEntry(paper: StudentPracticePaper, grade: number): Entry {
   return {
-    id: `paper-${paper.id}`, title: paper.title, owner: paper.owner ?? 'teacher', grade, chapters: paper.chapters ?? [], count: paper.question_count,
+    id: `paper-${paper.id}`, title: paper.title, owner: paper.owner ?? 'teacher', grade: paper.grade ?? grade, chapters: paper.chapters ?? [], count: paper.question_count,
     durationMinutes: paper.duration_minutes, paperId: paper.id, paperStatus: paper.status,
   }
 }
 
-type PaperStart = { startingId: number | null; start: (entry: Entry) => void; remove: (id: number) => void }
+type PaperStart = { removeSaved: (id: string) => void; startingId: number | null; start: (entry: Entry) => void; remove: (id: number) => void }
 
 // Nút mở đề; null thì nơi gọi hiện nút xem chi tiết.
-function paperAction(entry: Entry, className: string, { startingId, start, remove }: PaperStart) {
+function paperAction(entry: Entry, className: string, { startingId, start, remove, removeSaved }: PaperStart) {
+  if (entry.collection) {
+    const { id, status } = entry.collection
+    return <>
+      <button className={className} disabled={startingId !== null} onClick={() => start(entry)}>
+        <Play size={14} /> {status === 'in-progress' ? 'Tiếp tục' : status === 'attempted' ? 'Làm lại' : 'Luyện đề ghép'}
+      </button>
+      <button className="p-2 text-sm text-red-700" onClick={() => removeSaved(id)}>Xóa đề</button>
+    </>
+  }
   if (entry.paperId !== undefined) {
     const paperId = entry.paperId
     const action = entry.paperStatus === 'in-progress' ? 'Tiếp tục' : entry.paperStatus === 'attempted' ? 'Làm lại' : 'Làm bài'
@@ -80,10 +152,10 @@ function matchesAttempt(entry: Entry, filter: AttemptFilter) {
   return filter === 'attempted' ? status !== 'unattempted' : status === filter
 }
 
-type Filters = { query: string; source: PracticeSource; grade: number; chapters: string[]; type: string; attempt: AttemptFilter; paperStatus: PaperStatus | 'all' }
-const emptyFilters: Filters = { query: '', source: 'all', grade: 0, chapters: [], type: '', attempt: 'all', paperStatus: 'all' }
+type Filters = { query: string; source: PracticeSource; grade: number; chapters: string[]; type: string; formats: string[]; difficulties: string[]; attempt: AttemptFilter; paperStatus: PaperStatus | 'all' }
+const emptyFilters: Filters = { query: '', source: 'all', grade: 0, chapters: [], type: '', formats: [], difficulties: [], attempt: 'all', paperStatus: 'all' }
 type Sort = { field: 'title' | 'count'; ascending: boolean }
-type Panel = { kind: 'duration'; entry: Entry } | { kind: 'add' } | { kind: 'entry'; entry: Entry } | { kind: 'practice'; entries: Entry[] }
+type Panel = { kind: 'random'; collection?: SavedCollection } | { kind: 'compose'; key: string } | { kind: 'duration'; entry: Entry } | { kind: 'add' } | { kind: 'entry'; entry: Entry } | { kind: 'practice'; entries: Entry[] }
 
 const paperArtwork: Record<string, { color: string; Icon: typeof ChartSpline }> = {
   'Đạo hàm': { color: 'blue', Icon: ChartSpline },
@@ -109,7 +181,7 @@ function PaperCards({ entries, openEntry, paperStart }: { entries: Entry[]; open
             <div className={styles.paperBody}>
               <div className={styles.paperTags}>
                 <span>Khối {entry.grade}</span>
-                {!!entry.chapters.length && <span data-chapter>{entry.chapters.length > 1 ? 'Tổng hợp' : entry.chapters[0]}</span>}
+                {entry.chapters.map(tag => <span key={tag} data-chapter>{tag}</span>)}
               </div>
               <h3>{entry.title}</h3>
               <div className={styles.paperMeta}>
@@ -128,13 +200,65 @@ function PaperCards({ entries, openEntry, paperStart }: { entries: Entry[]; open
   )
 }
 
+export function StudentPracticePrompt() {
+  const [busy, setBusy] = useState(false)
+  const [promptStatus, setPromptStatus] = useState('')
+  const [manualPrompt, setManualPrompt] = useState('')
+
+  async function copyPrompt() {
+    setBusy(true)
+    setPromptStatus('')
+    let text: string
+    try {
+      text = await getWordPrompt()
+    } catch {
+      setPromptStatus('Chưa tải được danh mục của cô. Em thử lại nhé.')
+      return
+    } finally {
+      setBusy(false)
+    }
+    setManualPrompt('')
+    try {
+      await navigator.clipboard.writeText(text)
+      setPromptStatus('Đã sao chép vào clipboard')
+    } catch {
+      setManualPrompt(text)
+      setPromptStatus('Trình duyệt chưa cho sao chép tự động. Em có thể sao chép đoạn bên dưới.')
+    }
+  }
+
+  useEffect(() => {
+    if (!promptStatus || manualPrompt) return
+    const timer = window.setTimeout(() => setPromptStatus(''), 4500)
+    return () => window.clearTimeout(timer)
+  }, [promptStatus, manualPrompt])
+
+  return <div className={styles.bannerPrompt}>
+    <button type="button" className={styles.libraryOutline}
+      disabled={busy} onClick={() => void copyPrompt()}>
+      <ClipboardCopy size={16} aria-hidden="true" /> {busy ? 'Đang lấy…' : 'Lấy prompt'}
+    </button>
+    {promptStatus && <div className={styles.questionPromptStatus} role="status">
+      {promptStatus}
+      {manualPrompt && <>
+        <textarea aria-label="Prompt chuẩn bị đề Word" className={styles.questionPromptText}
+          readOnly value={manualPrompt} onFocus={event => event.currentTarget.select()} />
+        <button type="button" onClick={() => { setManualPrompt(''); setPromptStatus('') }}>Đóng</button>
+      </>}
+    </div>}
+  </div>
+}
+
 export function StudentPracticeLibrary({ initialSource, questionFilter, uploading, onUpload }: { uploading: boolean; onUpload: () => void; initialSource: PracticeSource; questionFilter?: PracticeQuestionFilter }) {
   const [questions, setQuestions] = useState(Boolean(questionFilter))
   const [filters, setFilters] = useState<Filters>({
     ...emptyFilters,
     source: initialSource,
     chapters: questionFilter?.chapter ? [questionFilter.chapter] : [],
-    type: questionFilter?.type ?? '',
+    grade: questionFilter?.grade ?? 0,
+    type: questionFilter?.type && questionFilter.lesson !== undefined
+      ? JSON.stringify([questionFilter.chapter ?? '', questionFilter.lesson, questionFilter.type])
+      : questionFilter?.type ?? '',
     attempt: questionFilter?.reviewWrong ? 'incorrect' : 'all',
   })
   const [sort, setSort] = useState<Sort>()
@@ -142,35 +266,40 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   const [showFilters, setShowFilters] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
+  const [selected, setSelected] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [panel, setPanel] = useState<Panel>()
+  const { confirmAction, inputDialog } = useInputDialog()
+  const needsBank = questions || panel?.kind === 'random'
   const [bank, setBank] = useState<Entry[]>()
   const [bankFailed, setBankFailed] = useState(false)
   const [bankRevision, setBankRevision] = useState(0)
-  const live = useLiveRevision(true, 'practice', 'exams')
+  const live = useLiveRevision(true, 'practice', 'exams', 'personal', 'class_catalog')
   const [index, setIndex] = useState(0)
   function refreshBank() {
     setPapers(undefined)
     setBankRevision(value => value + 1)
   }
   useEffect(() => {
-    if (!questions) return
+    if (!needsBank) return
     const controller = new AbortController()
     getPracticeQuestions(controller.signal).then(items => {
       if (controller.signal.aborted) return
       setBank(items.map(item => ({
         id: `${item.paper_id}-${item.question.id}`, title: item.title, grade: item.grade, owner: item.owner,
-        chapters: item.chapter ? [item.chapter] : [], type: item.topic, count: 1, bank: item,
+        chapters: item.chapter ? [item.chapter] : [], type: item.exercise_type || item.topic, lesson: item.lesson, count: 1, bank: item,
       })))
       setBankFailed(false)
     }).catch(() => { if (!controller.signal.aborted) setBankFailed(true) })
     return () => controller.abort()
-  }, [questions, bankRevision, live])
+  }, [needsBank, bankRevision, live])
   const [papers, setPapers] = useState<Entry[]>()
   const [papersFailed, setPapersFailed] = useState(false)
   const [papersRevision, setPapersRevision] = useState(0)
   const [startingId, setStartingId] = useState<number | null>(null)
   const [startError, setStartError] = useState('')
   const router = useRouter()
-  const [panel, setPanel] = useState<Panel>()
   const dialog = useRef<HTMLDialogElement>(null)
   const filterId = useId()
   const showPaperCards = !questions && paperView === 'cards'
@@ -206,14 +335,56 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
     setPapersRevision(value => value + 1)
   }
 
+  async function compose(title: string) {
+    if (panel?.kind !== 'compose' || !title.trim() || saving) return
+    const items = new Map(bank?.map(entry => [entry.id, entry.bank]))
+    const pairs: [number, string][] = []
+    for (const id of selected) {
+      const item = items.get(id)
+      if (!item) {
+        setSaveError('Một câu đã rời ngân hàng. Hãy bỏ chọn và chọn lại.')
+        return
+      }
+      pairs.push([item.paper_id, item.question.id])
+    }
+    setSaving(true)
+    try {
+      await saveCollection(panel.key, title.trim(), pairs)
+      dialog.current?.close()
+      setSelected([])
+      setQuestions(false)
+      updateFilters({ ...emptyFilters, source: 'student' })
+      setSort(undefined)
+      reloadPapers()
+    } catch {
+      setSaveError('Chưa lưu được đề. Kiểm tra kết nối và các câu đã chọn rồi thử lại.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const paperStart: PaperStart = {
+    async removeSaved(id) {
+      if (!await confirmAction('Xóa đề ghép và kết thúc lượt đang làm? Các lần đã hoàn thành vẫn có trong lịch sử.', 'Xóa đề ghép', true)) return
+      try {
+        await removeCollection(id)
+        reloadPapers()
+      } catch {
+        setStartError('Chưa xóa được đề ghép. Hãy thử lại.')
+      }
+    },
     startingId,
     start(entry) {
-      if (entry.owner === 'student' && entry.paperStatus !== 'in-progress') showPanel({ kind: 'duration', entry })
+      if (entry.collection) {
+        setBank(undefined)
+        showPanel({ kind: 'random', collection: entry.collection })
+        return
+      }
+      if (!entry.durationMinutes && entry.paperStatus !== 'in-progress') showPanel({ kind: 'duration', entry })
       else if (entry.paperId) void start(entry.paperId)
     },
     async remove(id) {
-      if (!window.confirm('Xóa đề này? Câu hỏi và lịch sử tóm tắt vẫn được giữ. Lượt đang làm sẽ bị hủy.')) return
+      if (!await confirmAction('Xóa đề này? Câu hỏi và lịch sử tóm tắt vẫn được giữ. Lượt đang làm sẽ bị hủy.', 'Xóa đề', true)) return
       setStartError('')
       try {
         await removePracticePaper(id)
@@ -234,9 +405,13 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
     if (!needPapers) return
     const controller = new AbortController()
     getStudentPracticePapers(controller.signal)
-      .then(({ grade, papers }) => {
+      .then(({ grade, papers, collections = [] }) => {
         if (controller.signal.aborted) return
-        setPapers(grade === null ? [] : papers.map(paper => paperEntry(paper, grade)))
+        const saved = collections.map((collection): Entry => ({
+          id: 'collection-' + collection.id, title: collection.title, grade: collection.grade,
+          count: collection.questions.length, owner: 'student', chapters: [], paperStatus: collection.status, collection,
+        }))
+        setPapers(grade === null ? [] : [...saved, ...papers.map(paper => paperEntry(paper, grade))])
         setPapersFailed(false)
       })
       .catch(() => { if (!controller.signal.aborted) setPapersFailed(true) })
@@ -247,13 +422,40 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   const gradeEntries = entries.filter(entry => !filters.grade || entry.grade === filters.grade)
   const chapters = [...new Set(gradeEntries.flatMap(entry => entry.chapters))]
   const chapterEntries = gradeEntries.filter(entry => !filters.chapters.length || entry.chapters.some(chapter => filters.chapters.includes(chapter)))
-  const types = [...new Set(chapterEntries.flatMap(entry => entry.type ? [entry.type] : []))]
+  const chapterOptions = [...chapters].sort((a, b) => a.localeCompare(b, 'vi'))
+  const chapterNodes = chapterOptions.map(chapter => ({
+    id: chapter, parent: 'chapters', name: chapter, label: chapter, ancestorIds: [],
+  }))
+  const groups = new Map<string, string>()
+  const branchNodes = new Map<string, KnowledgeNode>()
+  for (const entry of chapterEntries) {
+    const chapter = entry.chapters[0] ?? ''
+    const root = 'chapter:' + chapter
+    groups.set(root, chapter || 'Chưa có chương')
+    const lesson = entry.lesson ? JSON.stringify([chapter, entry.lesson]) : ''
+    if (entry.lesson) branchNodes.set(lesson, {
+      id: lesson, parent: root, name: entry.lesson,
+      label: [chapter, entry.lesson].filter(Boolean).join(' / '), ancestorIds: [],
+    })
+    if (entry.type) {
+      const id = JSON.stringify([chapter, entry.lesson ?? '', entry.type])
+      branchNodes.set(id, {
+        id, parent: lesson || root, name: entry.type,
+        label: [chapter, entry.lesson, entry.type].filter(Boolean).join(' / '), ancestorIds: lesson ? [lesson] : [],
+      })
+    }
+  }
+  const difficulties = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
   const query = searchText(filters.query)
   const results = chapterEntries.filter(entry =>
     (filters.source === 'all' || entry.owner === filters.source) &&
-    (!filters.type || entry.type === filters.type) &&
+    (!filters.type || questionBranch(entry) === filters.type || entry.type === filters.type ||
+      (entry.lesson && JSON.stringify([entry.chapters[0] ?? '', entry.lesson]) === filters.type) ||
+      JSON.stringify([entry.chapters[0] ?? '', entry.lesson ?? '', entry.type]) === filters.type) &&
+    (!questions || ((!filters.formats.length || filters.formats.includes(entry.bank?.question.type ?? '')) &&
+      (!filters.difficulties.length || filters.difficulties.includes(entry.bank?.difficulty ?? '')))) &&
     (questions ? matchesAttempt(entry, filters.attempt) : filters.paperStatus === 'all' || (entry.paperStatus ?? 'unattempted') === filters.paperStatus) &&
-    searchText([entry.title, ...entry.chapters, entry.type].join(' ')).includes(query),
+    searchText([entry.title, ...entry.chapters, entry.lesson, entry.type].join(' ')).includes(query),
   )
   if (sort) results.sort((first, second) => {
     const order = sort.field === 'title' ? first.title.localeCompare(second.title, 'vi') : first.count - second.count
@@ -262,7 +464,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   const pageCount = Math.max(1, Math.ceil(results.length / pageSize))
   const currentPage = Math.min(page, pageCount)
   const offset = (currentPage - 1) * pageSize
-  const visible = results.slice(offset, offset + pageSize)
+  const visible = questions ? results : results.slice(offset, offset + pageSize)
   const noun = questions ? 'câu hỏi' : 'đề'
 
   function updateFilters(patch: Partial<Filters>) {
@@ -288,18 +490,38 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   }
 
   useEffect(() => {
-    if (panel) dialog.current?.showModal()
-  }, [panel])
+    if (!panel) return
+    // A grade change may revoke an open question or a paper awaiting a duration.
+    const removed = (entry: Entry) => {
+      const entries = entry.bank ? bank : papers
+      return entries !== undefined && !entries.some(item => item.id === entry.id)
+    }
+    if ((panel.kind === 'practice' && panel.entries.some(removed))
+        || ((panel.kind === 'duration' || panel.kind === 'entry') && removed(panel.entry))) {
+      dialog.current?.close()
+      return
+    }
+    if (!dialog.current?.open) dialog.current?.showModal()
+  }, [panel, bank, papers])
 
   const question = panel?.kind === 'entry' ? panel.entry.bank : panel?.kind === 'practice' ? panel.entries[index]?.bank : undefined
 
+
   return (
     <div className={styles.library} data-mode={questions ? 'questions' : 'papers'} aria-label="Kho đề và câu hỏi">
+      {inputDialog}
       <div className={styles.libraryToolbar}>
         <div className={styles.libraryModes} role="group" aria-label="Loại nội dung">
           <button className={controls.switcherButton} aria-pressed={!questions} onClick={() => switchMode(false)}><FileText size={17} aria-hidden="true" /> Kho đề</button>
           <button className={controls.switcherButton} aria-pressed={questions} onClick={() => switchMode(true)}><Layers size={17} aria-hidden="true" /> Ngân hàng câu hỏi</button>
         </div>
+        {questions && <div className={styles.questionToolbar}>
+          <LearningLibrarySearch className={styles.librarySearch} label="Tìm câu hỏi" value={filters.query}
+            placeholder="Tìm nội dung câu hỏi…" onChange={query => updateFilters({ query })} />
+          <button type="button" className={styles.libraryPrimary} onClick={() => showPanel({ kind: 'add' })}>
+            <CirclePlus size={18} aria-hidden="true" /> Thêm câu hỏi
+          </button>
+        </div>}
         {!questions && <div className={styles.paperControls}>
           <p className={styles.paperCount} aria-live="polite">{papersLoading ? 'Đang tải…' : `${results.length} đề`}</p>
           <LearningLibrarySearch className={styles.librarySearch} label="Tìm đề" value={filters.query} placeholder="Tìm đề…" onChange={query => updateFilters({ query })} />
@@ -322,11 +544,9 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
             </div>
           </div>
         </div>}
-        <button className={styles.libraryPrimary} disabled={uploading}
-          onClick={() => questions ? showPanel({ kind: 'add' }) : onUpload()}>
-          {questions ? <CirclePlus size={19} aria-hidden="true" /> : <CloudUpload size={19} aria-hidden="true" />}
-          {uploading ? 'Đang tải đề…' : questions ? 'Thêm câu hỏi' : 'Tải đề lên'}
-        </button>
+        {!questions && <button className={styles.libraryPrimary} disabled={uploading} onClick={onUpload}>
+          <CloudUpload size={19} aria-hidden="true" /> {uploading ? 'Đang tải đề…' : 'Tải đề lên'}
+        </button>}
       </div>
       <aside className={`${styles.libraryCard} ${styles.libraryFilter}`} aria-label="Bộ lọc kho">
         <header className={styles.libraryFilterHead}>
@@ -347,15 +567,39 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
                 onClick={() => updateFilters({ grade, chapters: [], type: '' })}>{grade || 'Tất cả'}</button>)}
             </div>
           </fieldset>
-          <fieldset className={styles.filterGroup}>
-            <legend>Chương</legend>
+          {questions ? <>
+            <fieldset className={styles.filterGroup}>
+              <legend>Chương</legend>
+              <KnowledgeFilter label="Chương" searchLabel="Tìm chương" clearLabel="Mọi chương"
+                groups={[{ id: 'chapters', label: 'Chương đang có' }]} value={filters.chapters[0] ?? ''}
+                options={chapterNodes} change={chapter => updateFilters({ chapters: chapter ? [chapter] : [], type: '' })} />
+            </fieldset>
+            <fieldset className={styles.filterGroup}>
+              <legend>Bài / Dạng bài</legend>
+              <KnowledgeFilter label="Bài / Dạng bài" searchLabel="Tìm bài hoặc dạng" clearLabel="Mọi bài và dạng"
+                groups={[...groups].map(([id, label]) => ({ id, label }))}
+                options={[...branchNodes.values()]} value={filters.type} change={type => updateFilters({ type })} />
+            </fieldset>
+            <fieldset className={styles.filterGroup}>
+              <legend>Mức độ</legend>
+              <StudentBankFilter label="Mọi mức độ" selected={filters.difficulties}
+                choices={Object.fromEntries(difficulties.map(level => [level, level]))}
+                change={difficulties => updateFilters({ difficulties })} />
+            </fieldset>
+            <fieldset className={styles.filterGroup}>
+              <legend>Hình thức</legend>
+              <StudentBankFilter label="Mọi hình thức" selected={filters.formats} choices={formats}
+                change={formats => updateFilters({ formats })} />
+            </fieldset>
+          </> : <fieldset className={styles.filterGroup}>
+            <legend>Thẻ phân loại</legend>
             <details className={styles.chapterPicker}>
               <summary>
-                <span>{filters.chapters.length ? filters.chapters.join(', ') : 'Tất cả chương'}</span>
+                <span>{filters.chapters.length ? filters.chapters.join(', ') : 'Tất cả thẻ'}</span>
                 <ChevronDown size={15} aria-hidden="true" />
               </summary>
               <div className={styles.chapterOptions}>
-                <label className={styles.chapterOption}><input type="checkbox" checked={!filters.chapters.length} onChange={() => updateFilters({ chapters: [], type: '' })} /> Tất cả chương</label>
+                <label className={styles.chapterOption}><input type="checkbox" checked={!filters.chapters.length} onChange={() => updateFilters({ chapters: [], type: '' })} /> Tất cả thẻ</label>
                 {chapters.map(chapter => <label className={styles.chapterOption} key={chapter}>
                   <input type="checkbox" checked={filters.chapters.includes(chapter)} onChange={event => updateFilters({
                     chapters: event.target.checked ? [...filters.chapters, chapter] : filters.chapters.filter(item => item !== chapter), type: '',
@@ -363,7 +607,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
                 </label>)}
               </div>
             </details>
-          </fieldset>
+          </fieldset>}
           <fieldset className={styles.filterGroup}>
             <legend>{questions ? 'Nguồn câu hỏi' : 'Nguồn đề'}</legend>
             <div className={styles.filterOptions} data-columns="three">
@@ -371,35 +615,24 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
                 aria-pressed={filters.source === value} onClick={() => updateFilters({ source: value })}>{label}</button>)}
             </div>
           </fieldset>
-          {questions && <label className={`${styles.filterGroup} grid gap-2 font-bold`}>Dạng bài
-            <select aria-label="Dạng bài" className={styles.librarySelect} value={filters.type} onChange={event => updateFilters({ type: event.target.value })}>
-              <option value="">Tất cả dạng</option>
-              {types.map(type => <option key={type}>{type}</option>)}
-            </select>
-          </label>}
           <fieldset className={styles.filterGroup}>
             <legend>Trạng thái làm bài</legend>
-            <div className={styles.filterOptions} data-columns="two">
-              {questions
-                ? attemptFilters.map(({ value, label }) => <button key={value} className={styles.filterChip}
-                  aria-pressed={filters.attempt === value} onClick={() => updateFilters({ attempt: value })}>{label}</button>)
-                : paperFilters.map(({ value, label }) => <button key={value} className={styles.filterChip}
-                  aria-pressed={filters.paperStatus === value} onClick={() => updateFilters({ paperStatus: value })}>{label}</button>)}
-            </div>
+            {questions ? <div className={styles.attemptRows}>
+              {attemptFilters.map(row => <div key={row[0].value} className={styles.filterOptions}
+                data-columns={row.length === 1 ? 'one' : 'two'}>
+                {row.map(({ value, label }) => <button key={value} className={styles.filterChip}
+                  data-status={value} aria-pressed={filters.attempt === value}
+                  onClick={() => updateFilters({ attempt: value })}>{label}</button>)}
+              </div>)}
+            </div> : <div className={styles.filterOptions} data-columns="two">
+              {paperFilters.map(({ value, label }) => <button key={value} className={styles.filterChip}
+                aria-pressed={filters.paperStatus === value} onClick={() => updateFilters({ paperStatus: value })}>{label}</button>)}
+            </div>}
           </fieldset>
         </div>
       </aside>
 
       <div className={styles.libraryMain}>
-        {questions && <div className={styles.librarySearchBar}>
-          <LearningLibrarySearch className={styles.librarySearch} label="Tìm câu hỏi" value={filters.query} placeholder="Tìm câu hỏi…" onChange={query => updateFilters({ query })} />
-          <div className={styles.librarySources} role="group" aria-label="Nguồn nội dung">
-            {sources.map(({ value, label, Icon }) => <button className={controls.switcherButton} key={value} aria-pressed={filters.source === value} onClick={() => updateFilters({ source: value })}>
-              <Icon size={16} aria-hidden="true" /> {label}
-            </button>)}
-          </div>
-        </div>}
-
         {questions && bankFailed && <p role="alert">Chưa tải được câu hỏi. <button onClick={refreshBank}>Thử lại</button></p>}
         {questions && !bank && !bankFailed && <p role="status">Đang tải câu hỏi…</p>}
         {!questions && startError && <p className={`${styles.libraryCard} p-4 text-[#8f3722]`} role="alert">{startError}</p>}
@@ -417,6 +650,14 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
             <h2 className="flex items-center gap-2" aria-live="polite">
               <Layers size={20} aria-hidden="true" /> Danh sách câu hỏi ({results.length})
             </h2>
+            {selected.length > 0 && <button className="text-sm text-red-700" onClick={() => setSelected([])}>Bỏ chọn</button>}
+            <button className={styles.libraryPrimary} disabled={!selected.length || bankFailed} onClick={() => {
+              setSaveError('')
+              showPanel({ kind: 'compose', key: crypto.randomUUID() })
+            }}>Ghép đề {selected.length > 0 && ('(' + selected.length + ')')}</button>
+            <button className={styles.libraryOutline} disabled={!bank || bankFailed} onClick={() => showPanel({ kind: 'random' })}>
+              <Shuffle size={16} aria-hidden="true" /> Luyện ngẫu nhiên
+            </button>
             {(filters.type || filters.attempt === 'incorrect') && !!results.length && <button className={styles.libraryOutline} onClick={() => showPanel({ kind: 'practice', entries: results })}>
               <Play size={14} aria-hidden="true" /> {filters.type ? 'Luyện dạng này' : 'Ôn câu sai'}
             </button>}
@@ -424,12 +665,16 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
           {showPaperCards ? (
             visible.length ? <PaperCards entries={visible} openEntry={entry => showPanel({ kind: 'entry', entry })} paperStart={paperStart} /> :
               !hideNoMatch && <p className={`${styles.libraryCard} p-5 text-center text-[#526885]`}>Không có đề phù hợp với bộ lọc.</p>
-          ) : <table className={styles.libraryTable} aria-label={questions ? 'Danh sách câu hỏi' : 'Danh sách đề'}>
+          ) : <div className={questions ? styles.questionRows : undefined} tabIndex={questions ? 0 : undefined}
+            role={questions ? 'region' : undefined} aria-label={questions ? 'Danh sách câu hỏi có thể cuộn' : undefined}>
+            <table className={styles.libraryTable} aria-label={questions ? 'Danh sách câu hỏi' : 'Danh sách đề'}>
             <thead><tr>
+              {questions && <th scope="col"><span className="sr-only">Chọn câu</span></th>}
               <th scope="col" aria-sort={sort?.field === 'title' ? (sort.ascending ? 'ascending' : 'descending') : undefined}>
                 <button onClick={() => changeSort('title')}>{questions ? 'Câu hỏi' : 'Tên đề'} <ArrowDownUp size={13} aria-hidden="true" /></button>
               </th>
               <th scope="col">Nguồn</th>
+              {questions && <><th scope="col">Phân loại</th><th scope="col">Mức độ</th><th scope="col">Trạng thái</th></>}
               {!questions && <><th scope="col" aria-sort={sort?.field === 'count' ? (sort.ascending ? 'ascending' : 'descending') : undefined}>
                 <button onClick={() => changeSort('count')}>Số câu <ArrowDownUp size={13} aria-hidden="true" /></button>
               </th><th scope="col">Trạng thái</th></>}
@@ -437,28 +682,41 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
             </tr></thead>
             <tbody>
               {visible.map(entry => <tr key={entry.id}>
-                <td><div className={styles.libraryEntry}>
+                {questions && <td><input type="checkbox" className="size-4 cursor-pointer accent-blue-600"
+                  aria-label={'Chọn câu ' + entry.title} checked={selected.includes(entry.id)}
+                  onChange={event => setSelected(event.target.checked
+                    ? [...selected, entry.id] : selected.filter(id => id !== entry.id))} /></td>}
+                {questions ? <td className={styles.questionTitle}><button type="button"
+                  onClick={() => showPanel({ kind: 'entry', entry })} title={entry.title}><QuestionPreview entry={entry} /></button></td>
+                  : <td><div className={styles.libraryEntry}>
                   <span className={styles.symbol}><FileText size={19} aria-hidden="true" /></span>
                   <div className="min-w-0"><strong>{entry.title}</strong>
-                    {questions && <small>{entry.chapters[0] || 'Chưa phân loại'}{entry.type && ` · ${entry.type}`} · {comparisonLabels[getAttemptStatus(entry)]}</small>}
                   </div>
-                </div></td>
+                </div></td>}
                 <td><span className={styles.libraryBadge} data-owner={entry.owner}>
                   {entry.owner === 'teacher' ? <><BookOpen size={15} aria-hidden="true" /> Của cô</> : <><UserRound size={15} aria-hidden="true" /> Của em</>}
                 </span></td>
+                {questions && <>
+                  <td><div className={styles.questionBadges}>
+                    <span>Khối {entry.grade}</span>
+                    {questionBranch(entry) && <span title={questionBranch(entry)}>{questionBranch(entry)}</span>}
+                  </div></td>
+                  <td><span className={styles.questionLevel}>{entry.bank?.difficulty || '—'}</span></td>
+                  <td>{comparisonLabels[getAttemptStatus(entry)]}</td>
+                </>}
                 {!questions && <><td>{entry.count} câu{entry.durationMinutes ? ` · ${entry.durationMinutes} phút` : ''}</td><td>
                   <span className={styles.paperStatus} data-status={entry.paperStatus ?? 'unattempted'}>
                     {paperStatusLabels[entry.paperStatus ?? 'unattempted']}
                   </span>
                 </td></>}
                 <td>{paperAction(entry, styles.libraryOutline, paperStart) ??
-                  <button className={styles.libraryOutline} onClick={() => showPanel({ kind: 'entry', entry })}>{questions ? 'Xem câu' : 'Chi tiết'}</button>}
+                  <button className={styles.libraryOutline} onClick={() => showPanel({ kind: 'entry', entry })}>{questions ? <><Eye size={15} aria-hidden="true" /> Luyện câu</> : 'Chi tiết'}</button>}
                 </td>
               </tr>)}
-              {!visible.length && !hideNoMatch && <tr><td colSpan={questions ? 3 : 5} className="text-center text-[#526885]">Không có {noun} phù hợp với bộ lọc.</td></tr>}
+              {!visible.length && !hideNoMatch && <tr><td colSpan={questions ? 7 : 5} className="text-center text-[#526885]">Không có {noun} phù hợp với bộ lọc.</td></tr>}
             </tbody>
-          </table>}
-          <footer className={styles.libraryFooter}>
+          </table></div>}
+          {!questions && <footer className={styles.libraryFooter}>
             <span>{results.length ? `Hiển thị ${offset + 1}–${offset + visible.length} trong ${results.length} ${noun}` : `0 ${noun}`}</span>
             <div className="flex flex-wrap items-center gap-2" aria-label="Phân trang">
               <select className={styles.librarySelect} aria-label="Số mục mỗi trang" value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(1) }}>
@@ -468,18 +726,35 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
               <span className={styles.libraryPage} aria-current="page" aria-label={`Trang ${currentPage}`}>{currentPage}</span>
               <button className={styles.libraryPage} aria-label="Trang sau" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRight size={17} aria-hidden="true" /></button>
             </div>
-          </footer>
+          </footer>}
         </div>
 
       </div>
 
-      <dialog ref={dialog} className={styles.libraryDialog} style={question ? { width: 'min(54rem, 96vw)' } : undefined} aria-labelledby="practice-library-dialog-title" onClose={() => setPanel(undefined)}>
+      <dialog ref={dialog} className={styles.libraryDialog} style={question || panel?.kind === 'random' ? { width: 'min(54rem, 96vw)' } : undefined} aria-labelledby="practice-library-dialog-title" onClose={() => setPanel(undefined)}>
         <header className="mb-4 flex items-start justify-between gap-3">
           <h2 id="practice-library-dialog-title" className="text-lg font-extrabold">
-            {panel?.kind === 'duration' ? 'Thời lượng luyện tập' : panel?.kind === 'add' ? 'Thêm câu hỏi' : panel?.kind === 'practice' ? `Câu ${index + 1}/${panel.entries.length}` : 'Luyện câu hỏi'}
+            {panel?.kind === 'compose' ? 'Ghép đề cá nhân' : panel?.kind === 'random' ? panel.collection?.title ?? 'Luyện ngẫu nhiên' : panel?.kind === 'duration' ? 'Thời lượng luyện tập' : panel?.kind === 'add' ? 'Thêm câu hỏi' : panel?.kind === 'practice' ? `Câu ${index + 1}/${panel.entries.length}` : 'Luyện câu hỏi'}
           </h2>
           <button aria-label="Đóng" className={styles.libraryPage} onClick={() => dialog.current?.close()}><X size={17} aria-hidden="true" /></button>
         </header>
+        {panel?.kind === 'compose' && <form className="grid gap-4" onSubmit={event => {
+          event.preventDefault()
+          void compose(String(new FormData(event.currentTarget).get('title')))
+        }}>
+          <label className="grid gap-2">Tên đề
+            <input className={styles.librarySelect} name="title" required maxLength={120} pattern=".*\S.*"
+              defaultValue={'Đề tự luyện ' + new Date().toLocaleDateString('vi-VN')} />
+          </label>
+          <p>{selected.length} câu theo thứ tự đã chọn. Đề sẽ lưu trong Kho đề → Của em.</p>
+          {saveError && <p role="alert">{saveError}</p>}
+          <button className={styles.libraryPrimary} disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu vào kho'}</button>
+        </form>}
+        {panel?.kind === 'random' && (bankFailed ? <button onClick={refreshBank}>Tải lại câu hỏi</button>
+          : !bank ? <p>Đang tải câu hỏi…</p> : <StudentRandomPractice collection={panel.collection}
+          questions={(bank ?? []).flatMap(entry => entry.bank ? [entry.bank] : [])}
+          pool={results.flatMap(entry => entry.bank ? [entry.bank] : [])}
+          refresh={refreshBank} close={() => dialog.current?.close()} />)}
         {panel?.kind === 'duration' && <form className="grid gap-4" onSubmit={event => {
           event.preventDefault()
           dialog.current?.close()
