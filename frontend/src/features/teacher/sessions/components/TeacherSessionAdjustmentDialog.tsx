@@ -2,7 +2,7 @@ import { notifyScheduleChange } from '../../schedule/services/scheduleChanges'
 import { isAxiosError } from 'axios'
 import { ArrowLeftRight, CalendarRange, CalendarSync, CalendarX, Check, Settings2 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { formatCenterDate, getSessionShift } from '../../../../lib/date'
+import { addCalendarDays, formatCenterDate, getSessionShift } from '../../../../lib/date'
 import { TeacherSessionDialog, formatClassTitle, formatLessonDate } from './TeacherSessionDialog'
 import { cancelTeacherSession } from '../cancel_session/services/cancelSessionService'
 import { changeFixedSlot } from '../fixed_slot/services/fixedSlotService'
@@ -133,9 +133,8 @@ export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onS
         setSaveError(undefined)
         try {
             const returned = await cancelTeacherSession(session)
-            onSaved(returned
-                ? `Đã cho nghỉ buổi này. ${returned} học sinh lớp khác đã chuyển vào buổi này được trả về lịch cũ.`
-                : 'Đã cho nghỉ buổi này.')
+            const message = 'Đã lùi buổi này và các buổi sau của lớp 1 tuần.'
+            onSaved(returned ? `${message} ${returned} học sinh chuyển vào buổi này đã trở về lịch gốc.` : message)
         } catch (error) {
             setSaveError(describeSaveError(error))
         } finally {
@@ -187,7 +186,7 @@ export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onS
                         <button className={adjustmentButton} type="button" onClick={() => setMode('swap')}><ArrowLeftRight aria-hidden="true" /><span><strong>Hoán đổi hai buổi</strong><small>Đổi chỗ hai buổi đã xếp</small></span></button>
                         <button className={adjustmentButton} type="button" onClick={() => setMode('move')}><CalendarRange aria-hidden="true" /><span><strong>Dời buổi</strong><small>Chọn ngày hoặc ca khác</small></span></button>
                         <button className={adjustmentButton} type="button" disabled={Boolean(preview)} onClick={openFixedSlot}><CalendarSync aria-hidden="true" /><span><strong>Đổi lịch cố định</strong><small>Từ buổi này về sau</small></span></button>
-                        <button className={adjustmentButton} type="button" disabled={Boolean(preview)} onClick={() => { setSaveError(undefined); setMode('cancel') }}><CalendarX aria-hidden="true" /><span><strong>Cho nghỉ buổi này</strong><small>Chỉ áp dụng cho buổi này</small></span></button>
+                        <button className={adjustmentButton} type="button" disabled={Boolean(preview)} onClick={() => { setSaveError(undefined); setMode('cancel') }}><CalendarX aria-hidden="true" /><span><strong>Cho nghỉ buổi này</strong><small>Lùi lịch của lớp 1 tuần từ buổi này</small></span></button>
                     </div>
                 </section>
             }
@@ -201,10 +200,11 @@ export function TeacherSessionAdjustmentDialog({ session, sessions, onClose, onS
                             </div>
                             <SlotSummary label="Buổi sẽ nghỉ" slot={session} />
                             <ul className={styles['cancel-notes']}>
-                                <li>Buổi này biến mất khỏi lịch của cô và học sinh. Không hoàn tác được.</li>
-                                <li>Bài{session.teachingWeek !== undefined ? ` buổi ${session.teachingWeek}` : ''} được giữ lại để xếp buổi bù sau. Các buổi khác giữ nguyên số thứ tự.</li>
+                                <li>Bài{session.teachingWeek !== undefined ? ` tuần ${session.teachingWeek}` : ''} chuyển sang {formatLessonDate(addCalendarDays(session.date, 7))}, giữ nguyên giờ học.</li>
+                                <li>Tất cả buổi sau của lớp cũng lùi 7 ngày, kể cả buổi khác thứ. Không cần xếp bù.</li>
                                 <li>Học sinh lớp khác đã chuyển vào học buổi này được trả về buổi gốc của mình.</li>
                                 <li>Học sinh lớp này đã chuyển sang lớp khác cho buổi này vẫn học ở lớp đó.</li>
+                                <li>Học sinh chuyển vào các buổi sau cần xác nhận lại lịch mới.</li>
                             </ul>
                             {saveError && <p role="alert" className="mt-3 text-sm text-[#991b1b]">{saveError.message}</p>}
                         </section>

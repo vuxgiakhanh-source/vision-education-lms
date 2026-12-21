@@ -22,7 +22,7 @@ export function TeacherFinanceCharts({
         { label: 'Đóng một phần', count: rows.filter((r) => r.paid && r.due).length, color: '#eaa12d' },
         { label: 'Chưa đóng', count: rows.filter((r) => !r.paid).length, color: '#dc6175' },
     ]
-    const ratio = (count: number) => (100 * count) / total.count
+    const ratio = (count: number) => total.count ? (100 * count) / total.count : 0
     const pct = (n: number) => n.toFixed(1).replace('.', ',') + '%'
     const paidEnd = ratio(parts[0].count)
     const partialEnd = paidEnd + ratio(parts[1].count)
@@ -38,7 +38,7 @@ export function TeacherFinanceCharts({
                     </button>
                 </h2>
                 <div className={s.chartArea}>
-                    {showTrend ? (
+                    {showTrend && !trend.length ? <p>Chưa có dữ liệu doanh thu.</p> : showTrend ? (
                         <div className={s.bars}>
                             {trend.map((item) => (
                                 <button
@@ -60,19 +60,20 @@ export function TeacherFinanceCharts({
                         </div>
                     ) : (
                         <div className={`${s.bars} ${s.attendance}`}>
-                            {byClass.map((r) => (
+                            {byClass.filter(r => r.attendance !== null).map((r) => (
                                 <button
                                     key={r.group}
                                     data-grade={r.group.slice(0, 2)}
                                     onClick={() => switchTab(1, r.group)}
                                     title={'Xem học phí lớp ' + r.group}
                                 >
-                                    <i style={{ height: r.attendance + '%' }}>
-                                        <strong>{pct(r.attendance)}</strong>
+                                    <i style={{ height: (r.attendance ?? 0) + '%' }}>
+                                        <strong>{pct(r.attendance ?? 0)}</strong>
                                     </i>
                                     <span>{r.group}</span>
                                 </button>
                             ))}
+                            {!byClass.some(r => r.attendance !== null) && <p>Chưa có dữ liệu chuyên cần.</p>}
                         </div>
                     )}
                 </div>

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../../../components/confirmDialog'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -58,9 +59,9 @@ export function TeacherStudentAccount({ studentId, onPhoneChanged }: { studentId
     return <div className="profile-account">
         <p><strong>Trạng thái</strong> {account.is_active ? 'Đang hoạt động' : 'Đã khóa'}
             {account.must_change_password && ' · Cần đổi mật khẩu khi đăng nhập'}</p>
-        <form onSubmit={event => {
+        <form onSubmit={async event => {
             event.preventDefault()
-            if (conflict || phone === account.phone_number || !window.confirm('Đổi số điện thoại đăng nhập và yêu cầu học sinh đăng nhập lại?')) return
+            if (conflict || phone === account.phone_number || !await confirmDialog('Đổi số điện thoại đăng nhập và yêu cầu học sinh đăng nhập lại?')) return
             void save(() => updateLoginPhone(studentId, phone, account.phone_number), 'Đã đổi số điện thoại đăng nhập.')
         }}>
             <label>Số điện thoại đăng nhập
@@ -74,13 +75,13 @@ export function TeacherStudentAccount({ studentId, onPhoneChanged }: { studentId
             <button type="button" disabled={busy} onClick={() => { setDraft(undefined); setError('') }}>Bỏ bản sửa</button>
         </p>}
         <div className="profile-account-actions">
-            <button type="button" disabled={busy} onClick={() => {
-                if (window.confirm('Đặt lại mật khẩu về 1 và yêu cầu học sinh đăng nhập lại?')) {
+            <button type="button" disabled={busy} onClick={async () => {
+                if (await confirmDialog('Đặt lại mật khẩu về 1 và yêu cầu học sinh đăng nhập lại?')) {
                     void save(() => resetStudentPassword(studentId), 'Đã đặt lại mật khẩu về 1.')
                 }
             }}>Đặt lại mật khẩu</button>
-            <button type="button" disabled={busy} onClick={() => {
-                if (!account.is_active || window.confirm('Khóa quyền đăng nhập của học sinh này?')) {
+            <button type="button" disabled={busy} onClick={async () => {
+                if (!account.is_active || await confirmDialog('Khóa quyền đăng nhập của học sinh này?')) {
                     void save(() => setStudentAccountActive(studentId, !account.is_active), account.is_active ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.')
                 }
             }}>{account.is_active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}</button>

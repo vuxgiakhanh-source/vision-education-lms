@@ -21,7 +21,7 @@ const statusLabel: Record<Exclude<GradeCellStatus, 'scored'>, string> = {
 export function TeacherClassGrades({ classId, active, title }: ClassGradesProps) {
     const {
         mode, setMode, bySession, month, setMonth, schedule, scheduleFailed, sessionId, setSessionId,
-        revision, refresh, failed, valid, data, report,
+        revision, refresh, sessionRemoved, failed, valid, data, report,
     } = useTeacherClassGrades({ classId, active, title })
     const [query, setQuery] = useState('')
     const [sort, setSort] = useState('')
@@ -77,7 +77,7 @@ export function TeacherClassGrades({ classId, active, title }: ClassGradesProps)
     if (!data) return <>{head()}<p className="class-empty" role="status">Đang tải bảng điểm…</p></>
 
     const form = bySession && active && <TeacherScoreForm key={sessionId} sid={sessionId} actions={formActions}
-        revision={revision} changed={refresh} />
+        revision={revision} changed={refresh} sessionRemoved={sessionRemoved} />
     if (!data.students.length) return <>{head()}{form}<p className="class-empty">Lớp chưa có học sinh.</p></>
     const births = new Map(report?.current.students.map(row => [row.id, row.birthDate]))
     const people = data.students.map(row => ({ studentId: row.id, name: row.full_name, birthDate: row.date_of_birth ?? births.get(row.id) }))

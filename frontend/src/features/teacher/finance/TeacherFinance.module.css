@@ -230,7 +230,9 @@
     border-radius: 0.65rem;
     color: #1c457c;
 }
-.page .month select {
+.page .month :is(select, input) {
+    width: auto;
+    height: auto;
     padding: 0;
     min-height: 2.35rem;
     border: none;
@@ -311,6 +313,9 @@
     margin-bottom: 1rem;
 }
 .filters label {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
     max-width: 100%;
     flex: 1 1 14rem;
 }
@@ -325,6 +330,44 @@
     max-height: clamp(16rem, 100dvh - 22rem, 45rem);
     scrollbar-color: #b9cbe3 transparent;
 }
+.expandButton {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    margin-inline-start: auto;
+    padding: .4rem .6rem;
+    border: 1px solid #ccd9ed;
+    border-radius: .55rem;
+    color: #1c457c;
+    font-size: .82rem;
+    white-space: nowrap;
+}
+.expandButton:hover { background: #eaf1fb; }
+.expanded {
+    --expanded-gap: clamp(.4rem, 1.4dvh, .875rem);
+    inset: var(--expanded-gap) 0 auto;
+    width: min(96vw, 88rem);
+    block-size: calc(100dvh - 2 * var(--expanded-gap));
+    max-height: none;
+    margin: 0 auto;
+    padding: clamp(.6rem, 2vw, 1.3rem);
+    border: 1px solid #ccd9ed;
+    border-radius: .9rem;
+    color: #102347;
+    background: white;
+    overflow: auto;
+}
+.expanded[open] { display: flex; flex-direction: column; }
+.expanded > :not(.scroll) { flex: none; }
+.expanded::backdrop { background: #142b4b80; }
+.expanded header { display: flex; align-items: flex-start; justify-content: space-between; gap: .7rem; }
+.expanded .scroll, .expanded.ledger .scroll {
+    flex: 1 1 0;
+    min-block-size: min(10rem, 35dvh);
+    max-height: none;
+    overflow: auto;
+}
+.expanded td small { overflow-wrap: anywhere; white-space: normal; }
 .page table {
     width: 100%;
     font-size: 0.84rem;
@@ -633,6 +676,7 @@
 .dialog footer {
     justify-content: flex-end;
 }
+.dialog .chargeStudent,
 .dialog input {
     padding: 0.6rem;
     border: 1px solid #c4d2e6;
@@ -642,6 +686,10 @@
     cursor: text;
     font-weight: 400;
     min-width: 0;
+}
+.dialog .chargeStudent {
+    cursor: pointer;
+    font-size: 1rem;
 }
 .dialog p {
     font-size: 0.84rem;

@@ -15,11 +15,11 @@ import { weeklyScheduleService } from '../weekly/services/weeklyScheduleService'
 import type { WeeklyPreview, WeeklySchedule } from '../weekly/types/weeklyScheduleTypes'
 import styles from '../StudentSchedule.module.css'
 
-export function StudentSchedulePage({ preview }: { preview?: WeeklyPreview }) {
+export function StudentSchedulePage({ preview, initialDate }: { preview?: WeeklyPreview; initialDate?: string }) {
     const [scheduleRevision, setScheduleRevision] = useState(0)
     const live = useLiveRevision(!preview, 'schedule', 'personal', 'classes')
     const [today, setToday] = useState(() => formatCenterDate(new Date()))
-    const [selectedDate, setSelectedDate] = useState(() => preview?.weekStart ?? today)
+    const [selectedDate, setSelectedDate] = useState(() => preview?.weekStart ?? initialDate ?? today)
     const [week, setWeek] = useState<WeeklySchedule | null>(null)
     const [weeklyError, setWeeklyError] = useState<string>()
     const [upcoming, setUpcoming] = useState<UpcomingSession | null>()

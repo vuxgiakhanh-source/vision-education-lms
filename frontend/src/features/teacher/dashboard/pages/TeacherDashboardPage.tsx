@@ -6,7 +6,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
-    ArrowRight, Bell, CalendarDays, ChartNoAxesColumnIncreasing, ChartPie, ChevronDown,
+    ArrowRight, Bell, FolderPlus, Wallet, CalendarDays, ChartNoAxesColumnIncreasing, ChartPie, ChevronDown,
     ChevronRight, ClipboardCheck, GraduationCap, SquareCheck, TriangleAlert, Users,
     type LucideIcon,
 } from 'lucide-react'
@@ -14,7 +14,8 @@ import dashboardBanner from '../assets/dashboard-banner.webp'
 import { formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { dashboardPreviewSessions } from '../../schedule/weekly/mock/teacherWeeklyPreview'
-import { loadAttendance, loadTodaySessions, type WeeklyAttendanceClass } from '../services/teacherDashboardService'
+import { isAxiosError } from 'axios'
+import { remindStudent, loadAttendance, loadAttention, loadTasks, loadTodaySessions, type WeeklyAttendanceClass } from '../services/teacherDashboardService'
 import {
     attendanceByClass, studentsToWatch, previewClassCount, teacherTasks,
 } from '../mock/teacherDashboardMock'
@@ -76,8 +77,38 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
             return end <= now ? Math.max(latest, end) : latest
         }, 0) : 0
     const reportRevision = useLiveRevision(!preview, 'reports')
+    const taskRevision = useLiveRevision(!preview, 'materials', 'finance')
+    const tasks = useTeacherScheduleData(preview, today, loadTasks, taskRevision)
     const attendance = useTeacherScheduleData(preview, today, loadAttendance, `${latestEnd}:${reportRevision}`)
     const weeklyAttendance = attendance.data
+    const attention = useTeacherScheduleData(preview, today, loadAttention, `${latestEnd}:${reportRevision}`)
+    const [expanded, setExpanded] = useState(false)
+    const [sending, setSending] = useState<number>()
+    const [feedback, setFeedback] = useState('')
+    async function remind(id: number, version: string, name: string) {
+        if (sending !== undefined) return
+        setSending(id)
+        setFeedback('')
+        try {
+            await remindStudent(id, version)
+            setFeedback(`Đã nhắc ${name}.`)
+        } catch (error) {
+            setFeedback(isAxiosError(error) && error.response?.status === 409
+                ? 'Cảnh báo đã thay đổi hoặc tài khoản không còn hoạt động.'
+                : 'Chưa xác nhận được lời nhắc. Vui lòng thử lại.')
+        } finally {
+            setSending(undefined)
+            attention.retry()
+        }
+    }
+    const watched = preview ? studentsToWatch.map(student => ({ ...student, id: student.name, reminded: false, version: '' }))
+        : attention.data?.students.slice(0, expanded ? undefined : 5).map(student => ({
+            ...student,
+            reason: [
+                student.absence_warning && 'Vắng 2 buổi liên tiếp',
+                student.score_warning && '2 bài liên tiếp dưới 7',
+            ].filter(Boolean).join(' · '),
+        }))
 
     useEffect(() => {
         if (preview) return
@@ -113,7 +144,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
     const teacherMetrics = [
         { key: 'classes', label: 'Lớp đang quản lý', value: preview ? previewClassCount : Array.isArray(weeklyAttendance) ? weeklyAttendance.length : '—', tone: 'violet' },
         { key: 'sessions', label: 'Buổi dạy hôm nay', value: sessions?.length ?? '—', tone: 'sky' },
-        { key: 'students', label: 'Học sinh cần chú ý', value: preview ? studentsToWatch.length : '—', tone: 'amber' },
+        { key: 'students', label: 'Học sinh cần chú ý', value: preview ? studentsToWatch.length : attention.data?.total ?? '—', tone: 'amber' },
         { key: 'attendance', label: 'Chuyên cần tuần này', value: overallRate === null ? '—' : `${overallRate}%`, tone: 'green' },
     ] as const
     const attendanceRows = [
@@ -221,7 +252,29 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                                     {task.badge && <span className={`${styles.alertBadge} whitespace-nowrap`}>{task.badge}</span>}
                                 </label>
                             ))}
-                        </div> : <p className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">Chưa có dữ liệu công việc.</p>}
+                        </div> : <div className={styles.tasks} aria-live="polite">
+                            {tasks.failed ? <p role="alert">Chưa cập nhật được công việc.{' '}
+                                <button type="button" className={linkStyle} onClick={tasks.retry}>Thử lại</button>
+                            </p> : !tasks.data ? <p>Đang tải công việc…</p>
+                                : !tasks.data.materials.length && !tasks.data.unpaid &&
+                                    <p className="py-8 text-center text-sm text-[#536b8d]">Không có việc cần làm.</p>}
+                            {tasks.data?.materials.map(task => (
+                                <Link key={task.session_id} href={`/teacher-schedule?session=${task.session_id}&date=${task.date}#tai-lieu-buoi-hoc`}
+                                    className={styles.task} style={{ borderInlineStartColor: '#1665ad' }}>
+                                    <FolderPlus size={18} aria-hidden="true" />
+                                    <span className="text-sm font-semibold">Thêm tài liệu · Khối {task.grade} · Tuần {task.week}</span>
+                                    <ChevronRight size={16} aria-hidden="true" />
+                                </Link>
+                            ))}
+                            {tasks.data && tasks.data.unpaid > 0 && (
+                                <Link href={`/teacher-finance?unpaid=${tasks.data.period}`}
+                                    className={styles.task} style={{ borderInlineStartColor: '#d97706' }}>
+                                    <Wallet size={18} aria-hidden="true" />
+                                    <span className="text-sm font-semibold">Chưa đóng đủ học phí tháng {tasks.data.period.split('-').reverse().join('/')}</span>
+                                    <span className={styles.alertBadge}>{tasks.data.unpaid} em</span>
+                                </Link>
+                            )}
+                        </div>}
                     </DashboardPanel>
                 </div>
 
@@ -258,25 +311,43 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                         </div>}
                     </DashboardPanel>
 
-                    <DashboardPanel id="hoc-sinh-can-chu-y" title="Học sinh cần chú ý" icon={Users} action={preview && (
+                    <DashboardPanel id="hoc-sinh-can-chu-y" title="Học sinh cần chú ý" icon={Users} action={preview ? (
                         <button type="button" disabled className={linkStyle}>Xem chi tiết <ArrowRight size={13} aria-hidden="true" /></button>
+                    ) : (
+                        <Link href="/teacher-students?attention=1" className={linkStyle}>
+                            Xem chi tiết <ArrowRight size={13} aria-hidden="true" />
+                        </Link>
                     )}>
-                        {preview ? <ul className="border-t border-[#e2eaf7]">
-                            {studentsToWatch.map(student => (
-                                <li key={student.name} className={styles.student}>
+                        {attention.failed && <p role="alert">
+                            {watched ? 'Chưa cập nhật được cảnh báo. Đang hiển thị dữ liệu lần trước.' : 'Không tải được cảnh báo.'}{' '}
+                            <button type="button" className={linkStyle} onClick={attention.retry}>Thử lại</button>
+                        </p>}
+                        {watched?.length ? <ul className="border-t border-[#e2eaf7]" aria-live="polite">
+                            {watched.map(student => (
+                                <li key={student.id} className={styles.student}>
                                     <span aria-hidden="true" className={styles.studentAvatar}>
                                         {student.name.split(' ').at(-1)?.[0]}
                                     </span>
                                     <div className={styles.studentName}>
-                                        <strong>{student.name}</strong><p>{student.group}</p>
+                                        <strong>{student.name}</strong><p>{student.group}{!preview && ` · HS${student.id}`}</p>
                                     </div>
                                     <span className={`${styles.alertBadge} ${styles.studentReason}`}>{student.reason}</span>
-                                    <button type="button" disabled className={styles.reminder}>
-                                        <Bell size={13} aria-hidden="true" />Nhắc nhở
+                                    <button type="button" className={styles.reminder}
+                                        disabled={preview || attention.failed || student.reminded || sending !== undefined}
+                                        onClick={() => typeof student.id === 'number' && remind(student.id, student.version, student.name)}>
+                                        <Bell size={13} aria-hidden="true" />
+                                        {student.reminded ? 'Đã nhắc' : sending === student.id ? 'Đang gửi…' : 'Nhắc nhở'}
                                     </button>
                                 </li>
                             ))}
-                        </ul> : <p className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">Chưa có dữ liệu cảnh báo học sinh.</p>}
+                        </ul> : !attention.failed && <p role="status" className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">
+                            {watched ? 'Không có học sinh cần chú ý.' : 'Đang tải cảnh báo…'}
+                        </p>}
+                        {!preview && (attention.data?.total ?? 0) > 5 &&
+                            <button type="button" className={linkStyle} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                                {expanded ? 'Thu gọn' : `Xem cả ${attention.data?.total} học sinh`}
+                            </button>}
+                        {feedback && <p role="status" className="text-sm">{feedback}</p>}
                     </DashboardPanel>
                 </div>
             </div>

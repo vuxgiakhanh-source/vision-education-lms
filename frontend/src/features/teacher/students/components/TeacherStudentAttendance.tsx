@@ -42,7 +42,7 @@ export function TeacherStudentAttendance({ studentId }: { studentId: number }) {
         </dl>
         {current.length > history.present + history.absent &&
             <p>Tỷ lệ tính một kết quả cho mỗi tuần học, kể cả khi có nhiều ca trong tuần.</p>}
-        {history.absence_warning && <p className="profile-alert">Vắng {history.recent_absences}/{history.recent_total} buổi gần nhất đã có kết quả.</p>}
+        {history.absence_warning && <p className="profile-alert">Cần chú ý · Vắng 2 buổi liên tiếp.</p>}
         <ul className="roster-records profile-records" aria-label="Lịch sử điểm danh">
             {current.slice(0, expanded ? undefined : 5).map(session => <li key={session.session_id}>
                 <span>{session.class_name} · {dateLabel(session.starts_at)}</span>

@@ -74,6 +74,7 @@ export function TeacherExportDialog({ classId, title, month, onClose }: Props) {
                             {bySession ? <label>{multiple ? 'Tuần dạy' : 'Buổi học'}
                                 <select value={session} aria-label={multiple ? 'Tuần dạy' : 'Buổi học'} onChange={e => setSession(Number(e.target.value))}>
                                     {!schedule?.length && <option value={0}>{loadError ? 'Không tải được lịch' : schedule ? 'Lớp chưa có buổi học' : 'Đang tải…'}</option>}
+                                    {!!schedule?.length && !session && <option value={0} disabled>{multiple ? 'Chọn tuần dạy' : 'Chọn buổi học'}</option>}
                                     {schedule?.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
                                 </select>
                             </label> : <label>Tháng

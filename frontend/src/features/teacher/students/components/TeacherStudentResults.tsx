@@ -60,7 +60,7 @@ export function TeacherStudentResults({ studentId }: { studentId: number }) {
             <div><dt>Trung bình</dt><dd>{points(data.average)}</dd></div>
             <div><dt>Cao nhất</dt><dd>{points(data.highest)}</dd></div>
         </dl>
-        {data.needs_attention && <p className="profile-alert">Cần chú ý · Điểm trung bình dưới 5/10</p>}
+        {data.needs_attention && <p className="profile-alert">Cần chú ý · 2 bài liên tiếp dưới 7 điểm</p>}
         <p>Mỗi kỳ thi bạn phát hành chỉ tính lượt mới nhất nếu đã có điểm. Kỳ đã đóng mà em không làm tính 0 điểm.</p>
         {current.length ? attempts(current) : <p>Chưa có lượt thi ở khối hiện tại.</p>}
         {classes.size > 0 && <h3>Lịch sử các khối trước</h3>}

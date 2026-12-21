@@ -38,7 +38,7 @@ export function directoryRows(data: DirectoryEntry[]) {
         const attendance = student.attendance
         const percent = attendance?.percent ?? null
         const absenceReason = attendance?.absence_warning
-            ? `Vắng ${attendance.recent_absences}/${attendance.recent_total} buổi gần nhất` : undefined
+            ? 'Vắng 2 buổi liên tiếp' : undefined
         return {
             studyStatus,
             ...empty, birthDate: student.date_of_birth, id: 'HS' + student.id, name: student.full_name, group, score, alert, percent,

@@ -6,13 +6,17 @@ import s from '../TeacherFinance.module.css'
 
 type SelectReceipt = (selection: Selection) => void
 
-export function TeacherTuitionRow({ student, setSelection }: { student: Balance; setSelection: SelectReceipt }) {
+export function TeacherTuitionRow({ student, setSelection, disabled }: {
+    student: Balance
+    setSelection: SelectReceipt
+    disabled: boolean
+}) {
     return (
         <tr>
             <td className={s.person}>
                 <strong>{student.name}</strong>
                 <small>
-                    {student.id} · Lớp {student.group} · {student.sessions} buổi
+                    {student.id} · {student.group === 'Chưa xếp lớp' ? student.group : 'Lớp ' + student.group}
                 </small>
             </td>
             <td data-label="Phải thu">{money(student.expected)}</td>
@@ -34,6 +38,7 @@ export function TeacherTuitionRow({ student, setSelection }: { student: Balance;
                         <input
                             type="checkbox"
                             checked={false}
+                            disabled={disabled}
                             aria-label={'Thu tiền ' + student.name}
                             onChange={() => setSelection({ student })}
                         />
@@ -68,7 +73,7 @@ export function TeacherHistoryRow({ receipt, onView }: HistoryProps) {
             <td className={s.person}>
                 <strong>{receipt.student.name}</strong>
                 <small>
-                    {receipt.studentId} · Lớp {receipt.student.group}
+                    {receipt.studentId} · {receipt.student.group}
                 </small>
             </td>
             <td data-label="Kỳ học phí">{period(receipt.month)}</td>

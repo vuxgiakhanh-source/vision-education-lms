@@ -12,12 +12,16 @@ export function TeacherReceiptDialog({
     today,
     onClose,
     onSave,
+    busy = false,
+    error = '',
 }: {
     selection: Selection
     month: string
     today: string
     onClose: () => void
     onSave: (entry: Receipt) => void
+    busy?: boolean
+    error?: string
 }) {
     const ref = useRef<HTMLDialogElement>(null)
     const { student, receipt } = selection
@@ -29,10 +33,13 @@ export function TeacherReceiptDialog({
         ref.current?.showModal()
     }, [])
     return (
-        <dialog className={s.dialog} ref={ref} onClose={onClose} aria-labelledby="receipt-title">
+        <dialog className={s.dialog} ref={ref} onClose={onClose} onCancel={event => {
+            if (busy) event.preventDefault()
+        }} aria-labelledby="receipt-title">
             <form
                 onSubmit={(e) => {
                     e.preventDefault()
+                    if (busy) return
                     const data = new FormData(e.currentTarget)
                     const note = String(data.get('note') ?? '').trim()
                     if (receipt) {
@@ -58,7 +65,7 @@ export function TeacherReceiptDialog({
                             ? (cancelling ? 'Hủy phiếu thu #' : 'Phiếu thu #') + receipt.id
                             : 'Xác nhận thu học phí'}
                     </h2>
-                    <button type="button" aria-label="Đóng" onClick={onClose}>
+                    <button type="button" aria-label="Đóng" disabled={busy} onClick={onClose}>
                         <X size={20} />
                     </button>
                 </header>
@@ -75,7 +82,7 @@ export function TeacherReceiptDialog({
                             <p>
                                 {showDate(receipt.date)} · {receipt.method}
                             </p>
-                            <p>Ghi chú: {receipt.note || 'Không có'}</p>
+                            {receipt.note && <p>Ghi chú: {receipt.note}</p>}
                             {receipt.cancellation && (
                                 <p>
                                     Đã hủy ngày {showDate(receipt.cancellation.date)} · {receipt.cancellation.reason}
@@ -98,7 +105,7 @@ export function TeacherReceiptDialog({
                         {receipt ? (
                             <p>
                                 Hủy khoản {money(receipt.amount)} thu ngày {showDate(receipt.date)}. Số tiền còn thiếu
-                                sẽ tăng lên {money(student.due + receipt.amount)}. Phiếu gốc vẫn nằm trong lịch sử.
+                                sẽ tăng thêm {money(receipt.amount)}. Phiếu gốc vẫn nằm trong lịch sử.
                             </p>
                         ) : (
                             <>
@@ -135,20 +142,21 @@ export function TeacherReceiptDialog({
                                 </div>
                             </>
                         )}
-                        <label>
-                            {receipt ? 'Lý do hủy' : 'Ghi chú (tùy chọn)'}
+                        {receipt && <label>
+                            Lý do hủy
                             <input
                                 name="note"
                                 maxLength={240}
                                 required={!!receipt}
                                 pattern={receipt ? '.*\\S.*' : undefined}
                             />
-                        </label>
+                        </label>}
+                        {error && <p role="alert">{error}</p>}
                         <footer>
-                            <button type="button" onClick={() => (cancelling ? setCancelling(false) : onClose())}>
+                            <button type="button" disabled={busy} onClick={() => (cancelling ? setCancelling(false) : onClose())}>
                                 Quay lại
                             </button>
-                            <button className={s.primary} disabled={!receipt && !valid}>
+                            <button className={s.primary} disabled={busy || (!receipt && !valid)}>
                                 {receipt ? 'Xác nhận hủy' : 'Xác nhận thu'}
                             </button>
                         </footer>

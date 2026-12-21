@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../../../../components/confirmDialog'
 import { useLiveAttendance } from '../useLiveAttendance'
 import { TeacherAttendancePicker } from './TeacherAttendancePicker'
 import { isAxiosError } from 'axios'
@@ -98,9 +99,9 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
     const savedNote = attendance && attendance !== 'failed' ? attendance.note ?? '' : ''
     const note = noteDraft ?? savedNote
 
-    function switchSession(sessionId: number) {
+    async function switchSession(sessionId: number) {
         if (sessionId === session.id) return
-        if (note !== savedNote && !window.confirm('Ghi chú buổi học chưa lưu. Chuyển buổi và bỏ thay đổi?')) return
+        if (note !== savedNote && !await confirmDialog('Ghi chú buổi học chưa lưu. Chuyển buổi và bỏ thay đổi?')) return
         navigation?.onSelect(sessionId)
     }
 

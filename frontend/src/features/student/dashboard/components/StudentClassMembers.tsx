@@ -1,9 +1,8 @@
-import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { ChevronDown, ChevronUp, ChevronsUpDown, GraduationCap, Search, Users } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { searchText } from '../../../../lib/text'
 import { classroom, studentNames } from '../mock/studentClassroomMock'
-import { getStudentClassMembers, type StudentClassRoster } from '../services/studentClassService'
+import type { StudentClassRoster } from '../services/studentClassService'
 import dashboardStyles from '../StudentDashboard.module.css'
 import styles from './StudentClassMembers.module.css'
 
@@ -19,46 +18,15 @@ function nameInitials(name: string) {
   return ((words[0][0] ?? '') + (words.at(-1)?.[0] ?? '')).toLocaleUpperCase('vi')
 }
 
-export function StudentClassMembers({ active, preview }: { active: boolean; preview: boolean }) {
-  const [roster, setRoster] = useState<StudentClassRoster | null>()
-  const [loadFailed, setLoadFailed] = useState(false)
-  const [revision, setRevision] = useState(0)
-  const live = useLiveRevision(active && !preview, 'classes', 'roster')
+export function StudentClassMembers({ preview, roster, loadFailed, onRetry }: {
+  preview: boolean
+  roster: StudentClassRoster | null | undefined
+  loadFailed: boolean
+  onRetry: () => void
+}) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'ascending' | 'descending'>()
   const rosterScroll = useRef<HTMLTableSectionElement>(null)
-  useEffect(() => {
-    if (!active || preview) return
-    let request: AbortController | undefined
-    async function refresh() {
-      if (document.hidden || request) return
-      const controller = new AbortController()
-      request = controller
-      try {
-        const data = await getStudentClassMembers(controller.signal)
-        if (!controller.signal.aborted) {
-          setRoster(data)
-          setLoadFailed(false)
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setRoster(undefined)
-          setLoadFailed(true)
-        }
-      } finally {
-        request = undefined
-      }
-    }
-    void refresh()
-    document.addEventListener('visibilitychange', refresh)
-    const timer = window.setInterval(refresh, 90_000)
-    return () => {
-      request?.abort()
-      document.removeEventListener('visibilitychange', refresh)
-      window.clearInterval(timer)
-    }
-  }, [active, preview, revision, live])
-
   const current = preview ? demoRoster : roster
   const staff = preview ? previewStaff : current?.teacher_name
     ? [{ name: current.teacher_name, role: 'Giáo viên phụ trách', tone: 'teacher' }]
@@ -136,7 +104,7 @@ export function StudentClassMembers({ active, preview }: { active: boolean; prev
             {results.length === 0 && (
               <tr role="row"><td colSpan={2} className={styles.empty}>{loadFailed ?
                 <span role="alert">Không tải được thành viên.{' '}<button className="underline" type="button"
-                  onClick={() => setRevision(value => value + 1)}>Thử lại</button></span>
+                  onClick={onRetry}>Thử lại</button></span>
                 : current === undefined ? <span role="status">Đang tải thành viên…</span>
                 : current === null ? 'Em chưa có lớp hiện tại.' : 'Không tìm thấy học sinh phù hợp.'}</td></tr>
             )}

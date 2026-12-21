@@ -1,6 +1,6 @@
 export const methods = ['Chuyển khoản', 'Tiền mặt'] as const
 export type Receipt = {
-    id: number
+    id: number | string
     studentId: string
     month: string
     date: string

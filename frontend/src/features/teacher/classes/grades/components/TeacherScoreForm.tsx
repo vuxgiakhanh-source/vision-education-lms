@@ -10,10 +10,18 @@ import { errorText, ScoreEntry, SheetDialog } from '../../../../score-forms/Scor
 import { useScoreUpdates } from '../../../../score-forms/useScoreUpdates'
 import s from '../../../../score-forms/ScoreForm.module.css'
 
-export function TeacherScoreForm({ sid, revision, changed, actions }: { actions: HTMLSpanElement | null; sid: number; revision: number; changed: () => void }) {
+export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemoved }: {
+    actions: HTMLSpanElement | null; sid: number; revision: number; changed: () => void
+    sessionRemoved: (error: unknown, id: number, signal: AbortSignal) => Promise<boolean>
+}) {
     const [sheet, setSheet] = useState<TeacherSheet>()
     const [error, setError] = useState('')
-    const [editing, setEditing] = useState<ScoreRow | 'add' | 'close' | 'delete' | 'confirm'>()
+    type Action = ScoreRow | 'add' | 'close' | 'delete' | 'confirm'
+    const [dialog, setDialog] = useState<{ action: Action; original: TeacherSheet }>()
+    const editing = dialog?.action
+    function setEditing(action?: Action) {
+        setDialog(action && sheet ? { action, original: dialog?.original ?? sheet } : undefined)
+    }
     const [count, setCount] = useState(1)
     const [titles, setTitles] = useState([''])
     const [expanded, setExpanded] = useState(true)
@@ -21,42 +29,39 @@ export function TeacherScoreForm({ sid, revision, changed, actions }: { actions:
     const [problem, setProblem] = useState('')
     const open = sheet?.closed === false && !!sheet.items.length
     const pendingRequest = useRef<AbortController | null>(null)
-    const closedRevision = useRef<number | undefined>(undefined)
-    const closed = !!sheet?.closed
-    const streaming = expanded && !editing && !closed
-    const fallback = useScoreUpdates(streaming ? '/teacher/score-forms/' + sid : null, data => {
-        if (editing) return
+    const fallback = useScoreUpdates('/teacher/score-forms/' + sid, data => {
         if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows)) {
             throw new Error('Unexpected teacher score form')
         }
         pendingRequest.current?.abort()
         const next = data as TeacherSheet
-        closedRevision.current = next.closed ? revision : undefined
         setSheet(next)
         setError('')
     }, revision)
     useEffect(() => {
-        if (editing || (streaming && !fallback)) return
-        if (closed && closedRevision.current === revision) return
+        if (!fallback) return
         const controller = new AbortController()
         pendingRequest.current = controller
         async function refresh() {
             try {
                 const response = await getScoreForm(sid, controller.signal)
                 if (!controller.signal.aborted) {
-                    closedRevision.current = response.closed ? revision : undefined
                     setSheet(response)
                     setError('')
                 }
             } catch (e) {
                 if (controller.signal.aborted) return
-                if (isAxiosError(e) && [401, 403, 404].includes(e.response?.status ?? 0)) setSheet(undefined)
+                if (isAxiosError(e) && [401, 403, 404].includes(e.response?.status ?? 0)) {
+                    setSheet(undefined)
+                    setDialog(undefined)
+                }
+                if (await sessionRemoved(e, sid, controller.signal) || controller.signal.aborted) return
                 setError(scoreFormLoadError(e))
             }
         }
         void refresh()
         return () => controller.abort()
-    }, [sid, revision, editing, fallback, streaming, expanded, closed])
+    }, [sid, revision, fallback, sessionRemoved])
     const cancel = () => {
         setEditing(undefined)
         setProblem('')
@@ -69,7 +74,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions }: { actions:
         changed()
     }
     async function send(request: () => Promise<unknown>) {
-        if (busy) return
+        if (busy || stale) return
         setBusy(true)
         try {
             await request()
@@ -85,6 +90,18 @@ export function TeacherScoreForm({ sid, revision, changed, actions }: { actions:
     if (!sheet && error) return warning
     if (!sheet) return <p>Đang tải phiếu…</p>
     const present = sheet.rows.filter(row => row.present)
+    const original = dialog?.original ?? sheet
+    const currentRow = typeof editing === 'object' ? sheet.rows.find(row => row.id === editing.id) : undefined
+    const structureChanged = original.closed !== sheet.closed || original.items.length !== sheet.items.length ||
+        original.items.some((item, i) => item.id !== sheet.items[i]?.id)
+    const stale = !!error || structureChanged || (typeof editing === 'object'
+        ? !currentRow?.present || editing.scores.some((score, i) => score !== currentRow.scores[i])
+        : original.version !== sheet.version || (editing === 'close' &&
+            (original.rows.length !== sheet.rows.length || original.rows.some((row, i) => {
+                const latest = sheet.rows[i]
+                return row.id !== latest.id || row.present !== latest.present || row.absent !== latest.absent
+            }))))
+    const conflict = stale ? 'Phiếu đã thay đổi hoặc chưa cập nhật được. Đóng và mở lại để kiểm tra trước khi lưu.' : undefined
     const pending = sheet.rows.filter(row => !row.present && !row.absent).length
     const incomplete = present.filter(row => row.scores.includes(null)).length
     const exists = sheet.items.length > 0
@@ -160,7 +177,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions }: { actions:
                         onChange={e => { const next = titles.slice(); next[i] = e.target.value; setTitles(next) }}/>
                 </label>)}
                 {duplicate && <p role="alert">Tên bài không được trùng.</p>}
-                <button className={s.primary} disabled={busy || duplicate || !names.every(Boolean)}>{exists ? 'Lưu bài' : 'Mở nhập điểm'}</button>
+                <button className={s.primary} disabled={busy || stale || duplicate || !names.every(Boolean)}>{exists ? 'Lưu bài' : 'Mở nhập điểm'}</button>
             </form> : editing === 'delete' || editing === 'confirm' ? <div className={s.fields}>
                 <p>{editing === 'confirm' ? 'Xóa vĩnh viễn phiếu và toàn bộ điểm đã nhập?' :
                     'Xóa phiếu gồm ' + sheet.items.length + ' đầu điểm của buổi này?'}</p>
@@ -168,8 +185,8 @@ export function TeacherScoreForm({ sid, revision, changed, actions }: { actions:
                 <div className={s.actions}>
                     <button disabled={busy} onClick={cancel}>Hủy</button>
                     {editing === 'delete' && sheet.marked_students > 0 ?
-                        <button className={s.remove} onClick={() => setEditing('confirm')}>Tiếp tục</button> :
-                        <button className={s.remove} disabled={busy} onClick={() => send(() => deleteScoreForm(sid, {
+                        <button className={s.remove} disabled={busy || stale} onClick={() => setEditing('confirm')}>Tiếp tục</button> :
+                        <button className={s.remove} disabled={busy || stale} onClick={() => send(() => deleteScoreForm(sid, {
                             ...version, confirmed_students: sheet.marked_students,
                         }))}>Xác nhận xóa</button>}
                 </div>
@@ -177,11 +194,12 @@ export function TeacherScoreForm({ sid, revision, changed, actions }: { actions:
                 <p>Còn <b>{incomplete} học sinh</b> chưa nhập đủ điểm. Các ô trống của học sinh có mặt sẽ được tính <b>0 điểm</b>. Học sinh vắng không tính điểm.</p>
                 <p>Sau khi chốt, chỉ cô có thể sửa điểm.</p>
                 <div className={s.actions}><button disabled={busy} onClick={cancel}>Hủy</button>
-                    <button disabled={busy} className={s.primary} onClick={() => send(() => closeScoreForm(sid, {
+                    <button disabled={busy || stale || !!pending || !present.length} className={s.primary} onClick={() => send(() => closeScoreForm(sid, {
                         ...version, present: present.map(row => row.id),
                     }))}>Xác nhận chốt</button></div>
-            </div> : <ScoreEntry teacher sheet={sheet} previous={editing.scores}
+            </div> : <ScoreEntry teacher sheet={original} previous={editing.scores} disabledReason={conflict} onSavingChange={setBusy}
                 url={scoreCorrectionUrl(sid, editing.id)} done={done} cancel={cancel} />}
+            {conflict && typeof editing === 'string' && <p role="alert">{conflict}</p>}
             {problem && <p role="alert">{problem}</p>}
         </SheetDialog>}
     </>

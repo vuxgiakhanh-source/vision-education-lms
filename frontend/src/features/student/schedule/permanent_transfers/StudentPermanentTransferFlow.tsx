@@ -298,7 +298,12 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
                         </div>
                         <p className="flex items-start gap-2 rounded-xl bg-(--dashboard-soft-blue) px-4 py-3 text-sm text-(--dashboard-blue-ink)">
                             <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                            <span>{selected.first_session ? 'Lớp mới sẽ áp dụng ngay sau khi xác nhận.' : 'Bạn vẫn có thể chuyển lớp. Lịch học sẽ hiển thị khi lớp mới có buổi phù hợp.'}</span>
+                            <span>
+                                {selected.first_session
+                                    ? 'Lớp mới áp dụng ngay. Bài tập còn hạn theo lịch học sẽ chuyển sang buổi tiếp theo của lớp mới.'
+                                    : 'Bạn vẫn có thể chuyển lớp. Bài tập theo lịch học giữ hạn hiện tại cho đến khi lớp mới có lịch hoặc bài hết hạn.'}
+                                {' '}Hạn chung cô đã đặt vẫn giữ nguyên.
+                            </span>
                         </p>
                         <div className="flex flex-wrap justify-between gap-3">
                             <button type="button" disabled={submitting} onClick={goBack} className={secondaryButton}>Quay lại</button>

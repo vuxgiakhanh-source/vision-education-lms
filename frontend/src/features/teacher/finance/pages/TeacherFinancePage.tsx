@@ -1,8 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { isAxiosError } from 'axios'
 import {
     Wallet,
+    FilePlus2,
     LayoutGrid,
     History,
     HandCoins,
@@ -13,10 +15,17 @@ import {
     Clock,
     ChevronRight,
     CalendarDays,
+    Maximize2,
+    X,
 } from 'lucide-react'
 import { searchText } from '../../../../lib/text'
-import { balances, historyFor, money, period, recordReceipt, showDate, summary, totals } from '../finance'
-import { createPreview, groups, previewCharges } from '../mock/financePreview'
+import { money, period, showDate, summary, totals, type Balance } from '../finance'
+import { formatCenterDate } from '../../../../lib/date'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { directory } from '../../students/services/studentDirectoryService'
+import type { Row } from '../../students/studentRows'
+import { cancelReceipt, createCharge, postPayment, readLedger, updateCharge, type Ledger } from '../services/teacherTuitionService'
+import { TeacherChargeDialog } from '../components/TeacherChargeDialog'
 import { downloadFinance, financeSheets, type FinanceSheet } from '../downloadFinance'
 import { methods, type Receipt } from '../types/receipt'
 import { TeacherReceiptDialog, type Selection } from '../components/TeacherReceiptDialog'
@@ -34,37 +43,123 @@ const headings = [
     ['Học sinh', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Trạng thái', 'Thao tác'],
     ['Ngày thu', 'Học sinh', 'Kỳ học phí', 'Số tiền', 'Hình thức', 'Trạng thái', 'Phiếu thu'],
 ]
-export function TeacherFinancePage() {
-    const [preview] = useState(createPreview)
-    const [receipts, setReceipts] = useState(preview.receipts)
-    const [month, setMonth] = useState(preview.months[5])
-    const [tab, setTab] = useState(0)
+
+function balance(student: Row | undefined, id: string, name: string, expected: number, paid: number): Balance {
+    const [attended, sessions] = student?.profile?.present.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? [0, 0]
+    return {
+        id, name, group: student?.group || 'Chưa xếp lớp', sessions, attended, expected, paid, due: expected - paid,
+        status: paid === expected ? 'Đã đóng đủ' : paid ? 'Đóng một phần' : 'Chưa đóng',
+    }
+}
+
+function receiptRows(ledger: Ledger | undefined, students: Map<string, Row>): HistoryReceipt[] {
+    return (ledger?.receipts ?? []).map(row => {
+        const studentId = 'HS' + row.student_id
+        const charge = ledger?.charges.find(charge => charge.id === row.charge_id)
+        return {
+            id: row.id, studentId, month: row.period.slice(0, 7), date: row.received_on, amount: row.amount,
+            method: row.method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản', note: '',
+            student: balance(students.get(studentId), studentId, row.student, charge?.amount ?? 0, charge?.paid ?? 0),
+            cancellation: row.cancelled_at ? { reason: row.cancellation_reason ?? '', date: row.cancelled_at.slice(0, 10) } : undefined,
+        }
+    })
+}
+
+export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) {
+    const today = formatCenterDate(new Date())
+    const [month, setMonth] = useState(unpaidPeriod ?? today.slice(0, 7))
+    const [tab, setTab] = useState(unpaidPeriod ? 1 : 0)
     const [showTrend, setShowTrend] = useState(false)
     const [group, setGroup] = useState('')
     const [query, setQuery] = useState('')
-    const [status, setStatus] = useState('')
+    const [status, setStatus] = useState(unpaidPeriod ? 'Chưa đóng đủ' : '')
     const [day, setDay] = useState('')
     const [method, setMethod] = useState('')
-    const [receivedMonth, setReceivedMonth] = useState(preview.months[5])
+    const [receivedMonth, setReceivedMonth] = useState(today.slice(0, 7))
+    const [customPeriod, setCustomPeriod] = useState(false)
     const [selection, setSelection] = useState<Selection>()
+    const [editingCharges, setEditingCharges] = useState(false)
     const [notice, setNotice] = useState('')
     const [selected, setSelected] = useState<readonly FinanceSheet[]>(financeSheets)
     const [busy, setBusy] = useState(false)
-    function balancesFor(key: string) {
-        return balances(key, receipts, previewCharges(key))
+    const [students, setStudents] = useState<Row[]>([])
+    const [directoryError, setDirectoryError] = useState(false)
+    const [snapshot, setSnapshot] = useState<{ key: string; ledger: Ledger }>()
+    const [loadError, setLoadError] = useState('')
+    const [actionError, setActionError] = useState('')
+    const [saving, setSaving] = useState(false)
+    const [reload, setReload] = useState(0)
+    const [trend, setTrend] = useState<{ key: string; paid: number }[]>([])
+    const payment = useRef<{ signature: string; key: string }>(null)
+    const expanded = useRef<HTMLDialogElement>(null)
+    const [listExpanded, setListExpanded] = useState(false)
+    useEffect(() => {
+        if (listExpanded) expanded.current?.showModal()
+    }, [listExpanded])
+    const live = useLiveRevision(true, 'finance')
+    const roster = useLiveRevision(true, 'directory', 'classes', 'schedule')
+    const key = month + '/' + receivedMonth
+    const ledger = snapshot?.key === key ? snapshot.ledger : undefined
+    const shownMonth = tab === 2 ? receivedMonth : month
+    const [year, calendarMonth] = today.split('-').map(Number)
+    const recentMonths = Array.from({ length: 6 }, (_, index) =>
+        new Date(Date.UTC(year, calendarMonth - 1 - index, 1)).toISOString().slice(0, 7))
+    const monthOptions = [...new Set([shownMonth, ...recentMonths])].sort().reverse()
+
+    useEffect(() => {
+        const controller = new AbortController()
+        directory(controller.signal).then(rows => {
+            if (!controller.signal.aborted) {
+                setStudents(rows)
+                setDirectoryError(false)
+            }
+        }).catch(() => { if (!controller.signal.aborted) setDirectoryError(true) })
+        return () => controller.abort()
+    }, [roster, reload])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        readLedger(month, receivedMonth, controller.signal).then(ledger => {
+            if (!controller.signal.aborted) {
+                setSnapshot({ key, ledger })
+                setLoadError('')
+            }
+        }).catch(() => { if (!controller.signal.aborted) setLoadError(key) })
+        return () => controller.abort()
+    }, [month, receivedMonth, key, reload, live])
+
+    useEffect(() => {
+        if (!showTrend) return
+        const controller = new AbortController()
+        const [year, lastMonth] = today.split('-').map(Number)
+        const months = Array.from({ length: 6 }, (_, index) =>
+            new Date(Date.UTC(year, lastMonth - 6 + index, 1)).toISOString().slice(0, 7))
+        Promise.all(months.map(async key => {
+            const snapshot = await readLedger(key, key, controller.signal)
+            return { key, paid: snapshot.charges.reduce((sum, row) => sum + row.paid, 0) }
+        })).then(rows => { if (!controller.signal.aborted) setTrend(rows) })
+            .catch(() => { if (!controller.signal.aborted) setTrend([]) })
+        return () => controller.abort()
+    }, [live, reload, showTrend, today])
+
+    const studentsById = new Map(students.map(student => [student.id, student]))
+    const charges = new Map((ledger?.charges ?? []).map(row => ['HS' + row.student_id, row]))
+    const rows = [...charges].map(([id, row]) => balance(studentsById.get(id), id, row.student, row.amount, row.paid))
+    const groups = [...new Set([...students.map(row => row.group), ...rows.map(row => row.group)])].sort()
+    function openReceipt(selection: Selection) {
+        setActionError('')
+        setSelection(selection)
     }
     function viewReceipt(receipt: HistoryReceipt) {
-        const student = balancesFor(receipt.month).find(row => row.id === receipt.studentId)
-        setSelection({ student: student ?? receipt.student, receipt })
+        openReceipt({ student: receipt.student, receipt })
     }
-    const rows = balancesFor(month)
     const byClass = summary(rows)
     const total = totals(rows)
     const matches = rows.filter(
         (r) => (!group || r.group === group) && searchText(r.name + ' ' + r.id).includes(searchText(query)),
     )
     const visible = matches.filter((r) => !status || (status === 'Chưa đóng đủ' ? r.due > 0 : r.status === status))
-    const allHistory = historyFor(rows, receipts, receivedMonth, true)
+    const allHistory = receiptRows(ledger, studentsById)
     const days = [...new Set(allHistory.map((r) => r.date))]
     const history = allHistory.filter(
         (r) =>
@@ -76,25 +171,61 @@ export function TeacherFinancePage() {
     )
     const net = history.reduce((sum, r) => sum + (r.cancellation ? 0 : r.amount), 0)
     const filtered = totals(visible)
-    const receiptMonths = [...new Set([...preview.months, ...receipts.map((r) => r.date.slice(0, 7))])].sort().reverse()
     function switchTab(next: number, selectedGroup = '') {
+        setListExpanded(false)
+        setCustomPeriod(false)
         setTab(next)
+        resetFilters(selectedGroup)
+        setNotice('')
+    }
+    function resetFilters(selectedGroup = '') {
         setDay('')
         setMethod('')
         setGroup(selectedGroup)
         setQuery('')
         setStatus('')
+    }
+    function changeMonth(value: string) {
+        if (value < '2000-01' || value > '2100-12') return
+        if (tab === 2) {
+            setReceivedMonth(value)
+            setDay('')
+        } else setMonth(value)
+        setCustomPeriod(false)
         setNotice('')
     }
-    function save(entry: Receipt) {
-        setReceipts(old => recordReceipt(old, entry))
+    async function write(action: () => Promise<void>) {
+        if (saving) return false
+        setSaving(true)
+        setActionError('')
+        try {
+            await action()
+            return true
+        } catch (problem) {
+            const detail = isAxiosError(problem) ? problem.response?.data?.detail : null
+            setActionError(typeof detail === 'string' ? detail : 'Chưa xác nhận được thao tác. Vui lòng thử lại.')
+            return false
+        } finally {
+            setSaving(false)
+            setReload(n => n + 1)
+        }
+    }
+    async function save(entry: Receipt) {
         if (entry.cancellation) {
-            setNotice('Đã hủy phiếu #' + entry.id + ' và cập nhật số tiền còn thiếu.')
+            const receipt = ledger?.receipts.find(row => row.id === entry.id)
+            if (!receipt || !await write(() => cancelReceipt(receipt, entry.cancellation!.reason))) return
+            setNotice('Đã hủy phiếu và cập nhật số tiền còn thiếu.')
         } else {
+            const charge = charges.get(entry.studentId)
+            if (!charge) return
+            const method = entry.method === 'Tiền mặt' ? 'cash' : 'transfer'
+            const signature = JSON.stringify([charge.id, entry.amount, entry.date, method])
+            if (payment.current?.signature !== signature) payment.current = { signature, key: crypto.randomUUID() }
+            const client_key = payment.current.key
+            if (!await write(() => postPayment(charge.id, { amount: entry.amount, received_on: entry.date, method, client_key }))) return
+            payment.current = null
             setReceivedMonth(entry.date.slice(0, 7))
-            setNotice(
-                'Đã ghi nhận ' + money(entry.amount) + ' cho ' + selection?.student.name + ' · ' + entry.studentId,
-            )
+            setNotice('Đã ghi nhận ' + money(entry.amount) + ' cho ' + selection?.student.name)
         }
         setSelection(undefined)
     }
@@ -105,12 +236,115 @@ export function TeacherFinancePage() {
         ['Chưa đóng đủ', total.unpaid + ' học sinh', Users],
     ] as const
     const exportRows = tab === 0 ? rows : visible
+    const listTitle = tab === 0 ? 'Công nợ theo lớp' : tabs[tab][0]
+    const filters = (
+        <div className={s.filters}>
+            <label>
+                <Search size={17} />
+                <input
+                    type="search"
+                    aria-label="Tìm kiếm"
+                    placeholder={tab === 1 ? 'Tìm tên, mã học sinh…' : 'Tên, mã học sinh, số phiếu…'}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                />
+            </label>
+            <select aria-label="Lớp" value={group} onChange={(e) => setGroup(e.target.value)}>
+                <option value="">Tất cả lớp</option>
+                {groups.map((g) => (
+                    <option key={g}>{g}</option>
+                ))}
+            </select>
+            {tab === 2 && (
+                <>
+                    <select
+                        aria-label="Hình thức"
+                        value={method}
+                        onChange={(e) => setMethod(e.target.value)}
+                    >
+                        <option value="">Mọi hình thức</option>
+                        {methods.map((m) => (
+                            <option key={m}>{m}</option>
+                        ))}
+                    </select>
+                    <select aria-label="Ngày thu" value={day} onChange={(e) => setDay(e.target.value)}>
+                        <option value="">Tất cả ngày</option>
+                        {days.map((date) => (
+                            <option key={date} value={date}>
+                                {showDate(date)}
+                            </option>
+                        ))}
+                    </select>
+                </>
+            )}
+            <select aria-label="Trạng thái" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="">Tất cả trạng thái</option>
+                {(tab === 1
+                    ? ['Chưa đóng đủ', 'Chưa đóng', 'Đóng một phần', 'Đã đóng đủ']
+                    : ['Đã thu', 'Đã hủy']
+                ).map((item) => (
+                    <option key={item}>{item}</option>
+                ))}
+            </select>
+            {(query || group || day || method || status) && (
+                <button className={s.clear} onClick={() => resetFilters()}>
+                    Xóa lọc
+                </button>
+            )}
+            {!listExpanded && <button type="button" className={s.expandButton} onClick={() => setListExpanded(true)}>
+                <Maximize2 size={16} aria-hidden="true" /> Phóng to
+            </button>}
+        </div>
+    )
+    const table = (
+        <div className={s.scroll} key={[tab, group, month, receivedMonth, status, query, day, method].join(':')}>
+            <table aria-label={listTitle}>
+                <thead><tr>{headings[tab].map((heading, i) => <th key={heading || i}>{heading}</th>)}</tr></thead>
+                <tbody>
+                    {tab === 0 ? byClass.map(row => (
+                        <tr key={row.group}>
+                            <td><button type="button" onClick={() => switchTab(1, row.group)}>{row.group}</button></td>
+                            <td>{row.count}</td>
+                            <td>{money(row.expected)}</td>
+                            <td>{money(row.paid)}</td>
+                            <td className={s.due}>{money(row.due)}</td>
+                            <td>{row.unpaid} học sinh</td>
+                            <td><button type="button" aria-label={'Thu học phí lớp ' + row.group} onClick={() => switchTab(1, row.group)}>
+                                <ChevronRight size={17} />
+                            </button></td>
+                        </tr>
+                    )) : tab === 1 ? visible.map(student => (
+                        <TeacherTuitionRow key={student.id} student={student} setSelection={openReceipt}
+                            disabled={saving || loadError === key} />
+                    )) : history.map(receipt => <TeacherHistoryRow key={receipt.id} receipt={receipt} onView={viewReceipt} />)}
+                </tbody>
+            </table>
+            {!ledger ? <p className="p-6 text-center" role="status">{loadError === key ? 'Chưa có dữ liệu để hiển thị.' : 'Đang tải sổ học phí…'}</p>
+                : !(tab === 0 ? byClass.length : tab === 1 ? visible.length : history.length) &&
+                    <p className="p-6 text-center">Không có kết quả phù hợp.</p>}
+        </div>
+    )
+    const ledgerList = <>
+        {filters}
+        <div className={s.summary} aria-live="polite">
+            {tab === 1 ? <>
+                <span><b>{visible.length}</b> học sinh</span>
+                <span>Đã thu <b>{money(filtered.paid)}</b></span>
+                <span>Còn thiếu <b className={s.due}>{money(filtered.due)}</b></span>
+            </> : <>
+                <span><b>{history.length}</b> phiếu</span>
+                <span>Đã hủy <b>{history.filter(row => row.cancellation).length}</b></span>
+                <span>Thực thu <b>{money(net)}</b></span>
+            </>}
+        </div>
+        {table}
+    </>
     async function exportList() {
         setBusy(true)
         setNotice('')
         try {
-            if (tab === 1) await downloadFinance(month, visible, receipts, ['Học phí'])
-            else await downloadFinance(receivedMonth, rows, history, ['Lịch sử thu'], true)
+            if (tab === 1) await downloadFinance(month, visible, [], ['Học phí'])
+            else await downloadFinance(receivedMonth, rows, history, ['Lịch sử thu'])
         } catch {
             setNotice('Chưa xuất được Excel. Vui lòng thử lại.')
         } finally {
@@ -122,7 +356,6 @@ export function TeacherFinancePage() {
             <header className={s.banner}>
                 <Wallet />
                 <h1>Tài chính</h1>
-                <span>Dữ liệu mẫu · Tải lại sẽ đặt lại</span>
             </header>
             <div className={s.toolbar}>
                 <nav className={s.tabs} aria-label="Tài chính">
@@ -136,24 +369,29 @@ export function TeacherFinancePage() {
                 <div className={s.tools}>
                     <label className={s.month}>
                         <CalendarDays size={17} />
-                        <select
-                            aria-label={tab === 2 ? 'Tháng thu' : 'Kỳ học phí'}
-                            value={tab === 2 ? receivedMonth : month}
-                            onChange={(e) => {
-                                if (tab === 2) {
-                                    setReceivedMonth(e.target.value)
-                                    setDay('')
-                                } else setMonth(e.target.value)
-                                setNotice('')
-                            }}
-                        >
-                            {(tab === 2 ? receiptMonths : [...preview.months].reverse()).map((key) => (
-                                <option key={key} value={key}>
-                                    {tab === 2 ? 'Thu tháng' : 'Tháng'} {period(key)}
-                                </option>
-                            ))}
-                        </select>
+                        {customPeriod ? <input type="month" min="2000-01" max="2100-12"
+                            aria-label={tab === 2 ? 'Tháng thu' : 'Kỳ học phí'} defaultValue={shownMonth}
+                            onChange={e => changeMonth(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Escape') setCustomPeriod(false) }} />
+                            : <select aria-label={tab === 2 ? 'Tháng thu' : 'Kỳ học phí'} value={shownMonth}
+                                onChange={e => e.target.value === 'custom' ? setCustomPeriod(true) : changeMonth(e.target.value)}>
+                                {monthOptions.map(option => <option key={option} value={option}>
+                                    {tab === 2 ? 'Thu tháng' : 'Tháng'} {period(option)}
+                                </option>)}
+                                <option value="custom">Chọn tháng khác…</option>
+                            </select>}
                     </label>
+                    {tab === 0 && (
+                        <button className={s.primary} type="button" aria-haspopup="dialog"
+                            disabled={saving || !ledger || loadError === key || directoryError}
+                            onClick={() => {
+                                setActionError('')
+                                setNotice('')
+                                setEditingCharges(true)
+                            }}>
+                            <FilePlus2 size={17} /> Lập công nợ
+                        </button>
+                    )}
                     {tab !== 0 && (
                         <button
                             className={s.primary}
@@ -171,6 +409,11 @@ export function TeacherFinancePage() {
                     {notice}
                 </p>
             )}
+            {loadError === key && <p className={s.notice} role="alert">Chưa tải được sổ học phí.{' '}
+                <button type="button" onClick={() => setReload(n => n + 1)}>Thử lại</button></p>}
+            {directoryError && <p className={s.notice} role="alert">Chưa tải được danh sách học sinh.{' '}
+                <button type="button" onClick={() => setReload(n => n + 1)}>Thử lại</button></p>}
+            {actionError && !selection && !editingCharges && <p className={s.notice} role="alert">{actionError}</p>}
             {tab === 0 && (
                 <div className={s.metrics}>
                     {metrics.map(([label, value, Icon]) => (
@@ -178,7 +421,7 @@ export function TeacherFinancePage() {
                             <Icon />
                             <div>
                                 {label}
-                                <strong>{value}</strong>
+                                <strong>{ledger ? value : '—'}</strong>
                             </div>
                         </article>
                     ))}
@@ -191,7 +434,7 @@ export function TeacherFinancePage() {
                             rows={rows}
                             total={total}
                             byClass={byClass}
-                            trend={preview.months.map(key => ({ key, paid: totals(balancesFor(key)).paid }))}
+                            trend={trend}
                             month={month}
                             showTrend={showTrend}
                             setShowTrend={setShowTrend}
@@ -200,45 +443,12 @@ export function TeacherFinancePage() {
                             setStatus={setStatus}
                         />
                         <section className={s.card}>
-                            <h2>
-                                Công nợ theo lớp<small>{byClass.length} lớp</small>
+                            <h2>Công nợ theo lớp<small>{byClass.length} lớp</small>
+                                <button type="button" className={s.expandButton} onClick={() => setListExpanded(true)}>
+                                    <Maximize2 size={16} aria-hidden="true" /> Phóng to
+                                </button>
                             </h2>
-                            <div className={s.scroll} key={month}>
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            {headings[0].map((h) => (
-                                                <th key={h}>{h}</th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {tab === 0 &&
-                                            byClass.map((r) => (
-                                                <tr key={r.group}>
-                                                    <td>
-                                                        <button onClick={() => switchTab(1, r.group)}>
-                                                            Toán {r.group}
-                                                        </button>
-                                                    </td>
-                                                    <td>{r.count}</td>
-                                                    <td>{money(r.expected)}</td>
-                                                    <td>{money(r.paid)}</td>
-                                                    <td className={s.due}>{money(r.due)}</td>
-                                                    <td>{r.unpaid} học sinh</td>
-                                                    <td>
-                                                        <button
-                                                            aria-label={'Thu học phí lớp ' + r.group}
-                                                            onClick={() => switchTab(1, r.group)}
-                                                        >
-                                                            <ChevronRight size={17} />
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                    </tbody>
-                                </table>
-                            </div>
+                            {!listExpanded && table}
                         </section>
                     </div>
                     <aside className={`${s.card} ${s.quick}`}>
@@ -275,7 +485,10 @@ export function TeacherFinancePage() {
                                 setBusy(true)
                                 setNotice('')
                                 try {
-                                    await downloadFinance(month, exportRows, receipts, selected)
+                                    const controller = new AbortController()
+                                    const fromMonth = selected.includes('Lịch sử thu') && month !== receivedMonth
+                                        ? await readLedger(month, month, controller.signal) : ledger
+                                    await downloadFinance(month, exportRows, receiptRows(fromMonth, studentsById), selected)
                                 } catch {
                                     setNotice('Chưa xuất được Excel. Vui lòng thử lại.')
                                 } finally {
@@ -289,123 +502,45 @@ export function TeacherFinancePage() {
                     </aside>
                 </div>
             )}
-            {tab !== 0 && (
+            {tab !== 0 && !listExpanded && (
                 <section className={`${s.card} ${s.ledger}`}>
-                    <div className={s.filters}>
-                        <label>
-                            <Search size={17} />
-                            <input
-                                type="search"
-                                aria-label="Tìm kiếm"
-                                placeholder={tab === 1 ? 'Tìm tên, mã học sinh…' : 'Tên, mã học sinh, số phiếu…'}
-                                value={query}
-                                onChange={(e) => setQuery(e.target.value)}
-                            />
-                        </label>
-                        <select aria-label="Lớp" value={group} onChange={(e) => setGroup(e.target.value)}>
-                            <option value="">Tất cả lớp</option>
-                            {groups.map((g) => (
-                                <option key={g}>{g}</option>
-                            ))}
-                        </select>
-                        {tab === 2 && (
-                            <>
-                                <select
-                                    aria-label="Hình thức"
-                                    value={method}
-                                    onChange={(e) => setMethod(e.target.value)}
-                                >
-                                    <option value="">Mọi hình thức</option>
-                                    {methods.map((m) => (
-                                        <option key={m}>{m}</option>
-                                    ))}
-                                </select>
-                                <select aria-label="Ngày thu" value={day} onChange={(e) => setDay(e.target.value)}>
-                                    <option value="">Tất cả ngày</option>
-                                    {days.map((date) => (
-                                        <option key={date} value={date}>
-                                            {showDate(date)}
-                                        </option>
-                                    ))}
-                                </select>
-                            </>
-                        )}
-                        <select aria-label="Trạng thái" value={status} onChange={(e) => setStatus(e.target.value)}>
-                            <option value="">Tất cả trạng thái</option>
-                            {(tab === 1
-                                ? ['Chưa đóng đủ', 'Chưa đóng', 'Đóng một phần', 'Đã đóng đủ']
-                                : ['Đã thu', 'Đã hủy']
-                            ).map((item) => (
-                                <option key={item}>{item}</option>
-                            ))}
-                        </select>
-                        {(query || group || day || method || status) && (
-                            <button className={s.clear} onClick={() => switchTab(tab)}>
-                                Xóa lọc
-                            </button>
-                        )}
-                    </div>
-                    <div className={s.summary} aria-live="polite">
-                        {tab === 1 ? (
-                            <>
-                                <span>
-                                    <b>{visible.length}</b> học sinh
-                                </span>
-                                <span>
-                                    Đã thu <b>{money(filtered.paid)}</b>
-                                </span>
-                                <span>
-                                    Còn thiếu <b className={s.due}>{money(filtered.due)}</b>
-                                </span>
-                            </>
-                        ) : (
-                            <>
-                                <span>
-                                    <b>{history.length}</b> phiếu
-                                </span>
-                                <span>
-                                    Đã hủy <b>{history.filter((r) => r.cancellation).length}</b>
-                                </span>
-                                <span>
-                                    Thực thu <b>{money(net)}</b>
-                                </span>
-                            </>
-                        )}
-                    </div>
-                    <div className={s.scroll} key={[tab, group, month, status, query, day, method].join(':')}>
-                        <table aria-label={tabs[tab][0]}>
-                            <thead>
-                                <tr>
-                                    {headings[tab].map((h) => (
-                                        <th key={h}>{h}</th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {tab === 1
-                                    ? visible.map((r) => (
-                                          <TeacherTuitionRow key={r.id} student={r} setSelection={setSelection} />
-                                      ))
-                                    : history.map((r) => (
-                                          <TeacherHistoryRow key={r.id} receipt={r} onView={viewReceipt} />
-                                      ))}
-                            </tbody>
-                        </table>
-                        {!(tab === 1 ? visible.length : history.length) && (
-                            <p className="p-6 text-center">Không có kết quả phù hợp.</p>
-                        )}
-                    </div>
+                    {ledgerList}
                 </section>
+            )}
+            {editingCharges && (
+                <TeacherChargeDialog month={month} students={studentsById} charges={charges}
+                    busy={saving} unavailable={!ledger || loadError === key || directoryError}
+                    error={actionError} clearError={() => setActionError('')}
+                    onClose={() => {
+                        setEditingCharges(false)
+                        setActionError('')
+                    }}
+                    onSave={async (student, amount, charge) => {
+                        const id = student.profile?.studentId
+                        if (!id || !await write(() => charge ? updateCharge(charge, amount) : createCharge(month, id, amount))) return
+                        setEditingCharges(false)
+                        setNotice(`Đã ${charge ? 'sửa' : 'lập'} công nợ tháng ${period(month)} cho ${student.name} · ${money(amount)}`)
+                    }}
+                />
             )}
             {selection && (
                 <TeacherReceiptDialog
                     selection={selection}
                     month={selection.receipt?.month ?? month}
-                    today={preview.today}
+                    today={today}
                     onSave={save}
+                    busy={saving}
+                    error={actionError}
                     onClose={() => setSelection(undefined)}
                 />
             )}
+            {listExpanded && <dialog ref={expanded} className={tab === 0 ? s.expanded : `${s.expanded} ${s.ledger}`} onClose={() => setListExpanded(false)}
+                aria-labelledby="finance-list-title">
+                <header><h2 id="finance-list-title">{listTitle}</h2>
+                    <button type="button" aria-label="Đóng danh sách" onClick={() => expanded.current?.close()}><X size={20} /></button>
+                </header>
+                {tab === 0 ? table : ledgerList}
+            </dialog>}
         </main>
     )
 }

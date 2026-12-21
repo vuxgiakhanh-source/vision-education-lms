@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { errorText, ScoreEntry, SheetDialog, type Sheet, type Scores } from '../../../score-forms/ScoreEntry'
 import { useScoreUpdates } from '../../../score-forms/useScoreUpdates'
@@ -13,16 +14,29 @@ function label(row: Lesson) {
     return row.name + ' · ' + lessonTime(row)
 }
 
+type StudentSheet = Sheet & { scores: Scores; lesson: Lesson }
+
 export function StudentScoreForms({ visible }: { visible: boolean }) {
     const url = '/student/score-forms'
     const [lessons, setLessons] = useState<Lesson[]>()
     const [selected, setSelected] = useState(0)
+    useEffect(() => {
+        function selectLinkedSheet() {
+            const match = /^#sessions\/score-([0-9]+)$/.exec(window.location.hash)
+            if (match) setSelected(Number(match[1]))
+        }
+        selectLinkedSheet()
+        window.addEventListener('hashchange', selectLinkedSheet)
+        return () => window.removeEventListener('hashchange', selectLinkedSheet)
+    }, [])
     const [revision, setRevision] = useState(0)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const [listError, setListError] = useState('')
     const [sentId, setSentId] = useState<number>()
-    const [sheet, setSheet] = useState<Sheet & { scores: Scores; lesson: Lesson }>()
+    const [sheet, setSheet] = useState<StudentSheet>()
+    const [conflict, setConflict] = useState('')
+    const dirty = useRef(false)
     const pending = useRef<AbortController | null>(null)
     const fallback = useScoreUpdates(visible ? url : null, data => {
         if (!Array.isArray(data)) throw new Error('Unexpected score form list')
@@ -30,13 +44,51 @@ export function StudentScoreForms({ visible }: { visible: boolean }) {
         setLessons(data as Lesson[])
         setListError('')
     })
-    const lesson = lessons?.find(row => row.id === selected) ?? lessons?.[0]
-    const active = lessons?.find(row => row.id === sheet?.lesson.id)
-    const disabledReason = !sheet || sheet.closed ? undefined
-        : !active ? 'Phiếu này không còn khả dụng.'
-        : active.closed_at ? 'Cô đã chốt phiếu. Đóng và chọn Xem điểm để kiểm tra điểm đã lưu.'
-        : active.last_item !== sheet.items.at(-1)?.id ? 'Danh sách bài đã thay đổi. Đóng và mở lại phiếu để xem bài mới.'
-        : undefined
+    const linked = lessons?.find(row => row.id === selected)
+    const lesson = linked ?? lessons?.[0]
+    useEffect(() => {
+        if (visible && selected && window.location.hash === '#sessions/score-' + selected) {
+            document.getElementById('sessions/score-' + selected)?.focus()
+        }
+    }, [visible, selected])
+    const sheetUrl = visible && sheet ? url + '/' + sheet.lesson.id : null
+    const sheetRequest = useRef<AbortController | null>(null)
+    function receiveSheet(data: unknown) {
+        if (!sheet) return
+        if (data === null) {
+            closeSheet()
+            setError('Phiếu này không còn khả dụng.')
+            return
+        }
+        const next = data as Sheet & { scores: Scores }
+        if (!Array.isArray(next.items) || !Array.isArray(next.scores)) throw new Error('Unexpected score sheet')
+        const changed = sheet.closed !== next.closed || sheet.items.length !== next.items.length ||
+            sheet.items.some((item, i) => item.id !== next.items[i].id || sheet.scores[i] !== next.scores[i])
+        if (changed && (dirty.current || busy)) {
+            setConflict('Phiếu đã thay đổi. Phần em đang nhập chưa được lưu. Đóng và mở lại để xem điểm mới.')
+            return
+        }
+        setConflict('')
+        if (changed) setSheet({ ...next, lesson: sheet.lesson })
+    }
+    const sheetFallback = useScoreUpdates(sheetUrl, data => {
+        sheetRequest.current?.abort()
+        receiveSheet(data)
+    })
+    const applyFallback = useEffectEvent(receiveSheet)
+    useEffect(() => {
+        if (!sheetUrl || !sheetFallback) return
+        const controller = new AbortController()
+        sheetRequest.current = controller
+        authenticatedApi.get(sheetUrl, { signal: controller.signal }).then(({ data }) => {
+            if (!controller.signal.aborted) applyFallback(data)
+        }).catch(e => {
+            if (controller.signal.aborted) return
+            if (isAxiosError(e) && [401, 403, 404].includes(e.response?.status ?? 0)) applyFallback(null)
+            else setConflict('Chưa cập nhật được phiếu. Hãy kiểm tra kết nối.')
+        })
+        return () => controller.abort()
+    }, [sheetUrl, sheetFallback])
     useEffect(() => {
         if (!visible || (!revision && !fallback)) return
         const controller = new AbortController()
@@ -54,14 +106,17 @@ export function StudentScoreForms({ visible }: { visible: boolean }) {
         setSentId(undefined)
     }
     function closeSheet(submittedId?: number) {
+        dirty.current = false
+        setConflict('')
         setSheet(undefined)
         setError('')
         setSentId(submittedId)
     }
-    return <div className={s.panel}>
+    return <div className={s.panel} tabIndex={-1} id={selected ? `sessions/score-${selected}` : undefined}>
         <div className={s.bar}><strong>Phiếu nhập điểm</strong>
             <button disabled={busy} onClick={() => refresh()}>Làm mới</button>
         </div>
+        {selected > 0 && lessons && !linked && <p role="status">Phiếu đã chọn không còn khả dụng.</p>}
         {lesson && lessons ? <div className={s.bar} style={{ marginTop: 12 }}>
             {lessons.length === 1 ? <div className="min-w-0 text-sm">
                 <strong className="block wrap-anywhere">{lesson.name}</strong>
@@ -82,9 +137,11 @@ export function StudentScoreForms({ visible }: { visible: boolean }) {
         </div> : !listError && <p role="status">{lessons ? 'Phiếu sẽ hiện khi cô mở nhập điểm và em đã được điểm danh có mặt.' : 'Đang tải phiếu…'}</p>}
         {lesson && sentId === lesson.id && !lesson.closed_at && <p role="status">Đã gửi điểm. Em có thể sửa trước khi cô chốt phiếu.</p>}
         {(error || listError) && <p role="alert">{error || listError}</p>}
-        {sheet && <SheetDialog title={label(sheet.lesson)} cancel={() => closeSheet()} busy={busy}>
-            <ScoreEntry sheet={sheet} previous={sheet.scores} url={url + '/' + sheet.lesson.id}
-                disabledReason={disabledReason} onSavingChange={setBusy}
+        {sheet && <SheetDialog title={label(lessons?.find(row => row.id === sheet.lesson.id) ?? sheet.lesson)}
+            cancel={() => closeSheet()} busy={busy}>
+            <ScoreEntry key={JSON.stringify([sheet.items, sheet.scores, sheet.closed])}
+                sheet={sheet} previous={sheet.scores} url={url + '/' + sheet.lesson.id}
+                disabledReason={conflict} onSavingChange={setBusy} onEdit={value => { dirty.current = value }}
                 cancel={() => closeSheet()} done={() => closeSheet(sheet.lesson.id)} />
         </SheetDialog>}
     </div>

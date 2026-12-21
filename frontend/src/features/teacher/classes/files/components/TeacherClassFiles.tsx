@@ -23,18 +23,20 @@ export type FileSource = {
     download: (doc: GradeFilePreview) => Promise<string | undefined>
 }
 
-export function TeacherClassFiles({ grade, active, source, library, initialQuery = '', status }: {
+export function TeacherClassFiles({ grade, active, source, library, assign, initialQuery = '', status }: {
     grade: number
     active: boolean
     source?: FileSource
     library?: FileLibraryNavigation
+    assign?: (ids: string[], done: () => void) => ReactNode
     initialQuery?: string
     status?: ReactNode
 }) {
     const { classes } = useTeacherClassPreview()
     const { gradeFiles, updateGradeFiles } = useTeacherMaterialPreview()
     const files = source?.files ?? gradeFiles[grade] ?? []
-    const [folder, setFolder] = useState(!source && grade === 12 ? 'week:17' : 'all')
+    const [currentFolder, setFolder] = useState(!source && grade === 12 ? 'week:17' : 'all')
+    const folder = currentFolder.startsWith('f-') && !library?.custom?.some(n => n.id === currentFolder) ? 'all' : currentFolder
     const [query, setQuery] = useState(initialQuery)
     const [kind, setKind] = useState('')
     const [topic, setTopic] = useState('')
@@ -76,6 +78,7 @@ export function TeacherClassFiles({ grade, active, source, library, initialQuery
         if (edit) editDialog.current?.showModal()
     }, [edit])
     function folderName(id: string, full = false) {
+        if (id.startsWith('f-')) return library?.custom?.find(n => n.id === id)?.name ?? ''
         if (id === 'all') return 'Tất cả tài liệu'
         if (id === 'reference') return library ? 'Tài liệu tham khảo' : 'Tham khảo'
         if (id === 'unassigned') return 'Chưa gắn buổi'
@@ -167,6 +170,7 @@ export function TeacherClassFiles({ grade, active, source, library, initialQuery
         <div className="material-file-browser">
             <div className="files-workspace">
                 <MaterialFolders grade={grade} active={active} folder={folder} files={files} library={library}
+                    hideReferenceFolder={Boolean(library)}
                     weeks={weeks} topics={topics} folderName={folderName} onSelect={id => {
                         setFolder(id)
                         setChecked([])
@@ -191,6 +195,7 @@ export function TeacherClassFiles({ grade, active, source, library, initialQuery
                     {notice && <p role="status" className="class-meta">{notice}</p>}
                     {status}
                     {checked.length > 0 && <div className="files-selection"><span aria-live="polite">Đã chọn {checked.length} tài liệu</span>
+                        {assign?.(checked, () => setChecked([]))}
                         {library && <button type="button" className="class-text-button" disabled={busy} onClick={() => void downloadSelected()}><Download aria-hidden="true" />Tải các tệp đã chọn</button>}
                         <button type="button" className="class-text-button" onClick={() => setChecked([])}>Bỏ chọn</button></div>}
                     <MaterialFilesTable headingId="class-file-heading" files={visible} checked={checked} newestFirst={newestFirst}

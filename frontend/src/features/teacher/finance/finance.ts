@@ -46,7 +46,7 @@ export function totals(rows: Balance[]) {
         paid,
         due: expected - paid,
         unpaid: rows.filter((r) => r.due > 0).length,
-        attendance: sessions ? (100 * attended) / sessions : 0,
+        attendance: sessions ? (100 * attended) / sessions : null,
     }
 }
 export function summary(rows: Balance[]) {
@@ -62,5 +62,5 @@ export function historyFor(rows: Balance[], receipts: Receipt[], month: string, 
             const key = byDate ? receipt.date.slice(0, 7) : receipt.month
             return student && key === month ? [{ ...receipt, student }] : []
         })
-        .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+        .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))
 }

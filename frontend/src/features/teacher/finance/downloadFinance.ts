@@ -1,5 +1,5 @@
-import { historyFor, period, showDate, summary, type Balance } from './finance'
-import type { Receipt } from './types/receipt'
+import { period, showDate, summary, type Balance } from './finance'
+import type { HistoryReceipt } from './components/TeacherFinanceRows'
 
 export const financeSheets = ['Tổng quan', 'Học phí', 'Lịch sử thu'] as const
 export type FinanceSheet = (typeof financeSheets)[number]
@@ -7,9 +7,8 @@ export type FinanceSheet = (typeof financeSheets)[number]
 export async function downloadFinance(
     month: string,
     rows: Balance[],
-    receipts: Receipt[],
+    history: HistoryReceipt[],
     selected: readonly FinanceSheet[],
-    byDate = false,
 ) {
     if (!selected.length) return
     const { default: writeExcelFile } = await import('write-excel-file/browser')
@@ -35,13 +34,12 @@ export async function downloadFinance(
                 'Lớp',
                 'Mã HS',
                 'Học sinh',
-                'Buổi tính phí',
                 'Phải thu',
                 'Đã thu',
                 'Còn thiếu',
                 'Trạng thái',
             ],
-            rows.map((r) => [period(month), r.group, r.id, r.name, r.sessions, r.expected, r.paid, r.due, r.status]),
+            rows.map((r) => [period(month), r.group, r.id, r.name, r.expected, r.paid, r.due, r.status]),
         ),
         sheet(
             'Lịch sử thu',
@@ -59,7 +57,7 @@ export async function downloadFinance(
                 'Ngày hủy',
                 'Lý do hủy',
             ],
-            historyFor(rows, receipts, month, byDate).map((r) => [
+            history.map((r) => [
                 r.id,
                 showDate(r.date),
                 period(r.month),
@@ -76,6 +74,6 @@ export async function downloadFinance(
         ),
     ]
     await writeExcelFile(sheets.filter((item) => selected.includes(item.sheet))).toFile(
-        'Tài chính mẫu - ' + month + '.xlsx',
+        'Tài chính - ' + month + '.xlsx',
     )
 }

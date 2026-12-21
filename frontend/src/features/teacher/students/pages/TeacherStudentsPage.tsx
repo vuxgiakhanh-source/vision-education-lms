@@ -41,14 +41,14 @@ function groupKey(row: Row) {
     return row.classroom ? `class:${row.classroom.id}` : `status:${row.group}`
 }
 
-export function TeacherStudentsPage({ initialQuery = '' }: { initialQuery?: string }) {
+export function TeacherStudentsPage({ initialQuery = '', initialAttention = false }: { initialQuery?: string; initialAttention?: boolean }) {
     const { classes } = useTeacherClassPreview()
     const { newStudents } = useTeacherStudentPreview()
     const [adding, setAdding] = useState(false)
     const [notes, setNotes] = useState<Record<string, string>>({})
     const [group, setGroup] = useState('')
     const [status, setStatus] = useState('')
-    const [attention, setAttention] = useState(false)
+    const [attention, setAttention] = useState(initialAttention)
     const [reason, setReason] = useState('')
     const [query, setQuery] = useState(initialQuery)
     const scroll = useRef<HTMLDivElement>(null)
@@ -139,7 +139,8 @@ export function TeacherStudentsPage({ initialQuery = '' }: { initialQuery?: stri
                 reason === 'attendance' ? r.absenceReason : r.scoreWarning && r.absenceReason)) &&
             (!group || groupKey(r) === group) &&
             (!status || (r.studyStatus ?? previewStatus(r)) === status) &&
-            searchText(r.name + ' ' + r.id + ' ' + (r.profile?.phone ?? '')).includes(term),
+            (/^hs[0-9]+$/.test(term) ? searchText(r.id) === term :
+                searchText(r.name + ' ' + r.id + ' ' + (r.profile?.phone ?? '')).includes(term)),
     )
     function showMoreRows({ scrollTop, clientHeight, scrollHeight }: HTMLDivElement) {
         // Về đầu danh sách, kể cả khi đổi bộ lọc, thì thu lại còn một đợt.
@@ -337,7 +338,7 @@ export function TeacherStudentsPage({ initialQuery = '' }: { initialQuery?: stri
                                         {r.percent === null ? '—' : <span className={s.rate} data-warning={!!r.absenceReason}>{r.percent}%</span>}
                                         {r.absenceReason && <span className="sr-only">{r.absenceReason}</span>}
                                     </td>
-                                    <td data-label="Điểm TB">{r.scoreWarning ? <strong className="text-red-700">{r.score}<span className="sr-only"> điểm, dưới 5</span></strong> : r.score}</td>
+                                    <td data-label="Điểm TB">{r.scoreWarning ? <strong className="text-red-700">{r.score}<span className="sr-only"> điểm trung bình, có 2 bài liên tiếp dưới 7</span></strong> : r.score}</td>
                                     <td>
                                         <TeacherStudentStatus status={r.studyStatus ?? previewStatus(r)} />
                                     </td>

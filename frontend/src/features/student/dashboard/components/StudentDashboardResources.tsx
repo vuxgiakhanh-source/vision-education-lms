@@ -3,7 +3,7 @@ import { Activity, ArrowRight, ClipboardList, Download, Ellipsis, FileText, Fold
 import { useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { formatDayMonth, formatDayMonthYear } from '../../../../lib/date'
-import { listStudentExams } from '../../exams/room/services/studentExamRoomService'
+import { watchStudentExams } from '../../exams/room/services/watchStudentExams'
 import type { StudentExam } from '../../exams/room/types/studentExamRoomTypes'
 import { downloadStudentMaterial, getStudentMaterials, type StudentMaterial } from '../../materials/services/studentMaterialService'
 import styles from '../StudentDashboard.module.css'
@@ -17,7 +17,7 @@ export function StudentDashboardResources({ onDocumentDetails }: {
   const [files, setFiles] = useState<StudentMaterial[] | 'failed'>()
   const [homework, setHomework] = useState<StudentExam[] | 'failed'>()
   const materialsRevision = useLiveRevision(true, 'materials', 'classes')
-  const examRevision = useLiveRevision(true, 'exams', 'scores')
+  const examRevision = useLiveRevision(true, 'exams', 'scores', 'personal', 'schedule')
 
   useEffect(() => {
     let request: AbortController | undefined
@@ -42,31 +42,12 @@ export function StudentDashboardResources({ onDocumentDetails }: {
     }
   }, [materialsRevision])
 
-  useEffect(() => {
-    let request: AbortController | undefined
-    function refresh() {
-      if (document.hidden) return
-      request?.abort()
-      request = new AbortController()
-      const { signal } = request
-      void listStudentExams(signal).then(items => {
-        if (!signal.aborted) setHomework(items.filter(item => item.kind === 'homework').sort((first, second) =>
-          Number(first.state === 'submitted') - Number(second.state === 'submitted') ||
-          (first.homework_due_at ?? first.closes_at).localeCompare(second.homework_due_at ?? second.closes_at)
-        ))
-      }).catch(() => { if (!signal.aborted) setHomework('failed') })
-    }
-    refresh()
-    document.addEventListener('visibilitychange', refresh)
-    window.addEventListener('online', refresh)
-    const timer = window.setInterval(refresh, 60_000)
-    return () => {
-      request?.abort()
-      document.removeEventListener('visibilitychange', refresh)
-      window.removeEventListener('online', refresh)
-      window.clearInterval(timer)
-    }
-  }, [examRevision])
+  useEffect(() => watchStudentExams('homework', items => {
+    setHomework(items.sort((first, second) =>
+      Number(first.state === 'submitted') - Number(second.state === 'submitted') ||
+      (first.homework_due_at ?? first.closes_at).localeCompare(second.homework_due_at ?? second.closes_at)
+    ))
+  }, () => setHomework('failed')), [examRevision])
 
   const recentFiles = Array.isArray(files) ? files : []
   const materials = recentFiles.filter(file => file.kind !== 'exercise')
@@ -85,7 +66,7 @@ export function StudentDashboardResources({ onDocumentDetails }: {
             <Link href={`/student-exams#exam-${item.exam_id}`} className={`${styles.itemRow} ${styles.task} ${styles.homeworkRowLink}`}>
               <span className={styles.homeworkIcon}><ClipboardList className={styles.icon} aria-hidden="true" /></span>
               <div className={styles.itemSummary}>
-                <p className={styles.homeworkTitle}>{item.title}</p>
+                <p className={styles.homeworkTitle}>{item.homework_week ? `Tuần ${item.homework_week} · ` : null}{item.title}</p>
                 <p className={styles.homeworkMeta}><span>Hạn {formatDayMonthYear(due.slice(0, 10))} · {due.slice(11, 16)}</span>
                   <span className={styles.homeworkStatus} data-status={homeworkColors[status]}>{homeworkLabels[status]}</span>
                 </p>

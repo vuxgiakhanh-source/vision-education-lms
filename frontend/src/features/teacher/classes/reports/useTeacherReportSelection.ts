@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { lessonOptions } from '../components/sessionOptions'
 import { getClasses } from '../overview/services/teacherClassesService'
 import { getTeacherClassAttendanceSchedule } from '../attendance/services/teacherAttendanceService'
@@ -25,13 +26,17 @@ async function periods(classIds: number[], signal: AbortSignal) {
 }
 
 export function useTeacherReportSelection(classId: number, title: string, month: string) {
-    const [bySession, setBySession] = useState(false)
+    const [bySession, changeMode] = useState(false)
+    const classRevision = useLiveRevision(true, 'class_catalog')
+    const scheduleRevision = useLiveRevision(bySession, 'schedule', 'classes')
     const [period, setPeriod] = useState(month)
     const [selected, setSelected] = useState([classId])
     const multiple = selected.length > 1
     const [classes, setClasses] = useState([{ id: classId, name: title }])
     const [schedule, setSchedule] = useState<Option[]>()
-    const [session, setSession] = useState(0)
+    const [session, setSession] = useState<number | null>(null)
+    const [loadedRevision, setLoadedRevision] = useState<number>()
+    const [loadedClasses, setLoadedClasses] = useState<number>()
     const [sections, setSections] = useState<ExportSection[]>(['grades', 'attendance'])
     const [retry, setRetry] = useState(0)
     const [loadError, setLoadError] = useState(false)
@@ -42,10 +47,11 @@ export function useTeacherReportSelection(classId: number, title: string, month:
         getClasses(controller.signal).then(rows => {
             if (controller.signal.aborted) return
             setClassError(false)
+            setLoadedClasses(classRevision)
             setClasses(rows.map(row => ({ id: row.id, name: row.name + ' · Khối ' + row.grade })))
         }).catch(() => { if (!controller.signal.aborted) setClassError(true) })
         return () => controller.abort()
-    }, [retry])
+    }, [retry, classRevision])
 
     useEffect(() => {
         if (!bySession || !selected.length) return
@@ -53,11 +59,13 @@ export function useTeacherReportSelection(classId: number, title: string, month:
         periods(selected, controller.signal).then(data => {
             if (controller.signal.aborted) return
             setSchedule(data.options)
+            setLoadedRevision(scheduleRevision)
             setLoadError(false)
-            setSession(old => data.options.some(row => row.id === old) ? old : data.initial ?? 0)
+            // Only preselect on first load. Never silently export a different lesson after cancellation.
+            setSession(old => old === null ? data.initial ?? 0 : data.options.some(row => row.id === old) ? old : 0)
         }).catch(() => { if (!controller.signal.aborted) setLoadError(true) })
         return () => controller.abort()
-    }, [bySession, selected, retry])
+    }, [bySession, selected, retry, scheduleRevision])
 
     const lesson = schedule?.find(row => row.id === session)
     const allSelected = classes.length > 0 && classes.every(row => selected.includes(row.id))
@@ -68,18 +76,28 @@ export function useTeacherReportSelection(classId: number, title: string, month:
     function chooseClasses(ids: number[]) {
         setSelected(ids)
         setSchedule(undefined)
-        setSession(0)
+        setSession(null)
+        setLoadedRevision(undefined)
         setLoadError(false)
     }
 
-    const valid = selected.length > 0 && sections.length > 0 && (bySession ? !!lesson && !loadError : /^20\d\d-(0[1-9]|1[0-2])$/.test(period))
+    function setBySession(value: boolean) {
+        changeMode(value)
+        setLoadedRevision(undefined)
+    }
+
+    const classesReady = loadedClasses === classRevision && !classError && selected.length > 0
+        && selected.every(id => classes.some(row => row.id === id))
+    const valid = classesReady && sections.length > 0 && (bySession
+        ? loadedRevision === scheduleRevision && !!lesson && !loadError
+        : /^20\d\d-(0[1-9]|1[0-2])$/.test(period))
 
     function retrySelection() {
         setRetry(value => value + 1)
     }
 
     return {
-        bySession, setBySession, period, setPeriod, session, setSession, schedule, loadError,
+        bySession, setBySession, period, setPeriod, session: session ?? 0, setSession, schedule, loadError,
         classes, selected, multiple, allSelected, caption, chooseClasses, classError, retrySelection,
         sections, setSections, valid, exportMonth: bySession && lesson ? lesson.month : period,
         exportSession: bySession ? (lesson?.week ?? session) : null,

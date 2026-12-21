@@ -422,3 +422,7 @@
     .sessionRow:has(.attendanceLink) .session { flex-basis: 100%; }
     .attendanceLink { margin-inline-start: auto; }
 }
+
+.reminder:enabled { cursor: pointer; min-height: 36px; }
+.reminder:enabled:hover { background: #d2e6ff; }
+.reminder:disabled { color: #536b8d; background: #f3f6fb; }

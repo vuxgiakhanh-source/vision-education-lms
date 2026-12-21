@@ -30,14 +30,14 @@ export function SheetDialog({ title, children, cancel, busy }: {
     </dialog>
 }
 
-export function ScoreEntry({ sheet, previous, url, teacher, done, cancel, disabledReason, onSavingChange }: {
+export function ScoreEntry({ sheet, previous, url, teacher, done, cancel, disabledReason, onSavingChange, onEdit }: {
     sheet: Sheet; previous: Scores; url: string; teacher?: boolean; done: () => void; cancel: () => void
-    disabledReason?: string; onSavingChange?: (saving: boolean) => void
+    disabledReason?: string; onSavingChange?: (saving: boolean) => void; onEdit?: (dirty: boolean) => void
 }) {
     const [values, setValues] = useState(previous.map(n => n?.toString() ?? ''))
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
-    const locked = !teacher && (sheet.closed || Boolean(disabledReason))
+    const locked = Boolean(disabledReason) || (!teacher && sheet.closed)
     return <form className={s.fields} onSubmit={async event => {
         event.preventDefault()
         if (locked || busy) return
@@ -55,7 +55,11 @@ export function ScoreEntry({ sheet, previous, url, teacher, done, cancel, disabl
         {sheet.items.map((item, i) => <label key={item.id}>{item.title}
             <input type="number" inputMode="decimal" min="0" max="10" step="0.01" placeholder="—"
                 readOnly={locked || busy} required={previous[i] != null} value={values[i]}
-                onChange={e => setValues(values.map((v, j) => j === i ? e.target.value : v))} />
+                onChange={e => {
+                    const next = values.map((v, j) => j === i ? e.target.value : v)
+                    setValues(next)
+                    onEdit?.(next.some((value, index) => (value === '' ? null : Number(value)) !== previous[index]))
+                }} />
         </label>)}
         {error && <p role="alert">{error}</p>}
         <div className={s.actions}>

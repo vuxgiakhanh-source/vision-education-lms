@@ -4,6 +4,7 @@ export type Charge = { id: number; student_id: number; student: string; amount: 
 export type Receipt = {
     id: string
     charge_id: number
+    student_id: number
     student: string
     amount: number
     period: string

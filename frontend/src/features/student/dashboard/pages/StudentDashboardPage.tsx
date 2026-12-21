@@ -89,6 +89,8 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement>>>({})
   const { current, attendanceTotals, loadFailed, message, saving, refreshing, checkIn, retry } = useStudentAttendance(!preview)
   const live = useLiveRevision(!preview, 'classes', 'roster')
+  const [rosterFailed, setRosterFailed] = useState(false)
+  const [rosterRevision, setRosterRevision] = useState(0)
   const [roster, setRoster] = useState<StudentClassRoster | null>()
   const teacherName = preview ? classroom.teacher : roster?.teacher_name
   const studentCount = preview ? classroom.studentCount : roster?.names.length
@@ -107,15 +109,43 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
     : current ? <p>Chưa có buổi học sắp tới.</p> : <p role="status">Đang tải buổi học…</p>
 
   useEffect(() => {
-    if (preview || tab === 'members') return
-    const controller = new AbortController()
-    void getStudentClassMembers(controller.signal).then(data => {
-      if (!controller.signal.aborted) setRoster(data)
-    }, () => {
-      if (!controller.signal.aborted) setRoster(undefined)
-    })
-    return () => controller.abort()
-  }, [preview, tab, live])
+    if (preview) return
+    let request: AbortController | undefined
+    async function refresh() {
+      if (document.hidden || request) return
+      const controller = new AbortController()
+      request = controller
+      try {
+        const data = await getStudentClassMembers(controller.signal)
+        if (!controller.signal.aborted) {
+          setRoster(data)
+          setRosterFailed(false)
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setRoster(undefined)
+          setRosterFailed(true)
+        }
+      } finally {
+        if (request === controller) request = undefined
+      }
+    }
+    function reconnect() {
+      request?.abort()
+      request = undefined
+      void refresh()
+    }
+    void refresh()
+    window.addEventListener('online', reconnect)
+    document.addEventListener('visibilitychange', refresh)
+    const timer = window.setInterval(refresh, 90_000)
+    return () => {
+      request?.abort()
+      window.removeEventListener('online', reconnect)
+      document.removeEventListener('visibilitychange', refresh)
+      window.clearInterval(timer)
+    }
+  }, [preview, rosterRevision, live])
 
   useEffect(() => {
     function selectLinkedTab() {
@@ -348,7 +378,8 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
               </aside>}
             </div>
           ) : id === 'members' ? (
-            <StudentClassMembers active={tab === 'members'} preview={preview} />
+            <StudentClassMembers preview={preview} roster={roster} loadFailed={rosterFailed}
+              onRetry={() => setRosterRevision(value => value + 1)} />
           ) : (
             <div className={styles.sessionsPanel}>
               <CardHeading title="Buổi học" icon={icon}>

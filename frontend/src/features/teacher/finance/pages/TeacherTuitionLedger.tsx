@@ -1,5 +1,6 @@
 'use client'
 
+import { useInputDialog } from '../../../../components/useInputDialog'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { formatCenterDate } from '../../../../lib/date'
@@ -13,6 +14,7 @@ const button = 'rounded-md border border-[#b9cce5] px-3 py-1.5 font-semibold dis
 const panel = 'min-w-0 rounded-xl border border-[#dfe8f5] bg-white p-4'
 
 export function TeacherTuitionLedger() {
+    const { ask, inputDialog } = useInputDialog()
     const [period, setPeriod] = useState(() => formatCenterDate(new Date()).slice(0, 7))
     const [receivedPeriod, setReceivedPeriod] = useState(period)
     const [students, setStudents] = useState<{ id: number; name: string }[]>([])
@@ -99,12 +101,12 @@ export function TeacherTuitionLedger() {
     }
 
     async function cancel(row: Receipt) {
-        const reason = window.prompt('Lý do hủy phiếu thu của ' + row.student)
+        const reason = await ask({ title: 'Hủy phiếu thu · ' + row.student, label: 'Lý do hủy', maxLength: 250, danger: true, submit: 'Hủy phiếu' })
         if (reason?.trim()) await write(() => cancelReceipt(row, reason.trim()))
     }
 
     async function editCharge(row: Charge) {
-        const entered = window.prompt('Số tiền phải thu của ' + row.student, String(row.amount))
+        const entered = await ask({ title: 'Điều chỉnh học phí · ' + row.student, label: 'Số tiền phải thu (đồng)', initial: String(row.amount), max: 100000000, submit: 'Lưu thay đổi' })
         if (entered === null) return
         const amount = Number(entered)
         if (!Number.isInteger(amount) || amount <= 0 || amount > 100000000) {
@@ -128,6 +130,7 @@ export function TeacherTuitionLedger() {
     }
 
     return <main className="grid min-w-0 gap-4 p-3 text-[#18365b] sm:p-5">
+        {inputDialog}
         <header className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-2xl font-bold">Tài chính</h1>
             <button type="button" className={button} disabled={!data || loadingError} onClick={() => void exportLedger().catch(() => setError('Chưa xuất được Excel.'))}>Xuất Excel</button>

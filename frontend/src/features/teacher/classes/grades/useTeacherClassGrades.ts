@@ -1,5 +1,6 @@
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { isAxiosError } from 'axios'
 import { formatCenterDate } from '../../../../lib/date'
 import { getTeacherClassAttendanceSchedule } from '../attendance/services/teacherAttendanceService'
 import { getSessionGrades, type GradeReport, getClassGrades, type ClassGrades } from './services/classGradesService'
@@ -30,22 +31,41 @@ export function useTeacherClassGrades({ classId, active, title }: ClassGradesPro
     const [mode, setMode] = useState('month')
     const wholeCourse = mode === 'all'
     const bySession = mode === 'session'
+    const scheduleRevision = useLiveRevision(active && bySession, 'schedule', 'classes')
     const [schedule, setSchedule] = useState<Awaited<ReturnType<typeof getTeacherClassAttendanceSchedule>>>()
     const [scheduleFailed, setScheduleFailed] = useState(false)
     const [sessionId, setSessionId] = useState(0)
-    useEffect(() => {
-        if (!active || !bySession) return
-        const controller = new AbortController()
-        getTeacherClassAttendanceSchedule(classId, controller.signal).then(next => {
-            if (controller.signal.aborted) return
+    // A cancelled lesson can disappear from the report and sheet before the schedule event arrives.
+    const sequence = useRef(0)
+    const applied = useRef(0)
+    const loadSchedule = useCallback(async (signal: AbortSignal) => {
+        const number = ++sequence.current
+        const next = await getTeacherClassAttendanceSchedule(classId, signal)
+        if (!signal.aborted && number > applied.current) {
+            applied.current = number
             setSchedule(next)
             setScheduleFailed(false)
             setSessionId(id => next.sessions.some(row => row.id === id) ? id : next.defaultSessionId ?? next.sessions[0]?.id ?? 0)
-        }).catch(() => {
+        }
+        return next
+    }, [classId])
+    const sessionRemoved = useCallback(async (error: unknown, id: number, signal: AbortSignal) => {
+        if (!isAxiosError(error) || error.response?.status !== 404) return false
+        try {
+            const next = await loadSchedule(signal)
+            return !next.sessions.some(row => row.id === id)
+        } catch {
+            return false
+        }
+    }, [loadSchedule])
+    useEffect(() => {
+        if (!active || !bySession) return
+        const controller = new AbortController()
+        loadSchedule(controller.signal).catch(() => {
             if (!controller.signal.aborted) setScheduleFailed(true)
         })
         return () => controller.abort()
-    }, [active, bySession, classId, revision])
+    }, [active, bySession, loadSchedule, revision, scheduleRevision])
     const [month, setMonth] = useState(() => formatCenterDate(new Date()).slice(0, 7))
     const [result, setResult] = useState<{ key: string; data: ClassGrades; report?: GradeReport }>()
     const [errorKey, setErrorKey] = useState('')
@@ -67,13 +87,14 @@ export function useTeacherClassGrades({ classId, active, title }: ClassGradesPro
                 if (signal.aborted) return
                 setResult({ key, data: grades, report })
                 setErrorKey('')
-            } catch {
+            } catch (error) {
+                if (bySession && !signal.aborted && await sessionRemoved(error, sessionId, signal)) return
                 if (!signal.aborted) setErrorKey(key)
             }
         }
         void load()
         return () => controller.abort()
-    }, [classId, active, revision, wholeCourse, bySession, sessionId, key, month, title, valid, live])
+    }, [classId, active, revision, wholeCourse, bySession, sessionId, key, month, title, valid, live, sessionRemoved])
 
     function refresh() {
         setRevision(value => value + 1)
@@ -81,6 +102,6 @@ export function useTeacherClassGrades({ classId, active, title }: ClassGradesPro
 
     return {
         mode, setMode, bySession, month, setMonth, schedule, scheduleFailed, sessionId, setSessionId,
-        revision, refresh, failed, valid, data, report: result?.key === key ? result.report : undefined,
+        revision, refresh, sessionRemoved, failed, valid, data, report: result?.key === key ? result.report : undefined,
     }
 }
