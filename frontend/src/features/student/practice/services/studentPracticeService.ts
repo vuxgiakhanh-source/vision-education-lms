@@ -182,3 +182,7 @@ export async function savePracticePreview(source: UploadedExamSource, exam: numb
     params: { exam, title, kind: source.kind, client_key: key }, timeout: 35000,
   })
 }
+
+export async function getPracticeCalendar(signal: AbortSignal) {
+  return (await authenticatedApi.get<{ boundaries: string[] }>(`${practice}/calendar`, { signal })).data.boundaries
+}

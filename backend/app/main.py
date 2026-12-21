@@ -27,6 +27,7 @@ from app.modules.health.router import health_router
 from app.modules.materials.student.router import router as student_materials_router
 from app.modules.materials.teacher.questions.router import router as teacher_questions_router
 from app.modules.materials.teacher.router import router as teacher_materials_router
+from app.modules.practice.calendar.router import router as practice_calendar_router
 from app.modules.practice.student.router import router as student_practice_router
 from app.modules.schedule.student.permanent_transfers.router import permanent_transfer_router
 from app.modules.schedule.student.upcoming.router import student_upcoming_router
@@ -88,6 +89,7 @@ app.include_router(teacher_promotion_router)
 app.include_router(teacher_questions_router)
 app.include_router(teacher_materials_router)
 app.include_router(student_materials_router)
+app.include_router(practice_calendar_router)
 app.include_router(student_practice_router)
 app.include_router(practice_import_router)
 app.include_router(student_class_router)

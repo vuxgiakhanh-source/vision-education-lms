@@ -142,6 +142,7 @@ class PracticeSubmitRequest(BaseModel):
 
 
 class QuestionSummary(BaseModel):
+    owner: Literal["teacher", "student"] | None = None
     grade: int | None = None
     lesson: str = ""
     exercise_type: str = ""

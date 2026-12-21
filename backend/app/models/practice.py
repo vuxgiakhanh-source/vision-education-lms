@@ -99,3 +99,12 @@ class PracticeRandomSet(Base):
     submitted_at = Column(DateTime)
     checked = Column(Integer, nullable=False)
     correct = Column(Integer, nullable=False)
+
+
+class PracticeCalendar(Base):
+    """One recurring calendar shared by all grades at the centre."""
+
+    __tablename__ = "practice_calendar"
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    version = Column(Integer, nullable=False)
+    boundaries = Column(JSON, nullable=False)

@@ -1,15 +1,19 @@
 import type { QuestionSummary } from './types/studentPracticeTypes'
 
 // Dates are calendar days at the centre. Use UTC to subtract whole dates.
-export function studyTerms(today: string) {
+export function studyTerms(today: string, boundaries = ['09-01', '12-31', '01-01', '05-31']) {
   const now = Date.parse(today)
-  const start = Number(today.slice(0, 4)) - Number(Number(today.slice(5, 7)) < 9)
-  return [[Date.UTC(start, 8, 1), Date.UTC(start + 1, 0, 1)],
-    [Date.UTC(start + 1, 0, 1), Date.UTC(start + 1, 5, 1)]].map(([from, until], i) => ({
-      label: i ? `HK II · 01–05/${start + 1}` : `HK I · 09–12/${start}`,
+  const start = Number(today.slice(0, 4)) - Number(today.slice(5) < boundaries[0])
+  const dates = boundaries.map(md => Date.parse(`${start + Number(md < boundaries[0])}-${md}`))
+  const short = (stamp: number) => new Date(stamp).toISOString().slice(5, 10).split('-').reverse().join('/')
+  return [0, 2].map(i => {
+    const from = dates[i], end = dates[i + 1]
+    return {
+      label: `HK ${i ? 'II' : 'I'} · ${short(from)}–${short(end)}/${new Date(end).getUTCFullYear()}`,
       days: (now - from) / 86400000 + 1,
-      exclude: Math.max(0, (now - until) / 86400000 + 1),
-    }))
+      exclude: Math.max(0, (now - end) / 86400000),
+    }
+  })
 }
 
 const accuracy = (correct: number, checked: number) => checked ? Math.round(100 * correct / checked) : 0
@@ -22,7 +26,7 @@ export function practiceBreakdown(summary: QuestionSummary[], period: number) {
     const { chapter, checks } = item
     const grade = item.grade ?? 0
     const lesson = item.lesson ?? ''
-    const topic = item.exercise_type || item.topic
+    const topic = item.exercise_type || (item.owner === 'student' && !lesson ? item.topic : '')
     if (!chapter && !topic) continue
     const key = JSON.stringify([grade, chapter, lesson, topic])
     const group = groups.get(key) ?? { grade, chapter, lesson, type: topic, correct: 0, wrong: 0 }

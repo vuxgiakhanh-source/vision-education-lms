@@ -31,3 +31,18 @@ test('weak types keep grade and lesson boundaries, ignore old checks and limit s
     assert.equal(suggestions.length, 3)
     assert.ok(suggestions.every(item => !item.correct && item.wrong === 1))
 })
+
+test('custom terms spanning January include the last day and skip the break', () => {
+    const dates = ['08-15', '01-10', '01-12', '06-01']
+    const [first, second] = api.studyTerms('2027-01-11', dates)
+    assert.equal(first.exclude, 1)
+    assert.equal(second.days, 0)
+    assert.equal(api.studyTerms('2027-01-12', dates)[1].days, 1)
+    assert.equal(api.studyTerms('2027-08-15', dates)[0].days, 1)
+})
+
+test('teacher topics never masquerade as exercise types', () => {
+    const item = { owner: 'teacher', chapter: 'C', lesson: 'L', topic: 'Revision', checks: [[0, false]] }
+    assert.equal(api.practiceBreakdown([item], 7).suggestions.length, 0)
+    assert.equal(api.practiceBreakdown([{ ...item, exercise_type: 'D' }], 7).suggestions[0].type, 'D')
+})

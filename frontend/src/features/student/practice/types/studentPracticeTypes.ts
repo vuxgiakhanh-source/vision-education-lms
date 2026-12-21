@@ -79,6 +79,7 @@ export type PracticeAttemptState = {
 export type PracticeSaveResult = { answers_version: number; deadline_at: string; server_now: string }
 
 export type QuestionSummary = {
+    owner?: 'teacher' | 'student'
     grade?: number | null
     lesson?: string
     exercise_type?: string

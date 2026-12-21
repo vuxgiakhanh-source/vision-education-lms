@@ -4,7 +4,7 @@ import { useLiveRevision } from '../../../lib/useLiveRevision'
 import dynamic from 'next/dynamic'
 import { uploadExamSource, type UploadedExamSource } from '../../teacher/exams/imports/services/sourceFileService'
 import Link from 'next/link'
-import { getPracticeHistory, getQuestionSummary, practiceError } from './services/studentPracticeService'
+import { getPracticeCalendar, getPracticeHistory, getQuestionSummary, practiceError } from './services/studentPracticeService'
 import type { PracticeHistoryItem, QuestionSummary } from './types/studentPracticeTypes'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -83,7 +83,16 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
   }
   const [tab, setTab] = useState(fromTeacher ? 'Kho đề & câu hỏi' : 'Tổng quan')
   const [range, setStatisticsPeriod] = useState(30)
-  const terms = studyTerms(formatCenterDate(new Date()))
+  const [schedule, setSchedule] = useState<string[] | null>()
+  useEffect(() => {
+    if (tab !== 'Thống kê') return
+    const controller = new AbortController()
+    getPracticeCalendar(controller.signal).then(data => {
+      if (!controller.signal.aborted) setSchedule(data)
+    }).catch(() => { if (!controller.signal.aborted) setSchedule(null) })
+    return () => controller.abort()
+  }, [tab])
+  const terms = schedule ? studyTerms(formatCenterDate(new Date()), schedule) : []
   const term = range < 0 ? terms[-range - 1] : undefined
   const statisticsPeriod = term?.days ?? range
   const daysBack = Math.max(30, statisticsPeriod)
@@ -157,6 +166,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
           <select aria-label="Khoảng thời gian thống kê" value={range} onChange={event => setStatisticsPeriod(Number(event.target.value))}>
             <option value={7}>7 ngày gần nhất</option>
             <option value={30}>30 ngày gần nhất</option>
+            {schedule === null && <option disabled>Chưa tải được lịch học kỳ</option>}
             {terms.map((entry, i) => <option key={entry.label} value={-i-1} disabled={entry.days < 1}>{entry.label}</option>)}
           </select>
           <ChevronDown aria-hidden="true" />
