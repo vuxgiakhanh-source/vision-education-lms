@@ -26,11 +26,18 @@ from app.modules.schedule.student.temporary_transfers.repository import Temporar
 
 
 def sweep_once() -> int:
-    with get_session_factory()() as db:
-        finalized = AttemptService(AttemptRepository(db)).sweep()
-    if finalized:
-        publish(("exams", "monitor", "reports"))
-    return finalized
+    committed = False
+
+    def record_commit(_count: int) -> None:
+        nonlocal committed
+        committed = True
+
+    try:
+        with get_session_factory()() as db:
+            return AttemptService(AttemptRepository(db)).sweep(after_commit=record_commit)
+    finally:
+        if committed:
+            publish(("exams", "monitor", "reports"))
 
 
 def finalize_attendance_once() -> int:

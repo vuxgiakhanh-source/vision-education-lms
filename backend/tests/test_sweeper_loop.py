@@ -3,6 +3,7 @@ import sys
 import pytest
 
 from scripts import sweep_attempts
+from contextlib import nullcontext
 
 
 def test_sweeper_accepts_subsecond_interval(monkeypatch):
@@ -17,6 +18,24 @@ def test_sweeper_accepts_subsecond_interval(monkeypatch):
     monkeypatch.setattr(sweep_attempts.time, "sleep", end_loop)
     with pytest.raises(KeyboardInterrupt):
         sweep_attempts.main()
+
+
+def test_sweep_publishes_when_a_later_batch_fails(monkeypatch):
+    class PartiallyCommittedSweep:
+        def __init__(self, repository):
+            pass
+
+        def sweep(self, *, after_commit):
+            after_commit(100)
+            raise RuntimeError("later batch failed")
+
+    published = []
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: lambda: nullcontext(object()))
+    monkeypatch.setattr(sweep_attempts, "AttemptService", PartiallyCommittedSweep)
+    monkeypatch.setattr(sweep_attempts, "publish", published.append)
+    with pytest.raises(RuntimeError, match="later batch failed"):
+        sweep_attempts.sweep_once()
+    assert published == [("exams", "monitor", "reports")]
 
 
 @pytest.mark.parametrize("value", ["nan", "inf", "-1"])

@@ -423,7 +423,7 @@ class AttemptService:
         return regraded
 
     # ----- quét chốt các lượt quá hạn -----
-    def sweep(self, batch_size: int = 100) -> int:
+    def sweep(self, batch_size: int = 100, *, after_commit: Callable[[int], None] | None = None) -> int:
         """Chốt mọi lượt quá hạn bằng bản đáp án đã đồng bộ. Trả số lượt đã chốt. Chạy lặp lại vô hại.
 
         MySQL chốt chung các lượt của cùng kỳ thi. Nếu một nhóm lỗi, thử lại từng lượt trong điểm lưu riêng.
@@ -470,6 +470,8 @@ class AttemptService:
                 self.db.rollback()
                 raise
             finalized += done_in_batch
+            if done_in_batch and after_commit is not None:
+                after_commit(done_in_batch)
             if len(ids) < batch_size:
                 return finalized
 
