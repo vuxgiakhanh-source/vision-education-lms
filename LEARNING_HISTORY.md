@@ -1,5 +1,41 @@
 # Lịch sử phản biện khi học và code LMS
 
+- **21/12/2026 · Đo tiến độ · 9/10.** Chỉ ra tỷ lệ 90% lặp lại không giúp phân biệt tiến triển giữa hai ngày. Nên so trên cùng danh sách ca nghiệm thu, tách rõ phần đã kiểm, bị bỏ qua và chưa chạy.
+
+- **21/12/2026 · Duyệt đề hàng loạt · 9/10.** Phản biện thao tác xếp dạng và chọn mức độ từng câu vì mất thời gian khi cô có cả bộ đề. Nêu đúng việc thường xuyên của giáo viên là kiểm đáp án. Còn mở quy ước mã và cách xử lý mã không nhận diện được.
+  - **Bổ sung 21/12 · 9/10.** Nút Lấy prompt tự đưa cây mới nhất vào hướng dẫn, bỏ khâu cô chép danh mục và giảm sai tên. Cần kiểm thử vòng xuất prompt, gắn mã vào Word và nhập lại, gồm đánh dấu mã sai hoặc hết hiệu lực để cô rà.
+
+- **21/12/2026 · Ranh giới Tài liệu và Phòng thi ảo · 8/10.** Nhìn ra thao tác tạo đề và giao đề đang chồng qua nhiều màn hình. Cần chỉ rõ đường đi, ví dụ nút Tạo đề mới trong Kho đưa cô sang tạo kỳ thi dù cô chỉ muốn chuẩn bị đề.
+  - **Bổ sung 21/12 · 10/10.** Chỉ ra rằng tùy chọn ẩn đề đã có không thay thế luồng lưu đề mới vào kho trước khi giao. Đối chiếu được bằng nút Tạo đề mới và điều kiện lưu vào kho khi phát hành.
+
+- **21/12/2026 · Phân cấp câu hỏi · 9/10.** Cụ thể hóa kiến thức thành Khối → Chương → Bài → Dạng bài theo cách cô dạy. Có thể lọc rộng hoặc hẹp trên cùng cây. Còn mở cách xếp câu kết hợp nhiều bài.
+  - **Bổ sung 21/12 · 8/10.** Người dùng phản biện logic đang rời rạc. Đối chiếu xác nhận hệ thống vừa có chủ đề bắt buộc vừa có thư mục, đồng thời dùng chung thao tác chọn để xếp dạng và ghép đề. **Cần luyện** nêu ca cụ thể, ví dụ câu chưa có đáp án vẫn phải xếp dạng được.
+
+- **21/12/2026 · Mảng kiến thức ở Kho đề · 8/10.** Phát hiện danh mục lọc quá chi tiết so với cách cô chia đề. Cần phân biệt nội dung có dạy ở THPT với nhãn cần hiện. **Cần luyện** kiểm tra đề có cả hai mảng có tìm thấy qua từng bộ lọc không.
+  - **Bổ sung 21/12 · 9/10.** Đề trộn cả Đại số và Hình học nên bỏ mảng ở cấp đề để giảm gắn nhãn thừa. Giữ phân loại kiến thức chi tiết ở cấp câu.
+
+- **21/12/2026 · Mã mức độ câu hỏi · 9/10.** Đặt mã trong ngoặc ngay sau số bài để bộ đọc lấy mức độ khi nhập đề. Quy ước ngắn, kiểm thử được và giảm nhập lại. Chưa chốt xử lý mã thiếu hoặc ngoài danh mục.
+  - **Bổ sung 21/12 · 9/10.** Tách riêng PDF dùng nguyên đề và DOCX do AI bên ngoài gắn thẻ trước. Giảm việc nhập tay, cần kiểm tra AI có làm thay đổi công thức, số câu hoặc đáp án.
+  - **Bổ sung 21/12 · 10/10.** Dùng prompt chuẩn và mã thay cho tên kiến thức viết tự do để giảm lệch nhãn giữa các lần nhập. Cô kiểm tra trước khi đưa vào kho.
+
+- **21/12/2026 · Ba loại bài trong Phòng thi ảo · 9/10.** Người dùng nhắc kiểm đúng bước cô chọn loại khi tạo kỳ thi. Phân biệt rõ với mở đề tự luyện từ Kho, qua đó phát hiện tiêu đề thông báo chưa phân biệt Luyện tập với Bài tập.
+  - **Bổ sung 21/12 · 10/10.** Người dùng nêu rõ chọn Luyện tập thì đề tự xuất hiện trong Tự luyện. Điều kiện và kết quả quan sát được giúp phát hiện thiếu liên kết giữa hai màn hình.
+
+  - **Bổ sung 21/12 · 9/10.** Người dùng chỉ ra thiếu tuần học của bài tập và dạng của cả đề luyện tập. Hai tiêu chí giúp tìm bài đúng ngữ cảnh, cần làm rõ khi cô giao trước tuần và khi đề có nhiều dạng.
+
+  - **Bổ sung 21/12 · 8/10.** Người dùng cân nhắc để cô tự đặt hạn nộp, giúp cô kiểm soát mốc giao bài. Cần đối chiếu trường hợp hai lớp học khác ngày và học sinh đổi ca.
+  - **Bổ sung 21/12 · 10/10.** Hai chế độ loại trừ nhau giải quyết cả nhu cầu theo ca cá nhân lẫn một hạn chung cho cả khối. Luyện tập không có hạn nộp.
+- **21/12/2026 · Cảnh báo học sinh · 9/10.** Người dùng đề xuất hai điểm liên tiếp dưới 7 hoặc hai buổi nghỉ liên tiếp. Ngưỡng cụ thể, dễ kiểm tra và phát hiện sớm khi điểm trung bình còn cao. Cần tách trường hợp bỏ thi khỏi bài có điểm thật khi xét chuỗi.
+
+- **21/12/2026 · Cho nghỉ và dồn bài · 8/10.** Người dùng kiểm tra liệu có cần nhắc xếp bù nếu bài tự chuyển sang tuần sau. Lập luận hợp lý nhưng giả định tự dồn bài chưa khớp code. Tự kiểm bằng cách đối chiếu số tuần dạy của buổi kế sau khi cho nghỉ.
+
+- **21/12/2026 · Tránh nhắc trùng trên Trang chủ · 9/10.** Người dùng chỉ ra buổi đang diễn ra đã có nút Điểm danh. Đúng với điều kiện hiển thị và đích liên kết trong code. Phần hữu ích riêng của dòng nhắc là số em chưa điểm danh, có thể đặt cạnh nút hiện có.
+  - **Bổ sung · 8/10.** Người dùng cũng loại nhắc duyệt bài nộp muộn khỏi thẻ. Phạm vi gọn hơn, chưa nêu thêm tiêu chí ưu tiên.
+
+- **21/12/2026 · Giới hạn nhắc việc · 8/10.** Người dùng chỉ ra danh sách nhắc việc đề xuất quá dài cho Trang chủ. Nhận xét giúp thu gọn phạm vi, chưa xác định loại việc nào cần giữ.
+
+- **21/12/2026 · Thứ tự hoàn thiện sản phẩm · 9/10.** Người dùng phản biện đề xuất đóng băng tính năng khi còn luồng chưa nghiệm thu và tải PDF chưa đạt. Đúng về điều kiện chốt sản phẩm. Cần gắn từng luồng với tiêu chí đo được để biết khi nào tối ưu đã đủ.
+
 - **21/12/2026 · Đối chiếu 24 lát với mục tiêu hoàn thiện LMS · 9/10.** Người dùng chỉ ra chênh lệch giữa số lát đã báo xong và chức năng vẫn thiếu. Câu hỏi buộc kiểm lại phạm vi nghiệm thu, nhất là khác biệt giữa học sinh chủ động nộp và hệ thống tự chốt khi mất mạng.
 
 - **20/12/2026 · Chọn môi trường đo tải realtime · 9/10.** Người dùng chỉ ra mục tiêu dưới 2 giây cần đo trên VPS. Đúng về môi trường nghiệm thu. VPS không nhất thiết chậm hơn local, còn phụ thuộc tài nguyên và vị trí máy tạo tải. Tự kiểm bằng cùng kịch bản chạy trên VPS rồi chạy từ xa qua HTTPS công khai.
@@ -96,6 +132,8 @@
 - **1–4** · Nhầm vấn đề chính hoặc dựa vào giả định sai làm đổi kết luận.
 
 ## Ý chờ ghi vào sổ tay
+
+- [ ] **21/12/2026 · Sao lưu LMS.** Phân biệt bản SQL trên máy phát triển, bản trước triển khai trên VPS và bản mã hóa trên D. Windows Task Scheduler gọi Python qua lịch hoặc nút Run. So giờ chạy với captured trong backup.log để thấy chạy lại cùng ngày chỉ kiểm tra bản đã có. Tự kiểm bằng cách tìm tệp .snapshot, thư mục blocks và khóa riêng để thử phục hồi trên máy khác.
 
 - [ ] **20/12/2026 · Chọn DB thử tải.** Phân biệt quy mô dữ liệu thật với nhu cầu chạy đúng phiên bản, làm sạch dữ liệu giữa các lượt và đo cả đường đi công khai. DB thử trong RAM và đường hầm SSH có thể làm thay đổi độ trễ so với production.
 
