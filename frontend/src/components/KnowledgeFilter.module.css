@@ -1,0 +1,115 @@
+.knowledgeFilter {
+    flex: 1 1 135px;
+    position: relative;
+    min-width: 0;
+}
+.knowledgeTrigger {
+    width: 100%;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid #d5e2f6;
+    border-radius: 11px;
+    background: white;
+    color: #163361;
+    justify-content: flex-start;
+}
+.knowledgeTrigger span,
+.knowledgeChoice span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.knowledgeTrigger svg:last-child,
+.knowledgeChoice svg:last-child:not(:first-child) {
+    margin-inline-start: auto;
+}
+.knowledgePopup {
+    position: absolute;
+    z-index: 5;
+    inset: calc(100% + 5px) auto auto 0;
+    width: var(--knowledge-popup-width, min(360px, calc(100vw - 30px)));
+    border: 1px solid #d5e2f6;
+    border-radius: 12px;
+    padding: 7px;
+    background: white;
+    box-shadow: 0 10px 25px #13366d23;
+}
+.knowledgeSearch {
+    min-height: 36px;
+    margin-bottom: 5px;
+}
+.knowledgeTree {
+    display: grid;
+    gap: 4px;
+    max-height: min(290px, 42dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 2px;
+}
+.knowledgeGrade > strong {
+    display: block;
+    padding: 6px 9px;
+    font-size: .75rem;
+    color: #536b8d;
+    overflow-wrap: anywhere;
+}
+.knowledgeRow {
+    display: flex;
+    align-items: center;
+}
+.branchToggle {
+    inline-size: 27px;
+    min-height: 34px;
+    flex: none;
+}
+.knowledgeChoice {
+    width: 100%;
+    min-height: 34px;
+    min-width: 0;
+    padding: 4px 8px;
+    text-align: start;
+    justify-content: flex-start;
+}
+.knowledgeChoice:hover,
+.knowledgeChoice[aria-pressed='true'] {
+    background: #eaf2ff;
+    color: #0756ca;
+}
+.knowledgeEmpty {
+    padding: 7px 9px;
+    color: #536b8d;
+}
+@media (max-width: 740px) {
+    .knowledgeFilter {
+        flex-basis: 100%;
+    }
+    .knowledgePopup {
+        width: calc(100vw - 52px);
+    }
+}
+
+
+.knowledgeTrigger, .knowledgeChoice, .branchToggle, .knowledgeSearch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.knowledgeTrigger, .knowledgeChoice { font-weight: 650; }
+.knowledgeChoice, .branchToggle { border-radius: 8px; }
+.knowledgeFilter svg { flex: none; height: 16px; width: 16px; color: #36527c; }
+.knowledgeTrigger[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
+.knowledgeSearch {
+    border: 1px solid #d5e2f6;
+    border-radius: 9px;
+    padding: 4px 9px;
+    background: white;
+}
+.knowledgeSearch input { width: 100%; min-width: 0; background: transparent; }
+.knowledgeSearch input:focus { outline: none; }
+.knowledgeSearch:focus-within {
+    border-color: #3076ed;
+    box-shadow: 0 0 0 3px #3076ed1a;
+}
+.knowledgeTrigger:focus-visible { outline: 2px solid #3076ed; outline-offset: 1px; }

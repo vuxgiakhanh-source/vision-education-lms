@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../features/auth/session/authenticatedApi'
 
-type Topic = 'materials' | 'schedule' | 'classes' | 'exams' | 'directory' | 'monitor' | 'reports' | 'personal' | 'practice' | 'draft' | 'integrity' | 'scores' | 'attendance' | 'roster' | 'profile' | 'account' | 'questions' | 'papers' | 'finance'
-type Listener = { topics: readonly Topic[]; changed?: (topics: Topic[]) => void; refresh: (ownScoreChanged?: boolean, personalChanged?: boolean) => void }
+export type Topic = 'notices' | 'materials' | 'schedule' | 'classes' | 'class_catalog' | 'exams' | 'directory' | 'monitor' | 'reports' | 'personal' | 'practice' | 'draft' | 'integrity' | 'scores' | 'attendance' | 'roster' | 'profile' | 'account' | 'questions' | 'papers' | 'finance'
+type Listener = {
+    topics: readonly Topic[]
+    refresh: (ownScoreChanged?: boolean, personalChanged?: boolean, examDelay?: number) => void
+}
 const listeners = new Set<Listener>()
 let stop: (() => void) | undefined
 
@@ -26,6 +29,7 @@ function connect() {
         disconnect()
         if (document.hidden || !navigator.onLine || !listeners.size) return
         const controller = new AbortController()
+        const started = performance.now()
         request = controller
         let watchdog = window.setTimeout(() => controller.abort(), 12_000)
         let received = false
@@ -52,16 +56,19 @@ function connect() {
                         if (!frame.startsWith('data: ')) continue
                         const next = JSON.parse(frame.slice(6)) as Record<Topic, string>
                         received = true
+                        // Spread tabs, not widgets within a tab. Each frame gets one
+                        // delay so the bell, practice and exam reads can share a GET.
+                        const examDelay = Math.floor(Math.random() * 25)
                         for (const listener of listeners) {
                             if (!previous) {
                                 // A write can land between the page's initial GET and the SSE baseline.
-                                listener.refresh()
+                                listener.refresh(false, false, examDelay)
                             } else if (listener.topics.some(key => next[key] !== previous?.[key])) {
-                                listener.changed?.(listener.topics.filter(key => next[key] !== previous?.[key]))
                                 listener.refresh(
                                     listener.topics.includes('scores') && next.scores !== previous.scores,
                                     listener.topics.some(key => (key === 'personal' || key === 'draft' || key === 'practice')
                                         && next[key] !== previous?.[key]),
+                                    examDelay,
                                 )
                             }
                         }
@@ -74,13 +81,16 @@ function connect() {
         } finally {
             window.clearTimeout(watchdog)
             if (request === controller) {
-                const delay = received ? 400 : 15_000
+                // The server normally rotates this stream after a minute.
+                // Reconnect promptly on rotation, keep backoff for short failures.
+                const rotation = received && performance.now() - started >= 50_000
+                const delay = rotation ? 0 : received ? 400 : 15_000
                 if (!received) {
                     const refresh = () => listeners.forEach(item => item.refresh())
                     refresh()
                     fallback = window.setInterval(refresh, 10_000)
                 }
-                retry = window.setTimeout(start, delay + Math.random() * 800)
+                retry = window.setTimeout(start, delay + Math.random() * (rotation ? 50 : 800))
             }
         }
     }
@@ -96,34 +106,6 @@ function connect() {
     }
 }
 
-type NoticeMap = Partial<Record<Topic, readonly [string, string]>>
-
-/** Chỉ ghi nhận tín hiệu thật, bỏ qua lần tải đầu và bộ hẹn giờ dự phòng. */
-export function useLiveNotices(enabled: boolean, links: NoticeMap) {
-    const [recent, setRecent] = useState<Topic[]>([])
-    useEffect(() => {
-        if (!enabled) return
-        const listener: Listener = {
-            topics: Object.keys(links) as Topic[],
-            refresh: () => {},
-            changed: topics => setRecent(old => [...new Set([...topics, ...old])]),
-        }
-        listeners.add(listener)
-        stop ??= connect()
-        return () => {
-            listeners.delete(listener)
-            if (!listeners.size) {
-                stop?.()
-                stop = undefined
-            }
-        }
-    }, [enabled, links])
-    return {
-        notices: enabled ? recent.flatMap(key => links[key] ? [links[key]] : []) : [],
-        clear: () => setRecent([]),
-    }
-}
-
 export function useLiveRevision(enabled: boolean, ...topics: Topic[]) {
     const [revision, setRevision] = useState(0)
     const key = topics.join(',')
@@ -133,7 +115,7 @@ export function useLiveRevision(enabled: boolean, ...topics: Topic[]) {
         let reportStart: number | undefined
         const listener: Listener = {
             topics: key.split(',') as Topic[],
-            refresh(ownScoreChanged, personalChanged) {
+            refresh(ownScoreChanged, personalChanged, examDelay) {
                 // A personal submission only wakes this student's views. Spread shared announcements.
                 if (ownScoreChanged) {
                     window.clearTimeout(timer)
@@ -157,12 +139,14 @@ export function useLiveRevision(enabled: boolean, ...topics: Topic[]) {
                     return
                 }
                 if (timer !== undefined) return
+                const studentExam = listener.topics.includes('exams') && !listener.topics.includes('monitor')
                 // Spread follow-up GETs across students, without starving a busy view.
                 timer = window.setTimeout(() => {
                     timer = undefined
                     setRevision(value => value + 1)
                 }, listener.topics.includes('integrity')
                     ? 80
+                    : studentExam && examDelay !== undefined ? examDelay
                     : 80 + Math.random() * (personalChanged || listener.topics.includes('scores') ? 100 : 400))
             },
         }

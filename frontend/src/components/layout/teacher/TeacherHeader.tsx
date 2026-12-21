@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '../../confirmDialog'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Bell, ChevronDown, Menu, Search } from 'lucide-react'
@@ -8,7 +9,8 @@ import { clearPendingExamDrafts, readPendingDrafts } from '../../../features/tea
 import { signOut } from '../../../features/auth/session/accessToken'
 import { TeacherSearchResults } from './TeacherSearchResults'
 import { searchText } from '../../../lib/text'
-import { useLiveNotices } from '../../../lib/useLiveRevision'
+import { NotificationPopover } from '../NotificationPopover'
+import { useNotificationHistory } from '../NotificationHistory'
 
 const teacherNotices = {
     integrity: ['Có sự kiện giám sát thi', '/teacher-exams'],
@@ -22,7 +24,7 @@ const teacherNotices = {
 
 export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onOpenMenu: () => void }) {
     const profile = useAuthProfile()
-    const { notices, clear } = useLiveNotices(Boolean(profile), teacherNotices)
+    const history = useNotificationHistory(profile?.id, teacherNotices)
     const router = useRouter()
     const pathname = usePathname()
     const [search, setSearch] = useState('')
@@ -36,7 +38,7 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
     async function logout() {
         if (profile) {
             const unsynced = readPendingDrafts(profile.id).length
-            if (unsynced && !window.confirm(`Còn ${unsynced} thay đổi kỳ thi nháp chưa lưu lên hệ thống. Đăng xuất sẽ xóa chúng khỏi máy này. Vẫn đăng xuất?`)) return
+            if (unsynced && !await confirmDialog(`Còn ${unsynced} thay đổi kỳ thi nháp chưa lưu lên hệ thống. Đăng xuất sẽ xóa chúng khỏi máy này. Vẫn đăng xuất?`)) return
             clearPendingExamDrafts(profile.id)
         }
         await signOut()
@@ -74,21 +76,14 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
         <div data-teacher-header-actions className="flex shrink-0 items-center gap-6 max-lg:gap-2 max-[480px]:gap-1.5">
             <button type="button" aria-label="Thông báo" popoverTarget="teacher-notifications" className={`relative ${iconButton}`}>
                 <Bell className="size-[26px] max-[480px]:size-5" strokeWidth={1.8} aria-hidden="true" />
-                {notices.length > 0 && <span className="absolute top-[5px] right-[1px] size-3 rounded-full border-2 border-white bg-[#fa515b]" aria-hidden="true" />}
+                {history.unread && <span className="absolute top-[5px] right-[1px] size-3 rounded-full border-2 border-white bg-[#fa515b]" aria-hidden="true" />}
             </button>
             <button type="button" popoverTarget="teacher-profile" aria-label={`Tài khoản ${teacherName}`} className="flex items-center gap-3.5">
                 <span aria-hidden="true" className="grid size-[48px] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[20px] font-extrabold tracking-[-.08em] text-[#153568] max-[480px]:size-[37px] max-[480px]:text-base">{initials}</span>
                 <strong className="hidden whitespace-nowrap text-[16px] font-extrabold tracking-[-.045em] sm:inline">GV. {teacherName}</strong>
                 <ChevronDown size={13} className="hidden sm:block" aria-hidden="true" />
             </button>
-            <div id="teacher-notifications" popover="auto" className={popoverClass}>
-                <h2 className="font-bold">Thông báo</h2>
-                {notices.map(([text, href]) => (
-                    <a key={text} className="mt-2 block text-sm text-[#075dc6]" href={href}>{text}</a>
-                ))}
-                {notices.length ? <button type="button" onClick={clear} className="mt-3 text-sm">Đánh dấu đã đọc</button>
-                    : <p className="mt-2 text-sm text-[#536b8d]">Chưa có cập nhật mới trong phiên này.</p>}
-            </div>
+            <NotificationPopover id="teacher-notifications" history={history} teacher />
             <div id="teacher-profile" popover="auto" className={popoverClass}>
                 <h2 className="font-bold">GV. {teacherName}</h2>
                 <p className="mt-1 text-sm text-[#536b8d]">Giáo viên</p>

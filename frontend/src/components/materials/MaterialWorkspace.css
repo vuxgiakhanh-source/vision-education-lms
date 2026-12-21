@@ -153,7 +153,7 @@
   :is(#class-panel-files,.material-file-browser) .files-actions { gap:.1rem; }
   :is(#class-panel-files,.material-file-browser) .files-icon-button { display:grid; place-items:center; inline-size:2rem; min-block-size:2rem; padding:0; border:0; border-radius:.45rem; color:#3b5984; background:transparent; cursor:pointer; }
   :is(#class-panel-files,.material-file-browser) .files-icon-button:hover { background:#eaf2fd; color:#0856bd; }
-  :is(#class-panel-files,.material-file-browser) :is(button,summary,input,select,textarea):focus-visible { outline:2px solid #2566ae; outline-offset:1px; }
+  :is(#class-panel-files,.material-file-browser) :is(button,summary,input,select,textarea):not(:where(.files-week-search input)):focus-visible { outline:2px solid #2566ae; outline-offset:1px; }
   :is(#class-panel-files,.material-file-browser) .files-fields { display:grid; gap:.75rem; }
   :is(#class-panel-files,.material-file-browser) .files-fields label { display:grid; gap:.35rem; font-weight:750; }
   :is(#class-panel-files,.material-file-browser) .files-fields :is(input,select,textarea) { inline-size:100%; min-inline-size:0; padding:.55rem; border:1px solid #ccd9ee; border-radius:.55rem; background:#fbfdff; color:#091a38; font:inherit; }
@@ -200,13 +200,68 @@
 .files-remove { margin-inline-end: auto; color: #b42318; }
 
 :is(.teacher-material-files,.student-material-files) { container:class-workspace / inline-size; min-inline-size:0; }
-.teacher-material-files .files-grade-branch {
+:is(.teacher-material-files,.student-material-files) .files-grade-branch {
   margin-block:.12rem .55rem;
   margin-inline-start:.6rem;
   border-inline-start:1px solid var(--teacher-card-border);
 }
-.teacher-material-files .files-grade-chevron { inline-size:.85rem; }
-.teacher-material-files .files-folder-row[aria-expanded="true"] .files-grade-chevron { transform:rotate(90deg); }
+@container class-workspace (width > 56rem) {
+  .teacher-material-files .material-file-browser .files-workspace > .files-card {
+    display:flex;
+    flex-direction:column;
+    min-block-size:0;
+    block-size:max(22rem, calc(100dvh - 14rem));
+  }
+  .teacher-material-files .files-card > * { flex:none; }
+  .teacher-material-files .files-card > :is(.files-folders,.files-table-wrap) {
+    flex:1 1 auto;
+    min-block-size:0;
+    overflow:auto;
+    overscroll-behavior-y:contain;
+    scrollbar-width:thin;
+    scrollbar-color:#bbcce5 transparent;
+    align-content:start;
+  }
+  .teacher-material-files .files-table-wrap thead {
+    position:sticky;
+    inset-block-start:0;
+    z-index:1;
+  }
+}
+:is(.teacher-material-files,.student-material-files) .files-grade-chevron { inline-size:.85rem; }
+.teacher-material-files .files-week-search {
+  display:flex;
+  align-items:center;
+  gap:.45rem;
+  margin:.25rem .15rem .5rem .9rem;
+  padding:.5rem .65rem;
+  border:1px solid #ccdaef;
+  border-radius:.6rem;
+  background:white;
+  color:#1754a0;
+}
+.teacher-material-files .files-week-search:focus-within {
+  border-color:#2465dc;
+  box-shadow:0 0 0 3px #2465dc1a;
+}
+.teacher-material-files .files-week-search input {
+  min-inline-size:0;
+  inline-size:100%;
+  font:inherit;
+  font-size:.88rem;
+  color:#142d52;
+  outline:none;
+  border:0;
+  background:transparent;
+}
+@container class-workspace (max-width:56rem) {
+  .teacher-material-files .files-week-search {
+    margin-inline:0;
+    padding-inline:.45rem;
+    gap:.3rem;
+  }
+}
+:is(.teacher-material-files,.student-material-files) .files-folder-row[aria-expanded="true"] .files-grade-chevron { transform:rotate(90deg); }
 .teacher-material-files .files-classification > label { margin-block-end:.65rem; }
 .teacher-material-files .files-tools select { cursor:pointer; }
 .teacher-material-files button:disabled { opacity:.6; cursor:default; }
@@ -250,4 +305,25 @@
         gap: 0.35rem;
         padding: 0.6rem 0.25rem;
     }
+}
+
+/* Keep the scroll track clear of the rounded corners and the action bar. */
+.teacher-material-files .files-selection { flex-wrap: wrap; }
+.teacher-material-files :is(#class-panel-files,.material-file-browser) .class-files-form-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.teacher-material-files .class-files-form-dialog > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.teacher-material-files .class-files-form-dialog .dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #bbcce5 transparent;
+  margin-inline-end: 6px;
 }

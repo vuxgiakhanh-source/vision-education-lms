@@ -1,5 +1,5 @@
 export const examKindLabels = {
-    exam: 'Bài thi',
+    exam: 'Thi tập trung',
     homework: 'Bài tập',
     practice: 'Luyện tập',
 } as const

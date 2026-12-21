@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bookmark, CalendarDays, ChevronDown, ChevronRight, Folder, Layers } from 'lucide-react'
+import { Bookmark, CalendarDays, ChevronDown, ChevronRight, Folder, Layers, Search } from 'lucide-react'
 
 type Props = {
     grade: number
@@ -17,6 +17,9 @@ type Props = {
 }
 
 export type FileLibraryNavigation = {
+    editor?: React.ReactNode
+    listWeeks?: boolean
+    custom?: { id: string; name: string; depth: number }[]
     grades: { id: number; count?: number }[]
     onSelectGrade: (grade: number) => void
     referenceOnly: boolean
@@ -55,14 +58,35 @@ export function MaterialFolders({ grade, active, folder, files, weeks, topics, f
 
     const folders = <>
         <div>{folderButton('all')}</div>
-        {weeks.length > 0 && <details open>
+        {library?.custom?.map(item => <div key={item.id} style={{ paddingLeft: Math.min(item.depth - 1, 4) * 12 }}>
+            {folderButton(item.id)}
+        </div>)}
+        {library && !library.listWeeks ? <details onToggle={event => {
+            if (event.currentTarget.open) event.currentTarget.querySelector('input')?.focus()
+        }}>
+            <summary className="files-folder-row"><ChevronRight aria-hidden="true" />
+                <CalendarDays aria-hidden="true" /><span>Theo buổi học</span>
+                {folder.startsWith('week:') && <span className="files-folder-count">{folder.slice(5)}</span>}
+            </summary>
+            <label className="files-week-search">
+                <Search size={16} aria-hidden="true" />
+                <input type="search" inputMode="numeric" aria-label="Số buổi học" placeholder="Nhập số buổi…"
+                    value={folder.startsWith('week:') ? folder.slice(5) : ''}
+                    onChange={event => {
+                        const value = event.target.value.trim()
+                        if (!value) onSelect('all')
+                        else if (/^\d+$/.test(value) && Number(value) > 0 && Number(value) <= 1000)
+                            onSelect(`week:${Number(value)}`)
+                    }} />
+            </label>
+        </details> : weeks.length > 0 && <details open>
             <summary className="files-folder-row"><ChevronRight aria-hidden="true" />
                 <CalendarDays aria-hidden="true" /><span>Theo buổi học</span></summary>
             <div className="files-folder-children" id="teacher-class-files-sessions" ref={weekList}>
                 {weeks.map(week => folderButton(`week:${week}`))}
             </div>
         </details>}
-        <details open>
+        <details open={!library}>
             <summary className="files-folder-row"><ChevronRight aria-hidden="true" />
                 <Layers aria-hidden="true" /><span>Theo chủ đề</span></summary>
             <div className="files-folder-children">{topics.map(topic => folderButton(`topic:${topic}`))}</div>
@@ -74,7 +98,7 @@ export function MaterialFolders({ grade, active, folder, files, weeks, topics, f
     return <aside className="class-card files-card" aria-label="Thư mục tài liệu">
         <header className="files-heading files-tree-heading">
             <span className="class-row-icon"><Folder aria-hidden="true" /></span>
-            <div><h2>{library ? 'Thư mục' : `Tài liệu Khối ${grade}`}</h2></div>
+            <div><h2>{library ? 'Thư mục' : `Tài liệu Khối ${grade}`}</h2></div>{library?.editor}
         </header>
         <button className="class-button files-mobile-folders" type="button" aria-expanded={showFolders}
             aria-controls="class-file-folders" onClick={() => setShowFolders(value => !value)}>
