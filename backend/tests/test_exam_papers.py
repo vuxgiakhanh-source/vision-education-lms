@@ -134,6 +134,15 @@ def test_paper_question_classification_uses_teachers_tree(paper_api):
     assert response.status_code == 201
     paper_id = response.json()["paper_id"]
     assert client.get(f"/teacher/exams/papers/{paper_id}", headers=authorization()).json()["question_classification"] == tags
+    endpoint = f"/teacher/exams/papers/{paper_id}/topics"
+    update = {"topics": {}, "previous_topics": {}, "previous_classification": tags,
+              "classification_changes": {"1.1": {"knowledge_id": other, "type_id": exercise}}}
+    assert client.put(endpoint, headers=authorization(), json=update).status_code == 422
+    update["classification_changes"]["1.1"]["type_id"] = None
+    assert client.put(endpoint, headers=authorization(), json=update).status_code == 204
+    assert client.put(endpoint, headers=authorization(), json=update).status_code == 204
+    stale = dict(update, classification_changes={"1.1": None})
+    assert client.put(endpoint, headers=authorization(), json=stale).status_code == 409
     tags["1.1"]["knowledge_id"] = other
     response = client.post(url, headers=authorization(), json=pdf_paper(question_classification=tags))
     assert response.status_code == 422

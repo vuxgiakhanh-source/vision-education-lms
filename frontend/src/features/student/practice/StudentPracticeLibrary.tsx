@@ -288,7 +288,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
       if (controller.signal.aborted) return
       setBank(items.map(item => ({
         id: `${item.paper_id}-${item.question.id}`, title: item.title, grade: item.grade, owner: item.owner,
-        chapters: item.chapter ? [item.chapter] : [], type: item.exercise_type || item.topic, lesson: item.lesson, count: 1, bank: item,
+        chapters: item.chapter ? [item.chapter] : [], type: item.exercise_type || (item.owner === 'student' && !item.lesson ? item.topic : ''), lesson: item.lesson, count: 1, bank: item,
       })))
       setBankFailed(false)
     }).catch(() => { if (!controller.signal.aborted) setBankFailed(true) })
@@ -455,7 +455,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
     (!questions || ((!filters.formats.length || filters.formats.includes(entry.bank?.question.type ?? '')) &&
       (!filters.difficulties.length || filters.difficulties.includes(entry.bank?.difficulty ?? '')))) &&
     (questions ? matchesAttempt(entry, filters.attempt) : filters.paperStatus === 'all' || (entry.paperStatus ?? 'unattempted') === filters.paperStatus) &&
-    searchText([entry.title, ...entry.chapters, entry.lesson, entry.type].join(' ')).includes(query),
+    searchText([entry.title, ...entry.chapters, entry.lesson, entry.type, entry.bank?.topic].join(' ')).includes(query),
   )
   if (sort) results.sort((first, second) => {
     const order = sort.field === 'title' ? first.title.localeCompare(second.title, 'vi') : first.count - second.count

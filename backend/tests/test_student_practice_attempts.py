@@ -721,3 +721,61 @@ def test_missing_personal_key_rechecks_latest_and_duplicate_survives_removal(api
     assert client.get(attempt_path, headers=headers).json()["result"]["correct_count"] == 1
     assert client.delete(f"{path}/papers/{pid}", headers=headers).status_code == 204
     assert personal_questions()[0]["status"] == "correct"
+
+
+def test_recurring_calendar_is_shared_validated_and_versioned(api):
+    client, _ = api
+    url = "/teacher/practice/calendar"
+    student = "/student/practice/calendar"
+    initial = client.get(url, headers=auth(TEACHER)).json()
+    assert initial == {"version": 0, "boundaries": ["09-01", "12-31", "01-01", "05-31"]}
+    assert client.put(url, headers=auth(STUDENT), json=initial).status_code == 403
+    for invalid in ["02-29", "01-01", "13-05", "06-01"]:
+        bad = dict(initial, boundaries=["08-15", invalid, "01-01", "05-31"])
+        assert client.put(url, headers=auth(TEACHER), json=bad).status_code == 422
+    for version in [0, 1]:
+        body = dict(initial, version=version, boundaries=["08-15", "01-10", "01-12", "06-01"])
+        saved = client.put(url, headers=auth(TEACHER), json=body)
+        assert saved.json() == dict(body, version=version+1)
+        assert client.get(student, headers=auth(STUDENT)).json() == saved.json()
+        assert client.put(url, headers=auth(TEACHER), json=body).status_code == 409
+
+
+def test_composed_paper_uses_latest_key_for_open_attempt_and_keeps_finished_result(api):
+    client, factory = api
+    teacher, student = auth(TEACHER), auth(STUDENT)
+    qid = str(uuid4())
+    question = {"grade": "12", "topic": "Hàm số", "level": "Vận dụng cao",
+                "content": "Tính 2+2.", "answer": "3", "version": 0}
+    assert client.put(f"/teacher/questions/{qid}", headers=teacher, json=question).status_code == 200
+    payload = {"title": "Ôn tập", "client_key": str(uuid4()), "questions": [{"id": qid, "version": 1}]}
+    response = client.post("/teacher/questions/papers", headers=teacher, json=payload)
+    assert response.status_code == 201, response.text
+    pid = response.json()["paper_id"]
+    path = f"/teacher/exams/papers/{pid}"
+    paper = client.get(path, headers=teacher).json()
+    assert paper["kind"] == "structured" and not paper.get("source_file_id")
+    assert start(client, paper_id=pid).status_code == 404
+    tags = client.get(path + "/topics", headers=teacher).json()
+    update = {"previous_topics": tags["topics"], "topics": tags["topics"], "previous_practice": tags["practice"],
+              "practice": {**tags["practice"], "grade": 12}}
+    assert client.put(path + "/topics", headers=teacher, json=update).status_code == 204
+    assert start(client, uid=GRADE_11_STUDENT, paper_id=pid).status_code == 404
+    attempt = client.post(f"/student/practice/papers/{pid}/attempts?duration=30", headers=student).json()
+    aid = attempt["attempt_id"]
+    assert not attempt["paper"]["has_file"]
+    assert client.put(url(aid, "/answers"), headers=student,
+                      json={"version": 0, "answers": {"1.1": "4"}}).status_code == 200
+    changed = client.put(path + "/answers", headers=teacher,
+                         json={"version": paper["version"], "answers": {"1.1": "4"}})
+    assert changed.status_code == 200, changed.text
+    resumed = start(client, paper_id=pid).json()
+    assert resumed["attempt_id"] == aid and resumed["answers"] == {"1.1": "4"}
+    submit = lambda: client.post(url(aid, "/submit"), headers=student, json={"version": 1})
+    assert submit().status_code == 200
+    result = stored(factory, aid)
+    assert result.correct_count == 1 and result.results["correct_answers"]["1.1"] == "4"
+    assert client.put(path + "/answers", headers=teacher, json={
+        "version": changed.json()["version"], "answers": {"1.1": "5"}}).status_code == 200
+    assert submit().status_code == 200
+    assert stored(factory, aid).results == result.results

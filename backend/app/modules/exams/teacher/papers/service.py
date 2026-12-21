@@ -185,6 +185,26 @@ class PaperService:
                     raise PaperConflictError("Thiết lập tự luyện đã thay đổi. Hãy mở lại đề.")
                 paper.practice_grade = settings.grade
                 paper.question_difficulties = settings.difficulties or None
+            if request.classification_changes:
+                known = set(self.topic_question_ids(paper))
+                changes = request.classification_changes
+                if paper.visibility != "bank" or not set(changes).issubset(known):
+                    raise InvalidPaperError("Câu hỏi không thuộc đề trong kho.")
+                valid = self._classify_questions(teacher_id, paper.structure,
+                                                 {k: v for k, v in changes.items() if v})
+                tags = dict(paper.question_classification or {})
+                for key in changes:
+                    old = tags.get(key, {})
+                    current_tag = ({"knowledge_id": old["knowledge_id"], "type_id": old.get("type_id")}
+                                   if "knowledge_id" in old else None)
+                    previous_tag = request.previous_classification.get(key)
+                    if current_tag not in (previous_tag.model_dump() if previous_tag else None, valid.get(key)):
+                        raise PaperConflictError(f"Câu {key}: phân loại đã thay đổi. Hãy mở lại đề.")
+                    if key in valid:
+                        tags[key] = valid[key]
+                    elif current_tag:
+                        tags.pop(key)
+                paper.question_classification = tags
             paper.question_topics = topics
 
     def update_answers(

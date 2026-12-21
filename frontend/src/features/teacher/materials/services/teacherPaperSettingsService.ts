@@ -1,5 +1,5 @@
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
-import type { PaperAnswer, SavedReviewPaper } from '../../exams/imports/review/services/reviewPaperService'
+import type { QuestionClassification, PaperAnswer, SavedReviewPaper } from '../../exams/imports/review/services/reviewPaperService'
 
 export type PaperDetails = SavedReviewPaper & { status: 'draft' | 'locked' }
 export type PaperTopics = {
@@ -26,8 +26,11 @@ export async function getPaperTopics(id: number, signal: AbortSignal) {
     return (await authenticatedApi.get<PaperTopics>(paperUrl(id) + '/topics', { signal })).data
 }
 
-export async function savePaperTopics(id: number, previous: PaperTopics, next: PaperTopics) {
+export async function savePaperTopics(id: number, previous: PaperTopics, next: PaperTopics,
+    changes?: Record<string, QuestionClassification | null>, previousTags?: Record<string, QuestionClassification>) {
     await authenticatedApi.put(paperUrl(id) + '/topics', {
+        classification_changes: changes,
+        previous_classification: previousTags,
         topics: next.topics,
         practice: next.practice,
         previous_topics: previous.topics,

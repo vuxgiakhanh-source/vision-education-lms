@@ -169,6 +169,8 @@ class PracticeSettings(BaseModel):
 
 
 class PaperTopicsRequest(BaseModel):
+    classification_changes: dict[str, QuestionClassification | None] = Field(default_factory=dict, max_length=300)
+    previous_classification: dict[str, QuestionClassification] = Field(default_factory=dict, max_length=300)
     practice: PracticeSettings | None = None
     previous_practice: PracticeSettings | None = None
     topics: dict[str, str] = Field(max_length=500)

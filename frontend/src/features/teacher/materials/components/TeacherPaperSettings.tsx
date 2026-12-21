@@ -7,7 +7,9 @@ import {
     savePaperScoring,
     type PaperScoring,
 } from '../../exams/scoring/services/paperScoringService'
-import type { PaperAnswer } from '../../exams/imports/review/services/reviewPaperService'
+import { TeacherReviewQuestionTags } from '../../exams/imports/review/components/TeacherReviewQuestionTags'
+import '../../exams/imports/review/components/TeacherExamReview.css'
+import type { QuestionClassification, PaperAnswer } from '../../exams/imports/review/services/reviewPaperService'
 import {
     getPaperDetails,
     getPaperTopics,
@@ -118,7 +120,8 @@ export function TeacherPaperSettings({
     const [notice, setNotice] = useState('')
     const id = paper.paper_id
     const folders = useTeacherFolders('questions', labels?.grade ?? 0, tab === panels[3])
-    const types = [...new Set(folders.options.filter((node) => node.kind === 'type').map((node) => node.name))]
+    const [changes, setChanges] = useState<Record<string, QuestionClassification | null>>({})
+
 
     useEffect(() => {
         const controller = new AbortController()
@@ -126,6 +129,7 @@ export function TeacherPaperSettings({
         Promise.all([getPaperDetails(id, signal), getPaperTopics(id, signal), getPaperScoring(id, signal)]).then(
             ([details, topics, scoring]) => {
                 if (signal.aborted) return
+                setChanges({})
                 setDetails(details)
                 setTopics(topics)
                 setScore(scoring)
@@ -193,7 +197,7 @@ export function TeacherPaperSettings({
             details.status === 'locked'
                 ? 'Lưu đáp án mới và chấm lại các bài đã nộp dùng đề này?'
                 : 'Lưu đáp án mới? Nếu đề đã được phát hành ở tab khác, các bài đã nộp sẽ được chấm lại.'
-        if (!await confirmAction(confirmMessage, 'Lưu đáp án')) return ''
+        if (!await confirmAction(confirmMessage + ' Lượt tự luyện đang làm sẽ dùng đáp án mới khi nộp. Kết quả luyện đã nộp được giữ nguyên.', 'Lưu đáp án')) return ''
         const updated = await savePaperAnswers(id, details.version, changes)
         setScore((current) =>
             current?.version === details.version ? { ...current, version: updated.version } : current,
@@ -252,7 +256,17 @@ export function TeacherPaperSettings({
                 }
             }
         }
-        await savePaperTopics(id, topics, next)
+        const updatedTags = { ...details.question_classification }
+        const editingTags = tab === panels[3]
+        await savePaperTopics(id, topics, next, editingTags ? changes : undefined, details.question_classification)
+        if (editingTags) {
+            for (const [key, tag] of Object.entries(changes)) {
+                if (tag) updatedTags[key] = tag
+                else delete updatedTags[key]
+            }
+            setDetails({ ...details, question_classification: updatedTags })
+            setChanges({})
+        }
         setTopics(next)
         return tab === panels[0] ? 'Đã lưu thiết lập hiển thị.' : 'Đã lưu dạng bài và mức độ.'
     }
@@ -452,11 +466,6 @@ export function TeacherPaperSettings({
                         hidden={tab !== panels[3]}
                         onSubmit={(event) => void save(event, saveMetadata)}
                     >
-                        <datalist id="bank-settings-types">
-                            {types.map((type) => (
-                                <option key={type} value={type} />
-                            ))}
-                        </datalist>
                         {details.sections.map((section, index) => (
                             <fieldset className={b.settingPart} key={index}>
                                 <legend>{section.title || 'Phần ' + (index + 1)}</legend>
@@ -464,14 +473,16 @@ export function TeacherPaperSettings({
                                     <div className={b.settingQuestion} key={q.id}>
                                         <strong>Câu {q.number}</strong>
                                         <div className={b.paperSettingGrid}>
+                                            <TeacherReviewQuestionTags folders={folders}
+                                                value={q.id in changes ? changes[q.id] ?? undefined : details.question_classification?.[q.id]}
+                                                onChange={tag => setChanges(old => ({ ...old, [q.id]: tag ?? null }))} />
                                             <label>
-                                                Dạng bài
+                                                Chủ đề (tùy chọn)
                                                 <input
                                                     name={'type-' + q.id}
-                                                    list="bank-settings-types"
                                                     maxLength={100}
                                                     defaultValue={topics.topics[q.id] ?? ''}
-                                                    placeholder="Chọn hoặc nhập dạng bài"
+                                                    placeholder="Ví dụ: Ôn cuối kỳ"
                                                 />
                                             </label>
                                             <label>

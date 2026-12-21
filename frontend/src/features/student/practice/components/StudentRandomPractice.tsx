@@ -140,7 +140,7 @@ export function StudentRandomPractice({ questions, pool, refresh, close, collect
   return <div className="grid gap-4">
     <div className={styles.roundInfo}>
       <strong>Câu {index + 1} / {ids.length}</strong>
-      <span>{[`Khối ${current.grade}`, current.lesson, current.exercise_type || current.topic, current.difficulty].filter(Boolean).join(' · ')}</span>
+      <span>{[`Khối ${current.grade}`, current.lesson, current.exercise_type || (current.topic ? 'Chủ đề: ' + current.topic : ''), current.difficulty].filter(Boolean).join(' · ')}</span>
       <progress aria-label="Số câu đã trả lời" value={totals.answered} max={ids.length} />
     </div>
     <StudentPracticeQuestion key={session.key + ids[index]} item={current} refresh={refresh} close={close}
