@@ -10,12 +10,12 @@ class LeaderboardRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def eligible(self, student_id, now):
+    def eligible(self, student_ids, now):
         return self.db.execute(
-            select(Exam.id, Exam.title, Class.id.label("class_id"), Class.name.label("class_name"))
+            select(ExamParticipant.student_id, Exam.id, Exam.title, Class.id.label("class_id"), Class.name.label("class_name"))
             .join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
             .join(Class, Class.id == ExamParticipant.class_id)
-            .where(ExamParticipant.student_id == student_id, Exam.kind == "exam",
+            .where(ExamParticipant.student_id.in_(student_ids), Exam.kind == "exam",
                    Exam.status == "published", Exam.closes_at <= now, Exam.results_visible_at <= now)
             .order_by(Exam.closes_at.desc(), Exam.id.desc())
         ).all()

@@ -12,7 +12,7 @@
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -58,9 +58,15 @@ class PaperService:
         self, teacher_id: int, request: CreatePaperRequest, *,
         classification: dict[str, str | int] | None = None,
         question_topics: dict[str, str] | None = None,
+        question_difficulties: dict[str, str] | None = None,
+        bank_only: bool = False,
+        imported_tags: dict | None = None,
+        bank_tags: Callable[[], dict] | None = None,
     ) -> tuple[int, list[str]]:
         client_key = str(request.client_key)
         structure = _build_structure(request)
+        if request.question_levels.keys() - {q["id"] for q in _questions(structure)}:
+            raise InvalidPaperError("Mức độ chứa mã câu không thuộc đề.")
         if classification:
             structure["classification"] = classification
         key = _build_key(structure, dict(_answers_by_id(request)))
@@ -71,6 +77,9 @@ class PaperService:
                 if existing is not None:
                     return self._replay(existing)
                 kind = self._paper_kind(teacher_id, request.source_file_id)
+                question_classification = bank_tags() if bank_tags else (
+                    imported_tags or self._classify_questions(teacher_id, structure, request.question_classification)
+                )
                 paper_id = self.repository.add(
                     ExamPaper(
                         created_by=teacher_id,
@@ -78,12 +87,15 @@ class PaperService:
                         source_file_id=request.source_file_id,
                         kind=kind,
                         structure=structure,
+                        question_classification=question_classification or None,
                         question_topics=question_topics,
+                        question_difficulties={**(question_difficulties or {}), **request.question_levels} or None,
                         structure_hash=_hash(structure),
                         status="draft",
                         version=1,
                         created_at=clock.center_local_now(),
-                        visibility=request.visibility,
+                        visibility="bank" if bank_only else request.visibility,
+                        practice_grade=0 if bank_only else None,
                         client_key=client_key,
                     ),
                     ExamAnswerKey(key=key, scoring=scoring, version=1),
@@ -95,6 +107,23 @@ class PaperService:
             if existing is not None:
                 return self._replay(existing)
             raise
+
+    def _classify_questions(self, teacher_id, structure, entries):
+        if not entries:
+            return {}
+        known_questions = {question["id"] for question in _questions(structure)}
+        folders = {node["id"]: node for node in self.repository.question_folders(teacher_id)}
+        for question_id, tags in entries.items():
+            knowledge = folders.get(tags.knowledge_id)
+            chapter = folders.get(knowledge["parent"]) if knowledge else None
+            if (question_id not in known_questions or not knowledge or knowledge["kind"] != "folder"
+                    or not chapter or chapter["kind"] != "folder" or chapter["parent"] not in ("10", "11", "12")):
+                raise InvalidPaperError(f"Câu {question_id}: bài kiến thức không còn hợp lệ. Kiểm tra lại cây kiến thức.")
+            if tags.type_id:
+                selected_type = folders.get(tags.type_id)
+                if not selected_type or selected_type["kind"] != "type" or selected_type["parent"] != tags.knowledge_id:
+                    raise InvalidPaperError(f"Câu {question_id}: dạng bài phải thuộc bài kiến thức đã chọn.")
+        return {key: tags.model_dump() for key, tags in entries.items()}
 
     def _replay(self, paper: ExamPaper) -> tuple[int, list[str]]:
         key = self.repository.get_answer_key(paper.id)
@@ -124,11 +153,16 @@ class PaperService:
         return [question["id"] for section in paper.structure.get("sections", [])
                 for question in section.get("questions", [])]
 
+    @staticmethod
+    def _practice_settings(paper):
+        return {"grade": paper.practice_grade, "difficulties": paper.question_difficulties or {}}
+
     def read_topics(self, teacher_id, paper_id):
         paper = self.repository.get_owned(paper_id, teacher_id)
         if paper is None:
             raise PaperNotFoundError("Không tìm thấy đề.")
-        return {"question_ids": self.topic_question_ids(paper), "topics": paper.question_topics or {}}
+        return {"question_ids": self.topic_question_ids(paper), "topics": paper.question_topics or {},
+                "practice": self._practice_settings(paper)}
 
     def save_topics(self, teacher_id, paper_id, request):
         with self.repository.transaction():
@@ -142,6 +176,15 @@ class PaperService:
             current = paper.question_topics or {}
             if current != topics and current != request.previous_topics:
                 raise PaperConflictError("Nhãn chủ đề đã thay đổi. Hãy mở lại đề.")
+            if request.practice is not None:
+                settings = request.practice
+                if paper.visibility != "bank" or set(settings.difficulties).difference(self.topic_question_ids(paper)):
+                    raise InvalidPaperError("Chỉ được cấu hình câu hỏi có trong Kho đề.")
+                previous = request.previous_practice.model_dump() if request.previous_practice else None
+                if self._practice_settings(paper) not in (previous, settings.model_dump()):
+                    raise PaperConflictError("Thiết lập tự luyện đã thay đổi. Hãy mở lại đề.")
+                paper.practice_grade = settings.grade
+                paper.question_difficulties = settings.difficulties or None
             paper.question_topics = topics
 
     def update_answers(
@@ -301,6 +344,11 @@ def _response(paper: ExamPaper, key: dict[str, Any]) -> PaperResponse:
         status=paper.status,
         version=paper.version,
         sections=structure.get("sections", []),
+        question_classification={key: tag for key, tag in (paper.question_classification or {}).items()
+                                 if "knowledge_id" in tag},
+        question_chapters={key: tag["chapter_id"] for key, tag in (paper.question_classification or {}).items()
+                           if "chapter_id" in tag},
+        question_levels=paper.question_difficulties or {},
         answers={q_id: entry["correct"] for q_id, entry in key.items()},
         missing=missing_questions(_questions(structure), key),
     )

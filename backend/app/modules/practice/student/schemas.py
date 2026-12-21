@@ -24,6 +24,7 @@ class StandaloneQuestion(CreatePaperRequest):
 
 
 class PracticePaper(BaseModel):
+    grade: int | None = Field(default=None, exclude_if=lambda value: value is None)
     id: int
     title: str
     kind: Literal["pdf", "structured"]
@@ -37,7 +38,19 @@ class PersonalPracticePaper(PracticePaper):
     owner: Literal["student"] = "student"
 
 
+class CollectionRequest(BaseModel):
+    id: UUID
+    title: str = Field(min_length=1, max_length=120)
+    questions: list[tuple[int, str]] = Field(min_length=1)
+
+
+class SavedCollection(CollectionRequest):
+    grade: int
+    status: Literal["unattempted", "in-progress", "attempted"]
+
+
 class StudentPracticePapers(BaseModel):
+    collections: list[SavedCollection] = Field(default_factory=list, exclude_if=lambda value: not value)
     grade: int | None
     papers: list[PracticePaper | PersonalPracticePaper]
 
@@ -49,8 +62,9 @@ class _CenterTime(BaseModel):
 
 
 class PracticeHistoryItem(_CenterTime):
-    attempt_id: int
-    paper_id: int
+    random_id: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    attempt_id: int | None
+    paper_id: int | None
     paper_title: str
     submitted_at: datetime
     available: bool
@@ -128,13 +142,20 @@ class PracticeSubmitRequest(BaseModel):
 
 
 class QuestionSummary(BaseModel):
+    grade: int | None = None
+    lesson: str = ""
+    exercise_type: str = ""
     chapter: str = ""
     topic: str = ""
     checks: list[tuple[int, bool]] = Field(default_factory=list)
     singles: list[tuple[str, int, bool | None]] = Field(default_factory=list)
 
 
+BankDifficulty = Literal["Nhận biết", "Thông hiểu", "Vận dụng", "Vận dụng cao"]
+
+
 class BankQuestion(QuestionSummary):
+    difficulty: BankDifficulty | None = None
     paper_id: int
     title: str
     grade: int
@@ -144,7 +165,42 @@ class BankQuestion(QuestionSummary):
     status: Literal["correct", "incorrect", "pending", "unattempted"] = "unattempted"
 
 
+class RandomDraw(BaseModel):
+    collection_id: UUID | None = None
+    key: UUID
+    replace_key: UUID | None = None
+    questions: list[tuple[int, str]] = Field(min_length=1)
+    topic: str = Field(default="", max_length=100)
+    difficulty: BankDifficulty | None = None
+
+
+class PendingRandom(BaseModel):
+    collection_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    key: str
+    title: str
+    questions: list[tuple[int, str]]
+    answered: int
+    correct: int
+    checked: int
+    elapsed: int
+
+
+class RandomProgress(BaseModel):
+    key: UUID
+    index: int = Field(ge=0)
+    total: int = Field(gt=0)
+    topic: str = Field(default="", max_length=100)
+    difficulty: BankDifficulty | None = None
+    elapsed: int = Field(default=0, ge=0, le=86400)
+
+
+class RandomReview(BaseModel):
+    item: BankQuestion | None
+    result: dict[str, Any] | None
+
+
 class QuestionAction(BaseModel):
+    random_set: RandomProgress | None = None
     client_key: UUID
     action: Literal["answer", "remove", "tag", "key"]
     answer: str | dict[str, bool] | None = None

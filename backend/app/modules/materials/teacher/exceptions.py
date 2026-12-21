@@ -8,3 +8,7 @@ class InvalidMaterialFile(Exception):
 
 class MaterialTooLarge(Exception):
     pass
+
+
+class InvalidFolder(ValueError):
+    pass

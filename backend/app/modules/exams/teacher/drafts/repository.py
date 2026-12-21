@@ -9,6 +9,7 @@ from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_source import ExamSourceFile
+from app.models.exam_attempt import ExamAttempt
 from app.models.student import Student
 from app.models.user import User
 
@@ -52,6 +53,31 @@ class ExamDraftRepository:
             statement = statement.with_for_update()
         return self.db.scalar(statement.execution_options(populate_existing=True))
 
+    def lock_homework_students(self, class_ids):
+        # Use a current read before any consistent read in the publish transaction. Temporary
+        # transfers lock the same student rows first, so both operations see a consistent lesson.
+        grades = select(Class.grade).where(Class.id.in_(class_ids))
+        return self.db.scalars(select(Student.user_id).where(
+            Student.grade.in_(grades), Student.withdrawn_at.is_(None),
+        ).order_by(Student.user_id).with_for_update()).all()
+
+    def practice_overlap(self, paper_id, students):
+        # The publisher already holds the paper lock. Use a current read after any wait.
+        return self.db.scalar(select(ExamParticipant.student_id)
+            .join(Exam, Exam.id == ExamParticipant.exam_id)
+            .where(Exam.paper_id == paper_id, Exam.kind == "practice", Exam.status == "published",
+                   ExamParticipant.student_id.in_(students))
+            .limit(1).with_for_update())
+
+    def blocked_practice_source(self, paper_id, now):
+        active = select(ExamAttempt.id).where(ExamAttempt.exam_id == Exam.id, ExamAttempt.status == "in_progress").exists()
+        return self.db.scalar(select(Exam.id).where(
+            Exam.paper_id == paper_id, Exam.kind != "practice", Exam.discarded_at.is_(None),
+            or_(Exam.status == "draft", (Exam.status == "published") & or_(
+                Exam.closes_at > now, Exam.results_visible_at.is_(None), Exam.results_visible_at > now, active,
+            )),
+        ).limit(1)) is not None
+
     def class_members_at(self, class_ids: list[int], at: datetime) -> Sequence[Row[int, int]]:
         """(học sinh, lớp) của các đăng ký còn hiệu lực tại thời điểm `at`, chỉ tài khoản đang hoạt động."""
         return self.db.execute(
@@ -68,9 +94,11 @@ class ExamDraftRepository:
             .order_by(ClassEnrollment.class_id, ClassEnrollment.student_id)
         ).all()
 
-    def add_participants(self, exam_id: int, rows: list[tuple[int, str, int | None]]) -> None:
+    def add_participants(self, exam_id: int, rows: list[tuple[int, str, int | None]], deadlines=None) -> None:
         for student_id, added_via, class_id in rows:
-            self.db.add(ExamParticipant(exam_id=exam_id, student_id=student_id, added_via=added_via, class_id=class_id))
+            lesson, due = deadlines[student_id] if deadlines else (None, None)
+            self.db.add(ExamParticipant(exam_id=exam_id, student_id=student_id, added_via=added_via, class_id=class_id,
+                                        homework_session_id=lesson, homework_due_at=due))
         self.db.flush()
 
     def count_participants(self, exam_id: int) -> int:

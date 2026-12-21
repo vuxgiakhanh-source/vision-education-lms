@@ -19,6 +19,8 @@ from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 
+from app.modules.notifications.student import exam_notice
+from app.models.exam import Exam
 from app.core.clock import center_local_now
 from app.core.logger import logger
 from app.models.exam_attempt import ExamAttempt
@@ -141,7 +143,7 @@ class AttemptService:
 
         attempt = self.repo.get_current_attempt(exam_id, student_id)
         if attempt is None:
-            exam = self.repo.lock_start_window(exam_id)
+            exam = self.repo.lock_start_window(exam_id, student_id)
             now = self.now_fn()
             if not exam or exam.status != "published" or not can_enter(now, exam.opens_at, exam.closes_at):
                 self.db.rollback()
@@ -271,10 +273,11 @@ class AttemptService:
                 return self._replay(attempt, request_id, digest)
             finally:
                 self.db.rollback()
-        if not self.repo.is_student_active(student_id):
+        context = self.repo.submission_context(attempt.exam_id, student_id)
+        if context is not None and not context.active:
             self.db.rollback()
             raise NotAllowedToEnter("Tài khoản đã bị khóa.")
-        if self.repo.get_exam_status(attempt.exam_id) != "published":
+        if context is None or context.status != "published":
             self.db.rollback()
             raise NotAllowedToEnter("Kỳ thi không còn mở.")
         if attempt.write_epoch != epoch:
@@ -295,7 +298,7 @@ class AttemptService:
             final_answers, status = answers, "submitted"
         try:
             result = self._grade_and_finalize(
-                attempt, final_answers, status, request_id, now, reason="submit"
+                attempt, final_answers, status, request_id, now, reason="submit", paper_id=context.paper_id
             )
             self.db.commit()
         except Exception:
@@ -350,18 +353,21 @@ class AttemptService:
 
     def current_deadline(self, attempt_id: int, student_id: int) -> datetime:
         """Hạn nộp hiện tại của lượt, để router cấp lại token lượt thi khi giáo viên đã gia hạn."""
-        attempt = self.repo.get_attempt(attempt_id)
-        self.db.rollback()
-        if attempt is None or attempt.student_id != student_id:
-            raise NotAllowedToEnter("Không tìm thấy lượt thi.")
-        return attempt.deadline_at
+        # Rollback expires ORM attributes. Read them first to avoid a second checkout.
+        try:
+            attempt = self.repo.get_attempt(attempt_id)
+            if attempt is None or attempt.student_id != student_id:
+                raise NotAllowedToEnter("Không tìm thấy lượt thi.")
+            return attempt.deadline_at
+        finally:
+            self.db.rollback()
 
     def _grade_and_finalize(
         self, attempt: Any, final_answers: dict[str, Any], status: str,
-        request_id: str | None, now: datetime, *, reason: str,
+        request_id: str | None, now: datetime, *, reason: str, paper_id: int | None = None,
     ) -> SubmitResult:
         """MỘT hàm chốt cho cả nộp tay và quét tự động. Gọi trong giao dịch đã khóa dòng lượt thi."""
-        key_row = self.answer_key_for(attempt.exam_id)
+        key_row = self.repo.get_answer_key(paper_id) if paper_id is not None else self.answer_key_for(attempt.exam_id)
         if key_row is None:
             # Kỳ thi đã phát hành thì phải có khóa. Thiếu thì dừng, lượt giữ nguyên để thử lại, không mất bài.
             raise RuntimeError(f"Thiếu khóa đáp án cho kỳ thi {attempt.exam_id}.")
@@ -411,6 +417,7 @@ class AttemptService:
     def regrade(self, attempts: list[ExamAttempt], key_row: ExamAnswerKey, now: datetime) -> int:
         """Chấm lại các lượt đã chốt theo đáp án mới. Lượt đang làm sẽ được chấm khi nộp."""
         regraded = 0
+        changed = {}
         for attempt in attempts:
             if attempt.status == "in_progress":
                 continue
@@ -418,8 +425,14 @@ class AttemptService:
                 attempt_id=attempt.id, key_row=key_row, answers=attempt.answers or {}, now=now,
                 reason="answer_key_changed",
             )
+            if (attempt.score, attempt.max_score) != (result.score, result.max_score):
+                changed.setdefault(attempt.exam_id, set()).add(attempt.student_id)
             attempt.score, attempt.max_score = result.score, result.max_score
             regraded += 1
+        for exam_id, students in changed.items():
+            exam = self.db.get(Exam, exam_id)
+            if exam and exam.status == "published":
+                exam_notice(self.db, exam, "Điểm bài thi đã thay đổi", ids=students, results=True)
         return regraded
 
     # ----- quét chốt các lượt quá hạn -----

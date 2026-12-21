@@ -77,6 +77,13 @@ def monitor_exam(exam_id: ExamId, teacher_id: TeacherId, service: Monitor) -> Mo
     )
 
 
+@exam_monitor_router.get("/{exam_id}/attempts/{attempt_id}/events")
+def attempt_log(exam_id: ExamId, attempt_id: Annotated[int, Path(gt=0)], teacher_id: TeacherId,
+                service: Monitor, response: Response, before: Annotated[int | None, Query(gt=0)] = None):
+    response.headers["Cache-Control"] = "no-store"
+    return service.event_log(exam_id, teacher_id, attempt_id, before)
+
+
 @exam_monitor_router.get("/{exam_id}/addable-students")
 def find_addable_students(
     exam_id: ExamId, teacher_id: TeacherId, service: Monitor, response: Response,
@@ -275,4 +282,18 @@ def set_results_visibility(
     exam_id: ExamId, request: ResultsVisibilityRequest, teacher_id: TeacherId, service: Control,
 ) -> ActionResult:
     service.set_results_visible_at(exam_id, teacher_id=teacher_id, at=request.visible_at)
+    return ActionResult()
+
+
+@exam_monitor_router.put("/{exam_id}/results-publication-schedule")
+def schedule_results(
+    exam_id: ExamId, request: ResultsVisibilityRequest, teacher_id: TeacherId, service: Control,
+) -> ActionResult:
+    service.schedule_results(exam_id, teacher_id=teacher_id, at=request.visible_at)
+    return ActionResult()
+
+
+@exam_monitor_router.post("/{exam_id}/release-results")
+def release_results(exam_id: ExamId, teacher_id: TeacherId, service: Control) -> ActionResult:
+    service.release_results(exam_id, teacher_id=teacher_id)
     return ActionResult()

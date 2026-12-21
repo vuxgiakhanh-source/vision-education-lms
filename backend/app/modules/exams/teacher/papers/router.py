@@ -55,6 +55,16 @@ def create_paper(
     return CreatePaperResponse(paper_id=paper_id, missing=missing)
 
 
+@exam_papers_router.post("/bank", status_code=status.HTTP_201_CREATED)
+def save_in_bank(
+    request: CreatePaperRequest,
+    teacher_id: Annotated[int, Depends(require_teacher_access)],
+    service: Annotated[PaperService, Depends(get_paper_service)],
+) -> CreatePaperResponse:
+    paper_id, missing = service.create(teacher_id, request, bank_only=True)
+    return CreatePaperResponse(paper_id=paper_id, missing=missing)
+
+
 @exam_papers_router.get("/{paper_id}")
 def get_paper(
     paper_id: Annotated[int, Path(gt=0)],

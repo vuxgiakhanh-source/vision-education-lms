@@ -18,4 +18,5 @@ class Leaderboard(BaseModel):
     exams: list[Choice]
     class_id: int | None
     exam_id: int | None
+    total_rows: int
     rows: list[RankingRow]

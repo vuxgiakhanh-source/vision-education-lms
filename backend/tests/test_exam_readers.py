@@ -280,6 +280,22 @@ def test_true_false_with_two_statements_without_section_is_info_only():
 
 
 # ----- trả lời ngắn -----
+def test_docx_lms_tags_read_across_runs_without_changing_question_content():
+    document = read_docx(make_docx(
+        p(run("PHẦN III. Trả lời ngắn")),
+        p(run("Câu 1. [[LMS:f-123"), run("|-|2]] Tính 1 + 1.")),
+        p(run("Câu 2. [[LMS:mã sai]] Tính 2 + 2.")),
+        p(run("Câu 3. Tính 3 + 3.")),
+    ))
+    tagged, malformed, untagged = document.questions
+    assert tagged.import_tags == {"knowledge": "f-123", "type": "-", "level": "2"}
+    assert "".join(block.text for block in tagged.stem) == "Tính 1 + 1."
+    assert malformed.import_tags is None
+    assert any(flag.code == "invalid_import_tag" for flag in malformed.flags)
+    assert "".join(block.text for block in malformed.stem) == "Tính 2 + 2."
+    assert untagged.import_tags is None
+
+
 def test_short_answer_without_key_is_missing():
     doc = read(p(run("PHẦN III. Câu trắc nghiệm trả lời ngắn. Thí sinh trả lời từ câu 1 đến câu 1.")), p(run("Câu 1. Tính.")))
     q = only_question(doc)
@@ -1118,3 +1134,14 @@ def test_legacy_doc_and_xlsx_messages_tell_the_teacher_what_to_do():
         zf.writestr("xl/workbook.xml", "<workbook/>")
     with pytest.raises(UnsupportedFormatError, match="Excel"):
         read_exam(buf.getvalue())
+
+
+def test_docx_bai_heading_and_numbered_steps_are_distinct():
+    doc = read_docx(make_docx(
+        p(run("1. Tìm tập xác định.")), p(run("2. Lập bảng biến thiên.")),
+        p(run("Bài 1. [[LMS:f-123|-|2]] Tính 1+1.")), opts(b="H"),
+        p(run("Bài 2: Tính 1+2.")), opts(c="H"),
+    ))
+    assert [q.number for q in doc.questions] == [1, 2]
+    assert doc.questions[0].import_tags == {"knowledge": "f-123", "type": "-", "level": "2"}
+    assert [q.answer.value for q in doc.questions] == ["B", "C"]

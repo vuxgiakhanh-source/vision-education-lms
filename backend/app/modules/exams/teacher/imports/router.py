@@ -24,7 +24,8 @@ from app.modules.exams.teacher.papers.exceptions import InvalidPaperError, Paper
 from app.modules.exams.teacher.papers.router import get_paper_service
 from app.modules.exams.teacher.papers.schemas import CreatePaperResponse
 from app.modules.exams.teacher.papers.service import PaperService
-from app.modules.practice.student.preview import imported_paper, practice_sections
+from app.modules.practice.student.preview import WordCatalog, imported_paper, practice_sections
+from app.modules.practice.student.repository import StudentPracticeRepository
 
 from .repository import ExamImportRepository
 from .schemas import DocxReviewResponse, ExamSourceInfo, ExamSourceUploadResponse, PdfReviewResponse
@@ -133,12 +134,12 @@ def _import_router(prefix: str, access) -> APIRouter:
 
     @router.get("/source-files/{source_file_id}/docx-review", response_model=dict if access is require_student_access else DocxReviewResponse)
     def get_docx_review(
-        source_file_id: SourceFileId, response: Response, owner_id: OwnerId, service: ImportService,
+        db: DbSession, source_file_id: SourceFileId, response: Response, owner_id: OwnerId, service: ImportService,
     ) -> dict:
         response.headers["Cache-Control"] = "no-store"
         raw = service.read_review(owner_id, source_file_id, "docx")
         if access is require_student_access:
-            return {"sections": practice_sections(raw, "docx")}
+            return {"sections": practice_sections(raw, "docx", catalog=_catalog(db))}
         return raw
 
 
@@ -158,14 +159,26 @@ def _import_router(prefix: str, access) -> APIRouter:
 exam_import_router = _import_router("/teacher/exams/imports", require_teacher_access)
 practice_import_router = _import_router("/student/practice/imports", require_student_access)
 
+def _catalog(db):
+    return WordCatalog(StudentPracticeRepository(db).active_question_trees())
+
+
+@practice_import_router.get("/word-prompt")
+def student_word_prompt(db: DbSession, response: Response, student_id: Annotated[int, Depends(require_student_access)]):
+    response.headers["Cache-Control"] = "no-store"
+    return {"prompt": _catalog(db).prompt()}
+
+
 @practice_import_router.post("/source-files/{source_file_id}/save", status_code=201)
 def save_imported_practice(
+    db: DbSession,
     source_file_id: SourceFileId, kind: Literal["docx", "pdf"], exam: Annotated[int, Query(gt=0)],
     title: Annotated[str, Query(min_length=1, max_length=255)], client_key: UUID,
     student_id: Annotated[int, Depends(require_student_access)], service: ImportService,
     papers: Annotated[PaperService, Depends(get_paper_service)],
 ) -> CreatePaperResponse:
     raw = service.read_review(student_id, source_file_id, kind)
-    request = imported_paper(raw, kind, source_file_id, exam, title, client_key)
-    paper_id, missing = papers.create(student_id, request)
+    request, tags = imported_paper(raw, kind, source_file_id, exam, title, client_key,
+                                   catalog=_catalog(db) if kind == "docx" else None)
+    paper_id, missing = papers.create(student_id, request, imported_tags=tags)
     return CreatePaperResponse(paper_id=paper_id, missing=missing)

@@ -20,7 +20,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_attempt import ExamAttempt, ExamLateSubmission
+from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamLateSubmission
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
@@ -61,6 +61,15 @@ class MonitorRepository:
             statement = statement.where(ExamAttempt.exam_id == exam_id)
         return self.db.scalar(statement) is not None
 
+    def attempt_events(self, attempt_id, types, before):
+        event = ExamAttemptEvent
+        query = select(event.id, event.type, event.server_at).where(
+            event.attempt_id == attempt_id, event.type.in_(types)
+        )
+        if before is not None:
+            query = query.where(event.id < before)
+        return self.db.execute(query.order_by(event.id.desc()).limit(51)).all()
+
     def list_exams(self, teacher_id: int) -> list[Row]:
         """Kỳ thi đã phát hành hoặc đã hủy của giáo viên, kèm số người thi và số bài đã nộp."""
         owned_exam_ids = select(Exam.id).where(
@@ -87,7 +96,7 @@ class MonitorRepository:
         )
         return list(self.db.execute(
             select(
-                Exam.id, Exam.title, Exam.kind, Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes,
+                Exam.id, Exam.title, Exam.kind, Exam.homework_week, Exam.homework_mode, Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes,
                 Exam.results_visible_at, Exam.audience,
                 func.coalesce(participants.c.participants, 0).label("participants"),
                 func.coalesce(attempts.c.started, 0).label("started"),
@@ -103,7 +112,8 @@ class MonitorRepository:
     def list_class_names(self, ids: set[int]) -> dict[int, str]:
         if not ids:
             return {}
-        return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(ids))).tuples().all())
+        rows = self.db.execute(select(Class.id, Class.name).where(Class.id.in_(ids)))
+        return {class_id: name for class_id, name in rows}
 
     def _result_class(self, student_id: InstrumentedAttribute[int], *, by_id: bool):
         enrolled_class = aliased(Class)
@@ -236,7 +246,7 @@ class MonitorRepository:
         result = self.db.execute(
             update(Exam)
             .where(Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status == "published")
-            .values(status="cancelled", version=Exam.version + 1)
+            .values(status="cancelled", results_scheduled_at=None, version=Exam.version + 1)
             .execution_options(synchronize_session=False)
         )
         return result.rowcount
@@ -245,10 +255,22 @@ class MonitorRepository:
         result = self.db.execute(
             update(Exam)
             .where(Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")))
-            .values(results_visible_at=at, version=Exam.version + 1)
+            .values(results_visible_at=at, results_scheduled_at=None, version=Exam.version + 1)
             .execution_options(synchronize_session=False)
         )
         return result.rowcount
+
+    def lock_due_results(self, now: datetime) -> list[Exam]:
+        active = exists().where(ExamAttempt.exam_id == Exam.id, ExamAttempt.status == "in_progress")
+        stmt = (
+            select(Exam)
+            .where(Exam.status == "published", Exam.results_scheduled_at <= now, Exam.closes_at <= now, ~active)
+            .order_by(Exam.results_scheduled_at, Exam.id)
+            .limit(32)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        return list(self.db.scalars(stmt))
 
     # ----- theo dõi -----
     def list_participants_with_latest_attempt(self, exam_id: int) -> list[Row]:
@@ -271,7 +293,7 @@ class MonitorRepository:
             select(
                 ExamParticipant.student_id,
                 User.full_name,
-                ExamParticipant.class_id, Class.name.label("class_name"),
+                ExamParticipant.class_id, Class.name.label("class_name"), ExamParticipant.homework_due_at,
                 ExamAttempt.id.label("attempt_id"),
                 ExamAttempt.attempt_no,
                 ExamAttempt.status,

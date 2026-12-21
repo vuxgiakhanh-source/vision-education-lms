@@ -18,7 +18,9 @@ class _CenterTime(BaseModel):
 
 
 class StudentExamItem(_CenterTime):
+    next_change_ms: int | None = None
     kind: ExamKind = "exam"
+    homework_week: int | None = Field(default=None, exclude_if=lambda value: value is None)
     homework_status: Literal["pending", "due_soon", "overdue", "submitted", "finalizing"] | None = None
     homework_due_at: datetime | None = None
     exam_id: int
@@ -47,6 +49,11 @@ class StudentExamTopicBreakdown(_CenterTime):
     correct: int
     total: int
     submitted_at: datetime
+
+
+class StudentExamStatistics(BaseModel):
+    scores: list[StudentExamScore]
+    topics: list[StudentExamTopicBreakdown]
 
 
 class StartRequest(BaseModel):
@@ -98,6 +105,7 @@ class StudentPaper(BaseModel):
 
 class StudentExamReview(_CenterTime):
     paper: StudentPaper
+    pdf_size: int | None = Field(default=None, exclude_if=lambda value: value is None)
     receipt_code: str | None
     score: Decimal | None
     max_score: Decimal | None

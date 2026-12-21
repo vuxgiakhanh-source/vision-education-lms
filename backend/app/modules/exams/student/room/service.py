@@ -5,7 +5,7 @@ lệnh SQL. Lớp này chỉ: chọn trường đề được phép cho học si
 """
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import ceil
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from app.core import clock
 from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, AttemptView, Progress
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token, renewed_token, verify_attempt_token
-from app.modules.exams.domain.deadline import in_lobby
+from app.modules.exams.domain.deadline import EARLY_ENTRY_MINUTES, in_lobby
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.domain.grading import question_result, short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
@@ -45,6 +45,7 @@ from .schemas import (
     StudentPaper,
     StudentExamScore,
     StudentExamTopicBreakdown,
+    StudentExamStatistics,
     SubmitRequest,
 )
 
@@ -105,9 +106,26 @@ class StudentRoomService:
                     homework_status = "due_soon"
                 else:
                     homework_status = "pending"
+            # A deadline crossing has no writer to emit SSE. Return the delay
+            # from the same server clock used to decide this student's state.
+            changes = []
+            if state in ("upcoming", "lobby"):
+                changes.append(row.opens_at)
+                if state == "upcoming" and row.early_entry:
+                    changes.append(row.opens_at - timedelta(minutes=EARLY_ENTRY_MINUTES))
+            elif state == "open":
+                changes.append(row.closes_at)
+            elif state == "in_progress" and row.deadline_at is not None:
+                changes.append(row.deadline_at)
+            if homework_status == "pending":
+                changes.append(homework_due_at - timedelta(hours=24))
+            if homework_status in ("pending", "due_soon"):
+                changes.append(homework_due_at)
+            next_change = min((time for time in changes if time > now), default=None)
             items[row.student_id].append(StudentExamItem(
+                next_change_ms=ceil((next_change - now).total_seconds() * 1000) if next_change else None,
                 exam_id=row.id, title=row.title, kind=row.kind, opens_at=row.opens_at, closes_at=row.closes_at,
-                homework_due_at=homework_due_at, homework_status=homework_status,
+                homework_week=row.homework_week, homework_due_at=homework_due_at, homework_status=homework_status,
                 duration_minutes=row.duration_minutes, state=state, attempt_id=row.attempt_id,
                 deadline_at=row.deadline_at, receipt_code=row.receipt_code,
                 opens_in_seconds=max(0, ceil((row.opens_at - now).total_seconds())) if state == "lobby" else None,
@@ -121,9 +139,14 @@ class StudentRoomService:
             grouped[row.student_id].append(StudentExamScore.model_validate(row._mapping))
         return grouped
 
-    def topic_breakdown(self, student_id: int) -> list[StudentExamTopicBreakdown]:
-        results = []
-        for row in self.repository.topic_rows(student_id, clock.center_local_now()):
+    def statistics(self, student_ids: set[int]) -> dict[int, StudentExamStatistics]:
+        scores = self.list_scores(student_ids)
+        topics = self.topic_breakdown(student_ids)
+        return {uid: StudentExamStatistics(scores=scores[uid], topics=topics[uid]) for uid in student_ids}
+
+    def topic_breakdown(self, student_ids: set[int]) -> dict[int, list[StudentExamTopicBreakdown]]:
+        results = {uid: [] for uid in student_ids}
+        for row in self.repository.topic_rows(student_ids, clock.center_local_now()):
             by_topic = {}
             for question_id, topic in (row.question_topics or {}).items():
                 if question_id not in row.key:
@@ -131,8 +154,10 @@ class StudentRoomService:
                 counts = by_topic.setdefault(topic, [0, 0])
                 counts[0] += question_result(row.key[question_id], row.answers.get(question_id)).status == "correct"
                 counts[1] += 1
-            results.extend(StudentExamTopicBreakdown(name=topic, correct=correct, total=total, submitted_at=row.submitted_at)
-                           for topic, (correct, total) in by_topic.items())
+            results[row.student_id].extend(
+                StudentExamTopicBreakdown(name=topic, correct=correct, total=total, submitted_at=row.submitted_at)
+                for topic, (correct, total) in by_topic.items()
+            )
         return results
 
     # ----- vào phòng -----
@@ -181,6 +206,7 @@ class StudentRoomService:
         }
         result = StudentExamReview(
             paper=paper,
+            pdf_size=row.source_size if row.source_kind == "pdf" else None,
             receipt_code=attempt.receipt_code, score=attempt.score, max_score=attempt.max_score,
             answers=attempt.answers, correct_answers=correct, short_answer_matches=short_answer_matches,
         )
@@ -246,6 +272,37 @@ class StudentRoomService:
     def paper_file(self, claims: AttemptClaims) -> Path:
         """Tệp PDF gốc của đề, chỉ cho em đang có lượt trong kỳ thi đó."""
         paper, source = self._attempt_paper_and_source(claims)
+        return self._pdf_path(paper, source)
+
+    def pdf_files(self, pairs: set[tuple[int, int]], review_exam_id: int | None, *, digest_only=False):
+        rows = self.repository.pdf_sources(pairs, review_exam_id)
+        self.repository.db.rollback()
+        selected = {}
+        for row in rows:
+            if (row.student_id, row.attempt_id) in pairs:
+                selected[row.student_id, row.attempt_id] = row
+            if review_exam_id is not None and (row.student_id, 0) in pairs:
+                selected.setdefault((row.student_id, 0), row)
+        paths = {}
+        result = {}
+        for pair, row in selected.items():
+            if review_exam_id is not None and row.status not in ("submitted", "auto_submitted"):
+                continue
+            key = row.source_id, row.page_view, row.shuffle_questions
+            if key not in paths:
+                try:
+                    paths[key] = self._pdf_path(row, row if row.source_id is not None else None)
+                except ExamNotFound as exc:
+                    paths[key] = str(exc)
+            if digest_only:
+                # The stored digest describes the immutable PDF, never a DOCX preview.
+                if row.kind == "pdf" and isinstance(paths[key], Path) and is_sha256(row.sha256):
+                    result[pair] = row.sha256
+            else:
+                result[pair] = paths[key]
+        return result
+
+    def _pdf_path(self, paper, source) -> Path:
         if source is None:
             raise ExamNotFound("Kỳ thi không có tệp đề.")
         if source.kind == "docx" and paper.page_view and paper.shuffle_questions is False and is_sha256(source.sha256):

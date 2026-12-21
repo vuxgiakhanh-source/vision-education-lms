@@ -49,17 +49,26 @@ class AttemptRepository:
         """Quyền và cửa sổ thi trong một câu: kỳ thi tồn tại VÀ em có tên trong danh sách."""
         return self.db.execute(
             select(
-                Exam.id, Exam.status, Exam.opens_at, Exam.closes_at,
+                Exam.id, Exam.status, Exam.opens_at, func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at).label("closes_at"),
                 Exam.duration_minutes, Exam.paper_id,
             )
             .join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
-            .where(Exam.id == exam_id, ExamParticipant.student_id == student_id)
+            .where(Exam.id == exam_id, Exam.kind != "practice", ExamParticipant.student_id == student_id)
         ).first()
 
-    def lock_start_window(self, exam_id: int):
+    def lock_start_window(self, exam_id: int, student_id: int | None = None):
         # Shared across entrants, exclusive against a schedule change until the first attempt commits.
-        return self.db.execute(select(Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes)
-                               .where(Exam.id == exam_id).with_for_update(read=True)).first()
+        if student_id is None:
+            # The batched fast path has one common deadline. Homework falls back to individual entry.
+            statement = select(Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes).where(
+                Exam.id == exam_id, Exam.kind == "exam")
+        else:
+            statement = select(
+                Exam.status, Exam.opens_at, func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at).label("closes_at"),
+                Exam.duration_minutes,
+            ).join(ExamParticipant, ExamParticipant.exam_id == Exam.id).where(
+                Exam.id == exam_id, Exam.kind != "practice", ExamParticipant.student_id == student_id)
+        return self.db.execute(statement.with_for_update(read=True)).first()
 
     def first_time_participants(self, exam_id: int, ids: list[int]):
         return set(self.db.scalars(
@@ -116,6 +125,13 @@ class AttemptRepository:
         return self.db.scalars(
             select(ExamAttempt).where(ExamAttempt.id == attempt_id).execution_options(populate_existing=True)
         ).first()
+
+    def submission_context(self, exam_id: int, student_id: int):
+        # Read after locking the attempt. Keep the shared answer key lock separate.
+        active = select(User.is_active).where(User.id == student_id).scalar_subquery()
+        return self.db.execute(
+            select(active.label("active"), Exam.status, Exam.paper_id).where(Exam.id == exam_id)
+        ).one_or_none()
 
     def get_exam_status(self, exam_id: int) -> str | None:
         return self.db.scalar(select(Exam.status).where(Exam.id == exam_id))

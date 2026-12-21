@@ -6,20 +6,42 @@ from app.core.dependencies import require_teacher_access
 from app.database.database import DbSession
 
 from .repository import ExamBankRepository
-from .schemas import ExamPaperChoice
+from app.core.http_errors import mapped_error_route
+from .exceptions import BankLabelConflict, BankPaperMissing
+from .schemas import BankPaper, EditLabels, ExamPaperChoice
 from .service import ExamBankService
 
 
-exam_bank_router = APIRouter(prefix="/teacher/exam-bank")
+exam_bank_router = APIRouter(prefix="/teacher/exam-bank", route_class=mapped_error_route({
+    BankPaperMissing: 404, BankLabelConflict: 409,
+}))
 
 
 def get_exam_bank_service(db: DbSession) -> ExamBankService:
     return ExamBankService(ExamBankRepository(db))
 
 
-@exam_bank_router.get("/papers")
+@exam_bank_router.get("/papers", response_model_exclude_none=True)
 def list_exam_paper_choices(
     teacher_id: Annotated[int, Depends(require_teacher_access)],
     service: Annotated[ExamBankService, Depends(get_exam_bank_service)],
 ) -> list[ExamPaperChoice]:
     return service.list_paper_choices(teacher_id)
+
+
+@exam_bank_router.put("/papers/{paper_id}/labels")
+def classify_paper(
+    paper_id: int,
+    change: EditLabels,
+    teacher_id: Annotated[int, Depends(require_teacher_access)],
+    service: Annotated[ExamBankService, Depends(get_exam_bank_service)],
+) -> ExamPaperChoice:
+    return service.classify(teacher_id, paper_id, change)
+
+
+@exam_bank_router.get("/library")
+def library(
+    teacher_id: Annotated[int, Depends(require_teacher_access)],
+    service: Annotated[ExamBankService, Depends(get_exam_bank_service)],
+) -> list[BankPaper]:
+    return service.library(teacher_id)

@@ -80,6 +80,33 @@ def room(monkeypatch, tmp_path):
         db.execute(delete(User).where(User.id.in_(list(ids.values()))))
 
 
+def test_bell_batch_limits_each_recipient_and_keeps_unread_outside_page(room):
+    from app.models.notification import Notification
+    from app.modules.notifications.router import _histories
+    from app.core.clock import center_local_now
+
+    _, ids = room
+    a, b, empty = ids["student"], ids["teacher"], ids["classmate"]
+    with SessionLocal.begin() as db:
+        for index in range(24):
+            db.add(Notification(user_id=a, topic="practice", created_at=center_local_now(), is_read=index != 0))
+            db.add(Notification(user_id=b, topic="reports", created_at=center_local_now(), is_read=True))
+    pages = _histories(SessionLocal, {a, b, empty}, None)
+    assert pages[empty].items == [] and not pages[empty].unread
+    unread = _histories(SessionLocal, {a, b, empty}, None, True)
+    assert len(unread[a].items) == 1 and not unread[a].more and not unread[a].items[0].is_read
+    assert not unread[b].items and not unread[empty].items
+    assert pages[a].unread and not pages[b].unread
+    for uid, topic in ((a, "practice"), (b, "reports")):
+        page = pages[uid]
+        assert page.more and len(page.items) == 20 and all(n.topic == topic for n in page.items)
+        assert page == _histories(SessionLocal, {uid}, None)[uid]
+        cursor = page.items[-1].id
+        older = _histories(SessionLocal, {a, b}, cursor)[uid]
+        assert not older.more and len(older.items) == 4
+        assert all(n.id < cursor and n.topic == topic for n in older.items)
+
+
 def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room):
     from app.models.tuition import TuitionCharge, TuitionReceipt
 
@@ -111,6 +138,11 @@ def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room)
         snapshot = client.get(ledger_url, headers=headers).json()
         assert snapshot["charges"][0]["paid"] == 0
         assert snapshot["receipts"][0]["cancellation_reason"] == "Điều chỉnh"
+        assert snapshot["receipts"][0]["student_id"] == ids["student"]
+        other_period = root + "?period=2025-11-01&received_period=" + date
+        history = client.get(other_period, headers=headers).json()
+        assert history["charges"] == []
+        assert history["receipts"] == snapshot["receipts"]
         assert client.get(ledger_url, headers=login(ids["student"])).status_code == 403
     finally:
         with SessionLocal.begin() as db:
@@ -364,6 +396,17 @@ def test_monitor_receives_live_counters_without_saving_answers(room):
     assert row["fullscreen_exit_count"] == 1 and row["integrity"] == "flagged"
     assert report(3, 3) == 1
     assert len(monitor()["integrity_reasons"]) == 2
+    path = f"/teacher/exams/{exam_id}/attempts/{state['attempt_id']}/events"
+    headers = login(ids["teacher"])
+    assert client.get(path, headers=login(ids["student"])).status_code == 403
+    assert client.get(path.replace(f"/{exam_id}/", "/999999999/"), headers=headers).status_code == 404
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    records = response.json()["items"]
+    assert [r["type"] for r in records] == ["fullscreen_exit"] * 3
+    assert all(set(r) == {"id", "type", "server_at"} for r in records)
+    assert client.get(path, headers=headers, params={"before": records[1]["id"]}).json()["items"] == records[2:]
     with SessionLocal() as db:
         attempt = db.get(ExamAttempt, state["attempt_id"])
         assert attempt.answers_version == 0 and attempt.score is None and attempt.status == "in_progress"
@@ -413,6 +456,32 @@ def test_first_entry_group_excludes_outsiders_existing_attempts_and_early_reques
         assert service.start_first_group(exam_id, devices) == {}
     other_device = start_attempt(client, ids, exam_id, "student")
     assert other_device["takeover_required"] and other_device["write_epoch"] is None
+
+
+def test_individual_homework_windows_and_transfer_during_attempt(room):
+    from app.modules.exams.domain.homework import move_homework
+
+    client, ids = room
+    eid = publish_exam(client, ids, minutes_open=120, duration=90)
+    now = center_local_now().replace(microsecond=0)
+    sid, other = ids["student"], ids["classmate"]
+    with SessionLocal.begin() as db:
+        exam = db.get(Exam, eid)
+        exam.kind = "homework"
+        for uid, minutes in [(sid, 30), (other, -1)]:
+            p = db.get(ExamParticipant, (eid, uid))
+            p.homework_session_id = 101
+            p.homework_due_at = now + timedelta(minutes=minutes)
+    blocked = client.post(f"/student/exams/{eid}/start", headers=login(other), json={"device_id": "closed-device"})
+    assert blocked.status_code == 403
+    start_attempt(client, ids, eid, "student")
+    for minutes in (45, 15):
+        with SessionLocal.begin() as db:
+            move_homework(db, [sid], 101, now + timedelta(minutes=minutes), now)
+        with SessionLocal() as db:
+            attempt = db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == eid))
+            assert attempt.deadline_at == now + timedelta(minutes=minutes)
+            assert db.get(ExamParticipant, (eid, other)).homework_due_at == now - timedelta(minutes=1)
 
 
 def test_teacher_adds_existing_student_to_open_exam_without_creating_an_attempt(room):
@@ -552,6 +621,44 @@ def test_extra_attempt_checks_previous_attempt_even_after_replacement_has_finish
     assert client.get(f"/student/exams/{exam_id + 100000}/review", headers=student,
                       params={"attempt_id": first}).status_code == 404
     file_url = f"{review_url}/paper-file"
+    from app.modules.exams.student.room.router import _pdf_files
+
+    pairs = {(ids["student"], n) for n in (0, first, second)} | {(ids["classmate"], first)}
+    files = _pdf_files(SessionLocal, pairs, exam_id)
+    assert set(files) == {(ids["student"], first)}
+    assert files[ids["student"], first].read_bytes() == PDF
+    from base64 import b64decode
+    from app.modules.dashboard.student import live_reads
+
+    def grouped(headers, attempt):
+        return client.get("/student/live-reads", headers=headers, params={
+            "part": ["notifications", "review_pdf"], "review_exam_id": exam_id,
+            "review_attempt_id": attempt,
+        })
+
+    bundled = grouped(student, first).json()
+    from hashlib import sha256
+    assert client.get(review_url, headers=student, params={"attempt_id": first}).json()["pdf_size"] == len(PDF)
+    digest = {"part": "review_pdf_sha256", "review_exam_id": exam_id, "review_attempt_id": first}
+    assert client.get("/student/live-reads", params=digest, headers=student).json() == {
+        "review_pdf_sha256": sha256(PDF).hexdigest(),
+    }
+    assert client.get("/student/live-reads", params=digest, headers=login(ids["classmate"])).json() == {}
+    assert client.get("/student/live-reads", params={**digest, "review_attempt_id": second}, headers=student).json() == {}
+    assert client.get("/student/live-reads", params={"part": "review_pdf_sha256"}, headers=student).status_code == 422
+    assert b64decode(bundled["review_pdf"]) == PDF
+    assert bundled["notifications"] == client.get("/notifications", headers=student).json()
+    assert "review_pdf" not in grouped(student, second).json()
+    assert "review_pdf" not in grouped(login(ids["classmate"]), first).json()
+    assert grouped(teacher, first).status_code == 403
+    assert client.get("/student/live-reads?part=review_pdf", headers=student).status_code == 422
+    from unittest.mock import patch
+    with patch.object(live_reads, "INLINE_LIMIT", len(PDF) - 1):
+        assert "review_pdf" not in grouped(student, first).json()
+    assert _pdf_files(SessionLocal, pairs, exam_id + 100000) == {}
+    assert client.get(file_url, headers=student).status_code == 404
+    assert client.get(file_url, headers=teacher).status_code == 403
+    assert set(_pdf_files(SessionLocal, pairs, None)) == {(ids["student"], first), (ids["student"], second)}
     assert client.get(file_url, headers=student, params={"attempt_id": first}).content == PDF
     assert client.get(file_url, headers=student, params={"attempt_id": second}).status_code == 404
     assert client.get(file_url, headers=login(ids["classmate"]), params={"attempt_id": first}).status_code == 404
@@ -688,6 +795,25 @@ def test_trial_exam_end_to_end(room):
     with Session(engine) as db:
         attempt = db.get(ExamAttempt, attempt_id)
         assert attempt.score == attempt.max_score  # chấm đúng cả "3.5" so với đáp án "3,5"
+
+
+@pytest.mark.parametrize("blocked", ["account", "exam"])
+def test_submit_rechecks_access_after_start(room, blocked):
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    state = client.post(f"/student/exams/{exam_id}/start", headers=login(ids["student"]),
+                        json={"device_id": "qa-alerts-device"}).json()
+    with SessionLocal.begin() as db:
+        if blocked == "account":
+            db.get(User, ids["student"]).is_active = False
+        else:
+            db.get(Exam, exam_id).status = "cancelled"
+    response = client.post(f"/student/exams/attempts/{state['attempt_id']}/submit",
+                           headers=bearer(state["attempt_token"]),
+                           json={"epoch": 1, "request_id": "qa-alerts-access", "answers": FULL})
+    assert response.status_code == 403
+    with SessionLocal() as db:
+        assert db.get(ExamAttempt, state["attempt_id"]).status == "in_progress"
 
 
 @pytest.mark.parametrize("scenario", ["all_submitted", "disabled", "absent", "still_working"])
@@ -1058,6 +1184,15 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
     assert late.status_code == 200 and late.json()["late"] and late.json()["receipt_code"] == receipt
     pending = client.get(f"/teacher/exams/{exam_id}/late-submissions", headers=teacher).json()
     assert [(p["attempt_id"], p["decision"]) for p in pending] == [(attempt_id, "pending")]
+
+    assert "reviews" not in client.get("/teacher/dashboard/tasks", headers=teacher).json()
+    from app.modules.notifications.teacher import due_teacher_notices
+    for _ in range(2):
+        with SessionLocal.begin() as db:
+            due_teacher_notices(db, center_local_now())
+    for receiver, count in ((teacher, 1), (other, 0), (student, 0)):
+        notices = client.get("/notifications", headers=receiver).json()["items"]
+        assert sum(n["title"] == "Bài nộp muộn chờ duyệt" for n in notices) == count
     item = pending[0]
     assert (item["official_count"], item["late_count"], item["changed_count"]) == (1, 3, 2)
     assert not item["in_progress"] and item["attempt_no"] == 1
@@ -1068,6 +1203,7 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
                           headers=teacher, json={"accept": True, "official_digest": item["official_digest"],
                                                  "reason": "Mất mạng lúc nộp, có xác nhận của lớp"})
     assert decided.status_code == 200 and decided.json()["receipt_code"] == receipt
+    assert "reviews" not in client.get("/teacher/dashboard/tasks", headers=other).json()
     again = client.post(f"/teacher/exams/{exam_id}/late-submissions/{pending[0]['late_id']}/decision",
                         headers=teacher, json={"accept": False, "reason": "bấm lại"})
     assert again.status_code == 409
@@ -1126,3 +1262,43 @@ def test_published_exam_counts_students_with_a_submission_once(room):
     assert [result["attempt_no"] for result in results] == [1, 2]
     assert [result["is_current"] for result in results] == [False, True]
     assert {result["student_id"] for result in results} == {ids["student"]}
+
+
+def test_exam_assignment_reminder_is_private_and_idempotent(room):
+    from app.modules.notifications.student import due_notices
+    client, ids = room
+    exam_id = publish_exam(client, ids, opens_offset=20)
+    for _ in range(2):
+        with SessionLocal.begin() as db:
+            due_notices(db, center_local_now())
+    for role in ("student", "classmate", "outsider"):
+        items = client.get("/notifications", headers=login(ids[role])).json()["items"]
+        related = [item["title"] for item in items if item["href"] == f"/student-exams#exam-{exam_id}"]
+        assert related == ([] if role == "outsider" else ["Sắp đến giờ thi", "Kỳ thi mới"])
+
+
+def test_concurrent_material_groups_remain_unique_and_fresh(room):
+    from threading import Barrier
+    from app.modules.notifications.repository import NotificationRepository
+    from app.modules.notifications.router import _histories
+
+    _, ids = room
+    students = {ids["student"], ids["classmate"]}
+    start = Barrier(2)
+
+    def upload(i):
+        with SessionLocal.begin() as db:
+            repo = NotificationRepository(db)
+            start.wait(timeout=10)
+            repo.student_messages(students, "materials", "Files", str(i), "/student-materials",
+                                  center_local_now(), "files:12:8:doc:test", grouped="Multiple files")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(upload, [1, 2]))
+        first = _histories(SessionLocal, students, None)
+        list(pool.map(upload, [3, 4]))
+    latest = _histories(SessionLocal, students, None)
+    for uid in students:
+        assert len(first[uid].items) == len(latest[uid].items) == 1
+        assert latest[uid].items[0].id > first[uid].items[0].id
+        assert first[uid].items[0].body == latest[uid].items[0].body == "Multiple files"

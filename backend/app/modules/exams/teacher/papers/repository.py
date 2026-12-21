@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.models.exam import Exam
 from app.models.exam_attempt import ExamAttempt
+from app.models.material import TeacherFolderTree
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
 
@@ -23,6 +24,10 @@ class PaperRepository:
                 ExamSourceFile.id == source_file_id, ExamSourceFile.owner_id == teacher_id
             )
         )
+
+    def question_folders(self, teacher_id: int):
+        tree = self.db.get(TeacherFolderTree, (teacher_id, "questions"), with_for_update=True)
+        return tree.nodes if tree else []
 
     def get_by_client_key(self, teacher_id: int, client_key: str) -> ExamPaper | None:
         return self.db.scalar(

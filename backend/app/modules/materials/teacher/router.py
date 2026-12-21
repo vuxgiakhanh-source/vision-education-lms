@@ -12,14 +12,14 @@ from app.database.database import DbSession
 from ..exceptions import MaterialNotFound
 from ..repository import MaterialRepository
 from ..schemas import MaterialInfo, MaterialKind
-from .exceptions import InvalidMaterialFile, MaterialConflict, MaterialTooLarge
-from .schemas import UpdateMaterial
+from .exceptions import InvalidFolder, InvalidMaterialFile, MaterialConflict, MaterialTooLarge
+from .schemas import FolderTree, UpdateMaterial
 from .service import MaterialService
 
 router = APIRouter(
     prefix="/teacher/materials", dependencies=[Depends(require_teacher_access)],
     route_class=mapped_error_route({
-        MaterialNotFound: 404, MaterialConflict: 409, MaterialTooLarge: 413, InvalidMaterialFile: 415,
+        InvalidFolder: 422, MaterialNotFound: 404, MaterialConflict: 409, MaterialTooLarge: 413, InvalidMaterialFile: 415,
     }),
 )
 
@@ -31,6 +31,21 @@ def get_service(db: DbSession) -> MaterialService:
 Service = Annotated[MaterialService, Depends(get_service)]
 MaterialId = Annotated[int, Path(gt=0)]
 Grade = Literal["10", "11", "12"]
+
+
+Scope = Literal["questions", "documents"]
+Owner = Annotated[int, Depends(require_teacher_access)]
+
+
+@router.get("/folders/{scope}")
+def get_tree(scope: Scope, owner: Owner, service: Service, response: Response) -> FolderTree:
+    response.headers["Cache-Control"] = "no-store"
+    return service.read_tree(owner, scope)
+
+
+@router.put("/folders/{scope}")
+def save_tree(scope: Scope, tree: FolderTree, owner: Owner, service: Service) -> FolderTree:
+    return service.save_tree(owner, scope, tree)
 
 
 @router.get("")

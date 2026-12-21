@@ -25,7 +25,7 @@ from sqlalchemy import delete, select
 from app.core.clock import center_local_now
 from app.core.config import settings
 from app.core.logger import logger
-from app.database.database import get_session_factory
+from app.database.database import get_worker_session_factory
 from app.models.exam import Exam
 from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamImportJob, ExamSourceFile
@@ -87,7 +87,7 @@ def main() -> int:
     args = parser.parse_args()
     root = Path(settings.exam_source_storage_root)
 
-    factory = get_session_factory()
+    factory = get_worker_session_factory()
     used = select(ExamPaper.source_file_id).where(ExamPaper.source_file_id.is_not(None)).union(
         select(Exam.source_file_id).where(Exam.source_file_id.is_not(None))
     )

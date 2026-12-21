@@ -1,7 +1,11 @@
+from datetime import datetime
+
+from app.modules.schedule.student.repository import ScheduleRepository
 from pydantic import ValidationError
 
 from sqlalchemy.exc import IntegrityError
 
+from app.modules.notifications.student import exam_notice
 from app.core import clock
 from app.models.exam import Exam
 from app.modules.exams.source_files.exceptions import (
@@ -164,13 +168,39 @@ class ExamDraftService:
             problems: list[str] = []
             if not exam.title:
                 problems.append("chưa có tên kỳ thi")
-            if exam.opens_at is None or exam.closes_at is None:
+            deadlines = {}
+            fixed = exam.kind == "homework" and exam.homework_mode == "fixed"
+            if exam.kind != "practice":
+                exam.practice_grade = exam.practice_tags = None
+            if exam.kind != "homework":
+                exam.homework_week = exam.homework_mode = None
+            exam.schedule_inputs = None
+            if exam.kind == "practice":
+                if not exam.practice_grade or not exam.practice_tags:
+                    problems.append("hãy chọn khối và ít nhất một thẻ cho đề luyện tập")
+                # Published rows require a complete window. This storage bound is never a student deadline.
+                exam.opens_at, exam.closes_at = now.replace(microsecond=0), datetime(9999, 12, 30)
+                exam.early_entry = False
+            elif exam.kind == "homework":
+                self.repository.lock_homework_students((exam.audience or {}).get("class_ids") or [])
+                now = clock.center_local_now()
+                if not exam.homework_week:
+                    problems.append("chưa chọn tuần học của bài tập")
+                if fixed:
+                    if not exam.closes_at or exam.closes_at <= now:
+                        raise ExamNotReadyError(["hãy đặt hạn nộp chung sau thời điểm giao bài"], [])
+                else:
+                    exam.homework_mode = "next_lesson"
+                    exam.closes_at = None
+                exam.opens_at = now.replace(microsecond=0)
+                exam.early_entry = False
+            elif exam.opens_at is None or exam.closes_at is None:
                 problems.append("chưa đủ giờ mở và giờ đóng phòng")
             elif exam.closes_at <= now:
                 problems.append("giờ đóng phòng đã qua")
             if not exam.duration_minutes:
                 problems.append("chưa có thời lượng làm bài")
-            elif exam.opens_at and exam.closes_at and not duration_fits(exam.opens_at, exam.closes_at, exam.duration_minutes):
+            elif exam.kind == "exam" and exam.opens_at and exam.closes_at and not duration_fits(exam.opens_at, exam.closes_at, exam.duration_minutes):
                 problems.append("thời lượng làm bài dài hơn khung mở phòng")
 
             missing: list[str] = []
@@ -184,6 +214,8 @@ class ExamDraftService:
                 elif exam.source_file_id is not None and paper.source_file_id != exam.source_file_id:
                     problems.append("chưa duyệt xong tệp đề đang chọn")
                 else:
+                    if exam.kind == "practice" and self.repository.blocked_practice_source(paper.id, now):
+                        problems.append("đề đang dùng cho bài thi hoặc bài tập chưa hoàn tất, hãy chọn đề khác")
                     key = self.papers.get_answer_key(paper.id)
                     questions = [q for s in (paper.structure or {}).get("sections", []) for q in s.get("questions", [])]
                     if not questions:
@@ -192,13 +224,35 @@ class ExamDraftService:
                     if missing:
                         problems.append(f"đề còn {len(missing)} câu chưa có đáp án")
 
+            if exam.kind == "homework":
+                chosen = exam.audience or {}
+                ids = chosen.get("class_ids") or []
+                classes = self.repository.audience_classes(now)
+                grades = {row.grade for row in classes if row.id in ids}
+                if len(grades) != 1 or chosen.get("student_ids"):
+                    raise ExamNotReadyError(["hãy chọn một khối để giao bài tập"], missing)
+                grade = grades.pop()
+                exam.audience = {"class_ids": [row.id for row in classes if row.grade == grade], "student_ids": []}
             participants, skipped = self._resolve_participants(exam.audience or {}, now)
+            if exam.kind == "practice" and participants and paper is not None:
+                overlap = self.repository.practice_overlap(paper.id, [uid for uid, _, _ in participants])
+                if overlap is not None:
+                    problems.append(f"HS{overlap} đã được giao đề luyện tập này. Hãy bỏ người nhận trùng hoặc thu hồi lần giao cũ")
+            if exam.kind == "homework" and participants and not fixed:
+                schedule = ScheduleRepository(self.repository.db)
+                students = [uid for uid, _, _ in participants]
+                deadlines = schedule.homework_deadlines(students, grade, now)
+                missing_schedule = [f"HS{uid}" for uid in students if uid not in deadlines]
+                if missing_schedule:
+                    problems.append("chưa có buổi học tiếp theo cho " + ", ".join(missing_schedule))
+                else:
+                    exam.closes_at = max(due for _, due in deadlines.values())
             if not participants:
                 problems.append("chưa có học sinh dự thi (lớp trống hoặc chưa chọn ai)")
             if problems:
                 raise ExamNotReadyError(problems, missing)
 
-            self.repository.add_participants(exam.id, participants)
+            self.repository.add_participants(exam.id, participants, deadlines)
             if paper.status != "locked":
                 paper.status = "locked"
                 paper.locked_at = now
@@ -209,6 +263,16 @@ class ExamDraftService:
             exam.page_view = page_view
             exam.source_file_id = None
             exam.version += 1
+            title = {"exam": "Kỳ thi mới", "homework": "Bài tập mới", "practice": "Bài luyện tập mới"}[exam.kind]
+            detail = {"exam": f" · Mở lúc {exam.opens_at:%H:%M ngày %d/%m}.",
+                      "homework": " · Nộp trước buổi học tiếp theo của em.",
+                      "practice": " · Mở trong Tự luyện, không có hạn nộp."}[exam.kind]
+            if exam.kind == "homework":
+                title += f" · Tuần {exam.homework_week}"
+                if fixed:
+                    detail = f" · Nộp trước {exam.closes_at:%H:%M ngày %d/%m/%Y}."
+            exam_notice(self.repository.db, exam, title, ids=[uid for uid, _, _ in participants],
+                        key="assigned", detail=detail)
             return PublishExamResponse(exam_id=exam.id, participants=len(participants), skipped_student_ids=skipped)
 
     def _prepare_page_view(self, teacher_id: int, exam_id: int, version: int) -> bool:
@@ -223,7 +287,7 @@ class ExamDraftService:
             if exam.status != "draft":
                 # Đã phát hành (gửi lại) hoặc đã hủy: giao dịch phát hành tự trả kết quả hoặc báo lỗi.
                 return False
-            if not exam.page_view:
+            if exam.kind == "practice" or not exam.page_view:
                 return False
             if exam.version != version:
                 raise DraftConflictError("Kỳ thi đã được cập nhật ở nơi khác. Hãy tải lại trước khi phát hành.")

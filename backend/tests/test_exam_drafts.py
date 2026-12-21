@@ -254,3 +254,28 @@ def test_draft_rejects_unavailable_audience_ids(audience_api, audience):
     assert response.status_code == 422
     with session_factory() as db:
         assert db.scalar(select(func.count()).select_from(Exam)) == 0
+
+
+def test_bank_classification(draft_api):
+    client, _ = draft_api
+    base = "/teacher/exam-bank/papers"
+    url = base + "/11/labels"
+    labels = {"grade": 12, "areas": ["Đại số", "Hình học"], "category": "Tổng ôn"}
+    change = {"previous": None, "labels": labels}
+    for _ in range(2):
+        assert client.put(url, headers=authorization(), json=change).status_code == 200
+    row = client.get(base, headers=authorization()).json()[0]
+    library = client.get("/teacher/exam-bank/library", headers=authorization()).json()
+    assert [item["paper_id"] for item in library] == [11]
+    assert library[0]["labels"]["grade"] == 12 and not library[0]["practiced"]
+    assert set(row["labels"]["areas"]) == set(labels["areas"])
+    assert client.put(base + "/999/labels", headers=authorization(), json=change).status_code == 404
+    change["labels"] = dict(labels, grade=11)
+    assert client.put(url, headers=authorization(), json=change).status_code == 409
+    change["labels"] = dict(labels, areas=["Tổng hợp"])
+    assert client.put(url, headers=authorization(), json=change).status_code == 422
+    simple = {"grade": 12, "category": "Tổng ôn"}
+    assert client.put(url, headers=authorization(), json={"previous": labels, "labels": simple}).status_code == 200
+    change = {"previous": simple, "labels": None}
+    assert client.put(url, headers=authorization(), json=change).status_code == 200
+    assert "labels" not in client.get(base, headers=authorization()).json()[0]

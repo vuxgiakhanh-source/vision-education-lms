@@ -81,6 +81,7 @@ class DocxReviewAnswer(BaseModel):
 
 
 class DocxReviewQuestion(BaseModel):
+    import_tags: dict[str, str] | None = None
     number: int
     kind: QuestionKind
     stem: list[DocxReviewBlock]

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
+from app.modules.notifications.student import material_uploaded
 from app.core import clock
 from app.core.logger import logger
 from app.models.material import GradeMaterial
@@ -13,8 +14,8 @@ from ..exceptions import MaterialNotFound
 from ..repository import MaterialRepository
 from ..schemas import MaterialInfo, MaterialKind
 from ..service import material_path, open_material_file
-from .exceptions import InvalidMaterialFile, MaterialConflict, MaterialTooLarge
-from .schemas import UpdateMaterial
+from .exceptions import InvalidFolder, InvalidMaterialFile, MaterialConflict, MaterialTooLarge
+from .schemas import FolderTree, UpdateMaterial
 
 MAX_UPLOAD_BYTES = 50_000_000
 TOO_LARGE_MESSAGE = "Mỗi tài liệu tối đa 50 MB."
@@ -30,6 +31,91 @@ SIGNATURES = {
 
 
 class MaterialService:
+    def read_tree(self, owner, scope):
+        row = self.repo.folder_tree(owner, scope)
+        if not row:
+            return FolderTree(version=0, nodes=[], assignments={})
+        tree = FolderTree(version=row.version, nodes=row.nodes, assignments=row.assignments)
+        if tree.assignments:
+            grades = self.repo.item_grades(owner, scope)
+            roots = self._roots(tree, scope)
+            tree.assignments = {key: target for key, target in tree.assignments.items()
+                                if grades.get(key) == roots[target]}
+        return tree
+
+    @staticmethod
+    def _roots(tree, scope):
+        nodes = {node.id: node for node in tree.nodes}
+        names = set()
+        roots = {}
+        for node in tree.nodes:
+            node.name = node.name.strip()
+            key = (node.parent, node.name.casefold())
+            if not node.name or key in names or len(nodes) != len(tree.nodes):
+                raise InvalidFolder("Tên trống hoặc thư mục trùng nhau.")
+            names.add(key)
+            if scope == "documents" and node.kind == "type":
+                raise InvalidFolder("Dạng bài chỉ dùng cho câu hỏi.")
+            parent = node.parent
+            depth = 1
+            while parent in nodes:
+                depth += 1
+                if depth > 12 or nodes[parent].kind == "type":
+                    raise InvalidFolder("Cây bị lặp, quá 12 cấp hoặc dạng bài chứa thư mục con.")
+                parent = nodes[parent].parent
+            if parent not in ("10", "11", "12"):
+                raise InvalidFolder("Thiếu thư mục cha.")
+            roots[node.id] = parent
+        return roots
+
+    @staticmethod
+    def _validate_question_hierarchy(tree, previous):
+        def paths(nodes):
+            by_id = {node["id"]: node for node in nodes}
+            result = {}
+            for node in nodes:
+                ancestors = []
+                parent = node["parent"]
+                while parent in by_id:
+                    ancestors.append(parent)
+                    parent = by_id[parent]["parent"]
+                result[node["id"]] = (node["kind"], *ancestors, parent)
+            return result
+
+        old_paths = paths(previous)
+        new_paths = paths([node.model_dump() for node in tree.nodes])
+        for key, path in new_paths.items():
+            if old_paths.get(key) == path:
+                continue
+            kind = path[0]
+            depth = len(path) - 1
+            if (kind == "type" and depth != 3) or (kind == "folder" and depth > 2):
+                raise InvalidFolder("Dạng bài phải nằm ngay dưới bài, bài nằm trong chương của một khối.")
+
+    def save_tree(self, owner, scope, tree):
+        roots = self._roots(tree, scope)
+        conflict = "Thư mục đã thay đổi. Tải lại trang trước khi chỉnh tiếp."
+        try:
+            with self.repo.transaction():
+                row = self.repo.folder_tree(owner, scope, lock=bool(tree.version))
+                if (row.version if row else 0) != tree.version:
+                    raise MaterialConflict(conflict)
+                if scope == "questions":
+                    self._validate_question_hierarchy(tree, row.nodes if row else [])
+                if tree.assignments:
+                    grades = self.repo.item_grades(owner, scope)
+                    for key, target in tree.assignments.items():
+                        if target not in roots or grades.get(key) != roots[target]:
+                            raise InvalidFolder("Nội dung đã thay đổi hoặc khác khối. Hãy tải lại trang.")
+                if not row:
+                    row = self.repo.create_tree(owner, scope)
+                row.version = tree.version + 1
+                row.nodes = [node.model_dump() for node in tree.nodes]
+                row.assignments = tree.assignments
+        except IntegrityError as error:
+            raise MaterialConflict(conflict) from error
+        return tree.model_copy(update={"version": tree.version + 1})
+
     def __init__(self, repository: MaterialRepository, storage_root: Path):
         self.repo = repository
         self.root = storage_root
@@ -80,6 +166,7 @@ class MaterialService:
         try:
             with self.repo.transaction():
                 self.repo.add(material)
+                material_uploaded(self.repo.db, material)
                 return MaterialInfo.model_validate(material)
         except IntegrityError:
             destination.unlink(missing_ok=True)

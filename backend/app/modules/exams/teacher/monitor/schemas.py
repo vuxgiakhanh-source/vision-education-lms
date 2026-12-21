@@ -19,7 +19,12 @@ class _CenterTime(BaseModel):
         return to_center_iso(value) if isinstance(value, datetime) else value
 
 
-class TeacherExamItem(_CenterTime):
+class _AssignmentInfo(_CenterTime):
+    homework_week: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    homework_mode: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class TeacherExamItem(_AssignmentInfo):
     kind: ExamKind = "exam"
     exam_id: int
     title: str
@@ -49,6 +54,7 @@ class StudentRow(_CenterTime):
     current_item: str | None
     started_at: datetime | None
     deadline_at: datetime | None
+    homework_due_at: datetime | None = None
     last_seen_at: datetime | None
     seconds_since_seen: int | None
     submitted_at: datetime | None
@@ -66,7 +72,8 @@ class StudentRow(_CenterTime):
     integrity_reasons: list[str]
 
 
-class ExamMonitorInfo(_CenterTime):
+class ExamMonitorInfo(_AssignmentInfo):
+    kind: ExamKind = "exam"
     version: int
     title: str
     state: ExamState
@@ -76,6 +83,8 @@ class ExamMonitorInfo(_CenterTime):
     class_names: list[str]
     description: str | None
     show_correct_answers: bool
+    results_visible_at: datetime | None = None
+    results_scheduled_at: datetime | None = None
     paper_id: int
 
 

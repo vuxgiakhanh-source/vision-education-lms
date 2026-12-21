@@ -85,7 +85,21 @@ class PaperScoring(BaseModel):
     sections: list[ScoringSection] = Field(min_length=1, max_length=20)
 
 
+QuestionLevel = Literal["Nhận biết", "Thông hiểu", "Vận dụng", "Vận dụng cao"]
+
+
+FolderId = Annotated[str, Field(pattern=r"^f-[a-f0-9-]{36}$")]
+
+
+class QuestionClassification(BaseModel):
+    knowledge_id: FolderId
+    type_id: FolderId | None = None
+
+
 class CreatePaperRequest(BaseModel):
+    question_classification: dict[str, QuestionClassification] = Field(default_factory=dict, max_length=300)
+    question_levels: dict[str, QuestionLevel] = Field(default_factory=dict, max_length=300)
+
     client_key: UUID
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     source_file_id: int | None = Field(default=None, gt=0)
@@ -129,6 +143,9 @@ class PaperSectionOut(BaseModel):
 
 
 class PaperResponse(BaseModel):
+    question_levels: dict[str, QuestionLevel] = Field(default_factory=dict)
+    question_classification: dict[str, QuestionClassification] = Field(default_factory=dict)
+    question_chapters: dict[str, FolderId] = Field(default_factory=dict)
     paper_id: int
     title: str
     kind: Literal["pdf", "structured"]
@@ -146,12 +163,20 @@ class UpdatePaperAnswersResponse(PaperResponse):
     regraded: int
 
 
+class PracticeSettings(BaseModel):
+    grade: Literal[0, 10, 11, 12] | None = None
+    difficulties: dict[str, Literal["Nhận biết", "Thông hiểu", "Vận dụng", "Vận dụng cao"]] = Field(default_factory=dict, max_length=500)
+
+
 class PaperTopicsRequest(BaseModel):
+    practice: PracticeSettings | None = None
+    previous_practice: PracticeSettings | None = None
     topics: dict[str, str] = Field(max_length=500)
     previous_topics: dict[str, str] = Field(max_length=500)
 
 
 class PaperTopics(BaseModel):
+    practice: PracticeSettings
     question_ids: list[str]
     topics: dict[str, str]
 

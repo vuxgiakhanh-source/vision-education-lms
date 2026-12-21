@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Row, and_, func, select
+from sqlalchemy import Row, and_, func, select, tuple_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import aliased
 
@@ -41,7 +41,7 @@ class StudentRoomRepository:
             .order_by(ExamAttempt.submitted_at, ExamAttempt.id)
         ).all()
 
-    def topic_rows(self, student_id, now):
+    def topic_rows(self, student_ids, now):
         later = aliased(ExamAttempt)
         newer_attempt = select(later.id).where(
             later.exam_id == ExamAttempt.exam_id, later.student_id == ExamAttempt.student_id,
@@ -50,13 +50,13 @@ class StudentRoomRepository:
         active = aliased(ExamAttempt)
         exam_has_active = select(active.id).where(active.exam_id == Exam.id, active.status == "in_progress").exists()
         return self.db.execute(
-            select(ExamAttempt.submitted_at, ExamAttempt.answers, ExamPaper.question_topics, ExamAnswerKey.key)
+            select(ExamAttempt.student_id, ExamAttempt.submitted_at, ExamAttempt.answers, ExamPaper.question_topics, ExamAnswerKey.key)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
             .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id,
                                         ExamParticipant.student_id == ExamAttempt.student_id))
             .join(ExamPaper, ExamPaper.id == Exam.paper_id)
             .join(ExamAnswerKey, ExamAnswerKey.paper_id == ExamPaper.id)
-            .where(ExamAttempt.student_id == student_id, Exam.kind == "exam", Exam.status == "published",
+            .where(ExamAttempt.student_id.in_(student_ids), Exam.kind == "exam", Exam.status == "published",
                    Exam.closes_at <= now, Exam.results_visible_at <= now, Exam.show_correct_answers.is_(True),
                    ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.submitted_at.is_not(None),
                    ExamAttempt.score.is_not(None), ExamPaper.question_topics.is_not(None),
@@ -66,10 +66,10 @@ class StudentRoomRepository:
     def lobby(self, exam_id: int):
         rows = self.db.execute(
             select(User.id, User.access_version, User.role, User.is_active, User.must_change_password,
-                   Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes, Exam.early_entry)
+                   Exam.status, Exam.opens_at, func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at).label("closes_at"), Exam.duration_minutes, Exam.early_entry)
             .select_from(Exam).join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
             .join(User, User.id == ExamParticipant.student_id)
-            .where(Exam.id == exam_id, Exam.status.in_(("published", "cancelled")))
+            .where(Exam.id == exam_id, Exam.kind != "practice", Exam.status.in_(("published", "cancelled")))
         )
         return {row.id: row for row in rows}
 
@@ -83,7 +83,7 @@ class StudentRoomRepository:
         )
         return self.db.execute(
             select(
-                Exam.id, Exam.title, Exam.kind, Exam.opens_at, Exam.closes_at, Exam.duration_minutes, Exam.results_visible_at,
+                Exam.id, Exam.title, Exam.kind, Exam.homework_week, Exam.opens_at, func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at).label("closes_at"), Exam.duration_minutes, Exam.results_visible_at,
                 Exam.early_entry, ExamParticipant.student_id,
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.status.label("attempt_status"),
                 ExamAttempt.deadline_at, ExamAttempt.receipt_code,
@@ -99,7 +99,7 @@ class StudentRoomRepository:
                     ExamAttempt.attempt_no == latest.c.attempt_no,
                 ),
             )
-            .where(Exam.status == "published")
+            .where(Exam.status == "published", Exam.kind != "practice")
             .order_by(Exam.opens_at.desc(), Exam.id.desc())
         ).all()
 
@@ -108,7 +108,8 @@ class StudentRoomRepository:
         return self.db.execute(
             select(Exam.id, Exam.title, Exam.closes_at, Exam.show_correct_answers, Exam.shuffle_questions, Exam.page_view,
                    ExamPaper.id.label("paper_id"), ExamPaper.kind, ExamPaper.structure,
-                   ExamPaper.source_file_id, ExamPaper.created_by, ExamSourceFile.kind.label("source_kind"))
+                   ExamPaper.source_file_id, ExamPaper.created_by, ExamSourceFile.kind.label("source_kind"),
+                   ExamSourceFile.size_bytes.label("source_size"))
             .join(ExamPaper, ExamPaper.id == Exam.paper_id)
             .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
             .where(Exam.id == exam_id)
@@ -151,6 +152,27 @@ class StudentRoomRepository:
             select(ExamSourceFile.owner_id, ExamSourceFile.storage_path, ExamSourceFile.kind, ExamSourceFile.sha256)
             .where(ExamSourceFile.id == source_file_id)
         ).first()
+
+    def pdf_sources(self, pairs: set[tuple[int, int]], review_exam_id: int | None):
+        # A zero attempt means the latest attempt, including one still in progress.
+        a = ExamAttempt
+        query = (select(a.student_id, a.id.label("attempt_id"), a.attempt_no, a.status,
+                        Exam.page_view, Exam.shuffle_questions, ExamSourceFile.id.label("source_id"),
+                        ExamSourceFile.owner_id, ExamSourceFile.storage_path, ExamSourceFile.kind, ExamSourceFile.sha256)
+                 .select_from(a)
+                 .join(User, User.id == a.student_id)
+                 .join(Exam, Exam.id == a.exam_id)
+                 .join(ExamPaper, ExamPaper.id == Exam.paper_id)
+                 .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
+                 .where(User.is_active.is_(True), Exam.status == "published"))
+        if review_exam_id is None:
+            query = query.where(tuple_(a.student_id, a.id).in_(sorted(pairs)))
+        else:
+            query = (query.join(ExamParticipant, and_(ExamParticipant.exam_id == a.exam_id,
+                                                      ExamParticipant.student_id == a.student_id))
+                     .where(a.exam_id == review_exam_id, a.student_id.in_({uid for uid, _ in pairs}))
+                     .order_by(a.attempt_no.desc()))
+        return self.db.execute(query).all()
 
     def get_review_attempt(self, exam_id: int, student_id: int, attempt_id: int | None) -> ExamAttempt | None:
         query = (

@@ -1,7 +1,8 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.material import GradeMaterial
+from app.models.material import GradeMaterial, TeacherFolderTree
+from app.models.question import TeacherQuestion
 
 
 class MaterialRepository:
@@ -27,3 +28,18 @@ class MaterialRepository:
 
     def delete(self, material: GradeMaterial):
         self.db.delete(material)
+
+    def folder_tree(self, owner, scope, lock=False):
+        return self.db.get(TeacherFolderTree, (owner, scope), with_for_update=lock)
+
+    def create_tree(self, owner, scope):
+        tree = TeacherFolderTree(teacher_id=owner, scope=scope, version=0)
+        self.db.add(tree)
+        return tree
+
+    def item_grades(self, owner, scope):
+        if scope == "documents":
+            query = select(GradeMaterial.id, GradeMaterial.grade)
+        else:
+            query = select(TeacherQuestion.id, TeacherQuestion.grade).where(TeacherQuestion.teacher_id == owner)
+        return {str(key): str(grade) for key, grade in self.db.execute(query)}

@@ -272,6 +272,8 @@ def test_retry_after_lost_response_is_success_but_different_content_conflicts(en
         svc = service_for(db, clock)
         assert svc.sync(view.id, sid, epoch=1, base_version=0, answers={"q1": "A"}) == 1
         assert svc.sync(view.id, sid, epoch=1, base_version=0, answers={"q1": "A"}) == 1  # phản hồi trước bị mất
+        assert svc.current_deadline(view.id, sid) == view.deadline_at
+        assert not db.in_transaction(), "Deadline lookup must release the pooled connection"
         with pytest.raises(VersionConflict) as exc:
             svc.sync(view.id, sid, epoch=1, base_version=0, answers={"q1": "C"})
         assert exc.value.server_answers == {"q1": "A"}

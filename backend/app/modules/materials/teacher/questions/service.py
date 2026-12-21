@@ -1,7 +1,33 @@
+import re
+
 from .exceptions import QuestionConflict
 from .repository import QuestionRepository
 from .schemas import Question, SavedQuestion
 from app.modules.exams.teacher.papers.schemas import CreatePaperRequest, CreatePaperResponse
+
+
+def _content_blocks(text):
+    blocks = []
+    for index, part in enumerate(re.split(r"\$([^$]+)\$", text)):
+        if part:
+            blocks.append({"kind": "formula" if index % 2 else "text",
+                           "text": "" if index % 2 else part, "latex": part if index % 2 else "",
+                           "ref": "", "needs_conversion": False})
+    return blocks
+
+
+def _paper_question(question, number):
+    options = question.options or {}
+    return {
+        "number": number,
+        "type": question.kind,
+        "options": sorted(options) if question.kind == "multiple_choice" else None,
+        "statements": sorted(options) if question.kind == "true_false" else None,
+        "answer": {key: value == "1" for key, value in zip("abcd", question.answer)}
+                  if question.kind == "true_false" else question.answer,
+        "content": {"stem": _content_blocks(question.content),
+                    "options": {key: _content_blocks(text) for key, text in options.items()}},
+    }
 
 
 class QuestionService:
@@ -22,22 +48,61 @@ class QuestionService:
             if old is not None:
                 return CreatePaperResponse(paper_id=old.id, missing=[])
             selected = {row.id: SavedQuestion.model_validate(row) for row in self.repo.selected(owner, ids)}
+        if len(set(ids)) != len(ids):
+            raise QuestionConflict("Mỗi câu chỉ được xuất hiện một lần trong đề.")
         if len(selected) != len(ids) or any(selected[str(q.id)].version != q.version for q in request.questions):
             raise QuestionConflict("Câu hỏi đã thay đổi, bị xóa hoặc không thuộc Kho của cô.")
-        if any(not question.answer or len(question.answer) > 50 for question in selected.values()):
-            raise QuestionConflict("Mỗi câu cần một đáp án ngắn từ 1 đến 50 ký tự trước khi đưa vào đề.")
         ordered = [selected[question_id] for question_id in ids]
+        problems = []
+        for position, question in enumerate(ordered, start=1):
+            content = " ".join(question.content.split())
+            snippet = content if len(content) <= 90 else content[:89] + "…"
+            label = f"Câu {position} · {snippet}"
+            if not question.answer:
+                problems.append(f"{label} · Chưa có đáp án.")
+            elif question.kind == "true_false" and "-" in question.answer:
+                problems.append(f"{label} · Chưa chọn Đúng hoặc Sai cho đủ bốn ý.")
+            elif question.kind == "short_answer" and len(question.answer) > 50:
+                problems.append(f"{label} · Đáp án dài {len(question.answer)} ký tự.")
+        if problems:
+            raise QuestionConflict("\n".join(["Chưa thể ghép đề. Kiểm tra đáp án các câu bên dưới.", *problems]))
         paper = CreatePaperRequest.model_validate({
             "client_key": request.client_key, "title": request.title, "visibility": "bank",
-            "sections": [{"title": "Trả lời ngắn", "questions": [
-                {"number": number, "type": "short_answer", "answer": question.answer,
-                 "content": {"stem": [{"kind": "text", "text": question.content, "latex": "",
-                                       "ref": "", "needs_conversion": False}], "options": {}}}
+            "sections": [{"title": "Câu hỏi", "questions": [
+                _paper_question(question, number)
                 for number, question in enumerate(ordered, start=1)
             ]}],
         })
-        paper_id, missing = papers.create(owner, paper, question_topics={
+        # Resolve folder assignments and recheck question versions inside the paper/key transaction.
+        def bank_tags():
+            tree = self.repo.locked_tree(owner)
+            if request.folder_version is not None and request.folder_version != (tree.version if tree else 0):
+                raise QuestionConflict("Cây kiến thức đã thay đổi. Hãy chọn lại câu theo phân loại mới.")
+            current = self.repo.selected(owner, ids, lock=True)
+            if len(current) != len(ids) or any(row.version != selected[row.id].version for row in current):
+                raise QuestionConflict("Câu hỏi đã thay đổi. Hãy kiểm tra lại lựa chọn.")
+            if not tree:
+                return {}
+            nodes = {node["id"]: node for node in tree.nodes}
+            tags = {}
+            for index, q in enumerate(ordered, 1):
+                node = nodes.get(tree.assignments.get(q.id))
+                if not node:
+                    continue
+                if node["kind"] == "folder" and node["parent"] == q.grade:
+                    tags[f"1.{index}"] = {"chapter_id": node["id"]}
+                    continue
+                exercise = node if node["kind"] == "type" else None
+                lesson = nodes.get(node["parent"]) if exercise else node
+                chapter = nodes.get(lesson["parent"]) if lesson else None
+                if chapter and chapter["parent"] == q.grade and chapter["kind"] == lesson["kind"] == "folder":
+                    tags[f"1.{index}"] = {"knowledge_id": lesson["id"], "type_id": exercise and exercise["id"]}
+            return tags
+
+        paper_id, missing = papers.create(owner, paper, bank_tags=bank_tags, question_topics={
             f"1.{number}": question.topic[:100] for number, question in enumerate(ordered, start=1)
+        }, question_difficulties={
+            f"1.{number}": question.level for number, question in enumerate(ordered, start=1)
         })
         return CreatePaperResponse(paper_id=paper_id, missing=missing)
 

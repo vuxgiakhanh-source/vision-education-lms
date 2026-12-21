@@ -94,6 +94,51 @@ def test_new_paper_is_private_and_not_listed_in_the_bank_until_marked(paper_api)
     assert created.status_code == 201
 
 
+@pytest.mark.parametrize("source_file_id", [51, 53])
+def test_review_can_save_an_unused_teacher_only_bank_paper(paper_api, source_file_id):
+    client, session_factory = paper_api
+    url = "/teacher/exams/papers/bank"
+    body = pdf_paper(source_file_id=source_file_id, visibility="private")
+    response = client.post(url, headers=authorization(), json=body)
+    assert response.status_code == 201
+    paper_id = response.json()["paper_id"]
+    assert client.post(url, headers=authorization(), json=body).json()["paper_id"] == paper_id
+    with session_factory() as db:
+        paper = db.get(ExamPaper, paper_id)
+        assert (paper.visibility, paper.practice_grade, paper.status) == ("bank", 0, "draft")
+    library_url = "/teacher/exam-bank/library"
+    papers = client.get(library_url, headers=authorization()).json()
+    assert [(row["paper_id"], row["uses"]) for row in papers] == [(paper_id, [])]
+    assert client.get(library_url, headers=authorization(2)).json() == []
+    assert client.get(f"/teacher/exams/papers/{paper_id}", headers=authorization(3)).status_code == 403
+    assert client.post(url, headers=authorization(), json=pdf_paper(source_file_id=52)).status_code == 404
+
+
+def test_paper_question_classification_uses_teachers_tree(paper_api):
+    from app.models.material import TeacherFolderTree
+
+    client, session_factory = paper_api
+    chapter, lesson, other, exercise = ["f-" + str(uuid.uuid4()) for _ in range(4)]
+    nodes = [
+        {"id": chapter, "parent": "12", "kind": "folder", "name": "Đạo hàm"},
+        {"id": lesson, "parent": chapter, "kind": "folder", "name": "Cực trị"},
+        {"id": other, "parent": chapter, "kind": "folder", "name": "Đơn điệu"},
+        {"id": exercise, "parent": lesson, "kind": "type", "name": "Dạng 2"},
+    ]
+    with session_factory.begin() as db:
+        db.add(TeacherFolderTree(teacher_id=1, scope="questions", nodes=nodes, assignments={}, version=1))
+
+    url = "/teacher/exams/papers/bank"
+    tags = {"1.1": {"knowledge_id": lesson, "type_id": exercise}}
+    response = client.post(url, headers=authorization(), json=pdf_paper(question_classification=tags))
+    assert response.status_code == 201
+    paper_id = response.json()["paper_id"]
+    assert client.get(f"/teacher/exams/papers/{paper_id}", headers=authorization()).json()["question_classification"] == tags
+    tags["1.1"]["knowledge_id"] = other
+    response = client.post(url, headers=authorization(), json=pdf_paper(question_classification=tags))
+    assert response.status_code == 422
+
+
 def test_resending_the_same_client_key_returns_the_same_paper(paper_api):
     client, session_factory = paper_api
     body = pdf_paper()

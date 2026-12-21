@@ -228,7 +228,8 @@ def test_student_review_owns_source_and_cannot_use_teacher_route(upload_client):
     assert response.status_code == 200
     question = response.json()["sections"][0]["questions"][0]
     assert question["has_answer"] is True
-    assert set(question) == {"number", "type", "content", "has_answer"}
+    assert set(question) == {"number", "type", "content", "has_answer", "classification"}
+    assert question["classification"]["issues"] == ["Thiếu thẻ LMS"]
     assert list(question["content"]["options"]) == list("ABCD")
     assert upload_client.get(path + review, headers=authorization(1)).status_code == 403
     assert upload_client.get(UPLOAD_URL + review, headers=authorization(1)).status_code == 404
@@ -266,3 +267,61 @@ def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_cli
         key = db.scalar(select(ExamAnswerKey).where(ExamAnswerKey.paper_id == saved.json()["paper_id"])).key
         assert key["1.1"]["correct"] == "B"
         assert key["2.2"]["correct"] == {"a": True, "b": False, "c": True, "d": False}
+
+
+def test_student_word_tags_and_key_after_answer(upload_client, upload_session_factory):
+    from uuid import uuid4
+    from app.models.material import TeacherFolderTree
+    from app.models.student import Student
+
+    chapter, lesson, kind = [f"f-{uuid4()}" for _ in range(3)]
+    with upload_session_factory.begin() as db:
+        db.add(Student(user_id=2, grade=12))
+        db.add(TeacherFolderTree(teacher_id=1, scope="questions", version=1, assignments={}, nodes=[
+            dict(id=chapter, name="Hàm số", parent="11", kind="folder"),
+            dict(id=lesson, name="Đạo hàm", parent=chapter, kind="folder"),
+            dict(id=kind, name="Tính đạo hàm", parent=lesson, kind="type"),
+        ]))
+    headers = authorization(2)
+    base = "/student/practice"
+    prompt = upload_client.get(base + "/imports/word-prompt", headers=headers).json()["prompt"]
+    assert lesson in prompt and kind in prompt
+    docx = make_docx(
+        p(run(f"Câu 1. [[LMS:{lesson}|{kind}|2]] Tính đạo hàm.")), opts(),
+        p(run("Lời giải")), p(run("Chọn B")),
+        p(run(f"Câu 2. [[LMS:{lesson}|sai|9]] Bài khác.")), opts(),
+        p(run("Câu 3. [[LMS:sai]] Sai mã.")), opts(),
+        p(run("PHẦN II. Trắc nghiệm đúng sai")),
+        p(run("Câu 1. Xét các mệnh đề.")), p(run("a) Một. b) Hai. c) Ba. d) Bốn.")),
+        p(run("Lời giải: a) Đúng, b) Sai, c) Đúng, d) Sai.")),
+        p(run("PHẦN III. Trả lời ngắn")),
+        p(run("Câu 1. Tính tổng.")), p(run("Đáp án: 12")),
+    )
+    path = base + "/imports/source-files"
+    upload = upload_client.post(path, files={"file": ("de.docx", docx)}, headers=headers)
+    url = f"{path}/{upload.json()['source_file_id']}"
+    preview = upload_client.get(url + "/docx-review", headers=headers)
+    assert preview.status_code == 200, preview.text
+    a, b, c = preview.json()["sections"][0]["questions"]
+    assert a["classification"] == dict(labels=["Khối 11", "Hàm số", "Đạo hàm", "Tính đạo hàm", "Thông hiểu"], issues=[])
+    assert a["has_answer"] and "Chọn B" not in preview.text and "LMS:" not in preview.text
+    assert len(b["classification"]["issues"]) == 2
+    assert c["classification"]["issues"] == ["Sai cú pháp thẻ LMS"]
+    saved = upload_client.post(url + "/save", headers=headers, params=dict(
+        kind="docx", title="Đề luyện", exam=1, client_key=str(uuid4())))
+    assert saved.status_code == 201, saved.text
+    bank = upload_client.get(base + "/questions", headers=headers)
+    assert "Chọn B" not in bank.text and '"correct":' not in bank.text
+    item = next(q for q in bank.json() if q["question"]["id"] == "1.1")
+    assert (item["grade"], item["lesson"], item["exercise_type"], item["difficulty"]) == (
+        11, "Đạo hàm", "Tính đạo hàm", "Thông hiểu")
+    check = upload_client.post(f"{base}/questions/{item['paper_id']}/1.1", headers=headers,
+                               json=dict(action="answer", answer="A", client_key=str(uuid4())))
+    assert check.json()["correct"] == "B"
+    def submit(qid, answer):
+        return upload_client.post(f"{base}/questions/{item['paper_id']}/{qid}", headers=headers,
+                                  json=dict(action="answer", answer=answer, client_key=str(uuid4())))
+    assert submit("2.1", {"a": True}).status_code == 422
+    assert submit("2.1", dict.fromkeys("abcd", False)).json()["correct"] == dict(a=True, b=False, c=True, d=False)
+    assert submit("3.1", " ").status_code == 422
+    assert submit("3.1", "11").json()["correct"] == "12"

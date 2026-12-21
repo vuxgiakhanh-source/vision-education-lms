@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,8 +14,11 @@ from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.practice import PracticeAttempt, PracticeQuestionEvent
 from app.models.student import Student
 from app.models.user import User
+from app.modules.practice.student.repository import StudentPracticeRepository
+from app.modules.practice.student.service import StudentPracticeService
 
 URL = "/student/practice/papers"
 NOW = datetime(2027, 3, 10, 9)
@@ -133,13 +137,75 @@ def test_response_never_carries_structure_or_answer_key(api):
         assert word not in text
 
 
+def test_batched_libraries_keep_private_papers_statuses_and_labels_per_student(api):
+    factory = app.dependency_overrides[get_session_factory]()
+    with factory.begin() as db:
+        add_paper(db, 100, "Đề riêng", created_by=STUDENT)
+        db.add(PracticeAttempt(
+            student_id=STUDENT, paper_id=3, paper_title="C", question_count=3, duration_minutes=50,
+            started_at=NOW, deadline_at=NOW + timedelta(minutes=50),
+            status="in_progress", open_key=1, answers={}, answers_version=0,
+        ))
+        for uid, chapter in [(STUDENT, "Hàm số"), (OTHER, "Đạo hàm")]:
+            db.add(PracticeQuestionEvent(
+                student_id=uid, paper_id=3, question_id="1", action="tag", created_at=NOW,
+                client_key=str(uuid4()), data={"chapter": chapter},
+            ))
+
+    with factory() as db:
+        group = StudentPracticeService(StudentPracticeRepository(db)).libraries({STUDENT, OTHER})
+    result = {uid: {paper["id"]: paper for paper in api.get(URL, headers=auth(uid)).json()["papers"]}
+              for uid in (STUDENT, OTHER)}
+    assert {uid: {paper.id: paper.model_dump() for paper in library.papers}
+            for uid, library in group.items()} == result
+    assert result[STUDENT][3]["chapters"] == ["Hàm số"]
+    assert result[STUDENT][3]["status"] == "in-progress"
+    assert result[STUDENT][100]["owner"] == "student"
+    assert result[OTHER][3]["chapters"] == ["Đạo hàm"]
+    assert result[OTHER][3]["status"] == "unattempted"
+    assert 100 not in result[OTHER]
+
+
 def test_teacher_is_rejected(api):
     assert api.get(URL, headers=auth(TEACHER)).status_code == 403
+
+
+def test_live_reads_match_existing_views_and_omit_a_different_students_attempt(api):
+    factory = app.dependency_overrides[get_session_factory]()
+    with factory.begin() as db:
+        attempt = PracticeAttempt(
+            student_id=STUDENT, paper_id=3, paper_title="C", question_count=3, duration_minutes=50,
+            started_at=NOW, deadline_at=NOW + timedelta(minutes=50),
+            status="in_progress", open_key=1, answers={"1": "B"}, answers_version=1,
+        )
+        db.add(attempt)
+        db.flush()
+        attempt_id = attempt.id
+    routes = {
+        "exams": "/student/exams",
+        "leaderboard": "/student/exams/leaderboard",
+        "statistics": "/student/exams/statistics",
+        "papers": URL,
+        "history": "/student/practice/history",
+        "practice_attempt": f"/student/practice/attempts/{attempt_id}",
+    }
+    query = [("part", name) for name in routes] + [("attempt_id", attempt_id)]
+    path = "/student/live-reads"
+    response = api.get(path, params=query, headers=auth(STUDENT))
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    expected = {key: api.get(url, headers=auth(STUDENT)).json() for key, url in routes.items()}
+    assert response.json() == expected
+    assert "practice_attempt" not in api.get(path, params=query, headers=auth(OTHER)).json()
+    assert api.get(path, params=query, headers=auth(TEACHER)).status_code == 403
+    assert api.get(path, params={"part": "practice_attempt"}, headers=auth(STUDENT)).status_code == 422
 
 
 @pytest.mark.parametrize("uid", [WITHDRAWN, NO_PROFILE])
 def test_student_without_current_grade_gets_empty_list(api, uid):
     assert api.get(URL, headers=auth(uid)).json() == {"grade": None, "papers": []}
+    snapshot = api.get("/student/live-reads?part=papers&part=history", headers=auth(uid))
+    assert snapshot.json() == {"papers": {"grade": None, "papers": []}, "history": []}
 
 
 def test_paper_opens_once_results_are_published(api, monkeypatch):

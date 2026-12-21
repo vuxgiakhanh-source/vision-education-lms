@@ -14,7 +14,7 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import create_engine, delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import clock
 from app.core.config import settings
@@ -22,12 +22,13 @@ from app.core.enums.user_role import UserRole
 from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
-from app.models.practice import PracticeAttempt, PracticeQuestionEvent
+from app.models.practice import PracticeAttempt, PracticeCollection, PracticeQuestionEvent, PracticeRandomSet
 from app.models.student import Student
 from app.models.user import User
 from app.modules.practice.student.repository import StudentPracticeRepository
-from app.modules.practice.student.schemas import PracticeSubmitRequest, QuestionAction
-from app.modules.practice.student.service import StudentPracticeService
+from app.modules.practice.student.schemas import CollectionRequest, PracticeSubmitRequest, QuestionAction
+from app.modules.practice.student.service import GRACE, StudentPracticeService
+from scripts import sweep_attempts
 
 pytestmark = pytest.mark.skipif(
     os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head"
@@ -76,6 +77,8 @@ def world(engine):
     yield ids
 
     with Session(engine) as db:
+        db.execute(delete(PracticeCollection).where(PracticeCollection.student_id == ids["student"]))
+        db.execute(delete(PracticeRandomSet).where(PracticeRandomSet.student_id == ids["student"]))
         db.execute(delete(PracticeQuestionEvent).where(PracticeQuestionEvent.student_id == ids["student"]))
         db.execute(delete(PracticeAttempt).where(PracticeAttempt.student_id == ids["student"]))
         db.execute(delete(ExamParticipant).where(ExamParticipant.exam_id == ids["exam"]))
@@ -90,6 +93,48 @@ def world(engine):
 
 def service(db: Session) -> StudentPracticeService:
     return StudentPracticeService(StudentPracticeRepository(db))
+
+
+def test_background_sweep_waits_for_grace_and_uses_latest_committed_answers(engine, world, monkeypatch):
+    now = clock.center_local_now().replace(microsecond=0)
+    monkeypatch.setattr(clock, "center_local_now", lambda: now)
+    with Session(engine) as db:
+        attempt_id = service(db).start(world["student"], world["paper"]).attempt_id
+        attempt = db.get(PracticeAttempt, attempt_id)
+        attempt.deadline_at = now - GRACE
+        db.commit()
+
+    with Session(engine) as db:
+        assert service(db).sweep_expired_batch(100) == (0, set())
+    now += timedelta(microseconds=1)
+
+    with Session(engine) as db:
+        attempt = db.get(PracticeAttempt, attempt_id, with_for_update=True)
+        attempt.answers = {"q1": "B"}
+        attempt.answers_version += 1
+        assert in_other_session(engine, lambda svc: svc.sweep_expired_batch(100)) == {"value": (0, set())}
+        db.commit()
+
+    signals = []
+
+    def check_committed(topics):
+        with Session(engine) as db:
+            assert db.get(PracticeAttempt, attempt_id).status == "auto_submitted"
+        signals.append(topics)
+
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: sessionmaker(bind=engine))
+    monkeypatch.setattr(sweep_attempts, "publish", check_committed)
+    assert sweep_attempts.sweep_practice_once() == 1
+    assert sweep_attempts.sweep_practice_once() == 0
+    assert signals == [(f"practice-{world['student']}",)]
+    with Session(engine) as db:
+        result = service(db).get(world["student"], attempt_id)
+        assert result.status == "auto_submitted"
+        assert result.submitted_at == result.deadline_at
+        assert result.answers == {"q1": "B"}
+        assert result.answers_version == 1
+        assert result.result.correct_count == 1
+        assert db.get(PracticeAttempt, attempt_id).open_key is None
 
 
 def in_other_session(engine, fn):
@@ -120,6 +165,20 @@ def hook_once(target, name: str, before):
 
     setattr(target, name, wrapper)
     return fired
+
+
+def test_concurrent_collection_retry_uses_latest_committed_row(engine, world):
+    sid = world["student"]
+    request = CollectionRequest(id=uuid.uuid4(), title="Đề ghép", questions=[(world["paper"], "q1")])
+    with Session(engine) as db:
+        first = service(db)
+        other_request = hook_once(first.repo, "lock_student", lambda: in_other_session(
+            engine, lambda other: other.save_collection(sid, request)))
+        first.save_collection(sid, request)
+        assert other_request == [{"value": None}]
+    with Session(engine) as db:
+        [saved] = service(db).papers(sid).collections
+        assert saved.id == request.id and saved.questions == request.questions
 
 
 def test_start_race_returns_the_attempt_the_other_request_created(engine, world):
@@ -153,9 +212,11 @@ def test_concurrent_submit_returns_the_same_result(engine, world):
     assert state.result == winner.result and state.result.correct_count == 1
 
 
-def test_same_question_request_is_counted_once_across_sessions(engine, world):
+@pytest.mark.parametrize("random_set", [False, True])
+def test_same_question_request_is_counted_once_across_sessions(engine, world, random_set):
     sid, pid = world["student"], world["paper"]
-    request = QuestionAction(client_key=uuid.uuid4(), action="answer", answer="B")
+    progress = {"key": uuid.uuid4(), "index": 0, "total": 1} if random_set else None
+    request = QuestionAction(client_key=uuid.uuid4(), action="answer", answer="B", random_set=progress)
     with Session(engine) as db:
         first = service(db)
         other = hook_once(first.repo, "answer_key", lambda: in_other_session(
@@ -165,3 +226,8 @@ def test_same_question_request_is_counted_once_across_sessions(engine, world):
     with Session(engine) as db:
         item = next(q for q in service(db).bank(sid) if q.paper_id == pid)
         assert item.checks == [(0, True)]
+        if random_set:
+            [entry] = service(db).history(sid)
+            assert entry.correct == entry.checked == 1
+            [review] = service(db).random_review(sid, entry.random_id)
+            assert review.result["answer"] == "B"

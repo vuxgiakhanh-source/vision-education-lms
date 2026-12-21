@@ -18,13 +18,14 @@ from app.core.config import settings
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
 from app.core.clock import center_local_now
 from app.core.realtime import event_stream, read_for_user, shared_tick
+from app.core.responses import private_json
 from app.database.database import DbSession, get_session_factory
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
 from app.modules.exams.attempts.token import AttemptClaims, renewed_token, verify_attempt_token
-from app.modules.exams.domain.errors import NotAllowedToEnter
+from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.http_errors import ExamDomainRoute
-from app.modules.exams.source_files.responses import image_response, pdf_response
+from app.modules.exams.source_files.responses import accepts_zstd, compressed_pdf, image_response, pdf_response
 
 from .repository import StudentRoomRepository
 from .schemas import (
@@ -41,6 +42,7 @@ from .schemas import (
     StudentExamItem,
     StudentExamReview,
     StudentExamScore,
+    StudentExamStatistics,
     StudentExamTopicBreakdown,
     SubmitRequest,
     TakeOverRequest,
@@ -71,20 +73,39 @@ def _read_exams(factory, student_ids):
         return get_room_service(db).list_exams(student_ids)
 
 
-@student_room_router.get("")
+@student_room_router.get("", response_model=list[StudentExamItem])
 async def list_my_exams(
-    response: Response,
+    request: Request,
     identity: Annotated[LoginIdentity, Depends(live_identity)],
     factory=Depends(get_session_factory),
-) -> list[StudentExamItem]:
+) -> Response:
     student_id = require_student_access(identity)
+    exams = await read_for_user(factory, _read_exams, student_id)
+    response = private_json(request, exams, compress_from=1024)
     response.headers["Cache-Control"] = "private, no-store"
-    return await read_for_user(factory, _read_exams, student_id)
+    return response
 
 
 def _read_scores(factory, student_ids):
     with factory() as db:
         return get_room_service(db).list_scores(student_ids)
+
+
+def _read_statistics(factory, student_ids):
+    with factory() as db:
+        return get_room_service(db).statistics(student_ids)
+
+
+@student_room_router.get("/statistics", response_model=StudentExamStatistics)
+async def read_statistics(
+    request: Request,
+    identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory=Depends(get_session_factory),
+) -> Response:
+    data = await read_for_user(factory, _read_statistics, require_student_access(identity))
+    response = private_json(request, data, compress_from=1024)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @student_room_router.get("/scores")
@@ -99,13 +120,18 @@ async def list_my_exam_scores(
 
 
 @student_room_router.get("/topic-breakdown")
-def topic_breakdown(
+async def topic_breakdown(
     response: Response,
-    student_id: Annotated[int, Depends(require_student_access)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory=Depends(get_session_factory),
 ) -> list[StudentExamTopicBreakdown]:
     response.headers["Cache-Control"] = "private, no-store"
-    return service.topic_breakdown(student_id)
+    return await read_for_user(factory, _read_topic_breakdowns, require_student_access(identity))
+
+
+def _read_topic_breakdowns(factory, student_ids):
+    with factory() as db:
+        return get_room_service(db).topic_breakdown(student_ids)
 
 
 @student_room_router.get("/{exam_id}/review")
@@ -120,13 +146,56 @@ def review_exam(
     return service.review(exam_id, student_id, attempt_id=attempt_id, include_answers=include_answers)
 
 
+def _pdf_files(factory, pairs, exam_id):
+    with factory() as db:
+        return get_room_service(db).pdf_files(pairs, exam_id)
+
+
+def _pdf_responses(factory, pairs, exam_id, use_zstd):
+    files = _pdf_files(factory, pairs, exam_id)
+    # X-Accel-Redirect headers are identical for the same authorized file in this batch.
+    # Each caller needs its own response, particularly for streaming without nginx.
+    headers = {}
+    encoded = {}
+    for pair, path in files.items():
+        if isinstance(path, str):
+            continue
+        # Work on authorized paths only, after the DB session closes. Bound work per batch.
+        if use_zstd:
+            if path not in encoded and len(encoded) < 2:
+                encoded[path] = compressed_pdf(path)
+            if payload := encoded.get(path):
+                files[pair] = Response(payload, media_type="application/pdf", headers={
+                    "Cache-Control": "private, no-store", "Vary": "Accept-Encoding", "Content-Encoding": "zstd",
+                })
+                continue
+        if settings.exam_file_accel_prefix:
+            if path not in headers:
+                headers[path] = dict(pdf_response(path).headers)
+            files[pair] = Response(headers=headers[path])
+        else:
+            files[pair] = pdf_response(path)
+        files[pair].headers["Vary"] = "Accept-Encoding"
+    return files
+
+
+async def _send_pdf(request, factory, student_id, attempt_id, exam_id=None):
+    response = await read_for_user(factory, _pdf_responses, (student_id, attempt_id), exam_id, accepts_zstd(request))
+    if response is None:
+        raise ExamNotFound("Không tìm thấy bài đã nộp của bạn." if exam_id else "Kỳ thi không có tệp đề.")
+    if isinstance(response, str):
+        raise ExamNotFound(response)
+    return response
+
+
 @student_room_router.get("/{exam_id}/review/paper-file")
-def get_review_paper_file(
-    exam_id: Annotated[int, Path(gt=0)], student_id: Annotated[int, Depends(require_student_access)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+async def get_review_paper_file(
+    request: Request,
+    exam_id: Annotated[int, Path(gt=0)], identity: Annotated[LoginIdentity, Depends(live_identity)],
+    factory=Depends(get_session_factory),
     attempt_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> Response:
-    return pdf_response(service.paper_file(service.review_source_claims(exam_id, student_id, attempt_id)))
+    return await _send_pdf(request, factory, require_student_access(identity), attempt_id or 0, exam_id)
 
 
 @student_room_router.get("/{exam_id}/review/paper-image")
@@ -291,7 +360,7 @@ def stream_attempt_timing(
                 yield f"data: {control.model_dump_json()}\n\n"
                 return
             deadline = row.deadline_at
-            if deadline > previous:
+            if deadline != previous:
                 previous = deadline
                 timing = AttemptTiming(deadline_at=deadline, server_now=center_local_now(),
                                        attempt_token=renewed_token(claims, deadline))
@@ -306,9 +375,11 @@ def stream_attempt_timing(
 def save_answers(
     request: SaveRequest,
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    factory=Depends(get_session_factory),
 ) -> SaveResponse:
-    return service.save(claims, request)
+    # Release the connection in this worker even on version conflicts and retries.
+    with factory() as db:
+        return get_room_service(db).save(claims, request)
 
 
 @student_room_router.post("/attempts/{attempt_id}/submit")
@@ -334,11 +405,12 @@ def record_events(
 
 
 @student_room_router.get("/attempts/{attempt_id}/paper-file")
-def get_paper_file(
+async def get_paper_file(
+    request: Request,
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
+    factory=Depends(get_session_factory),
 ) -> Response:
-    return pdf_response(service.paper_file(claims))
+    return await _send_pdf(request, factory, claims.student_id, claims.attempt_id)
 
 
 @student_room_router.get("/attempts/{attempt_id}/paper-image")

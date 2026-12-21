@@ -1,10 +1,12 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 from app.core.realtime import read_for_user
+from app.core.responses import private_json
 from starlette.concurrency import run_in_threadpool
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
 from app.core.http_errors import mapped_error_route
@@ -20,10 +22,14 @@ from .exceptions import PracticeAttemptClosed, PracticeNotFound, PracticePaperCl
 from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
+    CollectionRequest,
     QuestionAction,
     QuestionSummary,
+    PendingRandom,
+    RandomDraw,
     PracticeAttemptState,
     PracticeHistoryItem,
+    RandomReview,
     PracticeSaveRequest,
     PracticeSaveResponse,
     PracticeSubmitRequest,
@@ -86,9 +92,31 @@ router.include_router(personal)
 
 
 @router.get("/question-summary")
-def question_summary(student_id: StudentId, service: Service, response: Response) -> list[QuestionSummary]:
+def question_summary(student_id: StudentId, service: Service, response: Response,
+                     days: Annotated[int, Query(ge=1, le=366)] = 30) -> list[QuestionSummary]:
     response.headers["Cache-Control"] = "no-store"
-    return [item for item in service.bank(student_id, include_hidden=True) if item.checks or item.singles]
+    return service.summary(student_id, days)
+
+
+@router.post("/collections", status_code=204)
+def save_collection(request: CollectionRequest, student_id: StudentId, service: Service) -> None:
+    service.save_collection(student_id, request)
+
+
+@router.delete("/collections/{key}", status_code=204)
+def remove_collection(key: UUID, student_id: StudentId, service: Service) -> None:
+    service.remove_collection(student_id, key)
+
+
+@router.get("/random/current")
+def pending_draw(student_id: StudentId, service: Service, response: Response) -> PendingRandom | None:
+    response.headers["Cache-Control"] = "no-store"
+    return service.pending_draw(student_id)
+
+
+@router.post("/random/current")
+def start_draw(request: RandomDraw, student_id: StudentId, service: Service) -> PendingRandom:
+    return service.start_draw(student_id, request)
 
 
 @router.delete("/papers/{paper_id}", status_code=204)
@@ -120,16 +148,54 @@ def question_image(paper_id: int, reference: Annotated[str, Query(max_length=512
     return image_response(*service.source_image(service.bank_source(student_id, paper_id), reference))
 
 
-@router.get("/history")
-def practice_history(student_id: StudentId, service: Service, response: Response) -> list[PracticeHistoryItem]:
-    response.headers["Cache-Control"] = "no-store"
-    return service.history(student_id)
+@router.get("/history/random/{set_id}")
+def random_review(set_id: Annotated[int, Path(gt=0)], student_id: StudentId, service: Service,
+                  response: Response) -> list[RandomReview]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.random_review(student_id, set_id)
 
 
-@router.get("/papers")
-def list_papers(student_id: StudentId, service: Service, response: Response) -> StudentPracticePapers:
+@router.get("/history/extended")
+def extended_history(student_id: StudentId, service: Service, response: Response,
+                     days: Annotated[int, Query(ge=1, le=366)]) -> list[PracticeHistoryItem]:
     response.headers["Cache-Control"] = "no-store"
-    return service.papers(student_id)
+    return service.history(student_id, days)
+
+
+@router.get("/history", response_model=list[PracticeHistoryItem])
+async def practice_history(student_id: Owner, factory: Factory, request: Request) -> Response:
+    history = await read_for_user(factory, _practice_histories, student_id)
+    if history is None:
+        history = await run_in_threadpool(_settled_history, factory, student_id)
+    return private_json(request, history)
+
+
+def _practice_histories(factory, student_ids):
+    with factory() as db:
+        return get_service(db).history_group(student_ids)
+
+
+def _settled_history(factory, student_id):
+    with factory() as db:
+        return get_service(db).history(student_id)
+
+
+@router.get("/papers", response_model=StudentPracticePapers)
+async def list_papers(student_id: Owner, factory: Factory, request: Request) -> Response:
+    library = await read_for_user(factory, _read_libraries, student_id)
+    if library is None:
+        library = await run_in_threadpool(_settle_library, factory, student_id)
+    return private_json(request, library)
+
+
+def _read_libraries(factory, student_ids):
+    with factory() as db:
+        return get_service(db).libraries(student_ids)
+
+
+def _settle_library(factory, student_id):
+    with factory() as db:
+        return get_service(db).papers(student_id)
 
 
 @router.post("/papers/{paper_id}/attempts")
@@ -151,13 +217,12 @@ def _settled_state(factory, student_id, attempt_id):
         return get_service(db).get(student_id, attempt_id)
 
 
-@router.get("/attempts/{attempt_id}")
-async def get_attempt(attempt_id: AttemptId, student_id: Owner, factory: Factory, response: Response) -> PracticeAttemptState:
-    response.headers["Cache-Control"] = "no-store"
+@router.get("/attempts/{attempt_id}", response_model=PracticeAttemptState)
+async def get_attempt(attempt_id: AttemptId, student_id: Owner, factory: Factory, request: Request) -> Response:
     state = await read_for_user(factory, _visible_states, (student_id, attempt_id))
-    if state is not None:
-        return state
-    return await run_in_threadpool(_settled_state, factory, student_id, attempt_id)
+    if state is None:
+        state = await run_in_threadpool(_settled_state, factory, student_id, attempt_id)
+    return private_json(request, state)
 
 
 @router.put("/attempts/{attempt_id}/answers")

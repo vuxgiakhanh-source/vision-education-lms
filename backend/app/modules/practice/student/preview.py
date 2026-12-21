@@ -9,6 +9,75 @@ from app.modules.exams.teacher.imports.schemas import DocxReviewResponse, PdfRev
 from app.modules.exams.teacher.papers.schemas import CreatePaperRequest
 
 
+class WordCatalog:
+    levels = {"1": "Nhận biết", "2": "Thông hiểu", "3": "Vận dụng", "4": "Vận dụng cao"}
+
+    def __init__(self, trees):
+        self.lessons = {}
+        for owner, nodes in trees:
+            folders = {n["id"]: n for n in nodes if n["kind"] == "folder"}
+            types = {}
+            for node in nodes:
+                if node["kind"] == "type":
+                    types.setdefault(node["parent"], {})[node["id"]] = node["name"]
+            for code, lesson in folders.items():
+                chapter = folders.get(lesson["parent"])
+                if chapter and chapter["parent"] in ("10", "11", "12"):
+                    # Never guess the owner of a duplicate lesson code.
+                    self.lessons[code] = None if code in self.lessons else (
+                        owner, [f"Khối {chapter['parent']}", chapter["name"], lesson["name"]], types.get(code, {})
+                    )
+
+    def prompt(self):
+        lines = [
+            "Chuẩn bị tệp DOCX để em tự luyện. Giữ nguyên đề, số câu, phương án, hình, công thức và thứ tự.",
+            "Giải từng câu để xác định đáp án. Không ghi cách giải, không tô đáp án trong đề.",
+            "Sau các phương án của từng câu, dùng đoạn riêng theo đúng mẫu tương ứng, thay bằng kết quả thực tế.",
+            "Trắc nghiệm dùng hai đoạn liên tiếp «Lời giải» và «Chọn B».",
+            "Đúng/Sai dùng «Lời giải: a) Đúng, b) Sai, c) Đúng, d) Sai.»",
+            "Trả lời ngắn dùng «Đáp án: 12» (chỉ ghi kết quả, tối đa 50 ký tự).",
+            "Nếu chưa chắc thì bỏ dòng đáp án. Không đoán. Không đưa dấu « » vào file.",
+            "Gắn đúng một thẻ ngay sau số câu như Câu 1. [[LMS:MÃ_BÀI|MÃ_DẠNG|2]] Nội dung.",
+            "Chỉ dùng mã trong danh mục, dạng thuộc đúng bài. Thay mục chưa rõ bằng dấu -.",
+            "Mức độ 1 Nhận biết, 2 Thông hiểu, 3 Vận dụng, 4 Vận dụng cao.",
+            "Trả lại file DOCX. Danh mục bài và dạng của cô",
+        ]
+        for code, entry in self.lessons.items():
+            if entry:
+                _, path, types = entry
+                lines.append(" / ".join(path) + " · Mã bài " + code)
+                lines.extend(f"  {name} · Mã dạng {key}" for key, name in types.items())
+        return "\n".join(lines)
+
+    def classify(self, q):
+        fields = q.import_tags
+        if not fields:
+            invalid = any(flag.code == "invalid_import_tag" for flag in q.flags)
+            return [], ["Sai cú pháp thẻ LMS" if invalid else "Thiếu thẻ LMS"], None, None
+        code, kind = fields.get("knowledge"), fields.get("type")
+        level = self.levels.get(fields.get("level"))
+        entry = self.lessons.get(code)
+        labels, issues, tags = [], [], None
+        if entry:
+            owner, path, types = entry
+            labels.extend(path)
+            tags = {"teacher_id": owner, "knowledge_id": code, "type_id": None}
+            if kind in types:
+                labels.append(types[kind])
+                tags["type_id"] = kind
+            elif kind and kind != "-":
+                issues.append("Dạng không thuộc bài này")
+            elif types:
+                issues.append("Thiếu mã dạng")
+        else:
+            issues.append("Thiếu mã bài" if not code or code == "-" else "Không xác định được bài và dạng")
+        if level:
+            labels.append(level)
+        else:
+            issues.append("Thiếu hoặc sai mức độ")
+        return labels, issues, tags, level
+
+
 def _key(question, labels):
     answer = question.answer
     if not answer or answer.status != "suggested":
@@ -25,7 +94,7 @@ def _key(question, labels):
     return None
 
 
-def practice_sections(raw: dict, kind: str, *, for_save: bool = False) -> list[dict]:
+def practice_sections(raw: dict, kind: str, *, for_save: bool = False, catalog: WordCatalog | None = None) -> list[dict]:
     word = kind == "docx"
     review = (DocxReviewResponse if word else PdfReviewResponse).model_validate(raw)
     sections = []
@@ -37,6 +106,12 @@ def practice_sections(raw: dict, kind: str, *, for_save: bool = False) -> list[d
             key = _key(q, labels)
             item = {"number": q.number, "type": q.kind}
             if word:
+                if catalog:
+                    names, issues, tags, level = catalog.classify(q)
+                    if for_save:
+                        item["_tags"], item["_level"] = tags, level
+                    else:
+                        item["classification"] = {"labels": names, "issues": issues}
                 item["content"] = {
                     "stem": [b.model_dump() for b in q.stem],
                     "options": {c: [b.model_dump() for b in q.options[c]] for c in labels},
@@ -61,16 +136,24 @@ def practice_sections(raw: dict, kind: str, *, for_save: bool = False) -> list[d
     return sections
 
 
-def imported_paper(raw: dict, kind: str, source_id: int, exam: int, title: str, client_key: UUID):
+def imported_paper(raw: dict, kind: str, source_id: int, exam: int, title: str, client_key: UUID, *, catalog=None):
     sections = [
         {"title": f"Phần {i}", "questions": section["questions"]}
         for i, section in enumerate(
-            (s for s in practice_sections(raw, kind, for_save=True) if s["exam"] == exam), 1
+            (s for s in practice_sections(raw, kind, for_save=True, catalog=catalog) if s["exam"] == exam), 1
         )
     ]
+    tags, levels = {}, {}
+    for i, section in enumerate(sections, 1):
+        for j, question in enumerate(section["questions"], 1):
+            if entry := question.pop("_tags", None):
+                tags[f"{i}.{j}"] = entry
+            if level := question.pop("_level", None):
+                levels[f"{i}.{j}"] = level
     try:
         return CreatePaperRequest(
+            question_levels=levels,
             source_file_id=source_id, client_key=client_key, visibility="bank", title=title, sections=sections,
-        )
+        ), tags
     except ValidationError as exc:
         raise SourceFileReadError("Chưa đọc đủ cấu trúc đề. Hãy kiểm tra lại tệp.") from exc

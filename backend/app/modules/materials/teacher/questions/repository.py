@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.question import TeacherQuestion
+from app.models.material import TeacherFolderTree
 
 
 class QuestionRepository:
@@ -19,10 +20,16 @@ class QuestionRepository:
             TeacherQuestion.id == question_id, TeacherQuestion.teacher_id == owner
         ))
 
-    def selected(self, owner, ids):
-        return self.db.scalars(select(TeacherQuestion).where(
+    def locked_tree(self, owner):
+        return self.db.get(TeacherFolderTree, (owner, "questions"), with_for_update=True, populate_existing=True)
+
+    def selected(self, owner, ids, *, lock=False):
+        statement = select(TeacherQuestion).where(
             TeacherQuestion.teacher_id == owner, TeacherQuestion.id.in_(ids)
-        )).all()
+        )
+        if lock:
+            statement = statement.order_by(TeacherQuestion.id).with_for_update().execution_options(populate_existing=True)
+        return self.db.scalars(statement).all()
 
     def delete_version(self, owner, question_id, version):
         result = self.db.execute(delete(TeacherQuestion).where(

@@ -59,17 +59,32 @@ def test_leaderboard_exposes_only_released_class_results_without_names(api):
     assert client.get(url + "?exam_id=3", headers=auth(2)).json()["rows"] == []
 
 
-def test_exam_topic_stats_require_answer_release_and_keep_labels_separate(api):
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_release_results_updates_all_three_student_views(api, monkeypatch, scheduled):
+    from app.database.database import DbSession
+    from app.modules.exams.attempts.repository import AttemptRepository
+    from app.modules.exams.attempts.service import AttemptService
+    from app.modules.exams.teacher.monitor.router import get_control_service
+    from app.modules.exams.teacher.monitor.service import TeacherControlService
+    from scripts import sweep_attempts
+
+    now = NOW.replace(microsecond=900_000)
+
+    def control(db: DbSession):
+        return TeacherControlService(AttemptService(AttemptRepository(db)),
+                                     now_fn=lambda: now)
+
+    monkeypatch.setitem(app.dependency_overrides, get_control_service, control)
     client, factory = api
-    start = NOW - timedelta(hours=2)
+    start = datetime(2025, 1, 1)
     with factory.begin() as db:
         db.add(ExamPaper(id=1, created_by=1, title="Test", kind="structured",
                          structure={"sections": [{"questions": [{"id": "1.1"}]}]},
-                         structure_hash="abc", created_at=start))
+                         structure_hash="abc", created_at=start, visibility="bank", status="locked"))
         db.add(ExamAnswerKey(paper_id=1, key={"1.1": {"type": "multiple_choice", "correct": "A"}}, scoring={}))
         db.add(Exam(id=1, title="Kiểm tra", kind="exam", created_by=1, status="published", paper_id=1,
-                    created_at=start, opens_at=start, closes_at=NOW - timedelta(hours=1),
-                    duration_minutes=30, results_visible_at=NOW, show_correct_answers=False))
+                    created_at=start, opens_at=start, closes_at=start + timedelta(hours=1),
+                    duration_minutes=30, show_correct_answers=False))
         db.add(ExamParticipant(exam_id=1, student_id=2, class_id=1, added_via="class"))
         db.add(ExamAttempt(exam_id=1, student_id=2, started_at=start, deadline_at=start + timedelta(minutes=30),
                            submitted_at=start + timedelta(minutes=10), status="submitted", score=10, max_score=10,
@@ -82,13 +97,77 @@ def test_exam_topic_stats_require_answer_release_and_keep_labels_separate(api):
     assert client.get(labels).json()["topics"] == {"1.1": "Hàm số"}
     assert client.put(labels, json={"topics": {}, "previous_topics": {}}).status_code == 409
     path = "/student/exams/topic-breakdown"
-    assert client.get(path, headers=auth(2)).json() == []
+    learner = auth(2)
+    release = "/teacher/exams/1/release-results"
+    ranking = "/student/exams/leaderboard"
+    practice = "/student/practice/papers"
+    assert client.get(ranking, headers=learner).json()["rows"] == []
+    assert client.get(practice, headers=learner).json()["papers"] == []
+    assert client.get(path, headers=learner).json() == []
+    assert client.post(release, headers=learner).status_code == 403
     with factory.begin() as db:
+        attempt = db.scalar(select(ExamAttempt))
+        attempt.status = "in_progress"
+    assert client.post(release).status_code == 409
+    visible_at = NOW
+    if scheduled:
+        due = NOW + timedelta(seconds=2)
+        schedule = "/teacher/exams/1/results-publication-schedule"
+        body = {"visible_at": "2027-06-10T02:00:02Z"}
+        signals = []
+        monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
+        monkeypatch.setattr(sweep_attempts, "center_local_now", lambda: now)
+        monkeypatch.setattr(sweep_attempts, "publish", signals.append)
+        monkeypatch.setattr(clock, "center_local_now", lambda: now)
+        assert client.put(schedule, json=body, headers=learner).status_code == 403
+        assert client.put(schedule, json={"visible_at": NOW.isoformat()}).status_code == 409
+        assert client.put(schedule, json=body).status_code == 200
+        assert client.put(schedule, json={"visible_at": None}).status_code == 200
+        with factory() as db:
+            assert db.get(Exam, 1).results_scheduled_at is None
+        assert client.put(schedule, json=body).status_code == 200
+        with factory() as db:
+            exam = db.get(Exam, 1)
+            assert exam.results_visible_at is None and exam.results_scheduled_at == due
+        assert sweep_attempts.publish_due_results_once() == 0
+        now = due
+        assert sweep_attempts.publish_due_results_once() == 0
+        assert client.get(ranking, headers=learner).json()["rows"] == []
+        assert client.get(practice, headers=learner).json()["papers"] == []
+        assert client.get(path, headers=learner).json() == []
+        assert signals == []
+        visible_at = due
+    with factory.begin() as db:
+        db.scalar(select(ExamAttempt)).status = "submitted"
+    if scheduled:
+        assert sweep_attempts.publish_due_results_once() == 1
+        assert sweep_attempts.publish_due_results_once() == 0
+        assert signals == [("exams", "monitor", "reports")]
+        assert client.put(schedule, json={"visible_at": None}).status_code == 409
+    else:
+        assert client.post(release).status_code == 200
+    with factory() as db:
+        snapshot = db.get(Exam, 1)
+        original = snapshot.results_visible_at, snapshot.version
+        assert original[0] == visible_at
+        assert snapshot.results_scheduled_at is None
+    assert client.post(release).status_code == 200
+    assert client.get(path, headers=learner).json() == []
+    with factory.begin() as db:
+        current = db.get(Exam, 1)
+        assert (current.results_visible_at, current.version) == original
         db.get(Exam, 1).show_correct_answers = True
-    rows = client.get(path, headers=auth(2)).json()
+    assert client.get(ranking, headers=learner).json()["rows"][0]["is_self"] is True
+    assert client.get(practice, headers=learner).json()["papers"][0]["id"] == 1
+    rows = client.get(path, headers=learner).json()
     assert len(rows) == 1
     assert (rows[0]["name"], rows[0]["correct"], rows[0]["total"]) == ("Hàm số", 1, 1)
     assert client.get(path, headers=auth(3)).json() == []
+    analytics = "/student/exams/statistics"
+    assert client.get(analytics, headers=learner).json() == {
+        "scores": client.get("/student/exams/scores", headers=learner).json(), "topics": rows,
+    }
+    assert client.get(analytics, headers=auth(3)).json() == {"scores": [], "topics": []}
 
 
 @pytest.fixture
@@ -158,15 +237,99 @@ def test_private_question_versions(api):
     assert client.get(base).json()[0]["content"] == "2+0"
 
 
-def test_teacher_can_create_a_paper_from_owned_questions(api):
+def test_bank_paper_preserves_true_false_statements(api):
+    client, _ = api
+    key = str(uuid4())
+    path = f"/teacher/questions/{key}"
+    body = {"grade": "12", "topic": "Hàm số", "level": "Thông hiểu",
+            "content": "Xét hàm số $y=x^2$.", "options": {"a": "Có cực tiểu", "b": "Có cực đại",
+            "c": "Có giá trị nhỏ nhất", "d": "Có giá trị lớn nhất"}, "answer": "10-0", "version": 0}
+    assert client.put(path, json=body).status_code == 200
+    payload = {"title": "Đề đúng sai", "client_key": str(uuid4()), "questions": [{"id": key, "version": 1}]}
+    assert client.post("/teacher/questions/papers", json=payload).status_code == 409
+    assert client.put(path, json={**body, "answer": "1010", "version": 1}).status_code == 200
+    payload["questions"][0]["version"] = 2
+    response = client.post("/teacher/questions/papers", json=payload)
+    assert response.status_code == 201, response.text
+    paper = client.get(f"/teacher/exams/papers/{response.json()['paper_id']}").json()
+    question = paper["sections"][0]["questions"][0]
+    assert question["type"] == "true_false"
+    assert question["statements"] == list("abcd")
+    assert paper["answers"]["1.1"] == {"a": True, "b": False, "c": True, "d": False}
+
+
+def test_bank_paper_preserves_multiple_choice_options(api):
+    client, _ = api
+    key = str(uuid4())
+    body = {"grade": "12", "topic": "Đạo hàm", "level": "Nhận biết",
+            "content": "Đạo hàm của $x^2$ là gì?", "options": {"A": "$x$", "B": "$2x$", "C": "$2$", "D": "$x^2$"},
+            "answer": "B", "version": 0}
+    response = client.put(f"/teacher/questions/{key}", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["options"] == body["options"]
+    created = client.post("/teacher/questions/papers", json={
+        "title": "Đề trắc nghiệm", "client_key": str(uuid4()),
+        "questions": [{"id": key, "version": 1}],
+    })
+    assert created.status_code == 201, created.text
+    paper = client.get(f"/teacher/exams/papers/{created.json()['paper_id']}").json()
+    question = paper["sections"][0]["questions"][0]
+    assert question["type"] == "multiple_choice"
+    assert question["options"] == ["A", "B", "C", "D"]
+    assert question["content"]["options"]["B"][0]["latex"] == "2x"
+    assert paper["answers"] == {"1.1": "B"}
+
+
+def test_bank_paper_lists_each_ineligible_answer(api):
+    client, _ = api
+    ids = [str(uuid4()) for _ in range(3)]
+    for key, content, answer in zip(
+        ids,
+        [
+            "Xét chiều biến thiên của f(x) = x² − 4x + 1.",
+            "Tìm các khoảng đồng biến và nghịch biến của g(x) = x³ − 3x.",
+            "Giải thích vì sao h(x) = x³ đồng biến trên ℝ dù h′(0) = 0.",
+        ],
+        ["2", "", "x" * 51],
+    ):
+        response = client.put(f"/teacher/questions/{key}", json={
+            "grade": "12", "topic": "Tính đơn điệu", "level": "Nhận biết",
+            "content": content, "answer": answer, "version": 0,
+        })
+        assert response.status_code == 200
+
+    response = client.post("/teacher/questions/papers", json={
+        "title": "Đề thử", "client_key": str(uuid4()),
+        "questions": [{"id": key, "version": 1} for key in ids],
+    })
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "Câu 2 · Tìm các khoảng đồng biến và nghịch biến của g(x) = x³ − 3x. · Chưa có đáp án." in detail
+    assert "Câu 3 · Giải thích vì sao h(x) = x³ đồng biến trên ℝ dù h′(0) = 0. · Đáp án dài 51 ký tự." in detail
+    assert "Câu 1 ·" not in detail
+
+
+@pytest.mark.parametrize("placement", ["chapter", "lesson", "exercise", "none"])
+def test_teacher_can_create_a_paper_from_owned_questions(api, placement):
     client, _ = api
     question_id = str(uuid4())
     question = dict(grade="12", topic="Đạo hàm", level="Nhận biết", content="Đạo hàm của 2x?", answer="2", version=0)
     assert client.put(f"/teacher/questions/{question_id}", json=question).status_code == 200
+    chapter, lesson, exercise = ["f-" + str(uuid4()) for _ in range(3)]
+    target = {"chapter": chapter, "lesson": lesson, "exercise": exercise}.get(placement)
+    tree = dict(version=0, assignments={question_id: target} if target else {}, nodes=[
+        dict(id=chapter, name="Hàm số", parent="12"),
+        dict(id=lesson, name="Đạo hàm", parent=chapter),
+        dict(id=exercise, name="Hàm bậc nhất", parent=lesson, kind="type"),
+    ])
+    assert client.put(MATERIALS + "/folders/questions", json=tree).status_code == 200
     url = "/teacher/questions/papers"
     request = {"title": "Đề từ kho", "client_key": str(uuid4()), "questions": [{"id": question_id, "version": 2}]}
     assert client.post(url, json=request).status_code == 409
     request["questions"][0]["version"] = 1
+    assert client.post(url, json=dict(request, folder_version=0)).status_code == 409
+    assert client.post(url, json=dict(request, questions=request["questions"] * 2)).status_code == 409
+    request["folder_version"] = 1
     assert client.post(url, json=request, headers=auth(2)).status_code == 403
     response = client.post(url, json=request)
     assert response.status_code == 201, response.text
@@ -174,6 +337,32 @@ def test_teacher_can_create_a_paper_from_owned_questions(api):
     paper_id = response.json()["paper_id"]
     assert response.json()["missing"] == []
     assert client.get(f"/teacher/exams/papers/{paper_id}/topics").json()["topics"] == {"1.1": "Đạo hàm"}
+    settings = client.get(f"/teacher/exams/papers/{paper_id}/topics").json()["practice"]
+    assert settings == {"grade": None, "difficulties": {"1.1": "Nhận biết"}}
+    labels = {"1.1": "Đạo hàm"}
+    assert client.put(f"/teacher/exams/papers/{paper_id}/topics", json={
+        "topics": labels, "previous_topics": labels, "previous_practice": settings,
+        "practice": {**settings, "grade": 12},
+    }).status_code == 204
+    bank = "/student/practice/questions"
+    assert client.get(bank, headers=auth(3)).json() == []
+    [item] = client.get(bank, headers=auth(4)).json()
+    assert (item["topic"], item["difficulty"]) == ("Đạo hàm", "Nhận biết")
+    assert item["chapter"] == ("Hàm số" if target else "")
+    assert item["lesson"] == ("Đạo hàm" if placement in ("exercise", "lesson") else "")
+    assert item["exercise_type"] == ("Hàm bậc nhất" if placement == "exercise" else "")
+    assert "answer" not in item["question"]
+    check = {"action": "answer", "answer": "2", "client_key": str(uuid4())}
+    for _ in range(2):
+        result = client.post(f"{bank}/{paper_id}/1.1", headers=auth(4), json=check)
+        assert result.json()["status"] == "correct"
+    [item] = client.get(bank, headers=auth(4)).json()
+    assert len(item["singles"]) == 1
+    attempt = client.post(f"/student/practice/papers/{paper_id}/attempts?duration=30", headers=auth(4))
+    assert attempt.status_code == 200, attempt.text
+    submitted = client.post(f"/student/practice/attempts/{attempt.json()['attempt_id']}/submit",
+                            headers=auth(4), json={"version": 0, "answers": {"1.1": "2"}})
+    assert submitted.json()["result"]["correct_count"] == 1
     question_url = f"/teacher/questions/{question_id}"
     assert client.delete(question_url + "?version=2").status_code == 409
     assert client.delete(question_url + "?version=1", headers=auth(2)).status_code == 403
@@ -493,6 +682,115 @@ def stored(root):
     return [path for path in root.rglob("*") if path.is_file()]
 
 
+def test_teacher_bell_is_not_created_by_refresh_signals(api):
+    from app.core.changes import publish
+
+    client, _ = api
+    publish(("schedule", "reports", "monitor", "integrity", "directory", "questions-1", "materials"))
+    assert not client.get("/notifications", headers=auth(1)).json()["items"]
+
+
+def test_submission_batch_shares_teacher_refresh_only(api, monkeypatch):
+    from app.core import changes
+
+    client, factory = api
+    published = []
+    monkeypatch.setattr(changes, "publish", published.append)
+    changes._submission_updates(factory, {2, 4})
+    assert published == [("monitor", "reports", "scores-2", "scores-4")]
+    for uid in (2, 4):
+        items = client.get("/notifications", headers=auth(uid)).json()["items"]
+        assert not items
+    teacher = client.get("/notifications", headers=auth(1)).json()["items"]
+    assert not teacher
+
+
+def test_enrollment_batch_keeps_private_updates_scoped(api, monkeypatch):
+    from app.core import changes
+
+    client, factory = api
+    published = []
+    monkeypatch.setattr(changes, "publish", published.append)
+    changes._enrollment_updates(factory, {4, 2})
+    assert published == [("directory", "classes", "reports", "personal-2", "personal-4")]
+    for uid in (2, 4):
+        items = client.get("/notifications", headers=auth(uid)).json()["items"]
+        assert not items
+    assert client.post("/teacher/students/4/enrollment", headers=auth(2), json={
+        "action": "withdraw", "version": 0, "enrollment_id": None,
+    }).status_code == 403
+    assert len(published) == 1
+
+
+def test_bell_history_is_private_persistent_and_read_only_for_selected_ids(api):
+
+    client, factory = api
+
+    def history(uid):
+        response = client.get("/notifications", headers=auth(uid))
+        assert response.headers["cache-control"] == "no-store"
+        return response.json()
+
+    assert upload(client, headers=auth(4)).status_code == 403
+    assert not history(4)["items"]
+    assert upload(client).is_success
+    assert not history(1)["items"]
+    student = history(4)["items"][0]
+    assert student["topic"] == "materials"
+    from app.modules.notifications.repository import NotificationRepository
+    with factory.begin() as db:
+        NotificationRepository(db).teacher_messages([(1, "schedule", "Đổi ca", "Test", "/teacher-schedule", None)], NOW)
+    teacher = history(1)["items"][0]
+    assert [n["topic"] for n in history(1)["items"]] == ["schedule"]
+    assert {n["topic"] for n in history(4)["items"]} == {"materials"}
+    assert not history(2)["items"]
+    assert upload(client, name="B.pdf").is_success
+    for _ in range(2):
+        assert client.put("/notifications/read", headers=auth(4),
+                          json={"ids": [teacher["id"], student["id"]]}).status_code == 204
+    assert not history(1)["items"][-1]["is_read"]
+    assert history(4)["items"][-1]["is_read"]
+    assert history(4)["unread"]
+    ids = [row["id"] for row in history(4)["items"]]
+    assert client.put("/notifications/read", headers=auth(4), json={"ids": ids}).status_code == 204
+    assert not history(4)["unread"]
+    assert len(history(4)["items"]) == 2
+    assert client.put("/notifications/read", json={"ids": []}).status_code == 422
+    assert client.get("/notifications", headers={"Authorization": "Bearer invalid"}).status_code == 401
+
+
+def test_read_receipt_only_signals_real_changes_and_never_clears_new_arrivals(api, monkeypatch):
+    from app.modules.notifications import router
+
+    client, factory = api
+    sent = []
+    monkeypatch.setattr(router, "publish", sent.append)
+    assert upload(client).is_success
+    seen = client.get("/notifications", headers=auth(4)).json()["items"][0]["id"]
+    assert upload(client, name="B.pdf").is_success
+    for uid in [2, 4, 4]:
+        assert client.put("/notifications/read", headers=auth(uid), json={"ids": [seen]}).status_code == 204
+    assert sent == [("notices-4",)]
+    page = client.get("/notifications", headers=auth(4)).json()
+    assert page["unread"] and [n["is_read"] for n in page["items"]] == [False, True]
+    older = client.get("/notifications", headers=auth(4), params={"before": page["items"][0]["id"]}).json()
+    assert older["unread"] and older["items"] == page["items"][1:]
+
+
+def test_bell_history_cursor_stays_stable_across_new_arrivals(api):
+
+    client, factory = api
+    for _ in range(21):
+        assert upload(client).is_success
+    first = client.get("/notifications", headers=auth(4)).json()
+    assert first["more"] and len(first["items"]) == 20
+    assert upload(client).is_success
+    cursor = first["items"][-1]["id"]
+    older = client.get("/notifications", headers=auth(4), params={"before": cursor}).json()
+    assert not older["more"] and len(older["items"]) == 1
+    assert older["items"][0]["id"] < cursor
+
+
 def test_material_change_stream_tracks_only_successful_writes(api, monkeypatch):
     import json
     from app.core import changes
@@ -542,6 +840,13 @@ def test_changes_stream_keeps_personal_signals_private(api, monkeypatch):
     assert "personal" not in teacher and "practice" not in teacher
     assert teacher["monitor"] != "0" and "monitor" not in student
     assert student["personal"] != "0" and other["personal"] == "0"
+    before = other["class_catalog"]
+    changes.publish(changes.topics_for("/teacher/students/{student_id}/enrollment", student=2))
+    assert snapshot(3)["class_catalog"] == before
+    changes.publish(changes.topics_for("/teacher/classes/{class_id}"))
+    renamed = snapshot(3)["class_catalog"]
+    assert renamed != before and snapshot(1)["class_catalog"] == renamed
+    assert "class_catalog" in changes.topics_for("/teacher/classes/promotion")
     assert student["practice"] == "0" and other["practice"] != "0"
     assert student["attendance"] == "0" and other["attendance"] != "0" and "attendance" not in teacher
     assert not changes._subscribers
@@ -652,3 +957,343 @@ def test_student_materials_are_available_after_upload_and_only_in_current_grade(
     # Quyền tải được tính lại từ hồ sơ, kể cả khi học sinh vẫn dùng phiên cũ.
     assert client.get(f"{student_url}/{visible['id']}/content", headers=auth(2)).status_code == 404
     assert client.get(student_url, headers=auth(2)).json() == {"grade": 11, "materials": [other]}
+
+
+def test_student_can_reopen_materials_from_their_past_class_period(api):
+    from app.models.material import GradeMaterial
+
+    client, factory = api
+    archive = upload(client, grade="11", name="Trong thời gian đã học.pdf").json()
+    later = upload(client, grade="11", name="Tài liệu khóa sau.pdf").json()
+    earlier = upload(client, grade="11", name="Tài liệu khóa trước.pdf").json()
+    with factory.begin() as db:
+        db.get(Student, 2).grade = 12
+        db.add(Class(id=99, name="Lớp cũ", grade=11, starts_at=NOW - timedelta(days=365),
+                     ends_at=NOW - timedelta(days=30)))
+        db.flush()
+        db.add(ClassEnrollment(student_id=2, class_id=99, starts_at=NOW - timedelta(days=300),
+                               ends_at=NOW - timedelta(days=30)))
+        db.get(GradeMaterial, archive["id"]).created_at = NOW - timedelta(days=200)
+        db.get(GradeMaterial, later["id"]).created_at = NOW - timedelta(days=10)
+        db.get(GradeMaterial, earlier["id"]).created_at = NOW - timedelta(days=350)
+
+    url = "/student/materials"
+    rows = client.get(url, headers=auth(2)).json()["materials"]
+    assert {row["id"] for row in rows if row["grade"] == 11} == {archive["id"]}
+    assert client.get(f"{url}/{archive['id']}/content", headers=auth(2)).status_code == 200
+    assert client.get(f"{url}/{later['id']}/content", headers=auth(2)).status_code == 404
+    assert client.get(f"{url}/{earlier['id']}/content", headers=auth(2)).status_code == 404
+
+
+def test_weekly_materials_group_by_grade_and_skip_withdrawn_students(api):
+    client, factory = api
+    for i in range(5):
+        assert upload(client, teaching_week=8, name=f"De {i}.pdf").is_success
+    page = client.get("/notifications", headers=auth(4)).json()
+    assert len(page["items"]) == 1
+    item = page["items"][0]
+    assert item["href"] == "/student-materials?week=8" and item["topic"] == "materials"
+    assert client.get("/notifications", headers=auth(2)).json()["items"] == []
+    assert client.put("/notifications/read", headers=auth(4), json={"ids": [item["id"]]}).status_code == 204
+    assert upload(client, teaching_week=8, name="Them.pdf").is_success
+    assert client.get("/notifications", headers=auth(4)).json()["unread"]
+    assert upload(client, grade=11, kind="exercise", teaching_week=8).is_success
+    assert not client.get("/notifications", headers=auth(6)).json()["items"]
+
+
+def test_reminder_windows_and_audiences(api):
+    from app.modules.notifications.student import due_notices
+    client, factory = api
+    with factory.begin() as db:
+        db.add(ClassSession(id=90, class_id=1, status="scheduled", topic="Test", teaching_week=1,
+                            starts_at=NOW + timedelta(hours=1), ends_at=NOW + timedelta(hours=3)))
+        db.add(ExamPaper(id=1, created_by=1, title="Test", kind="structured", structure={},
+                         structure_hash="abc", created_at=NOW))
+        db.flush()
+        for eid, kind, opened, end in [(1, "exam", 30, 120), (2, "homework", -30, 1440), (3, "exam", -60, -1)]:
+            db.add(Exam(id=eid, title=f"Đề {eid}", kind=kind, created_by=1, status="published",
+                        paper_id=1, created_at=NOW, opens_at=NOW + timedelta(minutes=opened),
+                        closes_at=NOW + timedelta(minutes=end), duration_minutes=30, show_correct_answers=eid == 3))
+            db.flush()
+            for uid in [2, 4]:
+                db.add(ExamParticipant(exam_id=eid, student_id=uid, added_via="student"))
+            if eid > 1:
+                db.add(ExamAttempt(exam_id=eid, student_id=4, started_at=NOW-timedelta(minutes=20),
+                                   deadline_at=NOW, submitted_at=NOW-timedelta(minutes=2), status="submitted",
+                                   score=7, max_score=10, answers={}))
+
+    for _ in range(2):
+        with factory.begin() as db:
+            due_notices(db, NOW)
+
+    def messages(uid):
+        return [row["title"] for row in client.get("/notifications", headers=auth(uid)).json()["items"]]
+
+    assert messages(5) == ["Sắp đến giờ học"]
+    assert sorted(messages(2)) == sorted(["Sắp đến giờ thi", "Sắp hết hạn làm bài"])
+    assert sorted(messages(4)) == sorted(["Sắp đến giờ thi", "Đã có đáp án"])
+    assert not messages(3)
+
+
+def test_teacher_notices_follow_each_alert_until_two_good_outcomes(api, monkeypatch):
+    monkeypatch.setattr("app.modules.students.teacher.directory.service.center_local_now", lambda: NOW)
+    from app.modules.notifications.teacher import due_teacher_notices
+    client, factory = api
+
+    def record(week, present):
+        with factory.begin() as db:
+            start = NOW - timedelta(days=10-week)
+            db.add(ClassSession(id=week, class_id=1, teaching_week=week, topic="Test",
+                                starts_at=start, ends_at=start+timedelta(hours=1),
+                                attendance_closed_at=start+timedelta(hours=1)))
+            db.flush()
+            if present:
+                db.add(SessionAttendance(session_id=week, student_id=5))
+            else:
+                db.add(SessionAbsence(session_id=week, student_id=5, pending=False))
+
+    def history():
+        for _ in range(2):
+            with factory.begin() as db:
+                due_teacher_notices(db, NOW)
+        return client.get("/notifications").json()["items"]
+
+    record(1, False)
+    assert not history()
+    record(2, False)
+    messages = history()
+    assert len(messages) == 1 and "vắng 2 buổi" in messages[0]["body"]
+    assert messages[0]["href"] == "/teacher-students?q=HS5"
+    alert = client.get("/teacher/dashboard/attention").json()["students"][0]
+    assert client.put("/teacher/dashboard/attention/5/reminder", json={"version": alert["version"]}).status_code == 204
+    record(3, True)
+    assert history() == messages
+    record(4, True)
+    assert [r["title"] for r in history()] == ["Học sinh đã tiến bộ", "Học sinh cần chú ý"]
+    record(5, False)
+    record(6, False)
+    assert len(history()) == 3
+    record(7, True)
+    record(8, True)
+    assert len(history()) == 3  # The second warning was not sent to the student.
+
+
+def test_teacher_notices_time_windows_grouping_and_exam_owner(api, monkeypatch):
+    from app.models.exam_attempt import ExamLateSubmission
+    from app.modules.notifications.teacher import due_teacher_notices
+    from scripts import sweep_attempts
+
+    client, factory = api
+    with factory.begin() as db:
+        db.add(User(id=7, full_name="GV 2", role=UserRole.TEACHER, phone_number="7",
+                    hashed_password="unused", must_change_password=False))
+        db.add(ClassSession(id=1, class_id=1, teaching_week=1, topic="Test",
+                            starts_at=NOW+timedelta(minutes=30), ends_at=NOW+timedelta(hours=2)))
+        db.add(ExamPaper(id=1, created_by=1, title="Test", kind="structured", structure={},
+                         structure_hash="abc", created_at=NOW))
+        db.flush()
+        for eid, start, end in [(1, 30, 120), (2, -90, -1)]:
+            db.add(Exam(id=eid, title=f"Thi {eid}", kind="exam", created_by=1, status="published",
+                        paper_id=1, created_at=NOW, opens_at=NOW+timedelta(minutes=start),
+                        closes_at=NOW+timedelta(minutes=end), duration_minutes=30,
+                        results_scheduled_at=NOW if eid == 2 else None))
+            db.flush()
+            for uid in [2, 5]:
+                db.add(ExamParticipant(exam_id=eid, student_id=uid, added_via="student"))
+        for uid in [2, 5]:
+            attempt = ExamAttempt(exam_id=2, student_id=uid, started_at=NOW-timedelta(minutes=60),
+                                  deadline_at=NOW, submitted_at=NOW, status="submitted", score=8,
+                                  max_score=10, answers={}, away_count=3 if uid == 2 else 1)
+            db.add(attempt)
+            db.flush()
+            db.add(ExamLateSubmission(attempt_id=attempt.id, answers={}, received_at=NOW))
+
+    def scan(now):
+        with factory.begin() as db:
+            due_teacher_notices(db, now)
+        return client.get("/notifications").json()["items"]
+
+    first = scan(NOW)
+    assert len(first) == 5
+    assert scan(NOW) == first
+    assert [row["topic"] for row in client.get("/notifications", headers=auth(7)).json()["items"]] == ["schedule"]
+    assert any("2/2" in row["body"] for row in first)
+    assert any("2 bài chờ" in row["body"] for row in first)
+    flagged = next(row for row in first if row["topic"] == "integrity")
+    assert "1 học sinh" in flagged["body"]
+    assert client.put("/notifications/read", json={"ids": [flagged["id"]]}).is_success
+    assert next(r for r in scan(NOW) if r["id"] == flagged["id"])["is_read"]
+    with factory.begin() as db:
+        db.scalar(select(ExamAttempt).where(ExamAttempt.student_id == 5)).away_count = 4
+    refreshed = scan(NOW)
+    assert len(refreshed) == 5
+    assert refreshed[0]["id"] > max(row["id"] for row in first)
+    assert "2 học sinh" in refreshed[0]["body"] and not refreshed[0]["is_read"]
+    assert client.put("/notifications/read", json={"ids": [flagged["id"]]}).is_success
+    assert scan(NOW) == refreshed
+
+    with factory.begin() as db:
+        late = db.scalars(select(ExamLateSubmission).order_by(ExamLateSubmission.id)).all()
+        attempt_id = late[0].attempt_id
+        late[0].decision = "accepted"
+    one = scan(NOW)[0]
+    assert "1 bài chờ" in one["body"]
+    assert client.put("/notifications/read", json={"ids": [one["id"]]}).is_success
+    with factory.begin() as db:
+        db.scalar(select(ExamLateSubmission).where(ExamLateSubmission.decision == "pending")).decision = "rejected"
+        db.add(ExamLateSubmission(attempt_id=attempt_id, answers={}, received_at=NOW))
+    # The waiting count is still one, but a different submission needs attention.
+    new = scan(NOW)[0]
+    assert new["id"] > one["id"] and not new["is_read"] and new["body"] == one["body"]
+    with factory.begin() as db:
+        db.scalar(select(ExamLateSubmission).where(ExamLateSubmission.decision == "pending")).decision = "accepted"
+    assert not any("bài chờ" in r["body"] for r in scan(NOW))
+    with factory.begin() as db:
+        db.add(ExamLateSubmission(attempt_id=attempt_id, answers={}, received_at=NOW))
+    reopened = scan(NOW)
+    assert reopened[0]["id"] > new["id"] and not reopened[0]["is_read"]
+    assert scan(NOW) == reopened
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(sweep_attempts, "center_local_now", lambda: NOW)
+    assert sweep_attempts.publish_due_results_once() == 1
+    assert sweep_attempts.publish_due_results_once() == 0
+    assert [row["title"] for row in scan(NOW)].count("Đã công bố kết quả theo lịch") == 1
+
+
+def test_unread_filter_and_grouped_upload_beyond_first_page(api):
+    client, _ = api
+    recipient = auth(4)
+    assert upload(client, teaching_week=8, name="Start.pdf").is_success
+    old = client.get("/notifications", headers=recipient).json()["items"][0]
+    for i in range(20):
+        assert upload(client, name=f"Other{i}.pdf").is_success
+    recent = client.get("/notifications", headers=recipient).json()["items"]
+    assert len(recent) == 20 and old not in recent
+    assert client.put("/notifications/read", headers=recipient,
+                      json={"ids": [row["id"] for row in recent]}).is_success
+    filtered = client.get("/notifications?unread_only=true", headers=recipient).json()
+    assert filtered == {"items": [old], "unread": True, "more": False}
+    assert upload(client, teaching_week=8, name="New.pdf").is_success
+    assert client.put("/notifications/read", headers=recipient, json={"ids": [old["id"]]}).is_success
+    newest = client.get("/notifications", headers=recipient).json()["items"][0]
+    assert newest["id"] > recent[0]["id"] and not newest["is_read"]
+    assert newest["href"] == old["href"]
+    assert client.get("/notifications?unread_only=true", headers=recipient).json()["items"] == [newest]
+
+
+def test_event_scan_runs_after_commit_and_never_wakes_itself(api, monkeypatch):
+    from app.core import changes
+    from scripts import sweep_attempts
+    from app.modules.notifications.repository import NotificationRepository
+
+    client, factory = api
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(sweep_attempts, "center_local_now", lambda: NOW)
+    before = changes.notice_source_versions()
+    with factory.begin() as db:
+        db.add(ClassSession(class_id=1, teaching_week=1, topic="Test",
+                            starts_at=NOW+timedelta(minutes=15), ends_at=NOW+timedelta(hours=2)))
+    assert sweep_attempts.refresh_changed_notices(before) == before
+    assert not client.get("/notifications").json()["items"]
+    changes.publish(("schedule",))
+    after = sweep_attempts.refresh_changed_notices(before)
+    assert after != before
+    assert client.get("/notifications").json()["items"][0]["title"] == "Sắp đến giờ dạy"
+    assert changes.notice_source_versions() == after
+    sent = []
+    monkeypatch.setattr(changes, "publish", sent.append)
+    with factory() as db:
+        repo = NotificationRepository(db)
+        repo.teacher_messages([(1, "monitor", "rollback", "test", "/teacher-exams", None)], NOW)
+        db.rollback()
+        db.commit()
+        assert sent == []
+        repo.teacher_messages([(1, "monitor", "commit", "test", "/teacher-exams", None)], NOW)
+        assert sent == []
+        db.commit()
+    assert sent == [("notices-1",)]
+
+
+def test_teacher_folders(api):
+    client, _ = api
+    url = MATERIALS + "/folders/"
+    docs = url + "documents"
+    questions = url + "questions"
+    assert client.get(docs, headers=auth(2)).status_code == 403
+    parent = dict(id="f-" + str(uuid4()), name="Đạo hàm", parent="12", kind="folder")
+    child = dict(id="f-" + str(uuid4()), name="Cực trị", parent=parent["id"], kind="folder")
+    exercise = dict(id="f-" + str(uuid4()), name="Dạng 1", parent=parent["id"], kind="type")
+    draft = dict(version=0, nodes=[parent, child, exercise], assignments={})
+    assert client.put(questions, json=draft).status_code == 422
+    exercise["parent"] = child["id"]
+    assert client.put(docs, json=draft).status_code == 422
+    assert client.put(questions, json=draft).status_code == 200
+    assert client.put(questions, json=draft).status_code == 409
+    assert client.get(docs).json()["nodes"] == []
+    draft["version"] = 1
+    assert client.get(questions).json() == draft
+    parent["parent"] = parent["id"]
+    assert client.put(questions, json=draft).status_code == 422
+    assert client.get(questions).json()["version"] == 1
+
+
+def test_folder_assignment_and_removal(api):
+    client, _ = api
+    for scope in ["documents", "questions"]:
+        url = MATERIALS + "/folders/" + scope
+        if scope == "documents":
+            key = str(upload(client).json()["id"])
+        else:
+            key = str(uuid4())
+            data = dict(grade="12", topic="A", level="Nhận biết", content="1+1", answer="2", version=0)
+            assert client.put("/teacher/questions/" + key, json=data).status_code == 200
+        node = dict(id="f-" + str(uuid4()), name="A", parent="11", kind="folder")
+        draft = dict(version=0, nodes=[node], assignments={key: node["id"]})
+        assert client.put(url, json=draft).status_code == 422
+        node["parent"] = "12"
+        assert client.put(url, json=draft).status_code == 200
+        assert client.get(url).json()["assignments"] == draft["assignments"]
+        assert client.put(url, json=dict(version=1, nodes=[], assignments={})).status_code == 200
+        items = client.get(MATERIALS + "?grade=12" if scope == "documents" else "/teacher/questions")
+        assert key in {str(item["id"]) for item in items.json()}
+
+
+def test_word_to_bank_to_graded_practice(api, tmp_path, monkeypatch):
+    from test_exam_readers import make_docx, opts, p, run
+
+    client, _ = api
+    monkeypatch.setattr(settings, "exam_source_storage_root", tmp_path / "source")
+    chapter, lesson, exercise = ["f-" + str(uuid4()) for _ in range(3)]
+    tree = dict(version=0, assignments={}, nodes=[
+        dict(id=chapter, name="Số học", parent="12"),
+        dict(id=lesson, name="Phép tính", parent=chapter),
+        dict(id=exercise, name="Cộng", parent=lesson, kind="type"),
+    ])
+    assert client.put(MATERIALS + "/folders/questions", json=tree).status_code == 200
+    source = "/teacher/exams/imports/source-files"
+    file = make_docx(p(run(f"Câu 1. [[LMS:{lesson}|{exercise}|1]] Tính 1 + 1.")), opts(b="H"))
+    source_id = client.post(source, files={"file": ("de.docx", file)}).json()["source_file_id"]
+    q = client.get(f"{source}/{source_id}/docx-review").json()["sections"][0]["questions"][0]
+    tags = q["import_tags"]
+    assert tags == dict(knowledge=lesson, type=exercise, level="1")
+    payload = dict(title="Tính tổng", source_file_id=source_id, client_key=str(uuid4()),
+                   question_levels={"1.1": "Nhận biết"},
+                   question_classification={"1.1": dict(knowledge_id=tags["knowledge"], type_id=tags["type"])},
+                   sections=[dict(questions=[dict(number=q["number"], type=q["kind"], answer=q["answer"]["value"],
+                                                  content=dict(stem=q["stem"], options=q["options"]))])])
+    created = client.post("/teacher/exams/papers/bank", json=payload)
+    assert created.status_code == 201, created.text
+    pid = created.json()["paper_id"]
+    assert not client.get("/student/practice/questions", headers=auth(4)).json()
+    path = f"/teacher/exams/papers/{pid}/topics"
+    previous = client.get(path).json()["practice"]
+    result = client.put(path, json=dict(previous_topics={}, topics={}, previous_practice=previous,
+                                        practice=dict(previous, grade=12)))
+    assert result.status_code == 204, result.text
+    assert not client.get("/student/practice/questions", headers=auth(3)).json()
+    [item] = client.get("/student/practice/questions", headers=auth(4)).json()
+    assert item["exercise_type"] == "Cộng" and "answer" not in item["question"]
+    attempt = client.post(f"/student/practice/papers/{pid}/attempts?duration=20", headers=auth(4)).json()
+    submitted = client.post(f"/student/practice/attempts/{attempt['attempt_id']}/submit", headers=auth(4),
+                            json={"version": 0, "answers": {"1.1": "B"}})
+    assert submitted.json()["result"]["correct_count"] == 1

@@ -1,4 +1,4 @@
-"""Chốt các lượt thi đã quá hạn (học sinh bỏ ngang, mất mạng lúc hết giờ).
+"""Chốt các lượt thi và lượt tự luyện đã quá hạn (học sinh bỏ ngang, mất mạng lúc hết giờ).
 
 Chạy một lần rồi thoát, để systemd timer gọi lại (deploy/systemd/lms-sweeper.timer):
     cd backend && python -m scripts.sweep_attempts
@@ -11,17 +11,25 @@ mỗi lượt chỉ một người quét khóa được (SELECT ... FOR UPDATE S
 
 import argparse
 import math
+import signal
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from app.core.logger import logger
-from app.core.changes import publish
-from app.database.database import get_session_factory
+from app.core.clock import center_local_now
+from app.core.changes import notice_source_versions, publish
+from app.database.database import get_worker_session_factory as get_session_factory
 from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.classes.teacher.overview.repository import ClassOverviewRepository
 from app.modules.classes.teacher.overview.service import ClassOverviewService
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
+from app.modules.exams.teacher.monitor.repository import MonitorRepository
+from app.modules.notifications.teacher import automatic_results, due_teacher_notices
+from app.modules.notifications.student import due_notices, results_released
+from app.modules.practice.student.repository import StudentPracticeRepository
+from app.modules.practice.student.service import StudentPracticeService
 from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
 
 
@@ -40,20 +48,81 @@ def sweep_once() -> int:
             publish(("exams", "monitor", "reports"))
 
 
+def publish_due_results_once() -> int:
+    now = center_local_now()
+    with get_session_factory()() as db:
+        exams = MonitorRepository(db).lock_due_results(now)
+        for exam in exams:
+            exam.results_visible_at = now.replace(microsecond=0)
+            results_released(db, exam)
+            automatic_results(db, exam, now)
+            exam.results_scheduled_at = None
+            exam.version += 1
+        if exams:
+            db.commit()
+    if exams:
+        publish(("exams", "monitor", "reports"))
+    return len(exams)
+
+
+def send_due_notices_once():
+    with get_session_factory()() as db, db.begin():
+        due_notices(db, center_local_now())
+    with get_session_factory()() as db, db.begin():
+        due_teacher_notices(db, center_local_now())
+
+
+def refresh_changed_notices(previous):
+    # Capture the baseline before SQL: a commit during this scan is picked up next tick.
+    current = notice_source_versions()
+    changed = {key for key, value in current.items() if previous.get(key) != value}
+    if changed:
+        if changed <= {"integrity", "monitor"}:
+            with get_session_factory()() as db, db.begin():
+                due_teacher_notices(db, center_local_now(), exam_only=True)
+        else:
+            send_due_notices_once()
+    return current
+
+
+def sweep_practice_once() -> int:
+    batch_size = 100
+    total = 0
+    with get_session_factory()() as db:
+        service = StudentPracticeService(StudentPracticeRepository(db))
+        for _ in range(8):
+            count, students = service.sweep_expired_batch(batch_size)
+            if students:
+                publish(tuple(f"practice-{student_id}" for student_id in students))
+            total += count
+            if count < batch_size:
+                break
+    return total
+
+
 def finalize_attendance_once() -> int:
     with get_session_factory()() as db:
-        closed = TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db)).finalize_due_attendance()
-    if closed:
-        publish(("schedule", "reports"))
-    return closed
+        service = TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db))
+        return service.finalize_due_attendance(on_committed=lambda: publish(("schedule", "reports")))
 
 
 def release_expired_classes_once() -> int:
     with get_session_factory()() as db:
-        released = ClassOverviewService(ClassOverviewRepository(db)).release_expired()
-    if released:
-        publish(("classes", "schedule", "roster", "directory", "reports"))
-    return released
+        service = ClassOverviewService(ClassOverviewRepository(db))
+        return service.release_expired(
+            on_committed=lambda: publish(("classes", "schedule", "roster", "directory", "reports")),
+        )
+
+
+def _sweep_practice_and_report() -> bool:
+    try:
+        finalized = sweep_practice_once()
+        if finalized:
+            logger.info("Đã tự chốt {} lượt tự luyện quá hạn.", finalized)
+        return True
+    except Exception as exc:  # noqa: BLE001 - lần sau thử lại
+        logger.error("Quét chốt lượt tự luyện lỗi: {}: {}", type(exc).__name__, exc)
+        return False
 
 
 def main() -> int:
@@ -62,7 +131,28 @@ def main() -> int:
     args = parser.parse_args()
     if not math.isfinite(args.loop) or args.loop < 0:
         parser.error("--loop phải là số giây hữu hạn và không âm")
-    while True:
+    # As PID 1 in a container Python needs an explicit SIGTERM handler.
+    # Never interrupt a commit or its subsequent notification.
+    stopping = False
+
+    def stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="practice-sweep") as workers:
+            return _run_loop(workers, args.loop, lambda: stopping)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _run_loop(workers: ThreadPoolExecutor, interval: float, stopping) -> int:
+    next_reminder = 0.0
+    revisions = {}
+    while not stopping():
+        # Tự luyện dùng giao dịch riêng, có thể hoàn tất ngay cả khi phòng thi đang chốt nhiều lượt.
+        practice = workers.submit(_sweep_practice_and_report)
         failed = False
         try:
             finalized = sweep_once()
@@ -70,6 +160,22 @@ def main() -> int:
                 logger.info("Đã tự chốt {} lượt thi quá hạn.", finalized)
         except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
             logger.error("Quét chốt lượt thi lỗi: {}: {}", type(exc).__name__, exc)
+            failed = True
+        try:
+            published = publish_due_results_once()
+            if published:
+                logger.info("Đã công bố kết quả {} kỳ thi đến giờ.", published)
+        except Exception as exc:  # noqa: BLE001 - lần sau thử lại
+            logger.error("Quét lịch công bố kết quả lỗi: {}: {}", type(exc).__name__, exc)
+            failed = True
+        try:
+            if time.monotonic() >= next_reminder:
+                baseline = notice_source_versions()
+                send_due_notices_once()
+                revisions = baseline
+                next_reminder = time.monotonic() + 30
+        except Exception:
+            logger.exception("Không thể gửi lời nhắc theo giờ.")
             failed = True
         try:
             closed = finalize_attendance_once()
@@ -85,9 +191,24 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
             logger.error("Quét lớp hết hạn lỗi: {}: {}", type(exc).__name__, exc)
             failed = True
-        if not args.loop:
-            return int(failed)
-        time.sleep(args.loop)
+        practice_succeeded = practice.result()
+        if not interval or stopping():
+            return int(failed or not practice_succeeded)
+        # Bound shutdown latency even for installations with long scan intervals.
+        deadline = time.monotonic() + interval
+        remaining = interval
+        watch_changes = True
+        while remaining > 0 and not stopping():
+            time.sleep(min(remaining, 0.25))
+            if watch_changes and not stopping():
+                try:
+                    revisions = refresh_changed_notices(revisions)
+                except Exception:
+                    logger.exception("Không thể cập nhật chuông sau thay đổi.")
+                    # Retry on the next full scan rather than spinning on a broken DB.
+                    watch_changes = False
+            remaining = deadline - time.monotonic()
+    return 0
 
 
 if __name__ == "__main__":

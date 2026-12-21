@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, or_, select, update, literal, tuple_
+from sqlalchemy import func, and_, or_, select, tuple_, update
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,8 @@ from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
-from app.models.practice import PracticeAttempt, PracticeQuestionEvent
+from app.models.material import TeacherFolderTree
+from app.models.practice import PracticeAttempt, PracticeCollection, PracticeQuestionEvent, PracticeRandomSet
 from app.models.student import Student
 from app.models.user import User
 
@@ -22,6 +23,17 @@ class StudentPracticeRepository:
 
     def grade(self, student_id: int) -> int | None:
         return self.db.scalar(select(Student.grade).where(Student.user_id == student_id, Student.withdrawn_at.is_(None)))
+
+    def assigned_papers(self, student_ids, now):
+        return self.db.execute(
+            select(ExamParticipant.student_id, ExamPaper.id, Exam.title, ExamPaper.kind, ExamPaper.structure,
+                   Exam.duration_minutes, Exam.practice_grade, Exam.practice_tags)
+            .select_from(ExamPaper).join(Exam, Exam.paper_id == ExamPaper.id)
+            .join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
+            .where(ExamParticipant.student_id.in_(student_ids), Exam.status == "published", Exam.kind == "practice",
+                   Exam.opens_at <= now, ~_unfinished_exam(now))
+            .order_by(Exam.opens_at.desc(), Exam.id.desc())
+        )
 
     def teacher_papers(self, grade: int, now: datetime) -> list[tuple[int, str, str, Any, int | None]]:
         last_closed_at = _last_published(Exam.closes_at)
@@ -35,10 +47,27 @@ class StudentPracticeRepository:
     def bank_papers(self, student_id: int, grade: int, now: datetime):
         return self.db.execute(
             select(ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.created_by,
-                   ExamPaper.structure, ExamPaper.source_file_id)
-            .where(or_(ExamPaper.created_by == student_id, and_(*_open_for_practice(grade, now))))
+                   ExamPaper.structure, ExamPaper.source_file_id, ExamPaper.question_topics, ExamPaper.question_difficulties,
+                   ExamPaper.question_classification)
+            .where(or_(ExamPaper.created_by == student_id, and_(*_open_for_practice(grade, now, student_id))))
             .order_by(ExamPaper.id.desc())
         ).all()
+
+    def active_question_trees(self):
+        with self.db.begin():
+            return self.db.execute(
+                select(TeacherFolderTree.teacher_id, TeacherFolderTree.nodes)
+                .join(User, User.id == TeacherFolderTree.teacher_id)
+                .where(TeacherFolderTree.scope == "questions", User.role == UserRole.TEACHER, User.is_active.is_(True))
+            ).all()
+
+    def teacher_question_folders(self, owner_ids):
+        if not owner_ids:
+            return {}
+        rows = self.db.execute(select(TeacherFolderTree.teacher_id, TeacherFolderTree.nodes).where(
+            TeacherFolderTree.teacher_id.in_(owner_ids), TeacherFolderTree.scope == "questions",
+        ))
+        return {owner: {node["id"]: node for node in nodes} for owner, nodes in rows}
 
     def bank_attempts(self, student_id: int):
         return self.db.execute(
@@ -46,6 +75,67 @@ class StudentPracticeRepository:
             .where(PracticeAttempt.student_id == student_id, PracticeAttempt.status.in_(("submitted", "auto_submitted")))
             .order_by(PracticeAttempt.submitted_at, PracticeAttempt.id)
         )
+
+    def random_history(self, student_ids, since, now):
+        return self.db.execute(select(
+            PracticeRandomSet.id, PracticeRandomSet.student_id, PracticeRandomSet.title,
+            PracticeRandomSet.started_at, PracticeRandomSet.submitted_at, PracticeRandomSet.checked,
+            PracticeRandomSet.correct, PracticeRandomSet.question_count,
+        ).where(PracticeRandomSet.student_id.in_(student_ids), PracticeRandomSet.submitted_at.between(since, now)))
+
+    def lock_student(self, student_id):
+        self.db.scalar(select(Student.user_id).where(Student.user_id == student_id).with_for_update())
+
+    def pending_draw(self, student_id, *, lock=False):
+        query = select(PracticeRandomSet).where(
+            PracticeRandomSet.student_id == student_id, PracticeRandomSet.submitted_at.is_(None),
+            PracticeRandomSet.draw.is_not(None),
+        ).order_by(PracticeRandomSet.id.desc()).limit(1)
+        if lock:
+            self.lock_student(student_id)
+            query = query.with_for_update()
+        return self.db.scalar(query)
+
+    def lock_random_set(self, student_id, key):
+        return self.db.scalar(select(PracticeRandomSet).where(
+            PracticeRandomSet.student_id == student_id, PracticeRandomSet.client_key == key,
+        ).with_for_update())
+
+    def completed_set(self, student_id, set_id):
+        return self.db.scalar(select(PracticeRandomSet).where(
+            PracticeRandomSet.student_id == student_id, PracticeRandomSet.id == set_id,
+            PracticeRandomSet.submitted_at.is_not(None),
+        ))
+
+    def collection(self, student_id, key):
+        return self.db.get(PracticeCollection, (student_id, str(key)), with_for_update=True)
+
+    def collections(self, student_ids):
+        return self.db.scalars(select(PracticeCollection).where(
+            PracticeCollection.student_id.in_(student_ids), PracticeCollection.removed.is_(False),
+        ).order_by(PracticeCollection.created_at.desc(), PracticeCollection.id))
+
+    def collection_statuses(self, student_ids):
+        return self.db.execute(select(
+            PracticeRandomSet.student_id, PracticeRandomSet.collection_id, PracticeRandomSet.submitted_at,
+        ).where(
+            PracticeRandomSet.student_id.in_(student_ids), PracticeRandomSet.collection_id.is_not(None),
+            or_(PracticeRandomSet.submitted_at.is_not(None), PracticeRandomSet.draw.is_not(None)),
+        ).order_by(PracticeRandomSet.id.desc()))
+
+    def review_papers(self, paper_ids, grade, now, student_id):
+        return self.db.execute(select(
+            ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.structure, ExamPaper.created_by,
+        ).where(
+            ExamPaper.id.in_(paper_ids),
+            or_(ExamPaper.created_by == student_id, and_(*_open_for_practice(grade, now, student_id))),
+        ))
+
+    def review_events(self, student_id, keys):
+        return self.db.scalars(select(PracticeQuestionEvent).where(
+            PracticeQuestionEvent.student_id == student_id, PracticeQuestionEvent.client_key.in_(keys),
+            PracticeQuestionEvent.action == "answer",
+        ))
 
     def question_events(self, student_id: int):
         return self.db.scalars(
@@ -58,17 +148,18 @@ class StudentPracticeRepository:
             PracticeQuestionEvent.student_id == student_id, PracticeQuestionEvent.client_key == client_key,
         ))
 
-    def chapter_labels(self, student_id: int):
+    def chapter_labels(self, student_ids: set[int]):
         return self.db.execute(
-            select(PracticeQuestionEvent.paper_id, PracticeQuestionEvent.question_id, PracticeQuestionEvent.data)
-            .where(PracticeQuestionEvent.student_id == student_id, PracticeQuestionEvent.action == "tag")
+            select(PracticeQuestionEvent.student_id, PracticeQuestionEvent.paper_id,
+                   PracticeQuestionEvent.question_id, PracticeQuestionEvent.data)
+            .where(PracticeQuestionEvent.student_id.in_(student_ids), PracticeQuestionEvent.action == "tag")
             .order_by(PracticeQuestionEvent.id)
         )
 
-    def personal_papers(self, student_id: int):
+    def personal_papers(self, student_ids: set[int]):
         return self.db.execute(
-            select(ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.structure, literal(None))
-            .where(ExamPaper.created_by == student_id, ExamPaper.visibility == "bank")
+            select(ExamPaper.created_by, ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.structure)
+            .where(ExamPaper.created_by.in_(student_ids), ExamPaper.visibility == "bank")
             .order_by(ExamPaper.id.desc())
         ).all()
 
@@ -86,21 +177,39 @@ class StudentPracticeRepository:
             ).order_by(PracticeAttempt.id)
         ).all()
 
-    def paper_statuses(self, student_id: int):
+    def paper_statuses(self, student_ids: set[int]):
         return self.db.execute(
-            select(PracticeAttempt.paper_id, PracticeAttempt.status).where(
-                PracticeAttempt.student_id == student_id, PracticeAttempt.status != "cancelled",
+            select(PracticeAttempt.student_id, PracticeAttempt.paper_id, PracticeAttempt.status).where(
+                PracticeAttempt.student_id.in_(student_ids), PracticeAttempt.status != "cancelled",
             ).distinct()
         ).all()
 
-    def history(self, student_id: int, grade: int, since: datetime, now: datetime):
+    def lock_expired_attempts(self, cutoff: datetime, limit: int) -> list[PracticeAttempt]:
+        return list(self.db.scalars(
+            select(PracticeAttempt)
+            .where(PracticeAttempt.status == "in_progress", PracticeAttempt.deadline_at < cutoff)
+            .order_by(PracticeAttempt.deadline_at, PracticeAttempt.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        ))
+
+    def students_with_expired_attempts(self, student_ids: set[int], cutoff: datetime):
+        expired = select(PracticeAttempt.id).where(
+            PracticeAttempt.student_id == Student.user_id, PracticeAttempt.status == "in_progress",
+            PracticeAttempt.deadline_at < cutoff,
+        ).exists()
+        return self.db.execute(select(Student.user_id, Student.grade, expired).where(
+            Student.user_id.in_(student_ids), Student.withdrawn_at.is_(None),
+        ))
+
+    def history(self, student_ids: set[int], grade: int, since: datetime, now: datetime):
         return self.db.execute(
-            select(PracticeAttempt, ExamPaper.visibility).join(ExamPaper, ExamPaper.id == PracticeAttempt.paper_id)
+            select(PracticeAttempt, ExamPaper.visibility, ExamPaper.created_by).join(ExamPaper, ExamPaper.id == PracticeAttempt.paper_id)
             .where(
-                PracticeAttempt.student_id == student_id,
+                PracticeAttempt.student_id.in_(student_ids),
                 PracticeAttempt.status.in_(("submitted", "auto_submitted")),
                 PracticeAttempt.submitted_at.between(since, now),
-                or_(ExamPaper.created_by == student_id, and_(*_open_for_practice(grade, now))),
+                or_(ExamPaper.created_by == PracticeAttempt.student_id, and_(*_open_for_practice(grade, now, PracticeAttempt.student_id))),
             )
             .order_by(PracticeAttempt.submitted_at.desc(), PracticeAttempt.id.desc())
         )
@@ -111,8 +220,12 @@ class StudentPracticeRepository:
     def practice_paper(self, student_id: int, paper_id: int, grade: int, now: datetime) -> Row | None:
         """Đề để dựng phiếu (không có đáp án), kèm thời lượng của kỳ thi gốc. None nếu đề không mở cho em luyện."""
         return self.db.execute(
-            select(ExamPaper.id, ExamPaper.created_by, ExamPaper.title, ExamPaper.kind, ExamPaper.structure, ExamPaper.source_file_id,
-                   ExamSourceFile.kind.label("source_kind"), _last_published(Exam.duration_minutes).label("duration"))
+            select(ExamPaper.id, ExamPaper.created_by,
+                   func.coalesce(_assignment(Exam.title, student_id, now), ExamPaper.title).label("title"),
+                   ExamPaper.kind, ExamPaper.structure, ExamPaper.source_file_id,
+                   ExamSourceFile.kind.label("source_kind"),
+                   func.coalesce(_assignment(Exam.duration_minutes, student_id, now),
+                                 _last_published(Exam.duration_minutes)).label("duration"))
             .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
             .where(ExamPaper.id == paper_id, _available(student_id, grade, now))
         ).first()
@@ -149,14 +262,19 @@ class StudentPracticeRepository:
             ).order_by(PracticeQuestionEvent.id.desc()).limit(1).with_for_update()
         )
 
-    def grading_paper(self, paper_id: int):
-        return self.db.execute(
-            select(ExamPaper.created_by, ExamPaper.kind, ExamPaper.structure, ExamPaper.source_file_id,
+    def _grading_papers(self):
+        return (
+            select(ExamPaper.id, ExamPaper.created_by, ExamPaper.kind, ExamPaper.structure, ExamPaper.source_file_id,
                    ExamSourceFile.kind.label("source_kind"), ExamAnswerKey.key, ExamAnswerKey.version)
             .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
             .outerjoin(ExamAnswerKey, ExamAnswerKey.paper_id == ExamPaper.id)
-            .where(ExamPaper.id == paper_id)
-        ).first()
+        )
+
+    def grading_paper(self, paper_id: int):
+        return self.db.execute(self._grading_papers().where(ExamPaper.id == paper_id)).first()
+
+    def grading_papers(self, paper_ids: set[int]) -> dict[int, Row]:
+        return {row.id: row for row in self.db.execute(self._grading_papers().where(ExamPaper.id.in_(paper_ids)))}
 
     def answer_key(self, paper_id: int) -> Row | None:
         return self.db.execute(
@@ -243,7 +361,7 @@ def _last_published(column):
     """Giá trị của kỳ thi đã phát hành đóng gần nhất dùng đề (thời lượng luyện lấy theo kỳ thi gốc)."""
     return (
         select(column)
-        .where(Exam.paper_id == ExamPaper.id, Exam.status == "published")
+        .where(Exam.paper_id == ExamPaper.id, Exam.status == "published", Exam.kind != "practice")
         .order_by(Exam.closes_at.desc(), Exam.id.desc())
         .limit(1)
         .scalar_subquery()
@@ -253,12 +371,20 @@ def _last_published(column):
 def _available(student_id: int, grade: int, now: datetime):
     return or_(
         and_(ExamPaper.created_by == student_id, ExamPaper.visibility == "bank"),
-        and_(*_open_for_practice(grade, now)),
+        and_(*_open_for_practice(grade, now, student_id)),
     )
 
 
-def _open_for_practice(grade: int, now: datetime) -> tuple:
-    """Điều kiện đề của cô mở cho khối `grade` luyện: đề trong Kho, đã khóa, từng thi ở khối này và mọi kỳ thi dùng
+def _assignment(column, student_id, now):
+    return (select(column).join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
+            .where(Exam.paper_id == ExamPaper.id, Exam.kind == "practice", Exam.status == "published",
+                   Exam.opens_at <= now, ExamParticipant.student_id == student_id)
+            .correlate(ExamPaper, PracticeAttempt)
+            .order_by(Exam.opens_at.desc(), Exam.id.desc()).limit(1).scalar_subquery())
+
+
+def _open_for_practice(grade: int, now: datetime, student_id=None) -> tuple:
+    """Điều kiện đề của cô mở cho khối `grade` luyện: đề trong Kho, được mở riêng hoặc đã khóa và từng thi ở khối này. Mọi kỳ thi dùng
     đề đã xong.
 
     "Xong" là đã đóng, đã công bố điểm và không còn lượt đang làm. Cô đang soạn kỳ thi mới với đề này cũng tính là
@@ -269,16 +395,27 @@ def _open_for_practice(grade: int, now: datetime) -> tuple:
         select(Exam.id)
         .join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
         .join(Class, Class.id == ExamParticipant.class_id)
-        .where(Exam.paper_id == ExamPaper.id, Exam.status == "published", Class.grade == grade)
+        .where(Exam.paper_id == ExamPaper.id, Exam.status == "published", Exam.kind != "practice", Class.grade == grade)
         .exists()
     )
+    from_bank = and_(
+        ExamPaper.visibility == "bank",
+        or_(ExamPaper.practice_grade == grade,
+            and_(ExamPaper.practice_grade.is_(None), ExamPaper.status == "locked", used_by_grade)),
+    )
+    if student_id is not None:
+        from_bank = or_(from_bank, _assignment(Exam.id, student_id, now).is_not(None))
+    return by_teacher, from_bank, ~_unfinished_exam(now)
+
+
+def _unfinished_exam(now):
     in_progress = (
         select(ExamAttempt.id).where(ExamAttempt.exam_id == Exam.id, ExamAttempt.status == "in_progress").exists()
     )
-    unfinished = (
-        select(Exam.id)
+    return (
+        select(Exam.id).correlate(ExamPaper)
         .where(
-            Exam.paper_id == ExamPaper.id,
+            Exam.paper_id == ExamPaper.id, Exam.kind != "practice",
             or_(
                 and_(Exam.status == "draft", Exam.discarded_at.is_(None)),
                 and_(
@@ -293,11 +430,4 @@ def _open_for_practice(grade: int, now: datetime) -> tuple:
             ),
         )
         .exists()
-    )
-    return (
-        ExamPaper.visibility == "bank",
-        ExamPaper.status == "locked",
-        by_teacher,
-        used_by_grade,
-        ~unfinished,
     )

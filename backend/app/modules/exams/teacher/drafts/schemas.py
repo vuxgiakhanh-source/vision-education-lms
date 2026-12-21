@@ -41,6 +41,22 @@ class ExamAudienceOptions(BaseModel):
 
 class ExamDraftFields(BaseModel):
     kind: ExamKind = "exam"
+    homework_week: AudienceId | None = None
+    homework_mode: Literal["next_lesson", "fixed"] | None = None
+    practice_grade: Literal[10, 11, 12] | None = None
+    practice_tags: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]] | None = Field(default=None, max_length=12)
+
+    @field_validator("practice_tags")
+    @classmethod
+    def unique_tags(cls, tags):
+        if not tags:
+            return None
+        unique = {}
+        for tag in tags:
+            label = " ".join(tag.split())
+            unique.setdefault(label.casefold(), label)
+        return list(unique.values())
+
     paper_id: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
     source_file_id: int | None = Field(default=None, gt=0, le=MAX_SIGNED_INT, strict=True)
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None = None
@@ -108,6 +124,10 @@ class CreateExamDraftResponse(BaseModel):
 
 class ExamDraftResponse(BaseModel):
     kind: ExamKind
+    homework_week: int | None
+    homework_mode: str | None
+    practice_grade: int | None
+    practice_tags: list[str] | None
     model_config = ConfigDict(from_attributes=True)
 
     exam_id: int = Field(validation_alias="id")

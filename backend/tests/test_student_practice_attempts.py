@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from uuid import uuid4
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -112,6 +113,172 @@ def stored(factory, attempt_id):
         return db.get(PracticeAttempt, attempt_id)
 
 
+def test_random_history_order_retry_isolation_and_revocation(api):
+    client, factory = api
+    student = auth(STUDENT)
+    history = "/student/practice/history"
+    progress = {"key": str(uuid4()), "index": 0, "total": 2, "topic": "Đạo hàm", "elapsed": 12}
+    first = {"action": "answer", "answer": "B", "client_key": str(uuid4()), "random_set": progress}
+    last = {**first, "client_key": str(uuid4()), "random_set": {**progress, "index": 1}}
+    one = f"/student/practice/questions/{PAPER}/q1"
+    two = f"/student/practice/questions/{DOCX_PAPER}/d1"
+    assert client.post(two, json=last, headers=student).status_code == 422
+    for _ in range(2):
+        assert client.post(one, json=first, headers=student).json()["status"] == "correct"
+    assert client.get(history, headers=student).json() == []
+    assert client.post(one, json=last, headers=student).status_code == 422
+    Clock.now = NOW + timedelta(seconds=23)
+    for _ in range(2):
+        assert client.post(two, json=last, headers=student).json()["status"] == "wrong"
+    [item] = client.get(history, headers=student).json()
+    assert (item["seconds"], item["checked"], item["correct"], item["question_count"]) == (35, 2, 1, 2)
+    assert "Đạo hàm" in item["paper_title"]
+    assert "answer" not in item
+    review = history + "/random/" + str(item["random_id"])
+    assert client.get(review, headers=auth(OTHER)).status_code == 404
+    assert client.get(history, headers=auth(OTHER)).json() == []
+    rows = client.get(review, headers=student).json()
+    assert [row["item"]["question"]["id"] for row in rows] == ["q1", "d1"]
+    assert [row["result"]["correct"] for row in rows] == ["B", "A"]
+    assert [row["result"]["answer"] for row in rows] == ["B", "B"]
+    with factory.begin() as db:
+        db.get(ExamPaper, PAPER).practice_grade = 0
+    revoked, visible = client.get(review, headers=student).json()
+    assert revoked == {"item": None, "result": None}
+    assert visible == rows[1]
+    assert client.get(history, headers=student).json() == [item]
+    summary = client.get("/student/practice/question-summary", headers=student).json()
+    assert sorted(right for row in summary for _, _, right in row["singles"]) == [False, True]
+    assert all("question" not in row and "answer" not in row for row in summary)
+
+
+def test_saved_collection_rechecks_teacher_access(api):
+    client, factory = api
+    headers = auth(STUDENT)
+    body = {"id": str(uuid4()), "title": "Bài ôn", "questions": [[PAPER, "q1"]]}
+    assert client.post("/student/practice/collections", headers=headers, json=body).status_code == 204
+    with factory.begin() as db:
+        db.get(ExamPaper, PAPER).practice_grade = 0
+    draw = {"key": str(uuid4()), "collection_id": body["id"], "questions": body["questions"]}
+    assert client.post("/student/practice/random/current", headers=headers, json=draw).status_code == 422
+    assert client.get("/student/practice/random/current", headers=headers).json() is None
+
+
+def test_saved_collection_mixed_sources_private_replay_and_removal(api):
+    client, _ = api
+    headers = auth(STUDENT)
+    base = "/student/practice"
+    url = base + "/collections"
+    question = {"title": "Câu riêng", "client_key": str(uuid4()), "sections": [{"questions": [
+        {"number": 1, "type": "short_answer", "answer": "4",
+         "content": {"stem": [{"kind": "text", "text": "2+2", "latex": "", "ref": "", "needs_conversion": False}], "options": {}}}
+    ]}]}
+    pid = client.post(base + "/questions", headers=headers, json=question).json()["paper_id"]
+    pairs = [[pid, "1.1"], [PAPER, "q1"]]
+    body = {"id": str(uuid4()), "title": "Ôn tập", "questions": pairs}
+    assert client.post(url, headers=auth(OTHER), json=body).status_code == 422
+    for _ in range(2):
+        assert client.post(url, headers=headers, json=body).status_code == 204
+    def saved():
+        return client.get(base + "/papers", headers=headers).json().get("collections", [])
+    assert len(saved()) == 1
+    assert not client.get(base + "/papers", headers=auth(OTHER)).json().get("collections")
+    draw = {"key": str(uuid4()), "collection_id": body["id"], "questions": pairs}
+    current = base + "/random/current"
+    assert client.post(current, headers=headers, json=draw).json()["title"] == body["title"]
+    assert saved()[0]["status"] == "in-progress"
+    for index, (source, qid) in enumerate(pairs):
+        progress = {"key": draw["key"], "total": 2, "index": index, "elapsed": 10}
+        payload = {"client_key": str(uuid4()), "action": "answer", "answer": ["4", "B"][index], "random_set": progress}
+        assert client.post(f"{base}/questions/{source}/{qid}", headers=headers, json=payload).json()["status"] == "correct"
+    assert saved()[0]["status"] == "attempted"
+    history = client.get(base + "/history", headers=headers).json()[0]
+    assert history["paper_title"] == body["title"]
+    review = client.get(base + "/history/random/" + str(history["random_id"]), headers=headers).json()
+    assert [r["item"]["owner"] for r in review] == ["student", "teacher"]
+    assert client.post(current, headers=headers, json={**draw, "key": str(uuid4())}).status_code == 200
+    path = url + "/" + body["id"]
+    assert client.delete(path, headers=auth(OTHER)).status_code == 404
+    assert client.delete(path, headers=headers).status_code == 204
+    assert not saved()
+    assert client.get(current, headers=headers).json() is None
+    assert client.post(current, headers=headers, json=draw).status_code == 422
+
+
+def test_pending_random_draw_resume_is_ordered_private_and_replaceable(api):
+    client, factory = api
+    url = "/student/practice/random/current"
+    headers = auth(STUDENT)
+    draw = {"key": str(uuid4()), "questions": [[PAPER, "q1"], [DOCX_PAPER, "d1"]]}
+    first, last = f"/student/practice/questions/{PAPER}/q1", f"/student/practice/questions/{DOCX_PAPER}/d1"
+    assert client.post(url, headers=headers, json={**draw, "questions": [[PAPER, "q1"]]*2}).status_code == 422
+    for _ in range(2):
+        assert client.post(url, headers=headers, json=draw).json()["answered"] == 0
+    assert client.get(url, headers=auth(OTHER)).json() is None
+    assert client.get(url, headers=headers).json()["questions"] == draw["questions"]
+    replacement = {**draw, "key": str(uuid4())}
+    assert client.post(url, headers=headers, json=replacement).status_code == 422
+    def answer(index, key):
+        return {"action": "answer", "answer": "B", "client_key": str(uuid4()),
+                "random_set": {"key": key, "total": 2, "index": index, "elapsed": 10 + index}}
+    assert client.post(last, headers=headers, json=answer(0, draw["key"])).status_code == 422
+    assert client.post(url, headers=headers, json={**replacement, "replace_key": draw["key"]}).status_code == 200
+    assert client.post(first, headers=headers, json=answer(0, draw["key"])).status_code == 422
+    saved = answer(0, replacement["key"])
+    for _ in range(2):
+        assert client.post(first, headers=headers, json=saved).status_code == 200
+    Clock.now = NOW + timedelta(days=1)
+    pending = client.get(url, headers=headers).json()
+    assert pending["answered"] == pending["correct"] == pending["checked"] == 1
+    assert pending["elapsed"] == 10
+    assert client.post(last, headers=headers, json=answer(1, replacement["key"])).status_code == 200
+    assert client.get(url, headers=headers).json() is None
+    [item] = client.get("/student/practice/history", headers=headers).json()
+    assert item["seconds"] == 11 and item["correct"] == 1 and item["checked"] == 2
+    assert client.post(url, headers=headers, json={**draw, "key": str(uuid4())}).status_code == 200
+
+
+def test_standalone_paper_settings_and_access(api):
+    client, factory = api
+    with factory.begin() as db:
+        db.add(ExamPaper(id=20, created_by=TEACHER, title="Ôn tập", kind="structured", structure=DOCX_STRUCTURE,
+                         structure_hash="a" * 64, status="draft", visibility="bank", created_at=PAST))
+        db.add(ExamAnswerKey(paper_id=20, key={"d1": KEY["q1"]}, scoring={}))
+    path = "/teacher/exams/papers/20/topics"
+    practice = {"grade": 12, "difficulties": {"d1": "Vận dụng"}}
+    payload = {"previous_topics": {}, "topics": {"d1": "Đạo hàm"}, "practice": practice,
+               "previous_practice": {"grade": None, "difficulties": {}}}
+    assert start(client, paper_id=20).status_code == 404
+    assert client.put(path, headers=auth(STUDENT), json=payload).status_code == 403
+    assert client.put("/teacher/exams/papers/2/topics", headers=auth(TEACHER),
+                      json={**payload, "topics": {}, "practice": {"grade": 12}}).status_code == 422
+    for _ in range(2):
+        assert client.put(path, headers=auth(TEACHER), json=payload).status_code == 204
+    assert client.get(path, headers=auth(TEACHER)).json()["practice"] == practice
+    assert client.put(path, headers=auth(TEACHER), json={**payload, "practice": {"grade": 11}}).status_code == 409
+    assert start(client, uid=GRADE_11_STUDENT, paper_id=20).status_code == 404
+    questions = client.get("/student/practice/questions", headers=auth(STUDENT)).json()
+    question = next(q for q in questions if q["paper_id"] == 20)
+    assert (question["topic"], question["difficulty"]) == ("Đạo hàm", "Vận dụng")
+    assert "correct" not in question["question"]
+    attempt = client.post("/student/practice/papers/20/attempts?duration=25", headers=auth(STUDENT)).json()
+    assert attempt["duration_minutes"] == 25
+    assert client.get(url(attempt["attempt_id"]), headers=auth(STUDENT)).status_code == 200
+    assert client.put(path, headers=auth(TEACHER), json={**payload, "previous_practice": practice,
+                      "practice": {"grade": 0}}).status_code == 204
+    assert client.get(url(attempt["attempt_id"]), headers=auth(STUDENT)).status_code == 410
+
+
+def test_manual_practice_does_not_expose_an_upcoming_exam(api):
+    client, factory = api
+    with factory.begin() as db:
+        db.get(ExamPaper, PAPER).practice_grade = 12
+        db.get(Exam, PAPER).closes_at = NOW + timedelta(hours=1)
+    assert start(client).status_code == 404
+    questions = client.get("/student/practice/questions", headers=auth(STUDENT)).json()
+    assert all(q["paper_id"] != PAPER for q in questions)
+
+
 def test_history_and_status_follow_the_student_and_current_access(api):
     client, factory = api
     history = "/student/practice/history"
@@ -149,6 +316,10 @@ def test_history_settles_expired_attempt_once_and_uses_center_dates(api):
         assert (item["days_ago"], item["seconds"], item["checked"]) == (29, 2700, 0)
     Clock.now = NOW + timedelta(days=30)
     assert client.get("/student/practice/history", headers=auth(STUDENT)).json() == []
+    path = "/student/practice/history/extended"
+    assert client.get(path + "?days=31", headers=auth(STUDENT)).json()[0]["days_ago"] == 30
+    assert client.get(path + "?days=366", headers=auth(OTHER)).json() == []
+    assert client.get(path + "?days=367", headers=auth(STUDENT)).status_code == 422
 
 
 def test_start_is_idempotent_and_hides_the_key(api):

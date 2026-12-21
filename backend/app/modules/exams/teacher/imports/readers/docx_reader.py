@@ -66,7 +66,7 @@ RE_DECLARED = re.compile(r"từ\s+câu\s*(\d+)\s*(?:đến|tới|-)\s*(?:câu\s*
 RE_SECTION_INSTRUCTION = re.compile(r"^\s*(?:(?:học sinh|thí sinh|học viên)\s+)?trả lời\s+từ\s+câu\b", re.IGNORECASE)
 RE_COVER_TABLE = re.compile(r"\b(?:họ\s+và\s+tên|số\s+báo\s+danh|năm\s+học|thời\s+gian\s+làm\s+bài)\b", re.IGNORECASE)
 # "Câu 6Một ..." hoặc "Câu 6<tab>Một ..." (thiếu dấu sau số) vẫn là câu mới nếu chữ hoặc tab đứng ngay sau số; "Câu 6 bạn nào..." thì không.
-RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)(?:\s*[.:)]|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
+RE_QUESTION = re.compile(r"^\s*(?:C[âa]u|B[àa]i)\s*(\d+)(?:\s*[.:)]|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
 # Ý đúng/sai "a) ..." hoặc dòng phương án "A. ... B. ...". Một mình "A. TRẮC NGHIỆM" là tiêu đề, không tính.
 RE_ORPHAN_ITEM = re.compile(r"^\s*(?:[a-d]\)\s*\S|A\.\s*\S.*\bB\.)")
 # "Lời giải", "Lời giải chi tiết", "Hướng dẫn giải", "Giải chi tiết"; chữ "Giải" chỉ nhận khi đứng riêng một dòng
@@ -598,6 +598,23 @@ class _Builder:
                 return True
         return False
 
+    def _start_tagged_question(self, number: int, cells: list[_Cell]) -> None:
+        # Read only a marker at the beginning of this question's stem. The text
+        # and cell offsets remain aligned even if Word splits the marker into runs.
+        text = _text(cells)
+        marker = re.match(r"\s*\[\[LMS:([^\]\r\n]*)\]\]\s*", text, re.IGNORECASE)
+        self.start_question(number, _blocks(cells, marker.end() if marker else 0))
+        if self.q is None:
+            return
+        if marker:
+            fields = [field.strip() for field in marker.group(1).split("|")]
+            if len(fields) == 3:
+                self.q.import_tags = {"knowledge": fields[0], "type": fields[1], "level": fields[2]}
+            else:
+                self.q.add_flag("invalid_import_tag", "Thẻ LMS phải có đúng ba mục: mã bài, mã dạng, mã mức độ.")
+        elif text.lstrip().upper().startswith("[[LMS"):
+            self.q.add_flag("invalid_import_tag", "Thẻ LMS bị sai cú pháp hoặc thiếu dấu đóng.")
+
     def handle_paragraph(self, cells: list[_Cell]) -> None:
         text = _text(cells)
         stripped = text.strip()
@@ -618,7 +635,7 @@ class _Builder:
 
         m = RE_QUESTION.match(text)
         if m:
-            self.start_question(int(m.group(1)), _blocks(cells, m.end()))
+            self._start_tagged_question(int(m.group(1)), cells[m.end():])
             return
 
         q = self.q

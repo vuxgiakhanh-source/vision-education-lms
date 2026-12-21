@@ -1,11 +1,12 @@
 """Tự luyện trên đề của cô và đề riêng của học sinh.
 
-Mỗi yêu cầu vào một lượt đều làm theo thứ tự: tìm lượt của chính em, chốt lượt nếu đã hết giờ (không có tiến trình
-quét nền), rồi kiểm lại đề còn mở cho em luyện. Đề thôi mở thì hủy lượt đang làm và từ chối ngay.
-Chốt lượt và lưu bài là câu UPDATE có điều kiện (đang làm, đúng phiên bản), nên hai yêu cầu cùng lúc không chấm hai lần.
+Mỗi yêu cầu vào một lượt đều tìm lượt của chính em, chốt nếu đã hết giờ rồi kiểm lại đề còn mở cho em luyện.
+Tiến trình quét nền cũng chốt các lượt quá hạn. Đề thôi mở thì hủy lượt đang làm và từ chối ngay.
+Yêu cầu học sinh dùng UPDATE có điều kiện theo trạng thái và phiên bản. Quét nền giữ khóa từng lượt đến khi ghi xong.
 """
 
 import json
+from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
-from app.models.practice import PracticeAttempt, PracticeQuestionEvent
+from app.models.practice import PracticeAttempt, PracticeCollection, PracticeQuestionEvent, PracticeRandomSet
 from app.modules.exams.domain.answers import validate_answers
 from app.modules.exams.domain.deadline import DEFAULT_GRACE_SECONDS
 from app.modules.exams.domain.errors import InvalidAnswers
@@ -36,7 +37,13 @@ from .exceptions import PracticeAttemptClosed, PracticeNotFound, PracticePaperCl
 from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
+    CollectionRequest,
+    SavedCollection,
     QuestionAction,
+    QuestionSummary,
+    PendingRandom,
+    RandomDraw,
+    RandomReview,
     PracticeAttemptState,
     PracticeHistoryItem,
     PersonalPracticePaper,
@@ -52,16 +59,6 @@ GRACE = timedelta(seconds=DEFAULT_GRACE_SECONDS)
 # Vẫn nhận bài trong cả GRACE, nhưng chỉ ghi "Nộp muộn" khi trễ quá LATE_AFTER để bài tự nộp lúc hết giờ (có độ trễ mạng) không bị tính muộn.
 LATE_AFTER = timedelta(seconds=5)
 FINISHED = ("submitted", "auto_submitted")
-
-
-def _now() -> datetime:
-    # Cột DATETIME không lưu phần lẻ giây (MySQL còn làm tròn lên): bỏ trước để phản hồi đầu khớp dữ liệu đã lưu và
-    # so sánh nộp muộn không lệch. Riêng server_now gửi về máy em giữ phần lẻ (_server_now) để đồng hồ không chậm tới 1 giây.
-    return clock.center_local_now().replace(microsecond=0)
-
-
-def _server_now() -> datetime:
-    return clock.center_local_now()
 
 
 def count_questions(structure: Any) -> int:
@@ -86,43 +83,123 @@ class StudentPracticeService:
         if expired:
             self.db.commit()
 
-    def history(self, student_id: int) -> list[PracticeHistoryItem]:
-        now = _now()
+    def sweep_expired_batch(self, limit: int) -> tuple[int, set[int]]:
+        with self.db.begin():
+            attempts = self.repo.lock_expired_attempts(clock.center_local_now() - GRACE, limit)
+            if not attempts:
+                return 0, set()
+            papers = self.repo.grading_papers({attempt.paper_id for attempt in attempts})
+            students = {attempt.student_id for attempt in attempts}
+            for attempt in attempts:
+                values = self._grade(attempt.paper_id, attempt.answers, papers[attempt.paper_id])
+                attempt.status = "auto_submitted"
+                attempt.open_key = None
+                attempt.submitted_at = attempt.deadline_at
+                for field, value in values.items():
+                    setattr(attempt, field, value)
+        return len(attempts), students
+
+    def history(self, student_id: int, days_back: int = 30) -> list[PracticeHistoryItem]:
+        now = clock.center_local_now()
         self._settle_expired(student_id, now)
         grade = self.repo.grade(student_id)
         if grade is None:
             return []
-        since = now.replace(hour=0, minute=0, second=0) - timedelta(days=29)
-        history = []
-        for attempt, visibility in self.repo.history(student_id, grade, since, now):
+        return self._history({student_id}, grade, now, days_back)[student_id]
+
+    def history_group(self, student_ids: set[int]) -> dict[int, list[PracticeHistoryItem]]:
+        now = clock.center_local_now()
+        histories = {student_id: [] for student_id in student_ids}
+        grades = defaultdict(set)
+        for student_id, grade, expired in self.repo.students_with_expired_attempts(student_ids, now - GRACE):
+            if expired:
+                # Preserve lazy settlement if the background worker is unavailable.
+                histories.pop(student_id)
+            else:
+                grades[grade].add(student_id)
+        for grade, members in grades.items():
+            histories.update(self._history(members, grade, now))
+        return histories
+
+    def _history(self, student_ids: set[int], grade: int, now: datetime, days_back: int = 30) -> dict[int, list[PracticeHistoryItem]]:
+        since = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days_back - 1)
+        histories = {student_id: [] for student_id in student_ids}
+        questions_by_paper = {}
+        for attempt, visibility, creator in self.repo.history(student_ids, grade, since, now):
             questions = attempt.results["questions"]
             checked = sum(item["status"] != "blank" for item in questions.values())
             pending = 0
             if len(questions) < attempt.question_count:
-                paper = self.repo.paper_structure(attempt.paper_id)
-                for question in _questions(paper.structure):
+                if attempt.paper_id not in questions_by_paper:
+                    paper = self.repo.paper_structure(attempt.paper_id)
+                    questions_by_paper[attempt.paper_id] = _questions(paper.structure)
+                for question in questions_by_paper[attempt.paper_id]:
                     key = question["id"]
                     answer = attempt.answers.get(key)
                     if key not in questions and (answer.strip() if isinstance(answer, str) else answer):
                         pending += 1
             elapsed = min(attempt.submitted_at, attempt.deadline_at) - attempt.started_at
-            history.append(PracticeHistoryItem(
+            histories[attempt.student_id].append(PracticeHistoryItem(
                 attempt_id=attempt.id, paper_id=attempt.paper_id, paper_title=attempt.paper_title,
-                available=visibility == "bank", submitted_at=attempt.submitted_at, days_ago=(now.date() - attempt.submitted_at.date()).days,
+                available=visibility == "bank" or attempt.student_id != creator, submitted_at=attempt.submitted_at, days_ago=(now.date() - attempt.submitted_at.date()).days,
                 seconds=max(0, int(elapsed.total_seconds())), correct=attempt.correct_count, checked=checked,
                 practiced=min(attempt.question_count, checked + pending), question_count=attempt.question_count,
             ))
-        return history
+        for group in self.repo.random_history(student_ids, since, now):
+            histories[group.student_id].append(PracticeHistoryItem(
+                random_id=group.id, attempt_id=None, paper_id=None, paper_title=group.title,
+                submitted_at=group.submitted_at, available=True, days_ago=(now.date() - group.submitted_at.date()).days,
+                seconds=max(0, int((group.submitted_at - group.started_at).total_seconds())),
+                correct=group.correct, checked=group.checked, practiced=group.question_count,
+                question_count=group.question_count,
+            ))
+        for items in histories.values():
+            items.sort(key=lambda item: (item.submitted_at, item.random_id or item.attempt_id), reverse=True)
+        return histories
 
-    def bank(self, student_id: int, *, include_hidden: bool = False) -> list[BankQuestion]:
-        now = _now()
+    def random_review(self, student_id, set_id):
+        group = self.repo.completed_set(student_id, set_id)
+        grade = self.repo.grade(student_id)
+        if group is None or grade is None:
+            raise PracticeNotFound("Không tìm thấy bộ đề đã luyện.")
+        keys = [key for _, _, key in group.answer_keys]
+        events = {event.client_key: event for event in self.repo.review_events(student_id, keys)}
+        papers = self.repo.review_papers({pid for pid, _, _ in group.answer_keys}, grade, clock.center_local_now(), student_id)
+        questions = {(paper.id, q["id"]): (paper, q) for paper in papers for q in _questions(paper.structure)}
+        rows = []
+        for pid, qid, key in group.answer_keys:
+            event = events.get(key)
+            if (pid, qid) not in questions or event is None:
+                rows.append(RandomReview(item=None, result=None))
+                continue
+            paper, question = questions[pid, qid]
+            item = BankQuestion(paper_id=pid, question=question, title=f"{paper.title} · Câu {question['number']}",
+                                kind=paper.kind, grade=grade, owner="student" if paper.created_by == student_id else "teacher")
+            result = {name: event.data[name] for name in ("answer", "correct", "status", "right", "total")
+                      if name in event.data}
+            rows.append(RandomReview(item=item, result=result))
+        return rows
+
+    def summary(self, student_id: int, days_back: int = 30):
+        # Retain counts only for unavailable questions. Never restore a revoked source or answer.
+        archived = QuestionSummary()
+        items = self.bank(student_id, archived=archived, days_back=days_back)
+        return [item for item in [*items, archived] if item.checks or item.singles]
+
+    def bank(self, student_id: int, *, archived: QuestionSummary | None = None, days_back: int = 30) -> list[BankQuestion]:
+        now = clock.center_local_now()
         self._settle_expired(student_id, now)
         grade = self.repo.grade(student_id)
         if grade is None:
             return []
         entries = {}
         by_position = {}
-        for paper in self.repo.bank_papers(student_id, grade, now):
+        papers = self.repo.bank_papers(student_id, grade, now)
+        catalogs = self.repo.teacher_question_folders({
+            tags.get("teacher_id", paper.created_by) for paper in papers
+            for tags in (paper.question_classification or {}).values()
+        })
+        for paper in papers:
             owner = "student" if paper.created_by == student_id else "teacher"
             labels = paper.structure.get("classification", {}) if owner == "student" else {}
             for question in _questions(paper.structure):
@@ -134,10 +211,23 @@ class StudentPracticeService:
                 )
                 key = _question_identity(paper, question) if owner == "student" else position
                 if key not in entries:
+                    tags = (paper.question_classification or {}).get(question["id"], {})
+                    catalog = catalogs.get(tags.get("teacher_id", paper.created_by), {})
+                    lesson = catalog.get(tags.get("knowledge_id")) or {}
+                    chapter = catalog.get(lesson.get("parent") or tags.get("chapter_id")) or {}
+                    if chapter.get("parent") not in ("10", "11", "12") or chapter.get("kind") != "folder":
+                        chapter, lesson = {}, {}
+                    exercise_type = catalog.get(tags.get("type_id")) or {}
+                    if exercise_type.get("parent") != lesson.get("id") or exercise_type.get("kind") != "type":
+                        exercise_type = {}
                     entries[key] = BankQuestion(
                         paper_id=paper.id, title=text.strip() or f"{paper.title} · Câu {question['number']}",
-                        grade=labels.get("grade", grade), owner=owner, kind=paper.kind, question=question,
-                        chapter=labels.get("chapter", "").strip(), topic=labels.get("topic", "").strip(),
+                        grade=int(chapter["parent"]) if chapter else labels.get("grade", grade), owner=owner, kind=paper.kind, question=question,
+                        chapter=chapter.get("name") or labels.get("chapter", "").strip(),
+                        lesson=lesson.get("name", ""),
+                        exercise_type=exercise_type.get("name", ""),
+                        topic=(paper.question_topics or {}).get(question["id"], labels.get("topic", "").strip()),
+                        difficulty=(paper.question_difficulties or {}).get(question["id"]),
                     )
                 by_position[position] = entries[key]
 
@@ -152,6 +242,11 @@ class StudentPracticeService:
         for event in self.repo.question_events(student_id):
             item = by_position.get((event.paper_id, event.question_id))
             if item is None:
+                if archived is not None and event.action == "answer":
+                    days = (now.date() - event.created_at.date()).days
+                    if 0 <= days < days_back:
+                        status = event.data.get("status")
+                        archived.singles.append((event.created_at.date().isoformat(), days, status == "correct" if status else None))
                 continue
             if event.action == "remove":
                 hidden.add((item.paper_id, item.question.id))
@@ -161,38 +256,169 @@ class StudentPracticeService:
                 status = event.data.get("status")
                 outcomes.append((event.created_at, item, status))
                 days = (now.date() - event.created_at.date()).days
-                if 0 <= days < 30:
+                if 0 <= days < days_back:
                     item.singles.append((event.created_at.date().isoformat(), days, status == "correct" if status else None))
         for at, item, status in sorted(outcomes, key=lambda outcome: outcome[0]):
             if status:
                 item.status = "correct" if status == "correct" else "incorrect"
                 days = (now.date() - at.date()).days
-                if 0 <= days < 30:
+                if 0 <= days < days_back:
                     item.checks.append((days, status == "correct"))
             elif item.status == "unattempted":
                 item.status = "pending"
-        return [item for item in entries.values() if include_hidden or (item.paper_id, item.question.id) not in hidden]
+        visible = []
+        for item in entries.values():
+            if (item.paper_id, item.question.id) not in hidden:
+                visible.append(item)
+            elif archived is not None:
+                archived.singles.extend(item.singles)
+        return visible
 
     def bank_source(self, student_id: int, paper_id: int):
         grade = self.repo.grade(student_id)
         paper = self.repo.paper_structure(paper_id)
         if grade is None or not paper or (
-            paper.created_by != student_id and not self.repo.is_open(student_id, paper_id, grade, _now())
+            paper.created_by != student_id and not self.repo.is_open(student_id, paper_id, grade, clock.center_local_now())
         ):
             raise PracticeNotFound("Câu hỏi không còn khả dụng.")
         return paper
+
+    @staticmethod
+    def _pending(group):
+        if not group or not group.draw:
+            return None
+        return PendingRandom(collection_id=group.collection_id, key=group.client_key, title=group.title, questions=group.draw["items"],
+                             answered=len(group.answer_keys), correct=group.correct, checked=group.checked,
+                             elapsed=group.draw["elapsed"])
+
+    def pending_draw(self, student_id):
+        return self._pending(self.repo.pending_draw(student_id))
+
+    def save_collection(self, student_id, request: CollectionRequest):
+        title = request.title.strip()
+        if not title or len(set(request.questions)) != len(request.questions):
+            raise InvalidAnswers("Nhập tên đề và chọn mỗi câu một lần.")
+        # bank() may commit expired attempts. Finish it before taking the student lock.
+        bank = {(item.paper_id, item.question.id): item for item in self.bank(student_id)}
+        self.repo.lock_student(student_id)
+        existing = self.repo.collection(student_id, request.id)
+        pairs = [list(pair) for pair in request.questions]
+        if existing:
+            if existing.removed or existing.title != title or existing.questions != pairs:
+                raise InvalidAnswers("Mã yêu cầu đã được dùng cho đề khác.")
+            return
+        if not set(request.questions).issubset(bank):
+            raise InvalidAnswers("Có câu đã rời ngân hàng. Hãy chọn lại.")
+        self.db.add(PracticeCollection(
+            student_id=student_id, id=str(request.id), title=title, questions=pairs,
+            grade=max(bank[pair].grade for pair in request.questions), created_at=clock.center_local_now(),
+        ))
+        self.db.commit()
+
+    def remove_collection(self, student_id, key):
+        current = self.repo.pending_draw(student_id, lock=True)
+        collection = self.repo.collection(student_id, key)
+        if not collection:
+            raise PracticeNotFound("Không tìm thấy đề ghép.")
+        collection.removed = True
+        if current and current.collection_id == str(key):
+            current.draw = {}
+        self.db.commit()
+
+    def start_draw(self, student_id, request: RandomDraw):
+        current = self.repo.pending_draw(student_id, lock=True)
+        if current is not None and not current.draw:
+            current = None
+        key = str(request.key)
+        collection_id = str(request.collection_id) if request.collection_id else None
+        pairs = [list(pair) for pair in request.questions]
+        collection = self.repo.collection(student_id, collection_id) if collection_id else None
+        if collection_id and (not collection or collection.removed or collection.questions != pairs):
+            raise InvalidAnswers("Đề ghép đã thay đổi hoặc đã bị xóa.")
+        if current and current.client_key == key:
+            if current.collection_id != collection_id or current.draw["items"] != pairs:
+                raise InvalidAnswers("Mã lượt luyện đã được dùng cho bộ câu khác.")
+            return self._pending(current)
+        if (current.client_key if current else None) != (str(request.replace_key) if request.replace_key else None):
+            raise InvalidAnswers("Lượt luyện đã thay đổi. Hãy mở lại Luyện ngẫu nhiên.")
+        if self.repo.lock_random_set(student_id, key):
+            raise InvalidAnswers("Lượt luyện này đã kết thúc.")
+        now = clock.center_local_now().replace(microsecond=0)
+        grade = self.repo.grade(student_id)
+        requested = set(request.questions)
+        papers = self.repo.review_papers({pid for pid, _ in requested}, grade, now, student_id) if grade else []
+        allowed = {(paper.id, q["id"]) for paper in papers for q in _questions(paper.structure)}
+        if len(requested) != len(request.questions) or not requested.issubset(allowed):
+            raise InvalidAnswers("Câu hỏi bị trùng hoặc không còn khả dụng.")
+        if current:
+            current.draw = {}  # Superseded. Old clients without a saved draw use SQL NULL.
+            current.collection_id = None
+        title = " · ".join(filter(None, ("Luyện ngẫu nhiên", request.topic.strip(), request.difficulty)))
+        group = PracticeRandomSet(student_id=student_id, client_key=key, collection_id=collection_id,
+                                  title=collection.title if collection else title,
+                                  question_count=len(request.questions), started_at=now,
+                                  draw={"items": request.questions, "elapsed": 0}, answer_keys=[], checked=0, correct=0)
+        self.db.add(group)
+        result = self._pending(group)
+        self.db.commit()
+        return result
+
+    def _record_random(self, student_id, event, progress):
+        key = str(progress.key)
+        group = self.repo.lock_random_set(student_id, key)
+        if progress.index == 0 and group is None:
+            title = " · ".join(filter(None, ("Luyện ngẫu nhiên", progress.topic.strip(), progress.difficulty)))
+            group = PracticeRandomSet(
+                student_id=student_id, client_key=key, title=title, question_count=progress.total,
+                started_at=event.created_at - timedelta(seconds=progress.elapsed), answer_keys=[], checked=0, correct=0,
+            )
+            self.db.add(group)
+        else:
+            if group is None or group.draw == {} or group.question_count != progress.total:
+                raise InvalidAnswers("Không tìm thấy lượt luyện phù hợp.")
+            if progress.index < len(group.answer_keys) and group.answer_keys[progress.index] == [
+                event.paper_id, event.question_id, event.client_key
+            ]:
+                # A concurrent retry already committed this answer. The event's unique key handles replay.
+                return
+            if group.submitted_at or progress.index != len(group.answer_keys):
+                raise InvalidAnswers("Thứ tự câu hỏi không hợp lệ.")
+        if group.draw is not None:
+            if group.draw["items"][progress.index] != [event.paper_id, event.question_id]:
+                raise InvalidAnswers("Câu hỏi không khớp với bộ đã tạo.")
+            elapsed = max(group.draw["elapsed"], progress.elapsed)
+            group.draw = {**group.draw, "elapsed": elapsed}
+            group.started_at = event.created_at - timedelta(seconds=elapsed)
+        if any(pid == event.paper_id and qid == event.question_id for pid, qid, _ in group.answer_keys):
+            raise InvalidAnswers("Câu này đã có trong bộ đề.")
+        group.answer_keys = [*group.answer_keys, [event.paper_id, event.question_id, event.client_key]]
+        group.checked += int(bool(event.data.get("status")))
+        group.correct += int(event.data.get("status") == "correct")
+        if len(group.answer_keys) == group.question_count:
+            group.submitted_at = event.created_at
+            group.draw = None
 
     def question_action(self, student_id: int, paper_id: int, qid: str, request: QuestionAction) -> dict:
         paper = self.bank_source(student_id, paper_id)
         question = next((q for q in _questions(paper.structure) if q["id"] == qid), None)
         if question is None:
             raise PracticeNotFound("Không tìm thấy câu hỏi.")
+        progress = request.random_set
+        if progress and request.action != "answer":
+            raise InvalidAnswers("Chỉ ghi tiến độ khi trả lời câu hỏi.")
         client_key = str(request.client_key)
-        previous = self.repo.question_event(student_id, client_key)
-        if previous:
+        def replay(previous):
             if (previous.paper_id, previous.question_id, previous.action) != (paper_id, qid, request.action):
                 raise InvalidAnswers("Yêu cầu này đã dùng cho thao tác khác.")
+            if previous.data.get("random_key") != (str(progress.key) if progress else None) or (
+                progress and (previous.data.get("random_index") != progress.index or previous.data.get("answer") != request.answer)
+            ):
+                raise InvalidAnswers("Yêu cầu đã dùng cho lượt luyện khác.")
             return previous.data
+
+        previous = self.repo.question_event(student_id, client_key)
+        if previous:
+            return replay(previous)
         data = {}
         if request.action == "tag":
             data = {"chapter": request.chapter.strip(), "topic": request.topic.strip()}
@@ -204,6 +430,14 @@ class StudentPracticeService:
             answer = request.answer
             if not (answer.strip() if isinstance(answer, str) else answer):
                 raise InvalidAnswers("Hãy nhập đáp án.")
+            if question["type"] == "true_false":
+                statements = question.get("statements") or "abcd"
+                if not isinstance(answer, dict) or any(not isinstance(answer.get(k), bool) for k in statements):
+                    raise InvalidAnswers("Hãy chọn đúng hoặc sai cho từng ý trước khi kiểm tra.")
+            elif not isinstance(answer, str) or (
+                question["type"] == "multiple_choice" and answer not in (question.get("options") or "ABCD")
+            ):
+                raise InvalidAnswers("Đáp án không đúng định dạng.")
             validate_answers({qid: answer})
             key = self.repo.answer_key(paper_id)
             entry = key.key.get(qid) if key else None
@@ -213,20 +447,25 @@ class StudentPracticeService:
                 if result.status == "blank":
                     raise InvalidAnswers("Đáp án không đúng định dạng.")
                 data.update(status=result.status, right=result.right, total=result.total, correct=entry["correct"])
-        self.db.add(PracticeQuestionEvent(
+        event = PracticeQuestionEvent(
             student_id=student_id, paper_id=paper_id, question_id=qid, action=request.action,
-            client_key=client_key, created_at=_now(), data=data,
-        ))
+            client_key=client_key, created_at=clock.center_local_now().replace(microsecond=0), data=data,
+        )
+        if progress:
+            data["random_key"] = str(progress.key)
+            data["random_index"] = progress.index
+            self._record_random(student_id, event, progress)
+        self.db.add(event)
         try:
             self.db.commit()
         except IntegrityError:
             self.db.rollback()
             previous = self.repo.question_event(student_id, client_key)
             if previous is None:
+                if progress:
+                    raise InvalidAnswers("Lượt luyện đã tồn tại.") from None
                 raise
-            if (previous.paper_id, previous.question_id, previous.action) != (paper_id, qid, request.action):
-                raise InvalidAnswers("Yêu cầu này đã dùng cho thao tác khác.")
-            return previous.data
+            return replay(previous)
         return data
 
     def _supply_key(self, student_id: int, paper_id: int, question: dict, answer) -> dict:
@@ -267,46 +506,89 @@ class StudentPracticeService:
         return {"correct": answer}
 
     def remove_paper(self, student_id: int, paper_id: int) -> None:
-        self._settle_expired(student_id, _now())
+        self._settle_expired(student_id, clock.center_local_now())
         if not self.repo.remove_paper(student_id, paper_id):
             raise PracticeNotFound("Không tìm thấy đề của em.")
         self.repo.cancel_open(student_id, paper_id)
         self.db.commit()
 
-    def papers(self, student_id: int) -> StudentPracticePapers:
-        grade = self.repo.grade(student_id)
-        now = _now()
-        self._settle_expired(student_id, now)
-        rows = self.repo.teacher_papers(grade, now) if grade is not None else []
-        statuses = {}
-        for paper_id, status in self.repo.paper_statuses(student_id):
-            if status == "in_progress":
-                statuses[paper_id] = "in-progress"
+    def libraries(self, student_ids: set[int], *, skip_expired: bool = True) -> dict[int, StudentPracticePapers]:
+        now = clock.center_local_now()
+        # Withdrawn students need an explicit empty snapshot. Only an expired
+        # attempt should send the client down the individual settlement path.
+        libraries = {uid: StudentPracticePapers(grade=None, papers=[]) for uid in student_ids}
+        grades = {}
+        for student_id, grade, expired in self.repo.students_with_expired_attempts(student_ids, now - GRACE):
+            if skip_expired and expired:
+                libraries.pop(student_id)
             else:
-                statuses.setdefault(paper_id, "attempted")
-        # structure chỉ dùng để đếm câu, không gửi xuống trình duyệt.
-        papers = [
-            PracticePaper(id=paper_id, title=title, kind=kind, question_count=count_questions(structure),
-                          duration_minutes=duration, status=statuses.get(paper_id, "unattempted"))
-            for paper_id, title, kind, structure, duration in rows
-        ]
-        if grade is not None:
-            papers.extend(
-                PersonalPracticePaper(id=paper_id, title=title, kind=kind, question_count=count_questions(structure),
-                                      duration_minutes=None, status=statuses.get(paper_id, "unattempted"))
-                for paper_id, title, kind, structure, _ in self.repo.personal_papers(student_id)
-            )
-        labels = {}
-        for paper_id, qid, data in self.repo.chapter_labels(student_id):
-            labels.setdefault(paper_id, {})[qid] = data["chapter"]
-        for paper in papers:
-            paper.chapters = sorted({name for name in labels.get(paper.id, {}).values() if name})
-        return StudentPracticePapers(grade=grade, papers=papers)
+                grades[student_id] = grade
+        if not grades:
+            return libraries
+
+        members = set(grades)
+        statuses = defaultdict(dict)
+        for student_id, paper_id, status in self.repo.paper_statuses(members):
+            if status == "in_progress":
+                statuses[student_id][paper_id] = "in-progress"
+            else:
+                statuses[student_id].setdefault(paper_id, "attempted")
+
+        labels = defaultdict(dict)
+        for student_id, paper_id, qid, data in self.repo.chapter_labels(members):
+            labels[student_id].setdefault(paper_id, {})[qid] = data["chapter"]
+
+        personal = defaultdict(list)
+        for owner, paper_id, title, kind, structure in self.repo.personal_papers(members):
+            personal[owner].append(PersonalPracticePaper(
+                id=paper_id, title=title, kind=kind, question_count=count_questions(structure),
+                duration_minutes=None, status="unattempted",
+            ))
+
+        collections = defaultdict(list)
+        states = {}
+        for uid, key, submitted in self.repo.collection_statuses(members):
+            states.setdefault((uid, key), "attempted" if submitted else "in-progress")
+        for row in self.repo.collections(members):
+            collections[row.student_id].append(SavedCollection(
+                id=row.id, title=row.title, grade=row.grade, questions=row.questions,
+                status=states.get((row.student_id, row.id), "unattempted"),
+            ))
+
+        assigned = defaultdict(dict)
+        for uid, pid, title, kind, structure, minutes, grade, tags in self.repo.assigned_papers(members, now):
+            assigned[uid].setdefault(pid, PracticePaper(
+                id=pid, title=title, kind=kind, question_count=count_questions(structure),
+                duration_minutes=minutes, status="unattempted", grade=grade, chapters=tags or [],
+            ))
+        by_grade = {}
+        for student_id, grade in grades.items():
+            if grade not in by_grade:
+                by_grade[grade] = [
+                    PracticePaper(id=paper_id, title=title, kind=kind, question_count=count_questions(structure),
+                                  duration_minutes=duration, status="unattempted")
+                    for paper_id, title, kind, structure, duration in self.repo.teacher_papers(grade, now)
+                ]
+            papers = []
+            shared = [paper for paper in by_grade[grade] if paper.id not in assigned[student_id]]
+            for paper in [*assigned[student_id].values(), *shared, *personal.get(student_id, ())]:
+                status = statuses[student_id].get(paper.id, "unattempted")
+                chapters = sorted({name for name in labels[student_id].get(paper.id, {}).values() if name})
+                chapters = list(dict.fromkeys([*paper.chapters, *chapters]))
+                papers.append(paper.model_copy(update={"status": status, "chapters": chapters})
+                              if status != "unattempted" or chapters else paper)
+            libraries[student_id] = StudentPracticePapers(grade=grade, papers=papers, collections=collections[student_id])
+        return libraries
+
+    def papers(self, student_id: int) -> StudentPracticePapers:
+        self._settle_expired(student_id, clock.center_local_now())
+        libraries = self.libraries({student_id}, skip_expired=False)
+        return libraries.get(student_id) or StudentPracticePapers(grade=None, papers=[])
 
     # ----- lượt luyện -----
     def start(self, student_id: int, paper_id: int, duration: int | None = None) -> PracticeAttemptState:
         """Mở lượt mới, hoặc trả lượt đang làm của đề này (bấm Bắt đầu lặp hay hai tab vẫn chỉ một lượt)."""
-        now = _now()
+        now = clock.center_local_now()
         current = self.repo.open_attempt(student_id, paper_id)
         if current is not None:
             current = self._settle(current, now)
@@ -317,7 +599,7 @@ class StudentPracticeService:
             self.db.commit()
             raise PracticeNotFound("Đề này không mở cho em luyện.")
         if current is None or current.status != "in_progress":
-            minutes = duration if paper.created_by == student_id else paper.duration
+            minutes = paper.duration or duration
             if not minutes:
                 raise InvalidAnswers("Hãy chọn thời lượng luyện tập.")
             current = self._create(student_id, paper, now, minutes)
@@ -326,19 +608,23 @@ class StudentPracticeService:
         return state
 
     def visible_states(self, pairs: set[tuple[int, int]]):
-        now = _now()
+        now = clock.center_local_now()
         states = {}
+        papers = {}
         for row in self.repo.visible_attempts(pairs, now):
             attempt = row[0]
             # Chốt hết giờ hoặc xử lý đề đóng trong giao dịch riêng của từng em.
             if attempt.status in FINISHED or (
                 attempt.status == "in_progress" and now <= attempt.deadline_at + GRACE
             ):
-                states[attempt.student_id, attempt.id] = self._state(attempt, now, row)
+                key = attempt.paper_id, attempt.paper_title
+                if key not in papers:
+                    papers[key] = self._student_paper(attempt, row)
+                states[attempt.student_id, attempt.id] = self._state(attempt, now, row, papers[key])
         return states
 
     def get(self, student_id: int, attempt_id: int) -> PracticeAttemptState:
-        now = _now()
+        now = clock.center_local_now()
         attempt = self._load(student_id, attempt_id, now)
         state = self._state(attempt, now)
         self.db.commit()
@@ -346,33 +632,33 @@ class StudentPracticeService:
 
     def save(self, student_id: int, attempt_id: int, request: PracticeSaveRequest) -> PracticeSaveResponse:
         validate_answers(request.answers)
-        now = _now()
+        now = clock.center_local_now()
         attempt = self._load(student_id, attempt_id, now)
         _require_open(attempt)
         if self.repo.save_answers(attempt.id, student_id, request.version, request.answers, now - GRACE) == 1:
             deadline = attempt.deadline_at
             self.db.commit()
-            return PracticeSaveResponse(answers_version=request.version + 1, deadline_at=deadline, server_now=_server_now())
+            return PracticeSaveResponse(answers_version=request.version + 1, deadline_at=deadline, server_now=clock.center_local_now())
         attempt = self._settle(self.repo.attempt(attempt_id, student_id, lock=True), now)
         self.db.commit()
         _require_open(attempt)
         # Phản hồi lần lưu trước bị mất, máy gửi lại đúng nội dung: coi như đã lưu.
         if attempt.answers_version == request.version + 1 and attempt.answers == request.answers:
-            return PracticeSaveResponse(answers_version=attempt.answers_version, deadline_at=attempt.deadline_at, server_now=_server_now())
+            return PracticeSaveResponse(answers_version=attempt.answers_version, deadline_at=attempt.deadline_at, server_now=clock.center_local_now())
         raise PracticeVersionConflict(attempt.answers, attempt.answers_version)
 
     def submit(self, student_id: int, attempt_id: int, request: PracticeSubmitRequest) -> PracticeAttemptState:
         """Nộp lại lượt đã nộp trả đúng kết quả cũ, không chấm lại."""
         if request.answers is not None:
             validate_answers(request.answers)
-        now = _now()
+        now = clock.center_local_now()
         attempt = self._load(student_id, attempt_id, now)
         if attempt.status == "in_progress":
             if request.version is not None and request.version != attempt.answers_version:
                 raise PracticeVersionConflict(attempt.answers, attempt.answers_version)
             answers = attempt.answers if request.answers is None else request.answers
             paper = self.repo.grading_paper(attempt.paper_id)
-            values = dict(status="submitted", submitted_at=now, answers=answers,
+            values = dict(status="submitted", submitted_at=now.replace(microsecond=0), answers=answers,
                           answers_version=attempt.answers_version + (request.answers is not None),
                           **self._grade(attempt.paper_id, answers, paper))
             if self.repo.finish(attempt.id, student_id, attempt.answers_version, **values) == 1:
@@ -444,7 +730,7 @@ class StudentPracticeService:
         return attempt
 
     def _source(self, student_id: int, attempt_id: int):
-        attempt = self._load(student_id, attempt_id, _now())
+        attempt = self._load(student_id, attempt_id, clock.center_local_now())
         source = self.repo.paper_structure(attempt.paper_id)
         self.db.commit()
         return source if source is not None and source.source_file_id is not None else None
@@ -459,6 +745,8 @@ class StudentPracticeService:
         return self.repo.attempt(attempt.id, attempt.student_id, lock=True)
 
     def _create(self, student_id: int, paper, now: datetime, minutes: int) -> PracticeAttempt:
+        # Lưu DATETIME theo giây để MySQL không làm tròn lên.
+        now = now.replace(microsecond=0)
         attempt = PracticeAttempt(
             student_id=student_id, paper_id=paper.id, paper_title=paper.title,
             question_count=count_questions(paper.structure), duration_minutes=minutes, started_at=now,
@@ -501,13 +789,17 @@ class StudentPracticeService:
             "answer_key_version": key_row.version if key_row else None,
         }
 
-    def _state(self, attempt: PracticeAttempt, now: datetime, row=None) -> PracticeAttemptState:
-        row = row or self.repo.paper_structure(attempt.paper_id)
-        if row is None:
-            raise PracticeNotFound("Không còn đề của lượt luyện này.")
+    @staticmethod
+    def _student_paper(attempt: PracticeAttempt, row) -> StudentPaper:
         # Không đảo câu: em thấy đúng thứ tự trong tệp. build_exam_paper chỉ lấy các trường được phép, không có đáp án.
         view = SimpleNamespace(kind=row.kind, source_kind=row.source_kind, shuffle_questions=False,
                                title=attempt.paper_title, structure=row.structure, source_file_id=row.source_file_id)
+        return StudentPaper.model_validate(build_exam_paper(view, None, 0))
+
+    def _state(self, attempt: PracticeAttempt, now: datetime, row=None, paper: StudentPaper | None = None) -> PracticeAttemptState:
+        row = row or self.repo.paper_structure(attempt.paper_id)
+        if row is None:
+            raise PracticeNotFound("Không còn đề của lượt luyện này.")
         result = None
         if attempt.status in FINISHED and attempt.results is not None:
             result = PracticeResult.model_validate(
@@ -518,8 +810,8 @@ class StudentPracticeService:
             started_at=attempt.started_at, deadline_at=attempt.deadline_at, submitted_at=attempt.submitted_at,
             personal=row.created_by == attempt.student_id,
             late=attempt.status == "submitted" and attempt.submitted_at is not None and attempt.submitted_at > attempt.deadline_at + LATE_AFTER,
-            server_now=_server_now(), answers=attempt.answers, answers_version=attempt.answers_version,
-            paper=StudentPaper.model_validate(build_exam_paper(view, None, 0)), result=result,
+            server_now=clock.center_local_now(), answers=attempt.answers, answers_version=attempt.answers_version,
+            paper=paper or self._student_paper(attempt, row), result=result,
         )
 
 
