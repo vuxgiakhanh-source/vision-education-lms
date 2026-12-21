@@ -1,5 +1,7 @@
 # Lịch sử phản biện khi học và code LMS
 
+- **22/12/2026 · Tự đối chiếu câu Word · 9/10.** Người dùng chất vấn việc chuyển cả sáu mâu thuẫn cho cô. Đúng trọng tâm vì có thể kiểm chứng bằng nội dung toán học dù thứ tự phương án đã thay đổi. Chỉ nên đề xuất khi xác định được duy nhất một đáp án.
+
 - **22/12/2026 · Đối chiếu mức hoàn thiện sau kiểm tải · 8/10.** Đã nêu tiêu chí thiết bị, tải Internet, trải nghiệm và khả năng khôi phục. **Cần luyện** kiểm tra thời điểm của bằng chứng. So ngày ghi hồ sơ với kết quả kiểm tải mới nhất và tìm lại trong mã trước khi kết luận một tính năng còn thiếu.
 
 - **22/12/2026 · Tiêu chí đánh giá mức hoàn thiện LMS · 7/10.** Người dùng chất vấn nhận định dự án "chưa đẳng cấp", buộc phải chỉ ra khoảng trống cụ thể thay vì đánh giá chung chung (và thực tế bản `rt47` đã được đẩy lên VPS lúc `00:18`). Câu hỏi ngắn, chưa nêu tiêu chí cụ thể mà người dùng dùng để định nghĩa "đẳng cấp" (chịu tải thật, độ mượt UX hay độ phủ nghiệp vụ). **Cần luyện:** khi phản biện một đánh giá chất lượng, nêu kèm 1–2 tiêu chí đo được hoặc luồng trọng tâm cần đối chiếu (ví dụ: thời gian tải PDF/SSE dưới 2 giây qua mạng thật, hay toàn bộ luồng thi chạy mượt trên điện thoại học sinh).

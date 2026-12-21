@@ -1,6 +1,6 @@
 # Roadmap Vision Education LMS
 
-LMS dành cho trung tâm Toán khối 10–12. Các luồng lõi gồm xác thực phiên, Lịch học/đổi ca, Lịch dạy giáo viên và Phòng thi ảo (DOCX/PDF) đã được triển khai và kiểm thử; trọng tâm tiếp theo là hoàn thiện các màn phụ trợ, nghiệp vụ điểm danh/Excel, kiểm thử E2E và vận hành production.
+LMS dành cho trung tâm Toán khối 10–12. Ưu tiên nghiệm thu phòng thi trước khi triển khai vai trò admin và trợ giảng.
 
 [Hồ sơ dự án](PROJECT_CONTEXT.md) · [Thiết kế tổng thể](docs/design/architecture.md) · [Thiết kế dữ liệu](docs/design/database.md) · [Design system](docs/design/design-system.md) · [Đặc tả Weekly](docs/design/weekly.md) · [Sprint Weekly](docs/planning/weekly-sprint.md)
 
@@ -23,24 +23,20 @@ Danh sách này gồm cả các phần đã hoàn thành lõi, phần đang hoà
   - Phòng thi toàn màn hình, đồng hồ đếm ngược theo giờ server + tự động nộp khi hết giờ (`sweep_attempts`), bảng điều hướng câu hỏi, hỗ trợ `KaTeX` và đủ 3 định dạng: Trắc nghiệm 4 đáp án, Đúng/Sai, Trả lời ngắn.
   - Tự lưu mỗi 15 giây + lưu tạm trên thiết bị, chuyển thiết bị (`take-over`), nộp bài lấy biên nhận, xem lại bài làm.
   - Giám sát giáo viên: theo dõi trạng thái học sinh, gia hạn phòng/gia hạn riêng, chốt bài, duyệt bài đến muộn, hủy kỳ thi, xuất kết quả `.xlsx`/`.csv`.
-- **Chưa làm / Mốc sau:**
-  - Nối theo dõi vi phạm nâng cao (`room/integrity/`), hoàn thiện hai công tắc xem thử ở màn Tạo kỳ thi (vào sớm 10 phút, tự lưu Kho đề), chỉnh lịch/chấm lại sau khi phát hành.
-  - **Thống kê & Đánh giá chuyên sâu (Exam Analytics):** Bảng xếp hạng thật (Leaderboard), thống kê điểm theo học kỳ, phân tích lỗ hổng kiến thức (Weakness Gap Analysis), phân loại độ khó 4 mức và Item Analysis.
+- Đã có báo cáo kết quả, xếp hạng, phân tích câu hỏi và thống kê học kỳ. Xem phạm vi và kết quả thử trong hồ sơ dự án.
+- Cần phân biệt kiểm tải API với thời gian vẽ trang đầu trên máy học sinh. Học sinh vào muộn vẫn phải tải PDF trực tiếp.
 
 ---
 
 ### 3. 🗺️ Module 3: Lộ trình Học tập & Tóm tắt Kiến thức (Roadmap & Weekly Summary)
 - **Mục tiêu:** Tổng hợp lộ trình theo tuần, tóm tắt lý thuyết/công thức cốt lõi và hỏi đáp dưới từng tuần học hoặc bài tập.
-- **Hiện trạng:** Giao diện Tài liệu trên Dashboard mới ở mức dữ liệu mẫu; chưa có API và DB cho nội dung học.
+- **Hiện trạng:** Giáo viên và học sinh đã có màn Tài liệu kết nối API. Lộ trình và hỏi đáp là mục tiêu riêng.
 
 ---
 
 ### 4. 📅 Module 4: Lịch học, Điểm danh & Thông báo Lớp học
 - **Đã có:** Thời khóa biểu tuần theo khối 10–12, nhận diện ca đăng ký và buổi học tiếp theo, đổi ca tạm thời và đổi ca cố định (có khóa dòng MySQL), lịch dạy giáo viên kèm dời/hoán đổi buổi.
-- **Đang chờ triển khai:**
-  - **Điểm danh buổi học:** Đã có bảng `session_attendances` (mới lưu có mặt); cần bổ sung cột trạng thái (Có mặt, Đi muộn, Vắng mặt), API ghi điểm danh và giao diện giáo viên + xuất báo cáo số buổi học theo tháng ra Excel.
-  - **Nhập danh sách học sinh từ Excel:** Tạo tài khoản hàng loạt từ bảng tính.
-  - **Thông báo thời gian thực & Lịch sử lớp học:** Thông báo khi giáo viên đổi/dời lịch và nhật ký buổi học.
+- Đã có điểm danh, báo cáo, nhập học sinh từ Excel và thông báo theo người nhận.
 
 ---
 
@@ -62,9 +58,9 @@ Danh sách này gồm cả các phần đã hoàn thành lõi, phần đang hoà
 | Lịch học tuần & Lịch dạy | **Đã xong lõi** | Học sinh xem lịch tuần đúng khối, buổi tiếp theo; giáo viên xem lịch dạy, dời và hoán đổi buổi. |
 | Đổi ca tạm & Đổi ca cố định | **Đã xong lõi** | Kiểm tra quy tắc tuần dạy/sĩ số, khóa dòng MySQL, giao diện chọn ca và xác nhận. |
 | Phòng thi ảo (lõi) | **Đã xong lõi** | Nhập DOCX/PDF, nháp tự lưu, Kho đề, phát hành, vào thi fullscreen, tự lưu/nộp/đổi máy, giám sát, kết quả & xuất Excel; đã thử tải 500 học sinh đồng thời. |
-| Hoàn thiện Phòng thi & Vận hành | **Tiếp theo** | Chốt các nút/công tắc đang ở chế độ xem thử, nối `room/integrity/`, E2E frontend trong CI, cấu hình domain/HTTPS và sao lưu MySQL tự động ngoài VPS. |
-| Điểm danh & Tiện ích Excel | **Chưa làm** | API/UI điểm danh 3 trạng thái, xuất báo cáo số buổi học tháng `.xlsx`, nhập danh sách học sinh từ Excel. |
-| Nội dung học & Tài liệu | **Chưa làm** | Gắn tài liệu, lộ trình theo tuần dạy và liên kết bài luyện tập. |
-| Phân tích, cộng đồng & vinh danh | **Mốc sau** | Bảng xếp hạng thật, thống kê theo chủ đề, Item Analysis, chat theo khối và bảng vinh danh. |
+| Thi PDF và nhập Word | **Đã diễn tập** | 500 phiên HTTPS, Chrome mô phỏng cảm ứng, 15 tệp Word. Còn nghiệm thu thiết bị và lớp thật. |
+| Điểm danh, Excel, Tài liệu, Tài chính | **Đã có luồng sử dụng** | Xem các mốc kiểm thử và phạm vi trong hồ sơ dự án. |
+| Admin và trợ giảng | **Sau nghiệm thu** | Dùng chung màn giáo viên cho trợ giảng, loại quyền Tài chính từ API đến giao diện. Còn chốt quyền admin. |
+| Cộng đồng và vinh danh | **Ý tưởng** | Chat theo khối và bảng thành tích nhiều năm. |
 
 Khi chọn sprint mới, lấy một đầu việc từ bảng này, xác định dữ liệu cần chuẩn bị và ca nghiệm thu. Sau demo, cập nhật [hồ sơ dự án](PROJECT_CONTEXT.md) với kết quả đã kiểm tra và các quyết định mới.
