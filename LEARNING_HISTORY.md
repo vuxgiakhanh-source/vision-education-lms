@@ -1,5 +1,9 @@
 # Lịch sử phản biện khi học và code LMS
 
+- **22/12/2026 · Đối chiếu mức hoàn thiện sau kiểm tải · 8/10.** Đã nêu tiêu chí thiết bị, tải Internet, trải nghiệm và khả năng khôi phục. **Cần luyện** kiểm tra thời điểm của bằng chứng. So ngày ghi hồ sơ với kết quả kiểm tải mới nhất và tìm lại trong mã trước khi kết luận một tính năng còn thiếu.
+
+- **22/12/2026 · Tiêu chí đánh giá mức hoàn thiện LMS · 7/10.** Người dùng chất vấn nhận định dự án "chưa đẳng cấp", buộc phải chỉ ra khoảng trống cụ thể thay vì đánh giá chung chung (và thực tế bản `rt47` đã được đẩy lên VPS lúc `00:18`). Câu hỏi ngắn, chưa nêu tiêu chí cụ thể mà người dùng dùng để định nghĩa "đẳng cấp" (chịu tải thật, độ mượt UX hay độ phủ nghiệp vụ). **Cần luyện:** khi phản biện một đánh giá chất lượng, nêu kèm 1–2 tiêu chí đo được hoặc luồng trọng tâm cần đối chiếu (ví dụ: thời gian tải PDF/SSE dưới 2 giây qua mạng thật, hay toàn bộ luồng thi chạy mượt trên điện thoại học sinh).
+
 - **21/12/2026 · Đo tiến độ · 9/10.** Chỉ ra tỷ lệ 90% lặp lại không giúp phân biệt tiến triển giữa hai ngày. Nên so trên cùng danh sách ca nghiệm thu, tách rõ phần đã kiểm, bị bỏ qua và chưa chạy.
 
 - **21/12/2026 · Duyệt đề hàng loạt · 9/10.** Phản biện thao tác xếp dạng và chọn mức độ từng câu vì mất thời gian khi cô có cả bộ đề. Nêu đúng việc thường xuyên của giáo viên là kiểm đáp án. Còn mở quy ước mã và cách xử lý mã không nhận diện được.
@@ -133,7 +137,7 @@
 
 ## Ý chờ ghi vào sổ tay
 
-- [ ] **21/12/2026 · Sao lưu LMS.** Phân biệt bản SQL trên máy phát triển, bản trước triển khai trên VPS và bản mã hóa trên D. Windows Task Scheduler gọi Python qua lịch hoặc nút Run. So giờ chạy với captured trong backup.log để thấy chạy lại cùng ngày chỉ kiểm tra bản đã có. Tự kiểm bằng cách tìm tệp .snapshot, thư mục blocks và khóa riêng để thử phục hồi trên máy khác.
+- [ ] **21/12/2026 · Sao lưu LMS.** Phân biệt bản SQL trên máy phát triển, bản trước triển khai trên VPS và bản mã hóa trên D. Windows Task Scheduler gọi Python qua lịch hoặc nút Run. So giờ chạy với captured trong backup.log để thấy chạy lại cùng ngày chỉ kiểm tra bản đã có. Tự kiểm bằng cách tìm tệp .snapshot, thư mục blocks và khóa riêng để thử phục hồi trên máy khác. Ngày 22/12 bổ sung vai trò daily-v1.key khi mã hóa và khôi phục. C và D cùng ổ nên không tạo dự phòng vật lý.
 
 - [ ] **20/12/2026 · Chọn DB thử tải.** Phân biệt quy mô dữ liệu thật với nhu cầu chạy đúng phiên bản, làm sạch dữ liệu giữa các lượt và đo cả đường đi công khai. DB thử trong RAM và đường hầm SSH có thể làm thay đổi độ trễ so với production.
 
