@@ -1,6 +1,8 @@
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
+from app.modules.exams.domain.homework import refresh_lesson_deadlines
+from app.modules.notifications.student import assignments, schedule_changes, schedule_notice
 from app.core import clock
 from app.models.schedule import ClassSession
 
@@ -148,21 +150,50 @@ class SessionAdjustmentService:
             return ChangeFixedSlotResponse(changed_sessions=len(targets))
 
     def cancel_session(self, teacher_id: int, session_id: int, request: CancelSessionRequest) -> CancelSessionResponse:
+        """Nghỉ một tuần từ buổi được chọn, giữ nguyên mã buổi và thứ tự bài."""
         with self.repository.transaction():
-            # Cùng thứ tự khoá với dời/hoán đổi: giáo viên rồi buổi dạy.
             self.repository.lock_teacher(teacher_id)
-            session = self.repository.lock_session(session_id)
-            if session is None:
-                raise SessionNotFoundError("Không tìm thấy buổi dạy.")
-            if session.status == "cancelled":
-                return CancelSessionResponse(returned_students=0)  # Gửi lại sau khi đã nghỉ.
+            sessions = self.repository.lock_affected_class_sessions([session_id])
+            session = scheduled_session(sessions, session_id)
+            week = timedelta(weeks=1)
+            expected = request.expected_time
+            if session.starts_at - expected.starts_at == session.ends_at - expected.ends_at == week:
+                return CancelSessionResponse(returned_students=0)  # Gửi lại cùng yêu cầu.
+            if not matches_time(session, expected):
+                raise SessionTimeChangedError()
 
             now = clock.center_local_now()
-            require_adjustable(self.repository, session, request.expected_time, now)
-            # Giữ teaching_week để buổi bù sau này học đúng bài của tuần bị nghỉ.
-            session.status = "cancelled"
-            # Lượt chuyển của học sinh lớp này sang lớp khác giữ nguyên: em vẫn học bài tuần đó ở lớp kia.
+            lessons = sorted((s for s in sessions.values() if s.starts_at >= session.starts_at),
+                             key=lambda s: s.starts_at)
+            ids = [s.id for s in lessons]
+            if (session.starts_at <= now or any(s.attendance_closed_at is not None for s in lessons)
+                    or self.repository.any_attendance(ids)):
+                raise ScheduleChangeConflictError("Không thể dồn lịch vì có buổi đã bắt đầu hoặc đã điểm danh.")
+            if max(s.ends_at for s in lessons) > datetime.max - week:
+                raise ScheduleChangeConflictError("Ngày học mới vượt quá giới hạn cho phép.")
+
+            # All slots move by the same offset. Exclude the entire chain, including occupied next weeks.
+            busy = iter(self.repository.other_slots(
+                session.starts_at + week, max(s.ends_at for s in lessons) + week, ids,
+            ))
+            other = next(busy, None)
+            for lesson in lessons:
+                start = lesson.starts_at + week
+                while other and other.ends_at <= start:
+                    other = next(busy, None)
+                if other and other.starts_at < lesson.ends_at + week:
+                    raise ScheduleChangeConflictError(f"Trùng lịch dạy ngày {start:%d/%m/%Y} lúc {start:%H:%M}.")
+
+            schedule_changes(self.repository.db, {s.id: (s.starts_at, s.starts_at + week) for s in lessons},
+                             now, postponed=True)
             returned = self.repository.release_transfers_into([session.id], now)
+            if len(ids) > 1:
+                self.repository.require_transfer_confirmation([sid for sid in ids if sid != session.id])
+            for lesson in lessons:
+                lesson.starts_at += week
+                lesson.ends_at += week
+            refresh_lesson_deadlines(self.repository.db, ids, now)
+            self.repository.extend_class_end(session.class_id, lessons[-1].starts_at.date())
             return CancelSessionResponse(returned_students=returned)
 
     def list_cancelled(self, class_id: int) -> list[CancelledSessionResponse]:
@@ -219,6 +250,9 @@ class SessionAdjustmentService:
             self.repository.move_transfers_from(cancelled.id, makeup.id)
             # Giữ đúng thứ tự bài như khi dời buổi: buổi bù muộn hơn bài sau thì các bài chưa dạy đổi khung cho nhau.
             apply_schedule_change(self.repository, sessions, {makeup.id: target}, now)
+            recipients = assignments(self.repository.db, [makeup.id], now)
+            schedule_notice(self.repository.db, recipients[makeup.id], "Có buổi học bù",
+                            f"Buổi bù bắt đầu lúc {makeup.starts_at:%H:%M ngày %d/%m}.", makeup.starts_at)
             return self._makeup_response(makeup)
 
     @staticmethod
@@ -281,11 +315,13 @@ def apply_schedule_change(
         if slots[session_id].starts_at <= now:
             raise ScheduleChangeConflictError("Lịch mới ảnh hưởng đến buổi dạy đã bắt đầu.")
 
+    schedule_changes(repository.db, {sid: (sessions[sid].starts_at, slots[sid].starts_at) for sid in changed}, now)
     for session_id in changed:
         sessions[session_id].starts_at = slots[session_id].starts_at
         sessions[session_id].ends_at = slots[session_id].ends_at
     if changed:
         repository.require_transfer_confirmation(changed)
+        refresh_lesson_deadlines(repository.db, changed, now)
     for class_id in affected_classes:
         last_day = max(slot.starts_at for session_id, slot in slots.items() if sessions[session_id].class_id == class_id)
         repository.extend_class_end(class_id, last_day.date())

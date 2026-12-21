@@ -64,25 +64,25 @@ class ScoreFormRepository:
         absent = select(SessionAbsence.student_id, SessionAbsence.pending).where(SessionAbsence.session_id == sid)
         return frozenset(self.db.scalars(present)), frozenset(self.db.execute(absent))
 
-    def open_by_student(self, students):
-        rows = self.db.execute(select(Present.student_id, Lesson.id, func.max(ScoreItem.id))
-            .select_from(ScoreForm).join(Lesson, Lesson.id == ScoreForm.session_id)
-            .join(Present, Present.session_id == Lesson.id).join(ScoreItem, ScoreItem.session_id == Lesson.id)
-            .where(ScoreForm.closed_at.is_(None), Lesson.status == "scheduled", Present.student_id.in_(students))
-            .group_by(Present.student_id, Lesson.id))
+    def form_viewers(self, students):
+        rows = self.db.execute(select(Present.session_id, Present.student_id, User.access_version)
+            .join(User, User.id == Present.student_id)
+            .join(ScoreForm, ScoreForm.session_id == Present.session_id)
+            .where(Present.student_id.in_(students), User.is_active.is_(True),
+                   User.role == UserRole.STUDENT, User.must_change_password.is_(False)))
         result = {}
-        for uid, sid, last_item in rows:
-            result.setdefault(uid, {})[sid] = last_item
+        for sid, uid, version in rows:
+            result.setdefault(sid, []).append((uid, version))
         return result
 
-    def student_forms(self, students):
-        return self.db.execute(select(Present.student_id, User.access_version, Lesson.id, Lesson.starts_at, Class.name, ScoreForm.closed_at,
+    def student_forms(self, session_ids):
+        if not session_ids:
+            return []
+        return self.db.execute(select(Lesson.id, Lesson.starts_at, Class.name, ScoreForm.closed_at,
             select(func.max(ScoreItem.id)).where(ScoreItem.session_id == Lesson.id).scalar_subquery().label("last_item"))
             .select_from(ScoreForm).join(Lesson, Lesson.id == ScoreForm.session_id)
-            .join(Class, Class.id == Lesson.class_id).join(Present, Present.session_id == Lesson.id)
-            .join(User, User.id == Present.student_id)
-            .where(Present.student_id.in_(students), Lesson.status == "scheduled",
-                   User.is_active.is_(True), User.role == UserRole.STUDENT, User.must_change_password.is_(False))
+            .join(Class, Class.id == Lesson.class_id)
+            .where(Lesson.id.in_(session_ids), Lesson.status == "scheduled")
             .order_by(ScoreForm.closed_at.is_not(None), Lesson.starts_at.desc(), Lesson.id.desc())).all()
 
     def form(self, sid):
@@ -93,25 +93,40 @@ class ScoreFormRepository:
 
     def marks(self, sid, uid=None):
         query = select(ScoreMark).join(ScoreItem).where(ScoreItem.session_id == sid)
-        if uid is not None:
+        if isinstance(uid, set):
+            query = query.where(ScoreMark.student_id.in_(uid))
+        elif uid is not None:
             query = query.where(ScoreMark.student_id == uid)
         return {(row.student_id, row.item_id): row for row in self.db.scalars(query)}
+
+    def viewers(self, sid, students):
+        return self.db.execute(
+            select(Present.student_id, User.access_version)
+            .join(User, User.id == Present.student_id)
+            .where(Present.session_id == sid, Present.student_id.in_(students),
+                   User.role == UserRole.STUDENT, User.is_active.is_(True),
+                   User.must_change_password.is_(False))
+        ).all()
 
     def present(self, sid, uid):
         return self.db.get(Present, (sid, uid)) is not None
 
-    def lock_submission(self, sid, uid):
+    def lock_submissions(self, sid, ids):
         # Form edits and closing take an exclusive lesson lock. Serialize
         # duplicate submissions on the student's attendance row before any
         # snapshot read, including when the first mark does not yet exist.
         lesson = self.db.scalar(select(Lesson.id).where(
             Lesson.id == sid, Lesson.status == "scheduled",
         ).with_for_update(read=True))
-        return lesson is not None and self.db.get(Present, (sid, uid), with_for_update=True) is not None
+        if lesson is None:
+            return set()
+        return set(self.db.scalars(select(Present.student_id).where(
+            Present.session_id == sid, Present.student_id.in_(ids)
+        ).order_by(Present.student_id).with_for_update()))
 
-    def advance_version(self, sid):
+    def advance_version(self, sid, count):
         self.db.execute(update(ScoreForm).where(ScoreForm.session_id == sid)
-                        .values(version=ScoreForm.version + 1).execution_options(synchronize_session=False))
+                        .values(version=ScoreForm.version + count).execution_options(synchronize_session=False))
 
     def add_items(self, sid, teacher, titles, form):
         if form is None:

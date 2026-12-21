@@ -182,6 +182,14 @@ def test_teacher_student_results(api):
     directory = {row["id"]: row for row in client.get("/teacher/students").json()}
     assert directory[4]["attendance"] is None and not directory[4]["needs_attention"]
     assert directory[2]["score_warning"] and directory[2]["needs_attention"]
+    attention = "/teacher/dashboard/attention"
+    assert client.get(attention, headers=auth(2)).status_code == 403
+    response = client.get(attention)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["total"] == 1
+    item = response.json()["students"][0]
+    assert item["id"] == 2 and item["score_warning"] and not item["absence_warning"]
+    assert not {"phone_number", "parent_phone", "date_of_birth"}.intersection(item)
     with factory.begin() as db:
         for sid in range(1, 5):
             start = now - timedelta(days=6-sid)
@@ -195,18 +203,38 @@ def test_teacher_student_results(api):
     both = next(row for row in rows if row["id"] == 2)
     assert both["attendance"]["percent"] == 0 and both["attendance"]["recent_total"] == 3
     assert both["attendance"]["absence_warning"] and both["score_warning"]
+    current = client.get(attention).json()["students"][0]
+    assert current["absence_warning"] and current["score_warning"] and not current["reminded"]
+    reminder = attention + "/2/reminder"
+    assert client.put(reminder, json={"version": item["version"]}).status_code == 409
+    payload = {"version": current["version"]}
+    assert client.put(reminder, headers=auth(2), json=payload).status_code == 403
+    for _ in range(2):
+        assert client.put(reminder, json=payload).status_code == 204
+    assert client.get(attention).json()["students"][0]["reminded"]
+    notices = client.get("/notifications", headers=auth(2)).json()["items"]
+    assert sorted(n["topic"] for n in notices if n["topic"].endswith("_reminder")) == ["attendance_reminder", "score_reminder"]
+    assert not client.get("/notifications", headers=auth(3)).json()["items"]
     assert client.get(url, headers=auth(3)).json()["average"] == 10
     with factory.begin() as db:
         db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == 2)).score = 8
     updated = client.get(url).json()
-    assert updated["average"] == 5 and not updated["needs_attention"]
+    assert updated["average"] == 5 and updated["needs_attention"]
+    with factory.begin() as db:
+        db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == 2)).score = 14
+    assert not client.get(url).json()["needs_attention"]
     row = next(row for row in client.get("/teacher/students").json() if row["id"] == 2)
     assert not row["score_warning"] and row["needs_attention"]
+    assert not client.get(attention).json()["students"][0]["score_warning"]
     with factory.begin() as db:
         db.delete(db.get(SessionAbsence, (1, 2)))
         db.add(SessionAttendance(session_id=1, student_id=2))
     row = next(row for row in client.get("/teacher/students").json() if row["id"] == 2)
-    assert row["attendance"]["percent"] == 33 and not row["needs_attention"]
+    assert row["attendance"]["percent"] == 33 and row["needs_attention"]
+    with factory.begin() as db:
+        db.delete(db.get(SessionAbsence, (2, 2)))
+        db.add(SessionAttendance(session_id=2, student_id=2))
+    assert client.get(attention).json() == {"total": 0, "students": []}
 
 
 def test_teacher_placement_withdrawal_and_resume(api):
@@ -377,3 +405,17 @@ def test_student_history_counts_makeup_once_and_shows_moves(api):
     assert summary["needs_attention"] and not summary["score_warning"]
     assert [row["session_id"] for row in history["sessions"]] == [15, 14, 13, 12, 11]
     assert [move["kind"] for move in history["moves"]] == ["permanent", "temporary"]
+
+
+def test_two_consecutive_results_and_recurrence():
+    from app.modules.students.teacher.attention import active_episode
+    from app.modules.students.teacher.results.service import score_episode
+    from decimal import Decimal
+
+    assert active_episode(enumerate([False, True, False])) is None
+    assert active_episode(enumerate([False, False, True, False, True])) == "1"
+    assert active_episode(enumerate([False, False, True, True])) is None
+    assert active_episode(enumerate([False, False, True, True, False, False])) == "5"
+    events = [(i, i, Decimal(score)) for i, score in enumerate([6, 5, 7, 7])]
+    assert score_episode(reversed(events[:3])) == "1"
+    assert score_episode(reversed(events)) is None

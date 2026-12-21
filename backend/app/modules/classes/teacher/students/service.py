@@ -1,3 +1,4 @@
+from app.modules.exams.domain.homework import reassign_homework
 from app.core import clock
 
 from .exceptions import ClassNotFound, PlacementConflict
@@ -49,5 +50,6 @@ class ClassStudentsService:
             if seats < len(students):
                 raise PlacementConflict(f"Lớp chỉ còn {seats} chỗ trống.")
             self.repo.enrollment.assign_many(list(versions), group, now.replace(microsecond=0))
+            reassign_homework(self.repo.db, list(versions), group.grade, now)
             for student in students:
                 student.enrollment_version += 1

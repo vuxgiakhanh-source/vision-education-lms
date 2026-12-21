@@ -232,9 +232,85 @@ def test_score_stream_access_and_payload(api, monkeypatch):
     assert list(state) == [2]
     assert list(lists) == [(2, 0)]
     assert _read_batch(factory, [(2, state[2])])[1] == {}
+    from app.modules.classes.score_forms.router import _read_sheets
+    own = "/student/score-forms/1"
+    assert client.get(own + "/stream").status_code == 403
+    assert client.get(own + "/stream", headers=auth(3)).text == "data: null\n\n"
+    sheet = client.get(own, headers=auth(2)).json()
+    assert _read_sheets(factory, {(2, 0), (2, 99), (3, 0)}, 1) == {(2, 0): sheet}
+    assert client.put("/teacher/score-forms/1/students/2", json={
+        "items": [sheet["items"][0]["id"]], "previous": [None], "scores": [0],
+    }).status_code == 204
+    updated = client.get(own + "/stream", headers=auth(2))
+    assert json.loads(updated.text.removeprefix("data: ")) == {**sheet, "scores": [0]}
     with factory.begin() as db:
         db.delete(db.get(SessionAttendance, (1, 2)))
     assert _read_batch(factory, [(2, state[2])]) == ({}, {})
+    assert _read_sheets(factory, {(2, 0)}, 1) == {}
+
+
+def test_score_list_tracks_lesson_metadata_and_closed_attendance(api):
+    from app.modules.classes.score_forms.router import _read_batch
+
+    client, factory = api
+    now = center_local_now().replace(microsecond=0)
+    with factory.begin() as db:
+        db.add(ClassSession(id=1, class_id=1, teaching_week=1, topic="Test",
+                            starts_at=now, ends_at=now + timedelta(hours=1)))
+        db.flush()
+        db.add(SessionAttendance(session_id=1, student_id=2))
+    assert client.post("/teacher/score-forms/1/items", json={"version": 0, "titles": ["A"]}).status_code == 204
+    state, _ = _read_batch(factory, [(2, None)])
+    with factory.begin() as db:
+        db.get(Class, 1).name = "Tên mới"
+    renamed, lists = _read_batch(factory, [(2, state[2]), (3, {})])
+    assert renamed != state
+    assert list(lists) == [(2, 0)]
+    assert lists[2, 0][0]["name"] == "Tên mới"
+    with factory.begin() as db:
+        db.get(ClassSession, 1).starts_at = now + timedelta(minutes=5)
+    moved, lists = _read_batch(factory, [(2, renamed[2])])
+    assert lists[2, 0][0]["starts_at"] == now + timedelta(minutes=5)
+    with factory.begin() as db:
+        db.get(ScoreForm, 1).closed_at = now
+    closed, lists = _read_batch(factory, [(2, moved[2])])
+    assert lists[2, 0][0]["closed_at"] == now
+    assert _read_batch(factory, [(2, closed[2])])[1] == {}
+    with factory.begin() as db:
+        db.add(SessionAttendance(session_id=1, student_id=3))
+        db.delete(db.get(SessionAttendance, (1, 2)))
+    changed, lists = _read_batch(factory, [(2, closed[2]), (3, {})])
+    assert 2 not in changed and list(lists) == [(3, 0)]
+    assert lists[3, 0][0]["closed_at"] == now
+    with factory.begin() as db:
+        db.get(User, 3).is_active = False
+    assert _read_batch(factory, [(3, changed[3])]) == ({}, {})
+
+
+def test_score_batch_keeps_stale_and_absent_rows_out_of_commit(api):
+    from app.modules.classes.score_forms.exceptions import FormConflict, FormUnavailable
+    from app.modules.classes.score_forms.router import _save_scores
+    from app.modules.classes.score_forms.schemas import Submission
+
+    client, factory = api
+    now = center_local_now()
+    with factory.begin() as db:
+        db.add(ClassSession(id=1, class_id=1, teaching_week=1, topic="Test",
+                            starts_at=now, ends_at=now + timedelta(hours=1)))
+        db.flush()
+        db.add_all([SessionAttendance(session_id=1, student_id=uid) for uid in (2, 3)])
+    url = "/teacher/score-forms/1"
+    assert client.post(url + "/items", json={"version": 0, "titles": ["A"]}).status_code == 204
+    item = client.get(url).json()["items"][0]["id"]
+    first = Submission(items=[item], previous=[None], scores=[0])
+    assert _save_scores(factory, 1, {2: first, 3: first}) == {}
+    update = Submission(items=[item], previous=[0], scores=[8.5])
+    errors = _save_scores(factory, 1, {2: first, 3: update, 4: first})
+    assert set(errors) == {2, 4}
+    assert isinstance(errors[2], FormConflict) and isinstance(errors[4], FormUnavailable)
+    assert client.get(url).json()["version"] == 4
+    for uid, score in [(2, 0), (3, 8.5)]:
+        assert client.get("/student/score-forms/1", headers=auth(uid)).json()["scores"] == [score]
 
 
 def test_score_form(api):
@@ -270,6 +346,9 @@ def test_score_form(api):
     change.update(previous=[8, 0], scores=[8, 9])
     assert client.put(teacher + "/students/2", json=change).status_code == 204
     assert client.get(student, headers=auth(2)).json()["scores"] == [8, 9]
+    notices = client.get("/notifications", headers=auth(2)).json()["items"]
+    assert [n["title"] for n in notices] == ["Điểm đã được điều chỉnh", "Có điểm mới"]
+    assert not client.get("/notifications", headers=auth(3)).json()["items"]
     rows = {s["id"]: s for s in client.get(URL).json()["students"]}
     assert rows[2]["average"] == 8 and rows[3]["average"] == 0
     report = "/teacher/reports/classes"
@@ -381,6 +460,17 @@ def screens(client, class_id, student_id, month):
             pick(report["current"]["students"])["score"]]
 
 
+def test_only_individual_homework_deadline_counts_for_missing_work(api):
+    client, factory = api
+    with factory.begin() as db:
+        exam = db.get(Exam, 1)
+        month = exam.opens_at.strftime("%Y-%m")
+        exam.kind = "homework"
+        db.get(ExamParticipant, (1, 3)).homework_due_at = exam.closes_at
+        exam.closes_at += timedelta(days=3)
+    assert screens(client, 1, 3, month) == [0, 0, 0, 0, 0]
+
+
 def test_missed_exam_counts_as_zero_on_every_screen(api):
     client, factory = api
     with factory.begin() as db:
@@ -388,7 +478,7 @@ def test_missed_exam_counts_as_zero_on_every_screen(api):
     assert screens(client, 1, 3, month) == [0, 0, 0, 0, 0]
     results = client.get("/teacher/students/3/results").json()
     assert [(a["title"], a["status"], a["normalized"]) for a in results["attempts"]] == [("[TEST] Kỳ 1", "missing", 0)]
-    assert results["counted"] == 1 and results["needs_attention"]
+    assert results["counted"] == 1 and not results["needs_attention"]
 
 
 def test_missed_exam_is_ignored_when_the_student_was_not_studying(api):

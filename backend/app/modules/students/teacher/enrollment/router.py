@@ -1,9 +1,9 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import PositiveInt
 
-from app.core.dependencies import require_teacher_access
+from app.core.dependencies import LoginIdentity, live_identity, require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 from app.modules.schedule.student.exceptions import StudentGradeNotFoundException
@@ -18,9 +18,13 @@ from .schemas import EnrollmentChange, EnrollmentOptions
 from .service import EnrollmentService
 
 
+async def enrollment_teacher(request: Request, identity: Annotated[LoginIdentity, Depends(live_identity)]):
+    request.state.login_id = require_teacher_access(identity)
+
+
 router = APIRouter(
     prefix="/teacher/students/{student_id}/enrollment",
-    dependencies=[Depends(require_teacher_access)],
+    dependencies=[Depends(enrollment_teacher)],
     route_class=mapped_error_route({EnrollmentConflict: 409, StudentGradeNotFoundException: 404}),
 )
 

@@ -39,6 +39,7 @@ class CancelPayment(BaseModel):
 class Receipt(BaseModel):
     id: str
     charge_id: int
+    student_id: int
     student: str
     amount: int
     period: date

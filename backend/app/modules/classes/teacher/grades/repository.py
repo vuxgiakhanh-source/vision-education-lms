@@ -27,7 +27,7 @@ class ClassGradesRepository:
         """Kỳ thi đã mở của lớp, gồm cả bài giao riêng."""
         assigned = exists().where(ExamParticipant.exam_id == Exam.id, assigned_to_class(class_id))
         query = select(Exam.id, Exam.title, Exam.opens_at, Exam.closes_at).where(
-            Exam.created_by == teacher_id, Exam.status == "published", Exam.opens_at <= now, assigned,
+            Exam.created_by == teacher_id, Exam.status == "published", Exam.kind != "practice", Exam.opens_at <= now, assigned,
         ).order_by(Exam.opens_at, Exam.id)
         return self.db.execute(query).all()
 
@@ -38,15 +38,15 @@ class ClassGradesRepository:
         return self.db.execute(select(grades).where(grades.c.class_id == class_id)
                                .order_by(grades.c.opens_at, grades.c.id.desc())).all()
 
-    def participants(self, class_id: int, exam_ids: list[int], student_ids: list[int]) -> dict[tuple[int, int], bool]:
+    def participants(self, class_id: int, exam_ids: list[int], student_ids: list[int]):
         """Em được giao kỳ nào, và có phải làm kỳ đó không."""
         rows = self.db.execute(
-            select(ExamParticipant.exam_id, ExamParticipant.student_id, must_take_exam().label("must_take"))
+            select(ExamParticipant.exam_id, ExamParticipant.student_id, ExamParticipant.homework_due_at, must_take_exam().label("must_take"))
             .join(Exam, Exam.id == ExamParticipant.exam_id)
             .where(assigned_to_class(class_id), ExamParticipant.exam_id.in_(exam_ids),
                    ExamParticipant.student_id.in_(student_ids))
         )
-        return {(row.exam_id, row.student_id): bool(row.must_take) for row in rows}
+        return {(row.exam_id, row.student_id): (bool(row.must_take), row.homework_due_at) for row in rows}
 
     def latest_attempts(self, exam_ids: list[int], student_ids: list[int]):
         """Lượt có attempt_no lớn nhất của mỗi em trong mỗi kỳ thi: đó là lượt tính điểm."""

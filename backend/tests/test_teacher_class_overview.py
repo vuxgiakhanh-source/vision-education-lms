@@ -298,6 +298,40 @@ def test_sweep_releases_students_of_expired_class(api, monkeypatch):
     assert 2 in {row["student_id"] for row in client.get(f"{URL}/{other}/students").json()["candidates"]}
 
 
+def test_sweep_publishes_released_class_before_next_commit_fails(api, monkeypatch):
+    from scripts import sweep_attempts
+
+    client, factory = api
+    first, second = two_classes(client)
+    with factory.begin() as db:
+        db.add(ClassEnrollment(student_id=2, class_id=first, starts_at=NOW))
+        add_student(db, 3, second)
+    monkeypatch.setattr(clock, "center_local_now", lambda: datetime(2027, 2, 1))
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
+    changes = []
+    topics = ("classes", "schedule", "roster", "directory", "reports")
+    monkeypatch.setattr(sweep_attempts, "publish", changes.append)
+
+    def fail_second(db):
+        if any(isinstance(row, ClassEnrollment) and row.class_id == second for row in db.dirty):
+            assert changes == [topics]
+            raise RuntimeError("second class")
+
+    event.listen(factory, "before_commit", fail_second)
+    try:
+        with pytest.raises(RuntimeError, match="second class"):
+            sweep_attempts.release_expired_classes_once()
+    finally:
+        event.remove(factory, "before_commit", fail_second)
+    assert changes == [topics]
+    with factory() as db:
+        assert db.get(Student, 2).enrollment_version == 1
+        assert db.get(Student, 3).enrollment_version == 0
+    assert sweep_attempts.release_expired_classes_once() == 1
+    assert sweep_attempts.release_expired_classes_once() == 0
+    assert changes == [topics, topics]
+
+
 def fixed_slot(session, weekday, shift):
     return {"expected_time": {"starts_at": session["starts_at"][:19], "ends_at": session["ends_at"][:19]},
             "target_weekday": weekday, "target_shift": shift}

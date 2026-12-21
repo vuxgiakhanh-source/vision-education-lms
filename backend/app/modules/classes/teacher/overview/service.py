@@ -1,4 +1,6 @@
+from app.modules.exams.domain.homework import reassign_homework, attach_new_lessons, refresh_lesson_deadlines
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 
 from app.core import clock
@@ -136,6 +138,8 @@ class ClassOverviewService:
             for student in students:
                 self.repo.transfers.supersede_unfinished_temporary_transfers(student.user_id, now)
             classroom.ends_at = effective_at
+            reassign_homework(self.repo.db, [s.user_id for s in students], None, now)
+            refresh_lesson_deadlines(self.repo.db, [row.id for row in upcoming], now)
             return EndClassResult(cancelled_sessions=len(upcoming), released_students=len(students),
                                   returned_transfers=returned)
 
@@ -149,7 +153,7 @@ class ClassOverviewService:
             student.enrollment_version += 1
         return True
 
-    def release_expired(self) -> int:
+    def release_expired(self, *, on_committed: Callable[[], None] | None = None) -> int:
         """Lớp tự hết hạn theo ngày: trả học sinh về Chưa xếp lớp. Chạy lặp lại vô hại, trả số lớp đã xử lý.
 
         Lượt đổi buổi còn lại được giữ, vì em vẫn cần học nốt buổi đã đổi sang lớp khác.
@@ -166,7 +170,11 @@ class ClassOverviewService:
                     continue
                 # Buổi cuối có thể đã dời ra sau ngày kết thúc; em vẫn thuộc lớp tới hết buổi đó.
                 ended_at = max([classroom.ends_at, *(row.ends_at for row in sessions)])
-                released += bool(students) and self._release(class_id, students, ended_at, now)
+                if not students or not self._release(class_id, students, ended_at, now):
+                    continue
+            released += 1
+            if on_committed is not None:
+                on_committed()
         return released
 
     def _require_free(self, times):
@@ -206,6 +214,7 @@ class ClassOverviewService:
             closes_at = datetime.combine(times[-1][0].date(), time(23, 59, 59))
             if classroom.ends_at is not None and classroom.ends_at < closes_at:
                 classroom.ends_at = closes_at
+            attach_new_lessons(self.repo.db, classroom, now)
             return AddSessionsResult(added_sessions=len(times))
 
     def create(self, data: CreateClass):

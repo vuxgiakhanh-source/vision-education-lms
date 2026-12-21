@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
-from app.core.dependencies import LoginIdentity, get_login_identity, require_student_access, require_teacher_access
+from app.core.dependencies import LoginIdentity, get_login_identity, live_identity, require_student_access, require_teacher_access
 from app.core.http_errors import mapped_error_route
-from app.core.realtime import change_stream, event_stream
+from app.core.realtime import change_stream, event_stream, read_for_user
 from app.database.database import DbSession, get_session_factory
 from app.modules.classes.teacher.attendance.router import get_teacher_attendance_service
 
@@ -94,8 +94,8 @@ async def _student_events(factory, student, version):
 
 
 @router.get("/student/score-forms/stream")
-def student_stream(student: Student, factory: Factory, identity: Annotated[LoginIdentity, Depends(get_login_identity)]):
-    return event_stream(_student_events(factory, student, identity.access_version))
+async def student_stream(factory: Factory, identity: Annotated[LoginIdentity, Depends(live_identity)]):
+    return event_stream(_student_events(factory, require_student_access(identity), identity.access_version))
 
 
 @router.get("/teacher/score-forms/{sid}/stream")
@@ -112,7 +112,7 @@ def teacher_stream(sid: int, teacher: Teacher, factory: Factory,
             sheet = forms.view(sid, teacher=teacher, access_version=version)
             return state, json.dumps(sheet, separators=(",", ":"))
 
-    return change_stream((factory, teacher, version, sid), read, FormUnavailable)
+    return change_stream((factory, teacher, version, sid), read, FormUnavailable, interval=0.5)
 
 
 @router.get("/teacher/score-forms/{sid}")
@@ -145,11 +145,80 @@ def available(student: Student, forms: Service):
     return forms.available(student)
 
 
+def _read_sheets(factory, viewers, sid):
+    with factory() as db:
+        try:
+            return service(db).student_sheets(sid, viewers)
+        except FormUnavailable:
+            return {}
+
+
+async def _sheet_events(factory, viewer, sid):
+    previous = None
+    started = last = monotonic()
+    while previous is None or monotonic() - started < STREAM_SECONDS:
+        sheet = await read_for_user(factory, _read_sheets, viewer, sid)
+        if sheet is None:
+            yield "data: null\n\n"
+            return
+        if sheet != previous:
+            previous = sheet
+            yield f"data: {json.dumps(sheet, separators=(',', ':'))}\n\n"
+            last = monotonic()
+        elif monotonic() - last >= 10:
+            yield ": keepalive\n\n"
+            last = monotonic()
+        await asyncio.sleep(BATCH_SECONDS)
+
+
+@router.get("/student/score-forms/{sid}/stream")
+async def own_stream(sid: int, factory: Factory, identity: Annotated[LoginIdentity, Depends(live_identity)]):
+    viewer = (require_student_access(identity), identity.access_version)
+    return event_stream(_sheet_events(factory, viewer, sid))
+
+
 @router.get("/student/score-forms/{sid}")
-def own(sid: int, student: Student, forms: Service):
-    return forms.view(sid, student=student)
+async def own(sid: int, factory: Factory, identity: Annotated[LoginIdentity, Depends(live_identity)]):
+    viewer = (require_student_access(identity), identity.access_version)
+    sheet = await read_for_user(factory, _read_sheets, viewer, sid)
+    if sheet is None:
+        raise FormUnavailable("Phiếu chỉ dành cho học sinh có mặt.")
+    return sheet
+
+
+_writes = {}
+
+
+def _save_scores(factory, sid, submissions):
+    with factory() as db:
+        return service(db).submit_batch(sid, submissions)
+
+
+async def _collect_scores(key, submissions):
+    try:
+        await asyncio.sleep(0.025)
+    finally:
+        _writes.pop(key, None)
+    _, factory, sid = key
+    return await run_in_threadpool(_save_scores, factory, sid, submissions)
 
 
 @router.put("/student/score-forms/{sid}", status_code=204)
-def submit(sid: int, student: Student, data: Submission, forms: Service):
-    forms.submit(sid, student, data)
+async def submit(sid: int, data: Submission, factory: Factory, identity: Annotated[LoginIdentity, Depends(live_identity)]):
+    uid = require_student_access(identity)
+    loop = asyncio.get_running_loop()
+    key = loop, factory, sid
+    # A second write from the same student must compare against the first
+    # committed result, never replace its payload in the pending batch.
+    while key in _writes and uid in _writes[key][0]:
+        await asyncio.shield(_writes[key][1])
+    if key not in _writes:
+        submissions = {}
+        task = loop.create_task(_collect_scores(key, submissions))
+        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+        _writes[key] = submissions, task
+    submissions, task = _writes[key]
+    submissions[uid] = data
+    errors = await asyncio.shield(task)
+    if uid in errors:
+        raise errors[uid]

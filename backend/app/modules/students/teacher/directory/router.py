@@ -13,9 +13,12 @@ from .service import StudentDirectoryService
 router = APIRouter(prefix="/teacher/students")
 
 
+def get_directory_service(db: DbSession, attendance: TeacherAttendanceService = Depends(get_teacher_attendance_service)):
+    return StudentDirectoryService(StudentDirectoryRepository(db), attendance,
+                                   StudentResultsService(StudentResultsRepository(db)))
+
+
 @router.get("")
-def directory(db: DbSession, request: Request, teacher_id: int = Depends(require_teacher_access),
-              attendance: TeacherAttendanceService = Depends(get_teacher_attendance_service)):
-    service = StudentDirectoryService(StudentDirectoryRepository(db), attendance,
-                                      StudentResultsService(StudentResultsRepository(db)))
+def directory(request: Request, teacher_id: int = Depends(require_teacher_access),
+              service: StudentDirectoryService = Depends(get_directory_service)):
     return private_json(request, service.directory(teacher_id))

@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from app.core import clock
 from app.modules.exams.domain.result import exam_result
-from app.modules.students.teacher.results.service import needs_attention, rounded
+from app.modules.students.teacher.results.service import rounded
 
 from .exceptions import ClassNotFound
 from .repository import ClassGradesRepository
@@ -33,7 +33,7 @@ class ClassGradesService:
             posted = self.repo.posted(teacher_id, class_id)
             exams.extend({row.id: row for row in posted}.values())
             for row in posted:
-                assigned[row.id, row.student_id] = True
+                assigned[row.id, row.student_id] = (True, None)
                 attempts[row.id, row.student_id] = row
 
         students = []
@@ -48,7 +48,7 @@ class ClassGradesService:
             average = rounded(sum(exact, Decimal(0)) / len(exact)) if exact else None
             students.append(GradeStudent(id=member["id"], full_name=member["full_name"],
                                          date_of_birth=member.get("date_of_birth"), average=average,
-                                         needs_attention=needs_attention(average), cells=cells))
+                                         needs_attention=average is not None and average < 5, cells=cells))
         return ClassGrades(
             name=name,
             exams=[GradeExam(id=e.id, title=e.title, opens_at=e.opens_at, closes_at=e.closes_at) for e in exams],
@@ -62,10 +62,11 @@ class ClassGradesService:
         attempt = attempts.get((exam.id, student_id))
         if exam.id < 0:
             return GradeCell(exam_id=exam.id, status="scored", score=rounded(attempt.score)), attempt.score
+        required, due_at = assigned[exam.id, student_id]
         result = exam_result(
             attempt_status=attempt and attempt.status, submitted_at=attempt and attempt.submitted_at,
             score=attempt and attempt.score, max_score=attempt and attempt.max_score,
-            closes_at=exam.closes_at, must_take=assigned[exam.id, student_id], now=now,
+            closes_at=due_at or exam.closes_at, must_take=required, now=now,
         )
         shown = rounded(result.score) if result.score is not None else None
         return GradeCell(exam_id=exam.id, status=result.status, score=shown), result.score

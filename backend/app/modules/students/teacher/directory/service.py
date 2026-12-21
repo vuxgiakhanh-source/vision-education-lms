@@ -11,8 +11,8 @@ class StudentDirectoryService:
         self.attendance = attendance
         self.results = results
 
-    def directory(self, teacher_id: int):
-        now = center_local_now()
+    def directory(self, teacher_id: int, *, now=None):
+        now = now or center_local_now()
         students = self.repo.directory(now)
         if not students:
             return []
@@ -20,4 +20,4 @@ class StudentDirectoryService:
         for student in students:
             student.pop("promoted_at")
             student["attendance"] = summaries.get(student["id"])
-        return self.results.enrich_directory(teacher_id, students)
+        return self.results.enrich_directory(teacher_id, students, now=now)

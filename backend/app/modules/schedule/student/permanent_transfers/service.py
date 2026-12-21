@@ -1,5 +1,8 @@
+from app.modules.exams.domain.homework import reassign_homework
 from datetime import datetime
 
+from app.modules.notifications.teacher import transfer_changed
+from app.modules.notifications.student import schedule_notice
 from app.models.classroom import Class
 from app.models.schedule import ClassSession
 
@@ -118,6 +121,9 @@ class PermanentTransferService:
                 return {}
             self.repository.supersede_group([row.student_id for row in accepted], now)
             new = self.repository.replace_group(accepted, target.id, now, week, first.session_id if first else None)
+            reassign_homework(self.repository.db, list(new), target.grade, now)
+            transfer_changed(self.repository.db, list(new), classes[source_id], target, permanent=True)
+            schedule_notice(self.repository.db, new, "Đã chuyển lớp", f"Lớp mới của em là {target.name}.")
             return {uid: ConfirmPermanentTransferResponse(
                 new_class=_transfer_class(target), enrollment_id=row.id, transferred_at=now, first_session=first,
             ) for uid, row in new.items()}
@@ -181,6 +187,9 @@ class PermanentTransferService:
                 completed_through=completed_through,
                 entry_session_id=first.session_id if first else None,
             )
+            reassign_homework(self.repository.db, [student_id], target.grade, now)
+            transfer_changed(self.repository.db, [student_id], source, target, permanent=True)
+            schedule_notice(self.repository.db, [student_id], "Đã chuyển lớp", f"Lớp mới của em là {target.name}.")
             return ConfirmPermanentTransferResponse(
                 new_class=_transfer_class(target),
                 enrollment_id=enrollment.id,

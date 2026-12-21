@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import clock
@@ -37,6 +37,35 @@ NOW = START + timedelta(minutes=15)
 
 def auth(user_id):
     return {"Authorization": f"Bearer {create_access_token({'id': user_id}, timedelta(minutes=5))}"}
+
+
+def test_sweep_publishes_committed_lesson_before_next_commit_fails(attendance_world, monkeypatch):
+    from scripts import sweep_attempts
+
+    _, factory, _, (first, second, *_), _ = attendance_world
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
+    changes = []
+    monkeypatch.setattr(sweep_attempts, "publish", changes.append)
+
+    def fail_second(db):
+        if any(isinstance(row, ClassSession) and row.id == second for row in db.dirty):
+            assert changes == [("schedule", "reports")]
+            raise RuntimeError("second lesson")
+
+    event.listen(factory, "before_commit", fail_second)
+    try:
+        with pytest.raises(RuntimeError, match="second lesson"):
+            sweep_attempts.finalize_attendance_once()
+    finally:
+        event.remove(factory, "before_commit", fail_second)
+    assert changes == [("schedule", "reports")]
+    with factory() as db:
+        assert db.get(ClassSession, first).attendance_closed_at is not None
+        assert db.get(ClassSession, second).attendance_closed_at is None
+    assert sweep_attempts.finalize_attendance_once() == 1
+    assert sweep_attempts.finalize_attendance_once() == 0
+    assert changes == [("schedule", "reports")] * 2
 
 
 def attendance(session):
@@ -147,6 +176,40 @@ def test_class_attendance_schedule_picks_ongoing_then_latest_end(attendance_worl
     assert client.get(path, headers=teacher_headers).json() == {"default_session_id": None, "sessions": []}
 
 
+def test_dashboard_tasks_group_weeks_and_count_partial_payments(attendance_world, monkeypatch):
+    from app.models.material import GradeMaterial
+    from app.models.tuition import TuitionCharge, TuitionReceipt
+
+    client, factory, (teacher, moved, *_), (origin, target, future, cancelled), _ = attendance_world
+    path = "/teacher/dashboard/tasks"
+    assert client.get(path, headers=auth(moved)).status_code == 403
+
+    def tasks():
+        response = client.get(path, headers=auth(teacher))
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        return response.json()
+
+    assert tasks() == {"materials": [{"session_id": origin, "grade": 12, "week": 1, "date": "2026-12-08"}],
+                       "period": "2026-11", "unpaid": 0}
+    with factory.begin() as db:
+        db.get(ClassSession, future).teaching_week = 2
+        db.get(ClassSession, cancelled).teaching_week = 3
+        db.add(GradeMaterial(grade=12, teaching_week=1, name="file", description="", is_reference=False,
+                             kind="lesson", upload_id=str(uuid4()), created_by=teacher, created_at=NOW,
+                             updated_at=NOW, size_bytes=10, storage_path="test"))
+        charge = TuitionCharge(teacher_id=teacher, student_id=moved, period=date(2026, 11, 1), amount=100)
+        db.add(charge)
+        db.flush()
+        db.add(TuitionReceipt(id="r1", charge_id=charge.id, amount=50, received_on=NOW.date(), method="cash"))
+    assert tasks()["unpaid"] == 1
+    assert [task["week"] for task in tasks()["materials"]] == [2]
+    with factory.begin() as db:
+        db.get(TuitionReceipt, "r1").amount = 100
+    assert tasks()["unpaid"] == 0
+    monkeypatch.setattr(clock, "center_local_now", lambda: datetime(2027, 1, 1))
+    assert tasks() == {"materials": [], "period": "2026-12", "unpaid": 0}
+
+
 def test_roster_shows_confirmed_transfer_on_both_sides_and_keeps_recorded_history(attendance_world):
     client, _, (teacher, moved, pending, regular, _, historical), (origin, target, _, _), _ = attendance_world
     source = client.get(attendance(origin), headers=auth(teacher)).json()
@@ -252,7 +315,7 @@ def test_background_finalization_persists_only_unmarked_absences_and_counts(atte
     monkeypatch.setattr(sweep_attempts, "publish", changes.append)
     assert sweep_attempts.finalize_attendance_once() == 2
     assert sweep_attempts.finalize_attendance_once() == 0
-    assert changes == [("schedule", "reports")]
+    assert changes == [("schedule", "reports")] * 2
     with factory() as db:
         assert db.get(SessionAbsence, (origin, pending)).pending is False
         assert db.get(SessionAbsence, (origin, regular)).pending is False
@@ -1422,3 +1485,32 @@ def test_month_export_keeps_names_as_text_and_bounds_month(attendance_world, mon
     assert formula.data_type == "s"
     for month in ("0000-01", "1999-12", "2100-01", "9999-12"):
         assert client.get(url, params={"month": month}, headers=auth(teacher)).status_code == 422
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_concurrent_dashboard_reminders_deliver_once(attendance_world):
+    from app.models.notification import Notification
+
+    client, factory, (teacher, _, _, student, *_), (origin, target, *_), _ = attendance_world
+    with factory.begin() as db:
+        for week, sid in enumerate((origin, target), 1):
+            session = db.get(ClassSession, sid)
+            session.teaching_week = week
+            session.attendance_closed_at = NOW
+            db.add(SessionAbsence(session_id=sid, student_id=student, pending=False))
+    path = "/teacher/dashboard/attention"
+    items = client.get(path, headers=auth(teacher)).json()["students"]
+    version = next(item["version"] for item in items if item["id"] == student)
+    barrier = Barrier(2)
+
+    def send(_):
+        barrier.wait(timeout=5)
+        return client.put(f"{path}/{student}/reminder", headers=auth(teacher), json={"version": version}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(send, range(2))) == [204, 204]
+    with factory() as db:
+        assert len(db.scalars(select(Notification).where(
+            Notification.user_id == student, Notification.topic.like("coach:%")
+        )).all()) == 1

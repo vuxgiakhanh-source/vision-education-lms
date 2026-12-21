@@ -35,4 +35,4 @@ class StudentClassRepository:
         query = (select(User.id, User.full_name).join(Student, Student.user_id == User.id)
                  .where(Student.grade == grade, Student.withdrawn_at.is_(None), enrolled)
                  .order_by(User.full_name, User.id))
-        return list(self.db.execute(query).tuples())
+        return [(uid, name) for uid, name in self.db.execute(query)]

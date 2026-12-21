@@ -123,12 +123,23 @@ class ScheduleAdjustmentRepository:
         )
 
     def has_attendance(self, session_id: int) -> bool:
+        return self.any_attendance([session_id])
+
+    def any_attendance(self, session_ids: Sequence[int]) -> bool:
         return self.db.scalar(
             select(SessionAttendance.session_id)
-            .where(SessionAttendance.session_id == session_id)
+            .where(SessionAttendance.session_id.in_(session_ids))
             .limit(1)
             .with_for_update()
         ) is not None
+
+    def other_slots(self, starts_at: datetime, ends_at: datetime, excluded_ids: Sequence[int]):
+        return self.db.execute(
+            select(ClassSession.starts_at, ClassSession.ends_at)
+            .where(ClassSession.status == "scheduled", ClassSession.id.not_in(excluded_ids),
+                   ClassSession.starts_at < ends_at, ClassSession.ends_at > starts_at)
+            .order_by(ClassSession.starts_at)
+        ).all()
 
     def require_transfer_confirmation(self, session_ids: Sequence[int]) -> None:
         self.db.execute(

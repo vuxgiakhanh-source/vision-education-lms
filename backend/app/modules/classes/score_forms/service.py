@@ -1,3 +1,4 @@
+from app.modules.notifications.student import grade_notice
 from app.core.clock import center_local_now
 
 from .exceptions import FormConflict, FormUnavailable
@@ -40,19 +41,47 @@ class ScoreFormService:
         with self.repo.transaction():
             if not self.repo.ready():
                 return []
-            return [self._lesson(row) for row in self.repo.student_forms([student])]
+            viewers = self.repo.form_viewers([student])
+            return [self._lesson(row) for row in self.repo.student_forms(viewers.keys())]
 
     def updates(self, watchers):
-        # Compare only open forms. Load history once per affected student on change or reconnect.
+        # Read the shared metadata only once per lesson. The order and every
+        # displayed field matter, even after closing and correcting attendance.
         with self.repo.transaction():
-            ready = self.repo.ready()
-            current = self.repo.open_by_student({uid for uid, _ in watchers}) if ready else {}
+            if not self.repo.ready():
+                return {}, {}
+            viewers = self.repo.form_viewers({uid for uid, _ in watchers})
+            current = {}
+            lessons = {}
+            versions = {}
+            for row in self.repo.student_forms(viewers.keys()):
+                lessons[row.id] = self._lesson(row)
+                signature = (row.starts_at, row.name, row.closed_at, row.last_item)
+                for uid, version in viewers[row.id]:
+                    versions[uid] = version
+                    current.setdefault(uid, {})[row.id] = (version, signature)
             changed = {uid for uid, previous in watchers if current.get(uid, {}) != previous}
-            lists = {}
-            if ready and changed:
-                for row in self.repo.student_forms(changed):
-                    lists.setdefault((row.student_id, row.access_version), []).append(self._lesson(row))
+            lists = {(uid, versions[uid]): [lessons[sid] for sid in current[uid]]
+                     for uid in sorted(changed) if uid in current}
             return current, lists
+
+    def student_sheets(self, sid, viewers):
+        with self.repo.transaction():
+            form = self._load(sid)
+            if not form:
+                return {}
+            allowed = {(uid, version) for uid, version in self.repo.viewers(sid, {uid for uid, _ in viewers})
+                       if (uid, version) in viewers}
+            if not allowed:
+                return {}
+            items = self.repo.items(sid)
+            closed = form.closed_at is not None
+            marks = self.repo.marks(sid, {uid for uid, _ in allowed})
+            fields = [dict(id=i.id, title=i.title) for i in items]
+            return {
+                (uid, version): dict(items=fields, closed=closed, scores=self._values(items, marks, uid, closed))
+                for uid, version in allowed
+            }
 
     def view(self, sid, teacher=None, student=None, *, access_version=None):
         with self.repo.transaction():
@@ -105,28 +134,49 @@ class ScoreFormService:
             self.repo.add_items(sid, teacher, data.titles, form)
 
     def submit(self, sid, uid, data, teacher=None):
+        errors = self.submit_batch(sid, {uid: data}, teacher)
+        if uid in errors:
+            raise errors[uid]
+
+    def submit_batch(self, sid, submissions, teacher=None):
         with self.repo.transaction():
-            if not self.repo.lock_submission(sid, uid):
-                raise FormUnavailable("Chỉ nhập điểm khi đã được điểm danh có mặt.")
+            present = self.repo.lock_submissions(sid, sorted(submissions))
+            errors = {uid: FormUnavailable("Chỉ nhập điểm khi đã được điểm danh có mặt.")
+                      for uid in submissions if uid not in present}
+            if not present:
+                return errors
             form = self._load(sid, teacher)
             if not form:
                 raise FormUnavailable("Chỉ nhập điểm khi đã được điểm danh có mặt.")
             if form.closed_at and teacher is None:
                 raise FormConflict("Cô đã chốt phiếu. Em hãy liên hệ cô để sửa điểm.")
             items = self.repo.items(sid)
-            marks = self.repo.marks(sid, uid)
-            old = [mark.score if (mark := marks.get((uid, item.id))) else 0 if form.closed_at else None
-                   for item in items]
-            if data.items != [item.id for item in items] or len(data.scores) != len(items) or data.previous != old:
-                raise FormConflict("Bài hoặc điểm đã thay đổi. Hãy tải lại trước khi sửa.")
-            if not any(v is not None for v in data.scores) or any(
-                a is not None and b is None for a, b in zip(old, data.scores)
-            ):
-                raise FormConflict("Nhập điểm cho bài đã làm. Không làm bài thì nhập 0.")
-            for item, before, value in zip(items, old, data.scores):
-                if value != before:
-                    self.repo.save(uid, item, value, marks.get((uid, item.id)))
-            self.repo.advance_version(sid)
+            marks = self.repo.marks(sid, present)
+            ids = [item.id for item in items]
+            edited = []
+            for uid in sorted(present):
+                data = submissions[uid]
+                old = [mark.score if (mark := marks.get((uid, item.id))) else 0 if form.closed_at else None
+                       for item in items]
+                if data.items != ids or len(data.scores) != len(items) or data.previous != old:
+                    errors[uid] = FormConflict("Bài hoặc điểm đã thay đổi. Hãy tải lại trước khi sửa.")
+                    continue
+                if not any(v is not None for v in data.scores) or any(
+                    a is not None and b is None for a, b in zip(old, data.scores)
+                ):
+                    errors[uid] = FormConflict("Nhập điểm cho bài đã làm. Không làm bài thì nhập 0.")
+                    continue
+                if form.closed_at and teacher is not None and old != data.scores:
+                    edited.append(uid)
+                for item, before, value in zip(items, old, data.scores):
+                    if value != before:
+                        self.repo.save(uid, item, value, marks.get((uid, item.id)))
+            if edited:
+                grade_notice(self.repo.db, sid, edited, edited=True)
+            accepted = len(submissions) - len(errors)
+            if accepted:
+                self.repo.advance_version(sid, accepted)
+            return errors
 
     def close(self, sid, teacher, data):
         with self.repo.transaction():
@@ -141,4 +191,5 @@ class ScoreFormService:
             if present != sorted(data.present):
                 raise FormConflict("Điểm danh đã thay đổi. Hãy tải lại trước khi chốt.")
             form.closed_at = center_local_now()
+            grade_notice(self.repo.db, sid, present)
             form.version += 1

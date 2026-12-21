@@ -1,3 +1,5 @@
+from app.modules.exams.domain.homework import reassign_homework
+from app.modules.notifications.student import schedule_notice
 from app.core.clock import center_local_now
 from app.modules.schedule.student.exceptions import StudentGradeNotFoundException
 from app.modules.schedule.student.permanent_transfers.schemas import PermanentTransferOption
@@ -76,6 +78,7 @@ class EnrollmentService:
                 if counts.get(target.id, 0) >= target.default_capacity:
                     raise EnrollmentConflict("Lớp đã đủ sĩ số.")
                 self.repo.assign(student, target, effective_at)
+                reassign_homework(self.repo.db, [student_id], target.grade, now)
             elif data.action == "resume":
                 student.withdrawn_at = None
             elif data.action == "correct_grade":
@@ -97,4 +100,9 @@ class EnrollmentService:
                         enrollment, ended_at = expired
                         enrollment.ends_at = max(enrollment.starts_at, ended_at)
                     student.withdrawn_at = effective_at
+            if assigning:
+                schedule_notice(self.repo.db, [student_id], "Cập nhật lớp học", f"Em đã được xếp vào lớp {target.name}.")
+            elif current and data.action in ("withdraw", "leave"):
+                reassign_homework(self.repo.db, [student_id], None, now)
+                schedule_notice(self.repo.db, [student_id], "Cập nhật lớp học", "Em đã được đưa ra khỏi lớp hiện tại.")
             student.enrollment_version += 1

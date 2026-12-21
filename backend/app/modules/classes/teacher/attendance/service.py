@@ -1,4 +1,5 @@
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from unicodedata import normalize
 
@@ -6,6 +7,7 @@ from app.core import clock
 from app.models.schedule import ClassSession, SessionAttendance
 from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
 from app.modules.sessions.teacher.schemas import TeachingSessionResponse
+from app.modules.students.teacher.attention import episode_state
 
 from .exceptions import AttendanceClassNotFoundError, AttendanceConflictError, AttendanceSessionNotFoundError, AttendanceStudentNotFoundError
 from .repository import TeacherAttendanceRepository
@@ -24,6 +26,12 @@ class TeacherAttendanceService:
 
     def get_classes(self) -> list[AttendanceClass]:
         return [AttendanceClass.model_validate(classroom) for classroom in self.repository.get_classes()]
+
+    def unmarked_counts(self, sessions: list[ClassSession], now: datetime) -> dict[int, int]:
+        return {
+            sid: sum(row.assignment != "transferred_out" and not row.present and not row.absent for row in rows)
+            for sid, rows in self._get_rosters(sessions, now).items()
+        }
 
     def get_weekly_totals(self) -> list[AttendanceClassTotals]:
         now = clock.center_local_now()
@@ -51,14 +59,17 @@ class TeacherAttendanceService:
         return self._report_outcomes(now, results=current)
 
     @staticmethod
-    def _summary(outcomes: list[bool]) -> StudentAttendanceSummary:
+    def _summary(events) -> StudentAttendanceSummary:
+        outcomes = [present for _, present in events]
+        episode, recovered = episode_state(events)
         total = len(outcomes)
         present = sum(outcomes)
         recent = outcomes[-5:]
         absences = recent.count(False)
         return StudentAttendanceSummary(
             present=present, absent=total - present, percent=round(100 * present / total) if total else None,
-            recent_absences=absences, recent_total=len(recent), absence_warning=absences >= 3,
+            recent_absences=absences, recent_total=len(recent), absence_warning=episode is not None,
+            absence_episode=episode, recovered_absence=recovered,
         )
 
     def directory_summaries(self, now: datetime, students: list[dict]) -> dict[int, StudentAttendanceSummary]:
@@ -77,7 +88,7 @@ class TeacherAttendanceService:
             elif grade == student["grade"] and (student["promoted_at"] is None or started >= student["promoted_at"]):
                 results.append(row)
         for key, (_, present) in self._report_outcomes(now, results=results).items():
-            grouped[key[0]].append(present)
+            grouped[key[0]].append((key[1:], present))
         return {student_id: self._summary(values) for student_id, values in grouped.items()}
 
     def get_student_history(self, student_id: int) -> StudentAttendanceHistory:
@@ -87,7 +98,7 @@ class TeacherAttendanceService:
         now = clock.center_local_now()
         results = self._report_results(now, student_id=student_id)
         outcomes = self._current_outcomes(now, results, state)
-        summary = self._summary([present for _, present in outcomes.values()])
+        summary = self._summary([(key[1:], present) for key, (_, present) in outcomes.items()])
         classes = self.repository.history_class_names({row[1] for row in results})
         sessions = [
             StudentAttendanceHistoryItem(session_id=session_id, class_name=classes[class_id],
@@ -520,7 +531,7 @@ class TeacherAttendanceService:
                 raise AttendanceConflictError("SESSION_NOT_ENDED", "Vắng được tính tự động khi buổi học kết thúc.")
             self._finalize_if_ended(session, now)
 
-    def finalize_due_attendance(self) -> int:
+    def finalize_due_attendance(self, *, on_committed: Callable[[], None] | None = None) -> int:
         now = clock.center_local_now()
         with self.repository.transaction():
             session_ids = self.repository.get_ended_session_ids(now, limit=50)
@@ -528,9 +539,12 @@ class TeacherAttendanceService:
         for session_id in session_ids:
             with self.repository.transaction():
                 session = self.repository.get_session(session_id, lock=True)
-                if session is not None and session.attendance_closed_at is None and session.ends_at <= now:
-                    self._finalize_if_ended(session, now)
-                    finalized += 1
+                if session is None or session.attendance_closed_at is not None or session.ends_at > now:
+                    continue
+                self._finalize_if_ended(session, now)
+            finalized += 1
+            if on_committed is not None:
+                on_committed()
         return finalized
 
     def _finalize_if_ended(self, session: ClassSession, now: datetime) -> None:

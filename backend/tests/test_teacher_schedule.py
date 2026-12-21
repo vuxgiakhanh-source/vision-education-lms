@@ -310,7 +310,8 @@ def test_adjustment_routes_enforce_teacher_role_and_start_time(adjustment_api, m
 
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
-def test_two_mysql_moves_cannot_claim_same_empty_slot():
+@pytest.mark.parametrize("operation", ["move", "cancel"])
+def test_mysql_concurrent_moves_and_double_cancel(operation):
     unique = uuid4().hex
     future = datetime(2099, 7, 6, 14) + timedelta(days=int(unique[:4], 16) % 1_000)
     with Session(local_engine, expire_on_commit=False) as db, db.begin():
@@ -338,11 +339,20 @@ def test_two_mysql_moves_cannot_claim_same_empty_slot():
             def move(snapshot):
                 session_id, starts_at = snapshot
                 ready.wait(timeout=5)
+                if operation == "cancel":
+                    return client.put(f"{ADJUSTMENT_URL}/{session_id}/cancel", headers=authorization(teacher_id),
+                                      json=cancel_body(starts_at)).status_code
                 return client.put(f"{ADJUSTMENT_URL}/{session_id}/move", headers=authorization(teacher_id), json={
                     "expected_time": session_time(starts_at), "target_date": target, "target_shift": "morning",
                 }).status_code
 
-            assert sorted(executor.map(move, snapshots)) == [204, 409]
+            if operation == "move":
+                assert sorted(executor.map(move, snapshots)) == [204, 409]
+            else:
+                assert list(executor.map(move, [snapshots[0]] * 2)) == [200, 200]
+                with Session(local_engine) as check:
+                    for sid, start in snapshots:
+                        assert check.get(ClassSession, sid).starts_at == start + timedelta(days=7)
     finally:
         with Session(local_engine) as db, db.begin():
             db.execute(delete(ClassSession).where(ClassSession.class_id == class_id))
@@ -393,19 +403,19 @@ def test_cancel_releases_transfers_into_session_and_is_safe_to_retry(adjustment_
     # Gửi lại (mạng chập chờn) không lỗi và không đếm lại.
     retry = client.put(url, headers=authorization(), json=cancel_body(OTHER_START))
     assert retry.status_code == 200 and retry.json() == {"returned_students": 0}
-    assert client.get("/teacher/sessions/6", headers=authorization()).status_code == 404
+    assert client.get("/teacher/sessions/6", headers=authorization()).status_code == 200
     with session_factory() as db:
         session = db.get(ClassSession, 6)
-        assert (session.status, session.teaching_week, session.starts_at) == ("cancelled", 17, OTHER_START)
+        assert (session.status, session.teaching_week, session.starts_at) == ("scheduled", 17, OTHER_START + timedelta(days=7))
         assert db.get(SessionsTransfer, (2, 5)).superseded_at == MONDAY
 
 
-def test_cancel_keeps_outgoing_transfer_of_cancelled_class(adjustment_api):
+def test_cancel_keeps_outgoing_transfer_of_shifted_class(adjustment_api):
     client, session_factory = adjustment_api
     response = client.put(f"{ADJUSTMENT_URL}/5/cancel", headers=authorization(), json=cancel_body(SOURCE_START))
     assert response.status_code == 200 and response.json() == {"returned_students": 0}
     with session_factory() as db:
-        assert db.get(ClassSession, 5).status == "cancelled"
+        assert db.get(ClassSession, 5).starts_at == SOURCE_START + timedelta(days=7)
         transfer = db.get(SessionsTransfer, (2, 5))
         assert transfer.replacement_sessions_id == 6 and transfer.superseded_at is None
 
@@ -435,13 +445,88 @@ def makeup_body(target_date, target_shift="afternoon"):
     return {"target_date": target_date, "target_shift": target_shift}
 
 
-def cancel_source(client):
+def legacy_cancelled_source(session_factory):
+    # Historical cancellations still need manual makeup. New cancellations move the existing lesson.
+    with session_factory.begin() as db:
+        db.get(ClassSession, 5).status = "cancelled"
+
+
+def test_cancel_teacher_and_student_see_same_lesson_next_week(adjustment_api):
+    client, factory = adjustment_api
+    with factory.begin() as db:
+        db.delete(db.get(SessionsTransfer, (2, 5)))
+        db.add(ClassEnrollment(student_id=2, class_id=1, starts_at=MONDAY - timedelta(days=1)))
+
+    def weekly(teacher, day):
+        prefix = "/teacher" if teacher else ""
+        response = client.get(f"{prefix}/schedule/weekly?week_start={day}",
+                              headers=authorization(1 if teacher else 2))
+        assert response.status_code == 200
+        data = response.json()
+        sessions = {item["id"]: item for item in data["sessions"]}
+        if not teacher:
+            assert (5 in sessions) == (5 in data["my_session_ids"])
+        return sessions
+
+    assert 5 in weekly(False, "2026-11-23")
     assert client.put(f"{ADJUSTMENT_URL}/5/cancel", headers=authorization(), json=cancel_body(SOURCE_START)).status_code == 200
+    for teacher in (True, False):
+        assert 5 not in weekly(teacher, "2026-11-23")
+        moved = weekly(teacher, "2026-11-30")[5]
+        assert moved["starts_at"].startswith("2026-12-01T14:00")
+        assert (moved["teaching_week"], moved["topic"]) == (17, "Buổi 5")
+
+
+def test_cancel_rolls_all_following_slots_forward_once(adjustment_api):
+    client, factory = adjustment_api
+    starts = {7: SOURCE_START + timedelta(days=2), 8: SOURCE_START + timedelta(days=7),
+              9: datetime(2026, 12, 29, 14)}
+    with factory.begin() as db:
+        db.get(Class, 1).ends_at = datetime(2026, 12, 31)
+        for sid, start in starts.items():
+            db.add(ClassSession(id=sid, class_id=1, topic=f"Bài {sid}", teaching_week=sid + 11,
+                                starts_at=start, ends_at=start + timedelta(minutes=90)))
+        db.add(SessionsTransfer(student_id=2, original_session_id=4, replacement_sessions_id=7))
+    url = f"{ADJUSTMENT_URL}/5/cancel"
+    for _ in range(2):
+        assert client.put(url, headers=authorization(), json=cancel_body(SOURCE_START)).status_code == 200
+    assert client.get(f"{ADJUSTMENT_URL}/cancelled?class_id=1", headers=authorization()).json() == []
+    with factory() as db:
+        assert db.get(ClassSession, 1).starts_at == MONDAY
+        assert db.get(ClassSession, 3).status == "cancelled"
+        assert db.get(ClassSession, 6).starts_at == OTHER_START
+        assert db.get(ClassSession, 5).starts_at == SOURCE_START + timedelta(days=7)
+        for sid, start in starts.items():
+            item = db.get(ClassSession, sid)
+            assert (item.starts_at, item.ends_at) == (start + timedelta(days=7), start + timedelta(days=7, minutes=90))
+            assert (item.teaching_week, item.topic) == (sid + 11, f"Bài {sid}")
+        assert db.get(Class, 1).ends_at == datetime(2027, 1, 5, 23, 59, 59)
+        assert db.get(SessionsTransfer, (2, 4)).requires_confirmation
+
+
+@pytest.mark.parametrize("blocker", ["conflict", "attendance", "closed"])
+def test_cancel_later_blocker_keeps_entire_schedule_and_transfer(adjustment_api, blocker):
+    client, factory = adjustment_api
+    later = OTHER_START + timedelta(days=7)
+    with factory.begin() as db:
+        db.add(ClassSession(id=7, class_id=2, topic="Bài 18", teaching_week=18, starts_at=later,
+                            ends_at=later + timedelta(hours=3), attendance_closed_at=MONDAY if blocker == "closed" else None))
+        if blocker == "conflict":
+            db.add(ClassSession(id=8, class_id=1, topic="Trùng ca", starts_at=later + timedelta(days=7, hours=1),
+                                ends_at=later + timedelta(days=7, hours=2)))
+        if blocker == "attendance":
+            db.add(SessionAttendance(session_id=7, student_id=2))
+    result = client.put(f"{ADJUSTMENT_URL}/6/cancel", headers=authorization(), json=cancel_body(OTHER_START))
+    assert result.status_code == 409
+    with factory() as db:
+        assert db.get(ClassSession, 6).starts_at == OTHER_START
+        assert db.get(ClassSession, 7).starts_at == later
+        assert db.get(SessionsTransfer, (2, 5)).superseded_at is None
 
 
 def test_makeup_copies_lesson_lists_pending_weeks_and_is_safe_to_retry(adjustment_api):
     client, session_factory = adjustment_api
-    cancel_source(client)
+    legacy_cancelled_source(session_factory)
     pending = client.get(f"{ADJUSTMENT_URL}/cancelled?class_id=1", headers=authorization())
     assert pending.status_code == 200
     assert [(item["id"], item["teaching_week"], item["topic"]) for item in pending.json()] == [(5, 17, "Buổi 5")]
@@ -467,7 +552,7 @@ def test_makeup_after_next_lesson_keeps_lesson_order(adjustment_api):
     with session_factory.begin() as db:
         db.add(ClassSession(id=7, class_id=1, topic="Buổi 18", teaching_week=18,
                             starts_at=thursday, ends_at=thursday + timedelta(hours=3)))
-    cancel_source(client)
+    legacy_cancelled_source(session_factory)
     url = f"{ADJUSTMENT_URL}/5/makeup"
     request = makeup_body("2026-11-28", "morning")
     response = client.post(url, headers=authorization(), json=request)
@@ -486,7 +571,7 @@ def test_makeup_after_taught_lesson_does_not_block_later_moves(adjustment_api, m
     with session_factory.begin() as db:
         db.add(ClassSession(id=7, class_id=1, topic="Buổi 18", teaching_week=18,
                             starts_at=wednesday, ends_at=wednesday + timedelta(hours=3)))
-    cancel_source(client)
+    legacy_cancelled_source(session_factory)
     monkeypatch.setattr(clock, "center_local_now", lambda: wednesday + timedelta(hours=4))
     response = client.post(f"{ADJUSTMENT_URL}/5/makeup", headers=authorization(), json=makeup_body("2026-11-27"))
     assert response.status_code == 200 and response.json()["starts_at"] == "2026-11-27T14:00:00"
@@ -503,7 +588,7 @@ def test_makeup_rejects_unavailable_slots_and_sessions(adjustment_api):
     client, session_factory = adjustment_api
     assert client.post(f"{ADJUSTMENT_URL}/6/makeup", headers=authorization(), json=makeup_body("2026-11-27")).status_code == 409
     assert client.post(f"{ADJUSTMENT_URL}/999/makeup", headers=authorization(), json=makeup_body("2026-11-27")).status_code == 404
-    cancel_source(client)
+    legacy_cancelled_source(session_factory)
     url = f"{ADJUSTMENT_URL}/5/makeup"
     # Trùng giờ buổi 6 (thứ Tư 18:00), ca đã qua, sai ca và sai vai trò.
     assert client.post(url, headers=authorization(), json=makeup_body("2026-11-25", "evening")).status_code == 409
@@ -520,7 +605,7 @@ def test_makeup_carries_outgoing_transfer_so_student_has_one_session(adjustment_
         db.get(Class, 2).grade = 12
         db.add(ClassEnrollment(student_id=2, class_id=1, starts_at=MONDAY - timedelta(days=1)))
     # Em lớp 1 đã đổi buổi 5 sang buổi 6 lớp 2; cô cho nghỉ buổi 5 rồi xếp bù.
-    cancel_source(client)
+    legacy_cancelled_source(session_factory)
     makeup = client.post(f"{ADJUSTMENT_URL}/5/makeup", headers=authorization(), json=makeup_body("2026-11-27")).json()["session_id"]
     with session_factory() as db:
         assert db.get(SessionsTransfer, (2, 5)) is None
@@ -542,7 +627,7 @@ def test_makeup_retry_only_matches_the_makeup_slot(adjustment_api):
     with session_factory.begin() as db:
         db.add(ClassSession(id=7, class_id=1, topic="Buổi 18", teaching_week=18,
                             starts_at=later, ends_at=later + timedelta(hours=3)))
-    cancel_source(client)
+    legacy_cancelled_source(session_factory)
     url = f"{ADJUSTMENT_URL}/5/makeup"
     first = client.post(url, headers=authorization(), json=makeup_body("2026-11-25", "morning"))
     assert first.status_code == 200

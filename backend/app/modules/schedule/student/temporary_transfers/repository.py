@@ -190,7 +190,7 @@ class TemporaryTransferRepository:
             .where(ClassSession.id != current_session_id)
             .order_by(ClassSession.starts_at, ClassSession.id)
         )
-        return self.db.execute(statement).tuples().all()
+        return [(session, name) for session, name in self.db.execute(statement)]
 
     def list_replacement_sessions(
         self,

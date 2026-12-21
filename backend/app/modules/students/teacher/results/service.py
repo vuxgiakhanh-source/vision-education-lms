@@ -4,6 +4,7 @@ from itertools import chain
 from app.core.clock import center_local_now
 from app.modules.exams.domain.result import MISSED_SCORE, on_ten_scale
 
+from ..attention import episode_state
 from .repository import StudentResultsRepository
 from .schemas import AttemptResult, StudentResults
 
@@ -12,19 +13,23 @@ def rounded(value: Decimal) -> float:
     return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
-def needs_attention(average: float | None) -> bool:
-    return average is not None and average < 5
+def score_episode(events):
+    return score_state(events)[0]
+
+
+def score_state(events):
+    return episode_state((exam_id, rounded(score) >= 7) for _, exam_id, score in sorted(events))
 
 
 class StudentResultsService:
     def __init__(self, repository: StudentResultsRepository):
         self.repo = repository
 
-    def enrich_directory(self, teacher_id: int, students: list[dict]):
+    def enrich_directory(self, teacher_id: int, students: list[dict], *, now=None):
         archived = {s["id"]: s["classroom_id"] for s in students
                     if s.get("_archived")}
-        totals = {}
-        missed = self.repo.missed_exams(teacher_id, center_local_now())
+        events = {}
+        missed = self.repo.missed_exams(teacher_id, now or center_local_now())
         scored = chain(self.repo.scores(teacher_id), self.repo.classroom_scores(teacher_id))
         for row, score in chain(((row, MISSED_SCORE) for row in missed),
                                 ((row, on_ten_scale(row.score, row.max_score)) for row in scored)):
@@ -33,15 +38,19 @@ class StudentResultsService:
                     continue
             elif not row.current_grade:
                 continue
-            total, count = totals.get(row.student_id, (Decimal(0), 0))
-            totals[row.student_id] = total + score, count + 1
+            when = row.started_at if hasattr(row, "started_at") else row.opens_at
+            key = row.exam_id if hasattr(row, "exam_id") else row.id
+            events.setdefault(row.student_id, []).append((when, key, score))
         for student in students:
-            total, count = totals.get(student["id"], (0, 0))
+            history = events.get(student["id"], [])
+            total, count = sum(value for _, _, value in history), len(history)
             average = rounded(total / count) if count else None
-            score_warning = needs_attention(average)
+            episode, recovered = score_state(history)
+            score_warning = episode is not None
             attendance = student.get("attendance")
             absence_warning = attendance is not None and attendance.absence_warning
-            student.update(average_score=average, score_warning=score_warning,
+            student.update(average_score=average, score_episode=episode, recovered_score=recovered,
+                           score_warning=score_warning,
                            needs_attention=score_warning or absence_warning)
         return students
 
@@ -85,4 +94,7 @@ class StudentResultsService:
         attempts.sort(key=lambda row: row.started_at, reverse=True)
         average = rounded(sum(scores) / len(scores)) if scores else None
         return StudentResults(average=average, highest=rounded(max(scores)) if scores else None,
-                              counted=len(scores), needs_attention=needs_attention(average), attempts=attempts)
+                              counted=len(scores), needs_attention=score_episode(
+                                  (item.started_at, item.exam_id, Decimal(str(item.normalized)))
+                                  for item in attempts if item.latest and item.current_grade and item.normalized is not None
+                              ) is not None, attempts=attempts)

@@ -129,6 +129,8 @@ class StudentAttendanceSummary(BaseModel):
     recent_absences: int
     recent_total: int
     absence_warning: bool
+    absence_episode: str | None = None
+    recovered_absence: str | None = Field(default=None, exclude=True)
 
 
 class StudentAttendanceHistory(StudentAttendanceSummary):

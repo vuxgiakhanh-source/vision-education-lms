@@ -40,7 +40,7 @@ class TuitionRepository:
     def receipts(self, teacher, start, end):
         receipt = TuitionReceipt
         return self.db.execute(select(
-            receipt.id, receipt.charge_id, User.full_name.label("student"), receipt.amount, TuitionCharge.period,
+            receipt.id, receipt.charge_id, TuitionCharge.student_id, User.full_name.label("student"), receipt.amount, TuitionCharge.period,
             receipt.received_on, receipt.method, receipt.cancelled_at, receipt.cancellation_reason,
         ).join(TuitionCharge, TuitionCharge.id == receipt.charge_id)
          .join(User, User.id == TuitionCharge.student_id)

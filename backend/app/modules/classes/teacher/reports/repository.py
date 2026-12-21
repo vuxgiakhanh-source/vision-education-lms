@@ -77,18 +77,19 @@ class ReportRepository:
             .correlate(Participant)
             .scalar_subquery()
         )
-        query = select(Exam.id, Exam.title, Attempt.status, Exam.opens_at, Exam.closes_at, Participant.student_id,
+        due_at = func.coalesce(Participant.homework_due_at, Exam.closes_at)
+        query = select(Exam.id, Exam.title, Attempt.status, Exam.opens_at, due_at.label("closes_at"), Participant.student_id,
                        Attempt.score, Attempt.max_score, Attempt.submitted_at,
                        must_take_exam().label("must_take")).select_from(Exam).join(
             Participant, Participant.exam_id == Exam.id).outerjoin(
                 Attempt, and_(Attempt.id == latest_id, Attempt.student_id == Participant.student_id)
-            ).where(Exam.created_by == teacher_id, Exam.status == "published",
+            ).where(Exam.created_by == teacher_id, Exam.status == "published", Exam.kind != "practice",
                      Exam.opens_at >= start, Exam.opens_at < end)
         query = query.where(assigned_to_class(class_id))
         if summary_at is not None:
             # Only a submitted score or a closed exam without an attempt affects the summary.
             query = query.where(or_(
-                and_(Attempt.id.is_(None), Exam.closes_at <= summary_at),
+                and_(Attempt.id.is_(None), due_at <= summary_at),
                 and_(Attempt.submitted_at.is_not(None), Attempt.score.is_not(None)),
             ))
         online = self.db.execute(query.order_by(Exam.opens_at, Exam.id)).all()

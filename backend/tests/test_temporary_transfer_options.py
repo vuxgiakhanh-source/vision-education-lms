@@ -291,6 +291,8 @@ def test_moved_target_requires_confirmation_with_new_times(schedule_api):
     moved_start = CURRENT_START + timedelta(hours=1)
     moved_end = moved_start + timedelta(hours=2)
     with Session(engine) as db:
+        db.add(User(id=55, full_name="GV", phone_number="55", hashed_password="unused",
+                    role=UserRole.TEACHER, must_change_password=False))
         target = db.get(ClassSession, 10)
         target.starts_at = moved_start
         target.ends_at = moved_end
@@ -309,12 +311,17 @@ def test_moved_target_requires_confirmation_with_new_times(schedule_api):
     }
     with Session(engine) as db:
         assert db.get(SessionsTransfer, (1, 1)).replacement_sessions_id == 2
+        from app.models.notification import Notification
+        assert not db.query(Notification).filter_by(user_id=55).count()
 
     response = confirm_transfer(
         client, now, target_id=10, target_start=moved_start, target_end=moved_end
     )
     assert response.status_code == 200, response.text
     assert response.json() == {"original_session_id": 1, "current_session_id": 10}
+    with Session(engine) as db:
+        notice = db.query(Notification).filter_by(user_id=55).one()
+        assert notice.title == "Đổi ca tạm thời" and "session=10" in notice.href
     assert read_upcoming(client, now) == {
         "grade": 12,
         "topic": "Nội dung tuần 17",

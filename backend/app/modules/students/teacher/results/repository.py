@@ -1,4 +1,4 @@
-from sqlalchemy import and_, exists, literal, or_, select
+from sqlalchemy import and_, exists, func, literal, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.models.classroom import Class
@@ -63,14 +63,17 @@ class StudentResultsRepository:
         ).select_from(ExamParticipant).join(Exam, Exam.id == ExamParticipant.exam_id).join(
             Student, Student.user_id == ExamParticipant.student_id,
         ).outerjoin(Class, Class.id == ExamParticipant.class_id).where(
-            Exam.created_by == teacher_id, Exam.status == "published", Exam.closes_at <= now, ~attempted, must_take_exam(),
+            Exam.created_by == teacher_id, Exam.status == "published", Exam.kind != "practice",
+            func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at) <= now, ~attempted, must_take_exam(),
         )
         if student_id is not None:
             query = query.where(ExamParticipant.student_id == student_id)
         return self.db.execute(query).all()
 
     def scores(self, teacher_id: int):
-        query = self._attempts(teacher_id).where(
+        query = self._attempts(teacher_id).add_columns(
+            Exam.id.label("exam_id"), ExamAttempt.started_at,
+        ).where(
             ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.submitted_at.is_not(None),
         ).subquery()
         return self.db.execute(select(query).where(

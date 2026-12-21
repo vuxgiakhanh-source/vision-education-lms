@@ -223,20 +223,20 @@ class ScheduleRepository:
         return and_(*conditions)
 
     def get_first_unfinished_assignment(
-        self, *, student_id: int, grade: int, now: datetime, end_exclusive: bool = False, makeup: bool = False
+        self, *, student_id: int, grade: int, now: datetime, end_exclusive: bool = False, makeup: bool = False, future_only: bool = False
     ) -> SessionAssignment | None:
         progress = self.get_current_schedule_progress(student_id, grade, now)
         params = dict(uid=student_id, student_grade=grade, at_time=now)
         if progress is not None:
             params.update(progress._asdict())
-        statement = self._assignment_query(progress is not None, end_exclusive, makeup)
+        statement = self._assignment_query(progress is not None, end_exclusive, makeup, future_only=future_only)
         row = self.db.execute(statement, params).first()
         return SessionAssignment(*row) if row is not None else None
 
     @classmethod
     @lru_cache(maxsize=8)
     def _assignment_query(cls, has_progress: bool, end_exclusive: bool, makeup: bool, *,
-                          check_in: bool = False, batch: bool = False):
+                          check_in: bool = False, batch: bool = False, future_only: bool = False):
         # Reuse only the SQL expression. Bind fresh values and read the current schedule on every call.
         student_id, grade, now = bindparam("uid"), bindparam("student_grade"), bindparam("at_time")
         if batch:
@@ -287,6 +287,8 @@ class ScheduleRepository:
                 or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > now),
             )
         )
+        if future_only:
+            statement = statement.where(current_session.starts_at > now, current_session.attendance_closed_at.is_(None))
         if makeup:
             available = aliased(ClassSession)
             available_class = aliased(Class)
@@ -316,7 +318,7 @@ class ScheduleRepository:
     def batch_check_in_session(cls):
         return cls._assignment_query(False, True, False, check_in=True, batch=True).scalar_subquery()
 
-    def simple_assignments(self, ids, now, *, end_exclusive, details=False, upcoming=False):
+    def simple_assignments(self, ids, now, *, end_exclusive, details=False, upcoming=False, future_only=False):
         # The individual path handles progress after transfers and attendance at a current lesson.
         progress = exists().where(ClassEnrollment.student_id == Student.user_id,
                                   ClassEnrollment.completed_through_teaching_week.is_not(None))
@@ -325,7 +327,7 @@ class ScheduleRepository:
             SessionAttendance.student_id == Student.user_id, ClassSession.status == "scheduled",
             ClassSession.starts_at <= now, ClassSession.ends_at > now,
         ).exists()
-        first = self._assignment_query(False, end_exclusive, False, check_in=True, batch=True)
+        first = self._assignment_query(False, end_exclusive, False, check_in=True, batch=True, future_only=future_only)
         columns = [Student.user_id, Student.grade, first.scalar_subquery().label("current_id")]
         if details:
             columns.extend([first.with_only_columns(ClassSession.id).scalar_subquery().label("original_id"),
@@ -337,6 +339,18 @@ class ScheduleRepository:
         return self.db.execute(select(*columns).where(
             Student.user_id.in_(ids), ~and_(progress, present), True if upcoming else ~ongoing, ~future_entry,
         ), {"at_time": now}).all()
+
+    def homework_deadlines(self, ids, grade, now):
+        rows = self.simple_assignments(ids, now, end_exclusive=True, details=True, upcoming=True, future_only=True)
+        lessons = self.assignment_lessons(rows)
+        deadlines = {row.user_id: (row.original_id, lessons[row.current_id][0].starts_at)
+                     for row in rows if row.grade == grade and row.current_id in lessons}
+        # Students with complex transfer/attendance progress need the same individual lookup as Upcoming.
+        for uid in set(ids).difference(row.user_id for row in rows):
+            lesson = self.get_first_unfinished_assignment(student_id=uid, grade=grade, now=now, future_only=True)
+            if lesson is not None:
+                deadlines[uid] = (lesson.original.id, lesson.current.starts_at)
+        return deadlines
 
     def assignment_lessons(self, rows):
         ids = {row.current_id for row in rows if row.current_id is not None}

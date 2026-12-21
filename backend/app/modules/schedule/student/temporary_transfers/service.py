@@ -1,3 +1,6 @@
+from app.modules.exams.domain.homework import move_homework
+from app.modules.notifications.teacher import transfer_changed
+from app.modules.notifications.student import transfer_notice
 from app.core import clock
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
@@ -79,6 +82,9 @@ class TemporaryTransferService:
                 ))
             self.repository.record_source_absence_if_ended(student_id, original_id, now)
             transfer.requires_confirmation = False
+            move_homework(self.repository.db, [student_id], original_id, target.starts_at, now)
+            transfer_changed(self.repository.db, [student_id], None, target)
+            transfer_notice(self.repository.db, [student_id], target.starts_at)
 
     def get_options(self, student_id: int, *, makeup: bool = False) -> TemporaryTransferOptionsResponse:
         grade = self.schedule_repository.get_student_grade(student_id)
@@ -159,6 +165,9 @@ class TemporaryTransferService:
                         target.ends_at == request.expected_target_ends_at):
                     accepted.append(row.user_id)
             self.repository.set_group(accepted, original_id, target_id)
+            move_homework(self.repository.db, accepted, original_id, target.starts_at, now)
+            transfer_notice(self.repository.db, accepted, target.starts_at)
+            transfer_changed(self.repository.db, accepted, current, target)
             return {uid: ConfirmTemporaryTransferResponse(original_session_id=original_id, current_session_id=target_id)
                     for uid in accepted}
 
@@ -223,6 +232,9 @@ class TemporaryTransferService:
             replacement_id = None if target.id == original.id else target.id
             self.repository.record_source_absence_if_ended(student_id, current.id, now)
             self.repository.set_replacement(student_id, original.id, replacement_id)
+            move_homework(self.repository.db, [student_id], original.id, target.starts_at, now)
+            transfer_changed(self.repository.db, [student_id], current, target)
+            transfer_notice(self.repository.db, [student_id], target.starts_at)
             return ConfirmTemporaryTransferResponse(
                 original_session_id=original.id, current_session_id=target.id
             )
