@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from threading import Barrier, Event
@@ -1686,3 +1687,48 @@ def test_concurrent_dashboard_reminders_deliver_once(attendance_world):
         assert len(db.scalars(select(Notification).where(
             Notification.user_id == student, Notification.topic.like("coach:%")
         )).all()) == 1
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+@pytest.mark.parametrize("lock_lesson", ["attendance", "transfer"])
+def test_assistant_session_lock_follows_class_edit_order(attendance_world, lock_lesson):
+    """Class edits lock the class, then its lessons. Assistant writes must not take them in reverse."""
+    import threading
+
+    _, factory, _, (origin, *_), _ = attendance_world
+    with factory.begin() as db:
+        lesson = db.get(ClassSession, origin)
+        assistant = User(full_name="[TEST] trợ giảng", phone_number=uuid4().hex[:20], hashed_password="unused",
+                         role=UserRole.TEACHING_ASSISTANT, must_change_password=False)
+        db.add(assistant)
+        db.flush()
+        assistant_id, class_id = assistant.id, lesson.class_id
+        db.get(Class, class_id).assistant_id = assistant_id
+    class_locked, errors = Event(), []
+
+    def edit_class():
+        try:
+            with factory.begin() as db:
+                db.execute(select(Class.id).where(Class.id == class_id).with_for_update())
+                class_locked.set()
+                time.sleep(0.4)  # The assistant request arrives while the class is held.
+                db.execute(select(ClassSession.id).where(ClassSession.class_id == class_id).with_for_update())
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+
+    editor = threading.Thread(target=edit_class)
+    editor.start()
+    try:
+        assert class_locked.wait(5)
+        with factory.begin() as db:
+            if lock_lesson == "attendance":
+                assert TeacherAttendanceRepository(db, assistant=assistant_id).get_session(origin, lock=True) is not None
+            else:
+                assert TemporaryTransferRepository(db).managed_sessions([origin], assistant_id, lock=True) == {origin}
+    finally:
+        editor.join()
+        with factory.begin() as db:
+            db.get(Class, class_id).assistant_id = None
+            db.execute(delete(User).where(User.id == assistant_id))
+    assert errors == []

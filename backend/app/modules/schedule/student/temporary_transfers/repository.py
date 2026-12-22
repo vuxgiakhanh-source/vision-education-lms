@@ -35,7 +35,13 @@ class TemporaryTransferRepository:
         query = (select(ClassSession.id).join(Class, Class.id == ClassSession.class_id)
                  .where(ClassSession.id.in_(ids), Class.assistant_id == assistant)
                  .order_by(ClassSession.id))
-        return set(self.db.scalars(query.with_for_update(read=True) if lock else query))
+        if not lock:
+            return set(self.db.scalars(query))
+        # The locking read covers the joined classes too. Share-lock them first, in the class -> session
+        # order used by class edits, so a teacher ending a class or adding lessons cannot deadlock with it.
+        classes = select(ClassSession.class_id).where(ClassSession.id.in_(ids))
+        self.db.scalars(select(Class.id).where(Class.id.in_(classes)).order_by(Class.id).with_for_update(read=True)).all()
+        return set(self.db.scalars(query.with_for_update(read=True)))
 
     def lock_sessions(self, session_ids: Sequence[int], *, shared: bool = False) -> None:
         statement = (

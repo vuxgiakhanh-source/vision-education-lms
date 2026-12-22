@@ -126,6 +126,42 @@ def test_moved_cover_requires_fresh_consent(shifts, decision, owner):
     assert next(row["owner"] for row in board["shifts"] if row["id"] == 4) == owner
 
 
+@pytest.mark.parametrize("decision,owners", [("accept", {3: 3, 2: 2}), ("reject", {3: 2, 2: 3})])
+def test_moved_swap_reconfirms_both_halves(shifts, decision, owners):
+    client, _, _ = shifts
+    assert client.post(URL, json={"session_id": 3, "recipient_id": 3, "exchange_id": 2}).status_code == 204
+    assert client.put(URL + "/1", headers=auth(3), json={"action": "accept"}).status_code == 204
+    start = START + timedelta(hours=6)
+    data = dict(expected_time=dict(starts_at=start.isoformat(), ends_at=(start + timedelta(hours=1)).isoformat()),
+                target_date="2026-12-02", target_shift="evening")
+    assert client.put("/teacher/sessions/3/move", headers=auth(1), json=data).status_code == 204
+    # While waiting, each lesson returns to its class's main assistant, nobody holds both.
+    for uid, session_id in ((2, 3), (3, 2)):
+        rows = client.get(URL + "/month", headers=auth(uid)).json()["shifts"]
+        assert (session_id, "primary") in [(s["id"], s["kind"]) for s in rows]
+    request, = client.get(URL, headers=auth(3)).json()["requests"]
+    assert (request["sender"], request["recipient"]) == (2, 3)
+    assert (request["source"]["id"], request["exchange"]["id"]) == (3, 2)
+    assert client.put(URL + f"/{request['id']}", headers=auth(3), json={"action": decision}).status_code == 204
+    board = client.get(URL).json()
+    assert {row["id"]: row["owner"] for row in board["shifts"] if row["id"] in owners} == owners
+
+
+def test_moved_swap_keeps_partner_lesson_that_already_started(shifts):
+    client, now, _ = shifts
+    assert client.post(URL, json={"session_id": 3, "recipient_id": 3, "exchange_id": 2}).status_code == 204
+    assert client.put(URL + "/1", headers=auth(3), json={"action": "accept"}).status_code == 204
+    now[0] = START + timedelta(hours=3, minutes=30)
+    start = START + timedelta(hours=6)
+    data = dict(expected_time=dict(starts_at=start.isoformat(), ends_at=(start + timedelta(hours=1)).isoformat()),
+                target_date="2026-12-02", target_shift="evening")
+    assert client.put("/teacher/sessions/3/move", headers=auth(1), json=data).status_code == 204
+    rows = client.get(URL + "/month", headers=auth(2)).json()["shifts"]
+    assert (2, "swap") in [(s["id"], s["kind"]) for s in rows]
+    request, = client.get(URL, headers=auth(3)).json()["requests"]
+    assert request["exchange"] is None and request["source"]["id"] == 3
+
+
 def test_shifts_require_password_change_first(shifts):
     client, _, factory = shifts
     assert client.post(URL, json={"session_id": 1}).status_code == 204

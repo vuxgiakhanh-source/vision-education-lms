@@ -70,6 +70,10 @@ def _require_started_room(exam: Exam, now: datetime) -> None:
         raise InvalidTeacherAction("Chỉ bổ sung học sinh cho kỳ thi đã mở và chưa bị hủy.")
 
 
+class _AttemptsBusy(Exception):
+    """Some attempts stayed locked while extending the room; the transaction is retried."""
+
+
 @dataclass
 class StudentStatus:
     student_id: int
@@ -420,6 +424,8 @@ class TeacherControlService:
                 time.sleep(delay)  # The failed transaction has already released its connection.
             try:
                 return self._extend_room_once(exam_id, minutes, teacher_id, reason)
+            except _AttemptsBusy:
+                continue  # Rolled back: a force-submit waiting for the exam can finish before the next try.
             except OperationalError as exc:
                 code = exc.orig.args[0] if exc.orig.args else None
                 if self.db.get_bind().dialect.name != "mysql" or code not in (1205, 1213, 3572):
@@ -439,9 +445,11 @@ class TeacherControlService:
             now = self.now_fn()
             if exam.status != "published" or not exam.opens_at <= now < exam.closes_at:
                 raise InvalidTeacherAction("Chỉ gia hạn cả phòng khi kỳ thi đang mở.")
-            # Force-submit and reopen may hold an attempt while waiting for the exam.
-            # NOWAIT releases the entire transaction instead of creating the reverse wait.
+            # Force-submit and reopen may hold an attempt while waiting for the exam, so attempts are
+            # never waited on here. Rows still busy after a short pause release the whole transaction.
             ids = self.monitor.lock_extendable_attempt_ids(exam_id, now)
+            if ids is None:
+                raise _AttemptsBusy
             if self.monitor.extend_exam_close(exam_id, teacher_id, minutes) != 1:
                 raise ExamNotFound("Không tìm thấy kỳ thi.")
             self.monitor.extend_attempts(exam_id, ids, minutes)

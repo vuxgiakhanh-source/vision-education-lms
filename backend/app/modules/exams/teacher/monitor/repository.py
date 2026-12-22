@@ -11,6 +11,7 @@ Quy ước: repository không commit. Service quyết định ranh giới giao d
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 
 from sqlalchemy import and_, case, exists, func, or_, select, text, update
@@ -440,13 +441,33 @@ class MonitorRepository:
         )
         return result.rowcount
 
-    def lock_extendable_attempt_ids(self, exam_id: int, now: datetime) -> list[int]:
-        return list(self.db.scalars(
-            select(ExamAttempt.id)
-            .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress",
-                   ExamAttempt.deadline_at > now)
-            .with_for_update(nowait=True)
-        ))
+    def lock_extendable_attempt_ids(self, exam_id: int, now: datetime, *, wait_seconds: float = 1.5,
+                                    pause: float = 0.015) -> list[int] | None:
+        """Lock every attempt that can still be extended. Return None if some stay busy past wait_seconds.
+
+        The caller holds the exam lock, while force-submit and reopen may hold an attempt and wait for the
+        exam. Never block on an attempt here: lock free rows with SKIP LOCKED and pick up rows held by an
+        autosave or a submit batch once released. Only rows read under the lock decide eligibility.
+        """
+        pending = set(self.db.scalars(select(ExamAttempt.id).where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress", ExamAttempt.deadline_at > now,
+        )))
+        locked: list[int] = []
+        give_up = time.monotonic() + wait_seconds
+        while pending:
+            for row in self.db.execute(
+                select(ExamAttempt.id, ExamAttempt.status, ExamAttempt.deadline_at)
+                .where(ExamAttempt.id.in_(pending)).order_by(ExamAttempt.id)
+                .with_for_update(skip_locked=True)
+            ):
+                pending.discard(row.id)
+                if row.status == "in_progress" and row.deadline_at > now:
+                    locked.append(row.id)
+            if pending:
+                if time.monotonic() >= give_up:
+                    return None
+                time.sleep(pause)
+        return sorted(locked)
 
     def extend_attempts(self, exam_id: int, ids: list[int], minutes: int) -> None:
         # Update exactly the locked attempts that receive an extension event.

@@ -79,9 +79,34 @@ class ShiftRepository:
             or_(ShiftRequest.exchange_at.is_(None), ShiftRequest.exchange_at > now)
         ).order_by(ShiftRequest.id.desc())).all()
 
+    def accepted_swaps(self, ids, now):
+        """Latest accepted swap behind each moved lesson that is still held as a swap.
+
+        Returns (source, exchange) pairs as in the original request. The partner lesson is included
+        only if it has not started, so a lesson that already happened keeps its owner.
+        """
+        held = set(self.db.scalars(select(Shift.session_id).where(Shift.session_id.in_(ids), Shift.kind == "swap")))
+        pairs = set()
+        for sid in sorted(held):
+            deal = self.db.scalar(select(ShiftRequest).where(
+                ShiftRequest.status == "accepted", ShiftRequest.exchange_id.is_not(None),
+                or_(ShiftRequest.session_id == sid, ShiftRequest.exchange_id == sid),
+            ).order_by(ShiftRequest.id.desc()).limit(1))
+            if deal is None:
+                continue
+            partner = deal.exchange_id if deal.session_id == sid else deal.session_id
+            if partner in ids or self.db.scalar(select(Lesson.id).join(Shift, Shift.session_id == Lesson.id).where(
+                Lesson.id == partner, Shift.kind == "swap", Lesson.starts_at > now,
+            )):
+                pairs.add((deal.session_id, deal.exchange_id))
+        return pairs
+
     def reset_moved(self, ids, now):
+        """Return previous holders of reset lessons and the swaps to reconfirm as a whole."""
         # Schedule adjustments and shift decisions both hold the teacher row.
         previous = {}
+        pairs = self.accepted_swaps(ids, now)
+        ids = set(ids) | {sid for pair in pairs for sid in pair}
         affected = select(ShiftRequest).where(
             ShiftRequest.status.in_(("pending", "reconfirm")),
             or_(ShiftRequest.session_id.in_(ids), ShiftRequest.exchange_id.in_(ids)),
@@ -97,7 +122,7 @@ class ShiftRepository:
             previous[shift.session_id] = shift.assistant_id
             self.db.delete(shift)
         self.db.flush()
-        return previous
+        return previous, pairs
 
     def add(self, request):
         self.db.add(request)

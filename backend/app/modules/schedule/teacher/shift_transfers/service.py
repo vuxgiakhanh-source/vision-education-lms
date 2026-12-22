@@ -76,13 +76,28 @@ class ShiftService:
         """Called in the schedule transaction, after the final lesson times are known."""
         if not session_ids:
             return
-        previous = self.repo.reset_moved(set(session_ids), now)
+        previous, pairs = self.repo.reset_moved(set(session_ids), now)
         if not previous:
             return
         staff = self.repo.roster()
-        for lesson in self.repo.by_id(list(previous)).values():
+        lessons = self.repo.by_id(list(previous))
+        handled = set()
+        for source_id, exchange_id in sorted(pairs):
+            source, target = lessons.get(source_id), lessons.get(exchange_id)
+            # Both halves went back to their main assistants; ask again for the whole exchange.
+            if (source and target and previous.get(source_id) == target.owner and previous.get(exchange_id) == source.owner
+                    and source.owner in staff and target.owner in staff and source.owner != target.owner):
+                handled.update((source_id, exchange_id))
+                self.repo.add(ShiftRequest(sender_id=source.owner, recipient_id=target.owner, session_id=source_id,
+                                           exchange_id=exchange_id, starts_at=source.starts_at,
+                                           exchange_at=target.starts_at, status="reconfirm", created_at=now))
+                body = (f"{source.name} · {source.starts_at:%d/%m %H:%M} đổi với "
+                        f"{target.name} · {target.starts_at:%d/%m %H:%M}")
+                self.repo.notify([target.owner], "Xác nhận lại đổi ca theo giờ mới", body, now)
+                self.repo.notify([source.owner], "Bạn phụ trách ca trong lúc chờ xác nhận", body, now)
+        for lesson in lessons.values():
             recipient = previous[lesson.id]
-            if recipient == lesson.owner:
+            if lesson.id in handled or recipient == lesson.owner:
                 continue
             body = f"{lesson.name} · {lesson.starts_at:%d/%m %H:%M}"
             if lesson.owner not in staff or recipient not in staff:

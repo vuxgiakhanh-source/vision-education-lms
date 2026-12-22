@@ -22,6 +22,7 @@ from app.modules.exams.attempts.service import AttemptService, Progress
 from app.modules.exams.domain.errors import (
     AttemptClosed,
     EpochMismatch,
+    ExamExtensionBusy,
     ExamNotFound,
     InvalidTeacherAction,
     NotAllowedToEnter,
@@ -260,6 +261,64 @@ def test_room_extension_skips_expired_attempt_awaiting_sweep(engine, world):
     assert fetch(engine, expired.id).deadline_at == expired.deadline_at
     assert not events_of(engine, expired.id)
     assert fetch(engine, active.id).deadline_at == active.deadline_at + timedelta(minutes=5)
+
+
+def _hold_attempt_lock(engine, attempt_id, seconds):
+    """Keep one attempt row locked from another connection, like an autosave or a submit batch."""
+    import threading
+
+    locked, done = threading.Event(), threading.Event()
+
+    def hold():
+        with Session(engine) as other, other.begin():
+            other.execute(select(ExamAttempt.id).where(ExamAttempt.id == attempt_id).with_for_update())
+            locked.set()
+            done.wait(seconds)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert locked.wait(5)
+    return thread, done
+
+
+def test_room_extension_waits_out_a_short_attempt_lock(engine, world):
+    clock = Clock(OPENS + timedelta(minutes=10))
+    busy, free = (start_attempt(engine, world, clock, index=i) for i in (16, 17))
+    thread, _ = _hold_attempt_lock(engine, busy.id, 0.3)
+    try:
+        with Session(engine) as db:
+            touched = teacher_service(db, clock).extend_exam(
+                world["exam"], minutes=10, teacher_id=world["teacher"], reason=TEACHER_REASON,
+            )
+    finally:
+        thread.join()
+    assert touched == 2
+    for view in (busy, free):
+        assert fetch(engine, view.id).deadline_at == view.deadline_at + timedelta(minutes=10)
+
+
+def test_room_extension_gives_up_cleanly_while_an_attempt_stays_locked(engine, world, monkeypatch):
+    clock = Clock(OPENS + timedelta(minutes=10))
+    busy, free = (start_attempt(engine, world, clock, index=i) for i in (18, 19))
+    original = MonitorRepository.lock_extendable_attempt_ids
+    monkeypatch.setattr(MonitorRepository, "lock_extendable_attempt_ids",
+                        lambda self, exam_id, now: original(self, exam_id, now, wait_seconds=0.05))
+    thread, release = _hold_attempt_lock(engine, busy.id, 10)
+    try:
+        with Session(engine) as db:
+            with pytest.raises(ExamExtensionBusy):
+                teacher_service(db, clock).extend_exam(
+                    world["exam"], minutes=10, teacher_id=world["teacher"], reason=TEACHER_REASON,
+                )
+            assert not db.in_transaction()
+    finally:
+        release.set()
+        thread.join()
+    with Session(engine) as db:
+        assert db.get(Exam, world["exam"]).closes_at == CLOSES
+    for view in (busy, free):
+        assert fetch(engine, view.id).deadline_at == view.deadline_at
+        assert not events_of(engine, view.id)
 
 
 def test_extend_whole_exam_moves_close_time_and_every_running_attempt(engine, world):

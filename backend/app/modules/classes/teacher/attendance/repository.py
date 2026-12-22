@@ -163,6 +163,12 @@ class TeacherAttendanceRepository:
     def get_session(self, session_id: int, *, lock: bool = False,
                     viewer: tuple[int, int] | None = None) -> ClassSession | None:
         query = select(ClassSession).where(ClassSession.id == session_id, ClassSession.status == "scheduled")
+        if self.assistant is not None and lock:
+            # The assistant query below also locks the joined class row. Take that lock first, in the
+            # class -> session order used by class edits and assignment changes, so neither side deadlocks.
+            class_id = self.db.scalar(select(ClassSession.class_id).where(ClassSession.id == session_id))
+            if class_id is not None:
+                self.db.scalar(select(Class.id).where(Class.id == class_id).with_for_update())
         if self.assistant is not None:
             query = query.join(Class).outerjoin(AssistantShift, AssistantShift.session_id == ClassSession.id).where(
                 duty_owner() == self.assistant)
