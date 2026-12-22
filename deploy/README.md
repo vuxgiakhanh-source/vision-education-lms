@@ -2,6 +2,10 @@
 
 ## Vision live trên Podman
 
+**Từ rt53**, MySQL sử dụng volume `vlms-live-db-rt53`. API, Sweeper và Nginx cùng sử dụng `vlms-live-files-rt53` tại `/data/exam-sources`. Nginx chỉ đọc. Hai volume trước rt53 chứa dữ liệu thử và đang tách khỏi dịch vụ. Kiểm tra tên mount của hệ thống đang chạy trước mỗi lần chuyển phiên bản.
+
+Khi quay lại mã rt50–rt52, tạo lại container API và Sweeper theo image đã giữ với volume tệp **đang phục vụ**, dùng DB hiện hành và xác nhận schema tương thích. Khởi động trực tiếp các container dự phòng trước rt53 sẽ nối nhầm kho tệp cũ. Không khởi động DB hoặc Nginx trước rt53 trong quy trình quay lại mã. Phục hồi dữ liệu từ backup là thao tác riêng. Kiểm tra trên môi trường cách ly trước khi cho người dùng truy cập.
+
 Trên VPS, tài khoản chạy Podman giữ danh sách phiên bản tại `~/vision-lms-live/ops/versions.json`. Mỗi bản gồm ID container, tag và ID image của web, API và Sweeper. Bản hiện hành và ba bản trước có thể dùng chung thành phần. Danh sách này không thay thế sao lưu DB hay kiểm tra tương thích migration.
 
 1. Deploy trong khóa `~/vision-lms-live/attendance-release.lock` bằng flock. Dùng thư mục `releases/rtN`, tag `localhost/vlms-live-web:rtN` hoặc `localhost/vlms-live-api:rtN`, đổi tên container được thay thành `vlms-live-<vai trò>-pre-rtN`. Giữ nguyên ID của thành phần không đổi.

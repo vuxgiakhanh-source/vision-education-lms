@@ -23,6 +23,12 @@ def deploy(inv, version, roles):
 
 
 class Retention(unittest.TestCase):
+    def test_inventory_includes_infra_without_image(self):
+        with patch.object(r, "run", return_value="qa-infra|abc||running|\napp|def|img|exited|123"):
+            inv = r.inventory()
+        self.assertEqual(inv["qa-infra"], ("abc", "", "running", ""))
+        self.assertEqual(inv["app"], ("def", "img", "exited", "123"))
+
     def setUp(self):
         self.inv = {r.PREFIX + role: entry(role, 49) for role in r.ROLES}
         for name in ("db", "nginx"):

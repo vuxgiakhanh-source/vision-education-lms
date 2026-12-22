@@ -24,9 +24,10 @@ def require(ok):
 
 def inventory():
     rows = run("podman", "ps", "-a", "--no-trunc", "--format",
-               "{{.Names}} {{.ID}} {{.Image}} {{.State}} {{.ImageID}}")
+               "{{.Names}}|{{.ID}}|{{.Image}}|{{.State}}|{{.ImageID}}")
+    # Pod infra containers can have empty image name and ID. Keep them in mount checks.
     return {name: (cid, tag, state, image) for name, cid, tag, state, image
-            in (line.split() for line in rows.splitlines())}
+            in (line.split("|") for line in rows.splitlines())}
 
 
 def component(inv, role, suffix=""):
