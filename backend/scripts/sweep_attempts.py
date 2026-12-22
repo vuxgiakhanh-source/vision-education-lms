@@ -121,7 +121,7 @@ def _sweep_practice_and_report() -> bool:
             logger.info("Đã tự chốt {} lượt tự luyện quá hạn.", finalized)
         return True
     except Exception as exc:  # noqa: BLE001 - lần sau thử lại
-        logger.error("Quét chốt lượt tự luyện lỗi: {}: {}", type(exc).__name__, exc)
+        logger.error("Quét chốt lượt tự luyện lỗi: {}", type(exc).__name__)
         return False
 
 
@@ -149,6 +149,8 @@ def main() -> int:
 
 def _run_loop(workers: ThreadPoolExecutor, interval: float, stopping) -> int:
     next_reminder = 0.0
+    next_metrics = 0.0
+    metrics_ok = True
     revisions = {}
     while not stopping():
         # Tự luyện dùng giao dịch riêng, có thể hoàn tất ngay cả khi phòng thi đang chốt nhiều lượt.
@@ -159,14 +161,14 @@ def _run_loop(workers: ThreadPoolExecutor, interval: float, stopping) -> int:
             if finalized:
                 logger.info("Đã tự chốt {} lượt thi quá hạn.", finalized)
         except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
-            logger.error("Quét chốt lượt thi lỗi: {}: {}", type(exc).__name__, exc)
+            logger.error("Quét chốt lượt thi lỗi: {}", type(exc).__name__)
             failed = True
         try:
             published = publish_due_results_once()
             if published:
                 logger.info("Đã công bố kết quả {} kỳ thi đến giờ.", published)
         except Exception as exc:  # noqa: BLE001 - lần sau thử lại
-            logger.error("Quét lịch công bố kết quả lỗi: {}: {}", type(exc).__name__, exc)
+            logger.error("Quét lịch công bố kết quả lỗi: {}", type(exc).__name__)
             failed = True
         try:
             if time.monotonic() >= next_reminder:
@@ -174,24 +176,33 @@ def _run_loop(workers: ThreadPoolExecutor, interval: float, stopping) -> int:
                 send_due_notices_once()
                 revisions = baseline
                 next_reminder = time.monotonic() + 30
-        except Exception:
-            logger.exception("Không thể gửi lời nhắc theo giờ.")
+        except Exception as exc:
+            logger.error("Không thể gửi lời nhắc theo giờ. ({})", type(exc).__name__)
             failed = True
         try:
             closed = finalize_attendance_once()
             if closed:
                 logger.info("Đã chốt điểm danh {} buổi học.", closed)
         except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
-            logger.error("Quét chốt điểm danh lỗi: {}: {}", type(exc).__name__, exc)
+            logger.error("Quét chốt điểm danh lỗi: {}", type(exc).__name__)
             failed = True
         try:
             released = release_expired_classes_once()
             if released:
                 logger.info("Đã trả học sinh của {} lớp hết hạn về Chưa xếp lớp.", released)
         except Exception as exc:  # noqa: BLE001 - lỗi DB tạm thời: ghi log, lần sau thử lại
-            logger.error("Quét lớp hết hạn lỗi: {}: {}", type(exc).__name__, exc)
+            logger.error("Quét lớp hết hạn lỗi: {}", type(exc).__name__)
             failed = True
         practice_succeeded = practice.result()
+        metrics_ok = metrics_ok and not failed and practice_succeeded
+        if __name__ == "__main__" and time.monotonic() >= next_metrics:
+            next_metrics = time.monotonic() + 30
+            try:
+                from app.modules.admin.monitor.repository import sample_system
+                sample_system(get_session_factory(), metrics_ok)
+                metrics_ok = True
+            except Exception as exc:
+                logger.error("Không lưu được trạng thái Sweeper. ({})", type(exc).__name__)
         if not interval or stopping():
             return int(failed or not practice_succeeded)
         # Bound shutdown latency even for installations with long scan intervals.
@@ -203,8 +214,8 @@ def _run_loop(workers: ThreadPoolExecutor, interval: float, stopping) -> int:
             if watch_changes and not stopping():
                 try:
                     revisions = refresh_changed_notices(revisions)
-                except Exception:
-                    logger.exception("Không thể cập nhật chuông sau thay đổi.")
+                except Exception as exc:
+                    logger.error("Không thể cập nhật chuông sau thay đổi. ({})", type(exc).__name__)
                     # Retry on the next full scan rather than spinning on a broken DB.
                     watch_changes = False
             remaining = deadline - time.monotonic()

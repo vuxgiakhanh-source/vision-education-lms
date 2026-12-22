@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import { Plus_Jakarta_Sans } from 'next/font/google'
 import type { ReactNode } from 'react'
 import '../index.css'
+import { BrowserDiagnostics } from '../components/BrowserDiagnostics'
+import { FormValidation } from '../components/FormValidation'
 
 // next/font tải phông lúc build rồi phục vụ từ chính máy chủ của mình, không gọi tới Google
 // khi học sinh mở trang. Bộ 'vietnamese' bắt buộc phải có, thiếu thì dấu tiếng Việt rơi về phông hệ thống.
@@ -19,7 +21,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="vi" className={plusJakartaSans.variable}>
-      <body>{children}</body>
+      <body><BrowserDiagnostics /><FormValidation />{children}</body>
     </html>
   )
 }

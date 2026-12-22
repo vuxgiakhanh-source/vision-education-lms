@@ -41,10 +41,19 @@ def atomic(path, data):
         temp.unlink(missing_ok=True)
 
 
+def reserved(name):
+    # Enforce Windows restore rules even when verifying snapshots on Linux.
+    if hasattr(os.path, "isreserved"):
+        return os.path.isreserved(name)
+    return (name.endswith((" ", ".")) or re.search(r'[\x00-\x1f*?"<>|]', name)
+            or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]",
+                            name.split(".")[0].rstrip().upper()))
+
+
 def check_path(name):
     if (not name or PurePosixPath(name).as_posix() != name or name.startswith("/")
             or "\\" in name or ":" in name or ".." in name.split("/") or name == "."
-            or any(os.path.isreserved(x) for x in name.split("/"))):
+            or any(reserved(x) for x in name.split("/"))):
         raise ValueError("Unsafe storage path")
 
 

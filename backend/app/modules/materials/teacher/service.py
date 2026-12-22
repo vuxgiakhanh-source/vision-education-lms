@@ -206,7 +206,7 @@ class MaterialService:
         try:
             path.unlink(missing_ok=True)
         except OSError as error:
-            logger.warning("Chưa xóa được tệp tài liệu {}: {}", path, error)
+            logger.warning("Chưa xóa được tệp tài liệu ({})", type(error).__name__)
 
     def open(self, material_id: int) -> tuple[str, Path]:
         with self.repo.transaction():

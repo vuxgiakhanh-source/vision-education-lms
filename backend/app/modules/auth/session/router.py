@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Annotated
 
 from anyio import to_thread
-from fastapi import APIRouter, Cookie, Depends, Response
+from fastapi import APIRouter, Cookie, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -61,6 +61,7 @@ def _rejected(status_code: int, detail: object) -> JSONResponse:
 
 @session_router.post("/refresh", response_model=LoginResponse)
 async def refresh(
+    request: Request,
     response: Response,
     service: Annotated[SessionService, Depends(get_session_service)],
     lms_refresh: Annotated[str | None, Cookie()] = None,
@@ -71,6 +72,8 @@ async def refresh(
         return _rejected(403, {"code": "ACCOUNT_LOCKED", "message": "Tài khoản đã bị khóa."})
     except SessionInvalidError as error:
         return _rejected(401, str(error))
+    request.state.login_id = result.account.id
+    request.state.login_role = result.account.role.value
     if result.session is not None:
         set_refresh_cookie(response, result.session)
     return create_login_response(result.account)
@@ -78,11 +81,12 @@ async def refresh(
 
 @session_router.post("/logout", status_code=204)
 async def logout(
+    request: Request,
     response: Response,
     service: Annotated[SessionService, Depends(get_session_service)],
     lms_refresh: Annotated[str | None, Cookie()] = None,
 ) -> Response:
-    await to_thread.run_sync(service.revoke, lms_refresh)
+    request.state.session_owner = await to_thread.run_sync(service.revoke, lms_refresh)
     result = Response(status_code=204)
     clear_refresh_cookie(result)
     return result

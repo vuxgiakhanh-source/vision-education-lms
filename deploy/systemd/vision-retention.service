@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep Vision live and three verified rollback releases
+[Service]
+Type=oneshot
+WorkingDirectory=%h/vision-lms-live
+ExecStart=/usr/bin/python3 ops/release_retention.py --apply
+Nice=15
+UMask=0077
+StandardOutput=append:%h/vision-lms-live/logs/retention.log
+StandardError=inherit

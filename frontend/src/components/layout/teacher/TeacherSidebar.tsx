@@ -14,6 +14,7 @@ const teacherNavigation = [
     { label: 'Phòng thi ảo', icon: MonitorCheck, href: '/teacher-exams' },
     { label: 'Tài liệu', icon: FileText, href: '/teacher-materials' },
     { label: 'Tài chính', icon: Wallet, href: '/teacher-finance' },
+    { label: 'Quản trị', icon: MonitorCheck, href: '/admin' },
 ]
 
 export function TeacherSidebar({ onNavigate }: { onNavigate?: () => void }) {

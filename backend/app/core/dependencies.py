@@ -77,6 +77,7 @@ def get_login_identity(
         account = db.execute(_ACCOUNTS.where(User.id == user_id)).one_or_none()
     identity = validate_login(user_id, version, account)
     request.state.login_id = identity.user_id
+    request.state.login_role = identity.role.value
     return identity
 
 
@@ -86,12 +87,17 @@ def read_login_accounts(session_factory, user_ids):
 
 
 async def live_identity(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
 ) -> LoginIdentity:
     uid, version = login_claims(credentials)
     account = await read_for_user(session_factory, read_login_accounts, uid)
-    return validate_login(uid, version, account)
+    identity = validate_login(uid, version, account)
+    # login_id also controls notification fan-out. Keep read-only diagnostics separate.
+    request.state.audit_id = identity.user_id
+    request.state.login_role = identity.role.value
+    return identity
 
 
 def get_current_user_id(identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> int:

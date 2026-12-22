@@ -1,0 +1,175 @@
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
+
+from app.core.clock import center_local_now
+from app.core.enums.user_role import UserRole
+from app.core.security import create_access_token
+from app.database.database import get_session_factory
+from app.main import app
+from app.models.admin import AuditEntry
+from app.models.student import Student
+from app.models.user import User
+from app.modules.admin.monitor.repository import sample_system
+
+
+def auth(uid):
+    token = create_access_token({"id": uid}, timedelta(minutes=10))
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def admin(sqlite_engine, monkeypatch):
+    factory = sessionmaker(bind=sqlite_engine)
+    with factory.begin() as db:
+        for uid, role in enumerate([UserRole.ADMIN, UserRole.TEACHER, UserRole.TEACHING_ASSISTANT, UserRole.STUDENT], 1):
+            db.add(User(id=uid, full_name=role.value, phone_number=f"090000000{uid}", hashed_password="private",
+                        must_change_password=False, role=role))
+        db.add(Student(user_id=4, grade=12))
+    monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: factory)
+    yield TestClient(app, headers=auth(1)), factory
+
+
+def test_admin_scope_and_no_self_elevation(admin):
+    client, _ = admin
+    assert client.get("/admin/settings/defaults").json()["assistant_rights"]["manage"] is False
+    assert client.get("/admin/settings/defaults", headers=auth(2)).status_code == 403
+    for path in ["access", "overview", "accounts", "monitor", "settings"]:
+        assert client.get("/admin/" + path, headers=auth(4)).status_code == 403
+    for uid in [2, 3]:
+        assert client.get("/admin/monitor/stream", headers=auth(uid)).status_code == 403
+        assert client.get("/admin/settings", headers=auth(uid)).status_code == 403
+        assert client.get("/admin/monitor", headers=auth(uid)).status_code == 403
+        assert client.get("/admin/overview", headers=auth(uid)).json()["alerts"] is None
+    assert [u["id"] for u in client.get("/admin/accounts", headers=auth(2)).json()] == [4]
+    assert client.get("/admin/accounts", headers=auth(3)).status_code == 403
+    for uid in [1, 2, 3]:
+        assert client.post("/admin/accounts/1", headers=auth(uid), json={"action":"lock","version":0}).status_code == 403
+    assert client.post("/admin/accounts", json={"role":"admin","name":"New","phone":"0999999999"}).status_code == 422
+
+
+def test_admin_settings_version_and_delegation(admin):
+    client, _ = admin
+    body = client.get("/admin/settings").json()
+    body["data"]["assistant_rights"] = dict(accounts=True, manage=True, journal=True)
+    assert client.put("/admin/settings", json=body, headers=auth(3)).status_code == 403
+    assert client.put("/admin/settings", json=body).status_code == 200
+    assert client.put("/admin/settings", json=body).status_code == 409
+    assert client.get("/admin/accounts", headers=auth(3)).status_code == 200
+    change = {"action":"lock","version":0}
+    assert client.post("/admin/accounts/2", headers=auth(3), json=change).status_code == 403
+    assert client.post("/admin/accounts/4", headers=auth(3), json=change).status_code == 200
+    assert client.post("/admin/accounts/4", json=change).status_code == 409
+    assert client.get("/me", headers=auth(4)).status_code == 403
+    assert client.get("/admin/accounts", headers=auth(3)).json()[0]["active"] is False
+
+
+def test_admin_presence_and_monitor(admin):
+    client, factory = admin
+    assert client.get("/admin/monitor/stream", headers=auth(4)).status_code == 403
+    for _ in range(2):
+        assert client.post("/admin/pulse", headers=auth(4), json=dict(area="materials", view=True)).status_code == 200
+    result = client.get("/admin/overview").json()
+    assert result["activity"] == [1, 2, 0, 2]
+    assert result["active_roles"] == result["by_role"] == {"student": 1}
+    assert result["points"][-1][1] == 1
+    assert client.get("/admin/overview?chart=30").json()["points"][-1][1] == 1
+    assert result["online"] == 1 and result["groups"] == {"materials": 1}
+    sample_system(factory, False)
+    assert client.get("/admin/monitor").json()["alerts"]
+    assert client.post("/admin/pulse", headers=auth(4), json=dict(area="exams")).status_code == 422
+
+
+def test_monitor_live_window_excludes_stale_workers(tmp_path, monkeypatch):
+    import json
+    import time
+    from app.core import admin_metrics
+    from app.modules.admin.monitor.repository import live_sample
+
+    monkeypatch.setattr(admin_metrics, "_shared", tmp_path)
+    monkeypatch.setattr(admin_metrics, "_window", [(1, {10: 1}, 0)])
+    monkeypatch.setattr(admin_metrics.counters, "streams", 1)
+    monkeypatch.setattr("app.modules.admin.monitor.repository.host", lambda: {"ticks": [110, 65]})
+    for name, age in (("sibling", 0), ("stale", 10)):
+        sample = dict(seconds=1, latency={20: 2}, streams=3, errors=0)
+        (tmp_path / (name + ".json")).write_text(json.dumps([time.monotonic() - age, [sample]]))
+    result = live_sample({"ticks": [100, 60]})
+    assert result["cpu"] == 50 and result["latency"] == 20
+    assert result["workers"] == 2 and result["streams"] == 4 and result["requests"] == 3
+
+
+def test_admin_temporary_secret_and_audit(admin):
+    client, factory = admin
+    body = dict(role="teaching_assistant", name="Lan", phone="0900777777")
+    created = client.post("/admin/accounts", json=body)
+    assert created.status_code == 201
+    password = created.json()["temporary_password"]
+    assert client.post("/admin/accounts", json=body).status_code == 409
+    login = client.post("/login", json=dict(phone_number=body["phone"], password=password, remember=True))
+    assert login.status_code == 200 and login.json()["must_change_password"]
+    assert client.get("/admin/overview", headers={"Authorization": "Bearer "+login.json()["access_token"]}).status_code == 403
+    today = center_local_now().date().isoformat()
+    journal = client.get("/admin/journal", params={"start":today,"end":today})
+    assert journal.status_code == 200 and journal.json()["total"] >= 2
+    assert password not in journal.text and login.json()["access_token"] not in journal.text
+    logout = client.post("/auth/logout")
+    assert logout.status_code == 204
+    wrong = client.post("/login", json=dict(phone_number=body["phone"], password=password + "x"))
+    assert wrong.status_code == 401
+    with factory() as db:
+        assert db.scalar(select(AuditEntry).where(AuditEntry.action=="Tạo tài khoản"))
+        owner = db.scalar(select(User.id).where(User.phone_number == body["phone"]))
+        assert db.scalar(select(AuditEntry).where(AuditEntry.action == "Đăng xuất")).target == f"Phiên tài khoản #{owner}"
+        failed = db.scalar(select(AuditEntry).where(AuditEntry.status == 401))
+        assert failed.actor is None and failed.target == f"Tài khoản #{owner}"
+
+
+def test_trace_export_and_permissions(admin):
+    client, factory = admin
+    day = center_local_now().date().isoformat()
+    params = {"start": day, "end": day, "rows": 3}
+    denied = client.post("/admin/journal/export", params=params, headers=auth(4))
+    assert denied.status_code == 403
+    ok = client.post("/admin/journal/export", params=params)
+    assert ok.status_code == 204
+    rows = client.get("/admin/journal", params=params).json()["items"]
+    assert [item["status"] for item in rows] == [204, 403]
+    assert [item["trace"] for item in rows] == [r.headers["x-request-id"] for r in (ok, denied)]
+    assert all("_trace" not in row["changes"] for row in rows)
+    assert not client.get("/admin/journal", params=params, headers=auth(2)).json()["items"]
+    failed = client.get("/teacher/reports/classes/export", headers=auth(4))
+    assert failed.status_code >= 400
+    paper = client.put("/teacher/exams/papers/42/answers", headers=auth(4), json={})
+    assert paper.status_code >= 400
+    with factory() as db:
+        assert db.scalar(select(AuditEntry).where(AuditEntry.area == "Báo cáo"))
+        assert db.scalar(select(AuditEntry).where(AuditEntry.action == "Sửa đáp án đề thi"))
+
+
+def test_browser_allowlist_and_trace_privacy(admin, monkeypatch):
+    from app.core import request_log
+    from app.core.logger import logger, trace_id
+    client, factory = admin
+    monkeypatch.setattr(request_log, "_recent", request_log.OrderedDict())
+    records = []
+    sink = logger.add(lambda msg: records.append(msg.record))
+    try:
+        event = dict(kind="runtime", area="student", category="TypeError")
+        for _ in range(2):
+            assert client.post("/client-errors", json=event).status_code == 204
+        assert client.post("/client-errors", json=dict(event, message="private-body")).status_code == 422
+        assert client.post("/client-errors", json=event, headers={"Authorization": "Bearer private-token"}).status_code == 401
+        res = client.get("/private-path?secret=private-query", headers={"x-request-id": "private-input"})
+        assert res.status_code == 404
+    finally:
+        logger.remove(sink)
+    assert len(res.headers["x-request-id"]) == 32
+    assert records[-1]["extra"]["trace"] == res.headers["x-request-id"]
+    assert trace_id.get() is None
+    assert sum(r["message"].startswith("browser ") for r in records) == 1
+    assert all("private-" not in r["message"] for r in records)
+    with factory() as db:
+        assert db.scalar(select(AuditEntry)) is None

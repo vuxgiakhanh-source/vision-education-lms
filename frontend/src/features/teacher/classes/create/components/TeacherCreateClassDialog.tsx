@@ -20,6 +20,22 @@ export function TeacherCreateClassDialog({ dialog, onCreate }: {
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (saving.current) return
+        const field = event.currentTarget.querySelector<HTMLInputElement | HTMLSelectElement>('input:invalid, select:invalid')
+        if (field) {
+            const messages: Record<string, string> = {
+                title: 'Nhập tên lớp.',
+                grade: 'Chọn khối.',
+                capacity: 'Sĩ số tối đa phải là số nguyên từ 1 đến 2.147.483.647.',
+                weekday: 'Chọn thứ học.',
+                shift: 'Chọn ca học.',
+                firstDate: 'Chọn ngày học đầu tiên từ hôm nay trở đi.',
+                lastDate: 'Chọn ngày kết thúc hợp lệ từ hôm nay trở đi.',
+            }
+            setError(messages[field.name] ?? 'Kiểm tra lại thông tin lớp.')
+            field.focus()
+            field.scrollIntoView({ block: 'center' })
+            return
+        }
         const data = new FormData(event.currentTarget)
         const title = String(data.get('title') ?? '').trim()
         const grade = classGrades.find(value => String(value) === data.get('grade'))
@@ -57,19 +73,19 @@ export function TeacherCreateClassDialog({ dialog, onCreate }: {
                 <span className={styles.dialogIcon}><BookOpen size={26} aria-hidden="true" /></span>
                 <div><h2 id="teacher-create-class-title">Tạo lớp học</h2><p>Lịch học sẽ được tạo theo thứ và ca đã chọn.</p></div>
             </header>
-            <form onSubmit={submit} onChange={() => setError('')}>
+            <form noValidate onSubmit={submit} onChange={() => setError('')}>
                 <div className={styles.fields} inert={busy}>
                     <p className={styles.help}>Các trường đều bắt buộc, trừ ngày kết thúc.</p>
                     <fieldset>
                         <legend>Thông tin lớp</legend>
                         <div className={styles.fieldGrid}>
-                            <label>Tên lớp<input name="title" required maxLength={60} placeholder="12D" /></label>
+                            <label>Tên lớp<input name="title" required pattern=".*\S.*" maxLength={60} placeholder="12D" /></label>
                             <label>Khối<select name="grade" required>{classGrades.map(grade => <option key={grade}>{grade}</option>)}</select></label>
                             <label>Sĩ số tối đa<input name="capacity" type="number" required min={1} max={2147483647} defaultValue={85} /></label>
                         </div>
                     </fieldset>
                     <TeacherWeeklyScheduleFields key={formKey} minDate={formatCenterDate(new Date())} onEdit={() => setError('')} />
-                    {error && <p className={styles.error} role="alert">{error}</p>}
+                    {error && <p className={`${styles.error} sticky bottom-0 z-10 rounded-lg bg-rose-50 p-2`} role="alert">{error}</p>}
                 </div>
                 <footer className={styles.dialogFooter}>
                     <button type="button" disabled={busy} className={buttons.button} onClick={() => dialog.current?.close()}>Hủy</button>

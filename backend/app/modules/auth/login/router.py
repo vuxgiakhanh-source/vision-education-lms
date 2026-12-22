@@ -130,6 +130,9 @@ async def login(
                 login_request,
                 limiter=get_login_thread_limiter(),
             )
+        if isinstance(auth_service, LoginService):
+            request.state.login_id = auth_service.authenticated_account(result)[0]
+            request.state.login_role = result.role.value
         if login_request.remember:
             account = auth_service.authenticated_account(result)
             set_refresh_cookie(response, await to_thread.run_sync(start_session, *account))
@@ -142,6 +145,8 @@ async def login(
             detail="Mật khẩu hoặc số điện thoại không đúng"
         )
     except WrongPasswordException as exc:
+        if request is not None:
+            request.state.attempted_account = exc.user_id
         # Trả lời trước, ghi bộ đếm sau. Phải trả JSONResponse có background: BackgroundTasks của FastAPI
         # bị bỏ khi endpoint ném HTTPException.
         return JSONResponse(

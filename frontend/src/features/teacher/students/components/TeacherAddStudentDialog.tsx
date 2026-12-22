@@ -31,6 +31,20 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (savingRequest.current) return
+        const field = event.currentTarget.querySelector<HTMLInputElement | HTMLSelectElement>('input:invalid, select:invalid')
+        if (field) {
+            const messages: Record<string, string> = {
+                name: 'Nhập họ và tên học sinh.',
+                phone: 'Số điện thoại học sinh phải có 10 chữ số, bắt đầu bằng 0.',
+                guardian: 'Số điện thoại phụ huynh phải có 10 chữ số, bắt đầu bằng 0.',
+                school: 'Nhập tên trường đang học.',
+                grade: 'Chọn khối của học sinh.',
+            }
+            setError(messages[field.name] ?? 'Kiểm tra lại thông tin học sinh.')
+            field.focus()
+            field.scrollIntoView({ block: 'center' })
+            return
+        }
         const data = new FormData(event.currentTarget)
         const value = (field: string) => String(data.get(field) ?? '').trim()
         savingRequest.current = true
@@ -59,7 +73,7 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
     return (
         <dialog ref={dialog} className={s.dialog} aria-labelledby="new-student-title" onClose={onClose}
             onCancel={event => { if (savingRequest.current) event.preventDefault() }}>
-            <form onSubmit={submit} autoComplete="off">
+            <form noValidate onSubmit={submit} onChange={() => setError('')} autoComplete="off">
                 <div className={s.body}>
                     <header>
                         <UserPlus aria-hidden="true" />
@@ -155,6 +169,7 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                                 <span>
                                     <Layers />
                                     <select
+                                        name="grade"
                                         required
                                         value={grade}
                                         onChange={(e) => {

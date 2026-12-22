@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { meService } from '../me/services/meService'
+import { ActivityPulse } from '../../../components/ActivityPulse'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { getAccessToken, refreshAccessToken, subscribeAccessToken, tokenUserId, signOut } from '../session/accessToken'
 import type { MeResponse, UserRole } from '../me/types/meTypes'
@@ -117,5 +118,5 @@ function PasswordChangeGuard({ children, requiredRole }: AuthGuardProps) {
         )
     }
 
-    return <AuthProfileContext.Provider value={profileCheck}>{children}</AuthProfileContext.Provider>
+    return <AuthProfileContext.Provider value={profileCheck}><ActivityPulse />{children}</AuthProfileContext.Provider>
 }

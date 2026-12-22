@@ -1,5 +1,7 @@
+import logging
 import os
 import sys
+from contextvars import ContextVar
 from pathlib import Path
 from traceback import walk_tb
 from loguru import logger
@@ -8,11 +10,15 @@ from loguru import logger
 # Trước đây dùng Path("logs") nên mỗi nơi chạy uvicorn tạo ra một thư mục log riêng.
 LOG_DIR = Path(os.getenv("LOG_DIR") or Path(__file__).resolve().parents[2] / "logs")
 
+trace_id = ContextVar("trace_id", default=None)
+logger.configure(patcher=lambda record: record["extra"].update(trace=trace_id.get() or "-"))
 logger.remove()
+# Uvicorn's default access line includes query strings. RequestLog replaces it.
+logging.getLogger("uvicorn.access").disabled = True
 logger.add(
     sys.stdout,
     colorize=True,
-    format="<green>{time:HH:mm:ss DD-MM-YYYY}</green> | <level>{level: <8}</level> | <cyan>{name}:{line}</cyan> | <level>{message}</level>",
+    format="{time:YYYY-MM-DD HH:mm:ss.SSS Z} | {level} | {name}:{line} | trace={extra[trace]} | {message}",
     level="INFO",
     diagnose=False,
 )
@@ -22,7 +28,7 @@ if os.getenv("ENVIRONMENT", "development").lower() != "production":
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     logger.add(
         LOG_DIR / "app.log",
-        format="{time:HH:mm:ss DD-MM-YYYY} | {level: <8} | {name}:{line} | {message}",
+        format="{time:HH:mm:ss DD-MM-YYYY} | {level: <8} | {name}:{line} | trace={extra[trace]} | {message}",
         level="INFO",
         rotation="10 MB",
         retention="10 days",
@@ -33,7 +39,7 @@ if os.getenv("ENVIRONMENT", "development").lower() != "production":
     )
     logger.add(
         LOG_DIR / "error.log",
-        format="{time:HH:mm:ss DD-MM-YYYY} | {level: <8} | {name}:{line} | {message}",
+        format="{time:HH:mm:ss DD-MM-YYYY} | {level: <8} | {name}:{line} | trace={extra[trace]} | {message}",
         level="ERROR",
         rotation="10 MB",
         retention="30 days",

@@ -110,7 +110,7 @@ def publish(topics: tuple[str, ...]):
         for topic in topics:
             (root / topic).touch()
     except OSError as exc:
-        logger.warning("Cannot signal changes for {}: {}", topics, exc)
+        logger.warning("Cannot signal changes for {}: {}", topics, type(exc).__name__)
 
 
 @event.listens_for(Session, "after_commit")

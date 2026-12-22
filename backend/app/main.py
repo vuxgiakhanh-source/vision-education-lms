@@ -42,6 +42,10 @@ from app.modules.students.teacher.profile.router import router as student_profil
 from app.modules.students.teacher.enrollment.router import router as student_enrollment_router
 from app.modules.students.teacher.results.router import router as student_results_router
 from app.core.config import settings
+from app.core.admin_audit import AuditRequests
+from app.core.request_log import RequestLog, client_router
+from app.core.admin_metrics import ApiMetrics, metrics_lifespan
+from app.modules.admin.router import router as admin_router
 from app.core.error_middleware import UnhandledErrorMiddleware
 from app.core.changes import ChangeNotifications, router as changes_router
 from app.database.database import get_session_factory
@@ -50,13 +54,15 @@ from app.modules.notifications.router import router as notification_router
 
 async def notification_context(request: Request, factory=Depends(get_session_factory)):
     # Share the request's factory, never its open transaction, with the post-commit middleware.
-    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") or request.url.path.endswith("/export"):
         request.state.notification_factory = factory
 
 
 # Production không công khai tài liệu API (/docs, /redoc, /openapi.json).
 docs_urls = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.is_production else {}
-app = FastAPI(**docs_urls, dependencies=[Depends(notification_context)])
+app = FastAPI(**docs_urls, dependencies=[Depends(notification_context)], lifespan=metrics_lifespan)
+app.include_router(admin_router)
+app.include_router(client_router)
 
 app.include_router(health_router)
 app.include_router(changes_router)
@@ -108,6 +114,8 @@ app.include_router(student_room_router)
 # Thứ tự: middleware thêm SAU nằm ở NGOÀI. CORS phải ngoài cùng để phản hồi 500 vẫn có header CORS.
 app.add_middleware(ChangeNotifications)
 app.add_middleware(UnhandledErrorMiddleware)
+app.add_middleware(AuditRequests)
+app.add_middleware(ApiMetrics)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
@@ -115,5 +123,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # Trình duyệt khác origin chỉ đọc được Retry-After (503 khi đăng nhập dồn, 429 khi sai mật khẩu) nếu được mở ra.
-    expose_headers=["Retry-After"],
+    expose_headers=["Retry-After", "X-Request-ID"],
 )
+app.add_middleware(RequestLog)

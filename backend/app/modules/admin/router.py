@@ -1,0 +1,206 @@
+import asyncio
+import json
+from datetime import date
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy.orm import sessionmaker
+from starlette.concurrency import run_in_threadpool
+
+from app.core.changes import publish
+from app.core.clock import center_local_now
+from app.core.dependencies import LoginIdentity, get_login_identity, security
+from app.core.enums.user_role import UserRole
+from app.core.http_errors import mapped_error_route
+from app.core.realtime import event_stream
+from app.database.database import DbSession, get_session_factory
+from .exceptions import Conflict, Denied
+from .journal.repository import journal
+from .monitor.repository import host, live_sample, monitor
+from .overview.repository import overview, presence
+from .repository import AdminRepository, options
+from .schemas import Change, Options, Person, Pulse, SaveOptions
+from .service import AdminService
+
+
+def private(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+router = APIRouter(prefix="/admin", dependencies=[Depends(private)],
+                   route_class=mapped_error_route({Conflict: 409, Denied: 403}))
+Identity = Annotated[LoginIdentity, Depends(get_login_identity)]
+
+
+def admin(request: Request, identity: Identity, db: DbSession):
+    if identity.must_change_password or identity.role == UserRole.STUDENT:
+        raise Denied("Không có quyền quản trị.")
+    return AdminService(AdminRepository(db), identity, request.client.host if request.client else None)
+
+
+Admin = Annotated[AdminService, Depends(admin)]
+
+
+@router.post("/pulse")
+def pulse(identity: Identity, body: Pulse, db: DbSession):
+    if identity.must_change_password:
+        raise Denied("Vui lòng đổi mật khẩu.")
+    now = center_local_now()
+    with db.begin():
+        AdminRepository(db).pulse(identity.user_id, body, now)
+        config = options(db)
+        visible = config.maintenance and config.start <= now < config.end
+        return {"notice": config.notice if visible else "", "contact": config.contact}
+
+
+@router.get("/access")
+def access(service: Admin):
+    config, rights, _ = service.access()
+    return {"root": service.root, "name": config.name, **rights.model_dump()}
+
+
+@router.get("/overview")
+def summary(service: Admin, days: Literal["1", "7", "30"] = "1", chart: Literal["1", "7", "30"] = "1"):
+    return overview(service, int(days), int(chart))
+
+
+@router.get("/overview/stream")
+def stream_overview(request: Request, service: Admin,
+                    credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+                    factory: Annotated[sessionmaker, Depends(get_session_factory)],
+                    days: Literal["1", "7", "30"] = "1", chart: Literal["1", "7", "30"] = "1"):
+    role = service.identity.role
+
+    def read(full):
+        identity = get_login_identity(request, credentials, factory)
+        if identity.role != role or identity.must_change_password:
+            raise Denied("Phiên quản trị đã thay đổi.")
+        with factory() as db:
+            current = AdminService(AdminRepository(db), identity, None)
+            if not full:
+                return {"presence": presence(db, center_local_now())}
+            payload = {"summary": overview(current, int(days), int(chart))}
+            if current.root:
+                payload["history"] = monitor(db, options(db), 15)
+            return payload
+
+    async def events():
+        tick = 0
+        while True:
+            try:
+                frame = await run_in_threadpool(read, tick % 10 == 0)
+            except (Denied, HTTPException):
+                yield "data: revoked\n\n"
+                return
+            yield "data: " + json.dumps(jsonable_encoder(frame)) + "\n\n"
+            tick += 1
+            await asyncio.sleep(3)
+
+    return event_stream(events())
+
+
+@router.get("/accounts")
+def accounts(service: Admin):
+    return service.accounts()
+
+
+@router.post("/accounts", status_code=201)
+def create(body: Person, service: Admin):
+    if not service.root:
+        raise Denied("Chỉ Super Admin được tạo tại đây.")
+    result = service.mutate(body)
+    publish(("directory",))
+    return result
+
+
+@router.post("/accounts/{uid}")
+def update(uid: int, body: Change, service: Admin):
+    if not service.root:
+        service.access("manage")
+        service.db.rollback()
+    result = service.mutate(body, uid)
+    publish(("directory", "account", f"account-{uid}", f"profile-{uid}", "roster"))
+    return result
+
+
+@router.get("/settings")
+def read_settings(service: Admin):
+    config, _, row = service.access("root")
+    return {"version": row.version if row else 0, "data": config}
+
+
+@router.put("/settings")
+def save_settings(body: SaveOptions, service: Admin):
+    return service.save(body)
+
+
+@router.get("/settings/defaults")
+def defaults(service: Admin):
+    service.access("root")
+    return Options()
+
+
+@router.get("/monitor")
+def system(service: Admin, minutes: int = Query(60, ge=15, le=1440)):
+    config, _, _ = service.access("root")
+    return monitor(service.db, config, minutes)
+
+
+@router.get("/monitor/stream")
+def stream_system(request: Request, service: Admin,
+                  credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+                  factory: Annotated[sessionmaker, Depends(get_session_factory)],
+                  minutes: int = Query(60, ge=15, le=1440)):
+    config, _, _ = service.access("root")
+    initial = monitor(service.db, config, minutes)
+    baseline = host()
+
+    def read(previous, refresh_history):
+        # Recheck JWT expiry, role, account lock and revocation before each sample.
+        # No request-scoped DB session survives the return of the route.
+        identity = get_login_identity(request, credentials, factory)
+        if identity.role != UserRole.ADMIN or identity.must_change_password:
+            raise Denied("Không có quyền giám sát.")
+        data = live_sample(previous)
+        history = None
+        if refresh_history:
+            with factory() as db:
+                history = monitor(db, options(db), minutes)
+        return data, history
+
+    async def events():
+        previous = baseline
+        yield "data: " + json.dumps(jsonable_encoder({"history": initial})) + "\n\n"
+        tick = 0
+        while True:
+            await asyncio.sleep(1)
+            tick += 1
+            try:
+                previous, history = await run_in_threadpool(read, previous, tick % 30 == 0)
+            except (Denied, HTTPException):
+                yield "data: revoked\n\n"
+                return
+            yield "data: " + json.dumps(jsonable_encoder({"sample": previous, "history": history})) + "\n\n"
+
+    return event_stream(events())
+
+
+@router.get("/journal")
+def audit(service: Admin, start: date, end: date, actor: int | None = None, role: str = "", area: str = "", action: str = "",
+          result: Literal["", "ok", "failed"] = "", query: str = Query("", max_length=120),
+          page: int = Query(1, ge=1, le=10000000), size: int = Query(20, ge=1, le=500)):
+    if start > end or end == date.max:
+        raise HTTPException(422, "Khoảng ngày không hợp lệ.")
+    return journal(service, start, end, role, area, action, result, query.strip(), page, size, actor)
+
+
+@router.post("/journal/export", status_code=204)
+def prepare_export(service: Admin, start: date, end: date, rows: int = Query(ge=1, le=50000)):
+    if start > end or end == date.max:
+        raise HTTPException(422, "Khoảng ngày không hợp lệ.")
+    with service.db.begin():
+        service.access("journal", write=True)
+        service.log("Quản trị", "Yêu cầu xuất CSV", f"Nhật ký {start} – {end} ({rows} dòng theo trình duyệt)", {}, 204)
+    return Response(status_code=204)

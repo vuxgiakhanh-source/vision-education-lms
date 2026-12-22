@@ -61,12 +61,15 @@ def get_room_service(db: DbSession) -> StudentRoomService:
 
 
 def attempt_claims(
+    request: Request,
     attempt_id: Annotated[int, Path(gt=0)],
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(_attempt_bearer)],
 ) -> AttemptClaims:
     claims = verify_attempt_token(credentials.credentials)
     if claims.attempt_id != attempt_id:
         raise NotAllowedToEnter("Token không thuộc lượt thi này.")
+    request.state.audit_id = claims.student_id
+    request.state.login_role = "student"
     return claims
 
 

@@ -1,5 +1,22 @@
 # Mẫu triển khai lên VPS
 
+## Vision live trên Podman
+
+Trên VPS, tài khoản chạy Podman giữ danh sách phiên bản tại `~/vision-lms-live/ops/versions.json`. Mỗi bản gồm ID container, tag và ID image của web, API và Sweeper. Bản hiện hành và ba bản trước có thể dùng chung thành phần. Danh sách này không thay thế sao lưu DB hay kiểm tra tương thích migration.
+
+1. Deploy trong khóa `~/vision-lms-live/attendance-release.lock` bằng flock. Dùng thư mục `releases/rtN`, tag `localhost/vlms-live-web:rtN` hoặc `localhost/vlms-live-api:rtN`, đổi tên container được thay thành `vlms-live-<vai trò>-pre-rtN`. Giữ nguyên ID của thành phần không đổi.
+2. Sau khi thả khóa, chạy `systemctl --user start vision-retention.service` để xử lý ngay. Timer cùng tên tự kiểm tra mỗi phút nếu deploy thủ công. Trước lần deploy kế tiếp cần thấy phiên bản vừa chạy trong danh sách. Nếu bỏ qua một lần chuyển phiên bản, rollback thủ công hay tên không khớp, kiểm tra lại danh sách trước khi tiếp tục. Không tạo lại danh sách bằng tùy chọn bootstrap dành riêng cho rt52.
+3. Từ thư mục live, chạy `python3 ops/release_retention.py` để xem trước. Xem kết quả tại `logs/retention.log` và `systemctl --user status vision-retention.timer vision-retention.service`. Khi cần tạm dừng tự dọn, dùng `systemctl --user stop vision-retention.timer` và đợi service kết thúc.
+
+Bộ dọn kiểm tra 5 container, BUILD_ID trang đăng nhập, API ready, phản hồi 401 của luồng Admin khi chưa đăng nhập và image dự phòng. Khi còn lượt thi hoặc tự luyện đang làm, lần dọn được hoãn. Chỉ xóa container đã dừng theo ID, tag đã nhận diện và đầu vào build hết hạn trong releases (frontend, backend và các gói tar theo quy ước). Giữ log, script, bản sao lưu, volume và các image còn phụ thuộc. Không dùng prune toàn máy.
+
+## Truy vết sự cố
+
+- Sao chép mã trong Nhật ký Admin hoặc header `X-Request-ID` của phản hồi. Với API đã cập nhật, tìm `trace=<mã>` trong log Podman của API. Mỗi lần thử lại nhận mã riêng. Bản ghi cũ không có mã. Chỉ quản trị viên chính được xem IP và chi tiết thay đổi. Việc xuất CSV ghi nhận yêu cầu của trình duyệt sau khi tạo nội dung, không xác nhận tệp được lưu trên máy.
+- Log HTTP dùng mẫu route, kết quả, thời lượng, mã tài khoản đã xác thực nếu có. Các lần tự lưu nhanh và kiểm tra sức khỏe thành công được tính vào thống kê. Nhật ký thao tác thông thường được ghi bằng phiên DB riêng sau khi xử lý, có thể thiếu khi DB lỗi. Tra log lỗi ghi nhật ký khi điều tra. Lịch sử điểm và sự kiện phòng thi vẫn nằm ở bảng nghiệp vụ riêng.
+- Lỗi trình duyệt sau khi đăng nhập chỉ gửi nhóm màn hình và loại lỗi, tối đa một lần mỗi phút cho từng loại trên mỗi trang và mỗi tài khoản trên từng worker. Nếu chưa đăng nhập hoặc mất mạng, kiểm tra console ngay trên thiết bị. Không gửi lại báo cáo lỗi thất bại.
+- Khi phát hành, đưa định dạng `vision_safe` từ mẫu Nginx vào cấu hình đang phục vụ, kiểm tra bằng `nginx -t` trước khi reload. Kiểm tra cả proxy phía ngoài nếu có. Log lỗi của proxy và dữ liệu nhạy cảm trong nhật ký quản trị cần hạn chế quyền đọc. Không sao chép nguyên log ra kênh công khai.
+
 ## Sao lưu hằng ngày trên Windows
 
 Task Scheduler chạy `Vision LMS Daily Backup` lúc 02:00 theo giờ máy, chạy bù khi có thể và sau đăng nhập 3 phút. Chạy trong phiên người dùng, thử lại sau 30 phút tối đa 12 lần khi lỗi. Chỉ lưu vào D:/vision-education-lms-backups/Daily. Cần Internet và quyền đọc khóa SSH hiện nằm trên ổ G: để kết nối VPS. Xem backup.log cạnh chương trình để kiểm tra trạng thái local-only.

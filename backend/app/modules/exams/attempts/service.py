@@ -473,8 +473,8 @@ class AttemptService:
                     except Exception as exc:  # noqa: BLE001 - một lượt lỗi không được chặn các lượt khác
                         skipped.add(attempt_id)
                         logger.error(
-                            "Không tự chốt được lượt thi {} (kỳ thi {}): {}: {}",
-                            attempt_id, attempt.exam_id, type(exc).__name__, exc,
+                            "Không tự chốt được lượt thi {} (kỳ thi {}): {}",
+                            attempt_id, attempt.exam_id, type(exc).__name__,
                         )
                         continue
                     done_in_batch += 1

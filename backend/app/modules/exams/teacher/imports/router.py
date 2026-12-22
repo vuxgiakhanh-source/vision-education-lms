@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.core.dependencies import require_student_access, require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
+from app.modules.admin.repository import options
 from app.modules.exams.source_files.exceptions import (
     OfficeConversionFailed,
     OfficeConverterBusy,
@@ -78,6 +79,10 @@ def _import_router(prefix: str, access) -> APIRouter:
         # Multipart đã được đọc ở đây. Mẫu Nginx giới hạn toàn bộ request ở 55 MiB trước FastAPI.
         if file.size is not None and file.size > MAX_UPLOAD_BYTES:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, UPLOAD_TOO_LARGE_MESSAGE)
+        with service.repository.transaction():
+            limit = options(service.repository.db).exam_mb
+        if file.size is not None and file.size > limit * 1_000_000:
+            raise HTTPException(413, f"Tệp đề vượt quá giới hạn {limit} MB.")
         source_file_id, kind = service.upload_source(owner_id, file.filename, file.file)
         return ExamSourceUploadResponse(source_file_id=source_file_id, kind=kind)
 

@@ -17,6 +17,9 @@ from sqlalchemy.orm import Session
 from app.core.clock import center_local_now
 from app.core.enums.user_role import UserRole
 from app.models.auth_session import RefreshToken
+from app.modules.admin.repository import options
+from app.models.user import User
+from sqlalchemy import select
 
 from .exceptions import SessionAccountLockedError, SessionInvalidError
 from .repository import SessionAccount, SessionRepository
@@ -61,7 +64,18 @@ class SessionService:
 
     def start(self, user_id: int, role: UserRole, access_version: int) -> IssuedSession:
         now = self.now_fn()
-        issued, _ = self._issue(user_id, access_version, str(uuid.uuid4()), now, now + lifetime_for(role))
+        config = options(self.db)
+        duration = (timedelta(days=config.student_days) if role == UserRole.STUDENT
+                    else timedelta(hours=config.staff_hours))
+        if config.sessions:
+            self.db.scalar(select(User.id).where(User.id == user_id).with_for_update())
+            older = self.db.scalars(select(RefreshToken.family).where(
+                RefreshToken.user_id == user_id, RefreshToken.access_version == access_version,
+                RefreshToken.revoked_at.is_(None), RefreshToken.expires_at > now
+            ).order_by(RefreshToken.id.desc()).offset(config.sessions - 1)).all()
+            for family in older:
+                self.repository.revoke_family(family, now)
+        issued, _ = self._issue(user_id, access_version, str(uuid.uuid4()), now, now + duration)
         self.db.commit()
         return issued
 
@@ -96,14 +110,16 @@ class SessionService:
                 self.db.rollback()
             raise
 
-    def revoke(self, raw_token: str | None) -> None:
+    def revoke(self, raw_token: str | None) -> int | None:
         """Đăng xuất: thu hồi cả họ phiên của token này (mọi token đã đổi từ cùng một lần đăng nhập)."""
         if not raw_token or not raw_token.isascii():
             return
         token = self.repository.lock_by_hash(hash_token(raw_token))
+        owner = token.user_id if token is not None else None
         if token is not None:
             self.repository.revoke_family(token.family, self.now_fn())
         self.db.commit()
+        return owner
 
     def revoke_user(self, user_id: int, keep_raw_token: str | None = None) -> None:
         """Đổi hoặc đặt lại mật khẩu: các máy khác đang ghi nhớ phải đăng nhập lại. Người gọi tự commit.

@@ -54,6 +54,16 @@ export function retryOnServiceUnavailable(instance: AxiosInstance) {
         return config
     })
     instance.interceptors.response.use(undefined, async (error: unknown) => {
+        if (typeof window !== 'undefined' && isAxiosError(error)) {
+            const trace = error.response?.headers?.['x-request-id']
+            if (typeof trace === 'string' && /^[a-f0-9]{32}$/.test(trace)) {
+                console.warn('Vision HTTP', error.response?.status, trace)
+            }
+            if (error.code === 'ERR_NETWORK') window.dispatchEvent(new Event('vision-network'))
+            if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+                window.dispatchEvent(new Event('vision-timeout'))
+            }
+        }
         if (!isAxiosError(error) || error.response?.status !== 503 || !error.config) throw error
         const config = error.config as RetryableConfig
         const signal = config.signal instanceof AbortSignal ? config.signal : undefined

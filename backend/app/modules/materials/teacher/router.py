@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
+from app.modules.admin.repository import options
 
 from ..exceptions import MaterialNotFound
 from ..repository import MaterialRepository
@@ -67,6 +68,10 @@ def upload_material(
     topic: Annotated[str | None, Form(max_length=100)] = None,
     is_reference: Annotated[bool, Form()] = False,
 ) -> MaterialInfo:
+    with service.repo.transaction():
+        limit = options(service.repo.db).material_mb
+    if file.size is not None and file.size > limit * 1_000_000:
+        raise MaterialTooLarge(f"Tài liệu vượt quá giới hạn {limit} MB.")
     return service.upload(
         teacher_id, file.file, file.filename, upload_id=upload_id, grade=int(grade), kind=kind, description=description,
         teaching_week=teaching_week, topic=topic, is_reference=is_reference,

@@ -208,7 +208,8 @@ def test_mysql_login_returns_connection_before_bcrypt(monkeypatch):
                 actions.clear()
                 response = client.post("/login", json={"phone_number": phone, "password": password})
                 assert response.status_code == expected_status, response.text
-                assert actions == expected_actions
+                # Ghi nhật ký sau phản hồi trong phiên riêng, đã trả kết nối trước khi request kết thúc.
+                assert actions == [*expected_actions, "checkout", "checkin"]
                 assert engine.pool.checkedout() == 0
                 if expected_status == 200:
                     assert response.json()["must_change_password"] is True
