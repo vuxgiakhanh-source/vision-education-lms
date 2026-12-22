@@ -30,7 +30,7 @@ SCANNED_PDF_MESSAGE = "PDF là ảnh quét hoặc ảnh chụp, không có lớp
 
 RE_SECTION = re.compile(r"^\s*PH[ẦA]N\s+([IVX]+|\d+)\b", re.IGNORECASE)
 RE_DECLARED = re.compile(r"từ\s+câu\s*(\d+)\s*(?:đến|tới|-)\s*(?:câu\s*)?(\d+)", re.IGNORECASE)
-RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)(?:\s*[.:)]|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
+RE_QUESTION = re.compile(r"^\s*C[âa]u\s*(\d+)(?:\s*[.:)]|\s*$|(?=[^\W\d_])|(?=	))", re.IGNORECASE)
 
 
 def _norm(text: str) -> str:

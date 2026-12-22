@@ -680,6 +680,12 @@ def test_pdf_question_label_split_over_two_lines_is_joined():
     assert [q.number for q in doc.questions] == [1, 2, 3]
 
 
+def test_pdf_standalone_question_numbers_without_punctuation():
+    doc = read_exam(make_pdf([["PHAN I. Tu cau 1 den cau 2", "Cau  1 ", "Noi dung",
+                               "Cau 2", "Xem lai cau 1", "Cau 3 trong vi du"]]), "de.pdf")
+    assert [q.number for q in doc.questions] == [1, 2]
+
+
 def test_pdf_without_text_is_flagged_as_scan():
     doc = read_exam(make_pdf([[""], [""]]), "quet.pdf")
     assert any(f.code == "no_text_layer" and f.severity == "error" for f in doc.flags)
