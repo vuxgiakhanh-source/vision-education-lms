@@ -16,7 +16,6 @@ from pathlib import Path, PurePosixPath
 
 from cryptography.fernet import Fernet
 
-
 # Fernet authenticates whole messages in memory. Fail closed before exhausting RAM.
 LIMIT = 128 * 1024 * 1024
 LIST_FILES = """

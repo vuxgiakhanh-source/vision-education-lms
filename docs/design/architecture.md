@@ -1,6 +1,14 @@
 # Thiết kế tổng thể Vision Education LMS
 
-Cập nhật ngày 19/11/2026, riêng phần Thi online cập nhật 24/11/2026. Thiết kế phục vụ trung tâm Toán khối 10–12. Mốc đang triển khai là học sinh xem lịch tuần từ dữ liệu thật. [Nghiệp vụ đã chốt](../../PROJECT_CONTEXT.md) · [Roadmap](../../PROJECT_ROADMAP.md)
+Thiết kế ban đầu tháng 11/2026 cho trung tâm Toán khối 10–12. Phần phân chia mã nguồn cập nhật ngày 22/12/2026. [Nghiệp vụ đã chốt](../../PROJECT_CONTEXT.md) · [Roadmap](../../PROJECT_ROADMAP.md)
+
+## Phân chia mã nguồn
+
+- Đặt mã riêng của từng luồng cạnh màn hình hoặc chức năng tương ứng. Mã dùng chung trong nghiệp vụ nằm ở module cha. Xem [bản đồ thư mục](../../README.md#cấu-trúc-repo).
+- Trong `backend/app/modules/exams`, các quy tắc tính điểm, thời hạn và xáo đề nằm trong `domain`. Điều phối bài tập khi đổi buổi cần truy cập DB, lịch học và thông báo nên nằm ở [homework.py](../../backend/app/modules/exams/homework.py). Bộ đọc Word tách phần [đánh số danh sách](../../backend/app/modules/exams/teacher/imports/readers/docx_numbering.py) khỏi việc phân tích đề.
+- [admin.css](../../frontend/src/features/admin/pages/admin.css) nhập lần lượt các nhóm kiểu trình bày của Admin. Giữ thứ tự khi sửa vì các màn dùng chung bộ chọn. Layout Admin nạp riêng `operations.css` sau cùng.
+- Khi một yêu cầu vào thi đang chờ, [liveConnection.ts](../../frontend/src/lib/liveConnection.ts) cho kết nối thông báo mới đợi tối đa hai giây. SSE đang chạy và đồng hồ phòng thi vẫn hoạt động. Máy chủ tiếp tục kiểm quyền cho từng yêu cầu.
+- Trong `backend/tests`, dùng `exam_documents.py` để dựng PDF và Word, `exam_uploads.py` cho tải tệp, `exam_attempts.py` cho kịch bản thi đồng thời. [Các kiểm thử kiến trúc](../../backend/tests/test_architecture.py) kiểm tra phụ thuộc HTTP, truy cập DB trong quy tắc thi và việc nhập chéo giữa các tệp kiểm thử.
 
 ## Kiến trúc ứng dụng
 

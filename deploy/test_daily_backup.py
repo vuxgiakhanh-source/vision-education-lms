@@ -1,10 +1,11 @@
 import io
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet, InvalidToken
+
 from deploy.daily_backup import Store, check_path, run
 
 

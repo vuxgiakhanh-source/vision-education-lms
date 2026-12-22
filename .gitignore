@@ -204,6 +204,8 @@ cython_debug/
 # .vscode/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
+/.pytest-student-*/
+/backend/logs/*.log.zip
 
 # Ruff stuff:
 .ruff_cache/
@@ -233,3 +235,5 @@ dist-ssr/
 # Công cụ/skill cài theo từng máy, không đưa vào repo
 .agents/skills/ui-ux-pro-max/
 .codex/
+/.agents/hooks.json
+/.cursor/hooks.json

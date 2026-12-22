@@ -2,14 +2,18 @@
 
 Vision Education LMS là ứng dụng quản lý học tập cho trung tâm Toán khối 10–12. Hệ thống hỗ trợ xác thực phiên, lịch học theo khối và đổi ca học, lịch dạy giáo viên, cùng Phòng thi ảo (nhập đề DOCX/PDF, phát hành, giám sát, làm bài toàn màn hình, tự lưu, nộp bài và chấm điểm tự động).
 
+Trung tâm không chia học kỳ. Tự luyện thống kê theo 7 hoặc 30 ngày. Tài liệu dùng chung theo khối, giáo viên và trợ giảng quản lý được mọi khối.
+
+Chỉ admin vào Quản trị. Giáo viên và trợ giảng truy cập hỗ trợ tài khoản học sinh theo quyền xem và sửa trong Cài đặt. Việc chuyển điểm danh đã chốt về Chưa điểm danh có lưu nhật ký. Khi đổi mật khẩu, các phiên cũ mất hiệu lực. Cần phát hành đồng bộ web và API.
+
 ## Tình trạng dự án
 
 | Tính năng | Hiện trạng |
 | --- | --- |
 | Tài khoản & Phiên | Đăng nhập bằng số điện thoại và mật khẩu (bcrypt, cô lập worker khi tải dồn, giới hạn sai mật khẩu `429`), làm mới/xoay refresh token (`POST /auth/refresh`), đổi mật khẩu và lấy hồ sơ (`GET /me`). |
 | Lịch học & Lịch dạy | Học sinh xem lịch tuần đúng khối, buổi học tiếp theo, đổi ca tạm thời và đổi ca cố định (có khóa dòng MySQL chống vượt sĩ số). Giáo viên xem lịch dạy, dời và hoán đổi buổi học. |
-| Phòng thi ảo (Giáo viên) | Tạo kỳ thi nháp tự lưu + khôi phục tệp nguồn, bóc đề **DOCX/PDF** (hỗ trợ MathType sang LaTeX), Kho đề, phát hành chốt danh sách, theo dõi trạng thái từng em, xem kết quả + xuất Excel (`.xlsx`/`.csv`), gia hạn, chốt bài, duyệt nộp muộn và hủy kỳ thi. Hai công tắc vào sớm 10 phút và lưu Kho đề tự động ở màn Tạo kỳ thi hiện đang ở chế độ xem thử. |
-| Phòng thi ảo (Học sinh) | Danh sách kỳ thi và lịch sử thi, vào thi toàn màn hình, làm đề DOCX (văn bản/LaTeX/ảnh) hoặc PDF (trình đọc PDF + phiếu trả lời), tự lưu 15 giây + lưu tạm trên thiết bị, chuyển thiết bị, nộp bài lấy biên nhận, xem lại bài và tác vụ chốt quá hạn `scripts.sweep_attempts`. Bảng xếp hạng và Thống kê điểm theo học kỳ chưa có dữ liệu thật. |
+| Phòng thi ảo (Giáo viên) | Tạo kỳ thi nháp tự lưu + khôi phục tệp nguồn, bóc đề **DOCX/PDF** (hỗ trợ MathType sang LaTeX), Kho đề, phát hành chốt danh sách, theo dõi trạng thái từng em, xem kết quả + xuất Excel (`.xlsx`/`.csv`), gia hạn, chốt bài, duyệt nộp muộn và hủy kỳ thi. Danh sách dự thi của trợ giảng giới hạn theo lớp phụ trách. |
+| Phòng thi ảo (Học sinh) | Danh sách kỳ thi và lịch sử thi, vào thi toàn màn hình, làm đề DOCX (văn bản/LaTeX/ảnh) hoặc PDF (trình đọc PDF + phiếu trả lời), tự lưu 15 giây + lưu tạm trên thiết bị, chuyển thiết bị, nộp bài lấy biên nhận, xem lại bài và tác vụ chốt quá hạn `scripts.sweep_attempts`. Thống kê điểm thi dùng kết quả được công bố, không chia học kỳ. |
 | Trang chủ học sinh & giáo viên | Lấy hồ sơ người dùng qua API; các khối điểm số, bài tập, tài liệu và hoạt động tổng quan đang dùng dữ liệu mẫu hoặc liên kết thử nghiệm. |
 
 ## Công nghệ
@@ -44,9 +48,7 @@ npm --prefix frontend run dev
 
 | Đường dẫn | Nội dung |
 | --- | --- |
-| [Đăng nhập](http://localhost:5173/login) | Điểm vào chính cho học sinh và giáo viên khi API và MySQL đang chạy. |
-| [Xem trước Lịch học](http://localhost:5173/schedule-preview) | Xem lịch mẫu và chuyển giữa các phương án giao diện khi chỉ chạy frontend. |
-| [Kiểm tra responsive](http://localhost:5173/dashboard-preview/index.html) | Xem bố cục dashboard ở nhiều kích thước màn hình. |
+| [Đăng nhập](http://localhost:5173/login) | Đăng nhập cho học sinh, giáo viên, trợ giảng và quản trị viên khi API và MySQL đang chạy. |
 
 ## Chạy API và đăng nhập
 
@@ -87,7 +89,7 @@ Tài liệu tương tác nằm tại [Swagger UI](http://127.0.0.1:8000/docs). K
 
 | Nhóm endpoint | Chức năng chính |
 | --- | --- |
-| `POST /login`, `POST /auth/refresh`, `POST /logout`, `GET /me`, `PUT /change-password` | Xác thực SĐT/mật khẩu, xoay refresh token, đăng xuất, lấy hồ sơ và đổi mật khẩu. |
+| `POST /login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`, `PUT /change-password` | Xác thực SĐT/mật khẩu, xoay refresh token, đăng xuất, lấy hồ sơ và đổi mật khẩu. |
 | `GET /health`, `GET /health/ready` | Kiểm tra tiến trình và kết nối MySQL (`503` nếu DB chưa sẵn sàng). |
 | `/student/schedule/*`, `/teacher/schedule/*`, `/teacher/sessions/*` | Lịch tuần, buổi sắp tới, đổi ca tạm/cố định, lịch dạy và dời/hoán đổi buổi. |
 | `/teacher/exams/*`, `/teacher/exam-bank/*` | Nháp kỳ thi, tải/duyệt tệp DOCX/PDF, Kho đề, phát hành, giám sát, kết quả, xử lý sự cố. |
@@ -99,12 +101,15 @@ Tài liệu tương tác nằm tại [Swagger UI](http://127.0.0.1:8000/docs). K
 
 | Thư mục | Nội dung |
 | --- | --- |
-| [`frontend/src/app`](frontend/src/app) | Route và layout của Next.js App Router cho học sinh và giáo viên. |
-| [`frontend/src/features`](frontend/src/features) | Các module nghiệp vụ: `auth`, `student` (`dashboard`, `schedule`, `exams`) và `teacher` (`dashboard`, `schedule`, `sessions`, `exams`). |
-| [`backend/app/modules`](backend/app/modules) | Router, service, schema, domain và repository theo nghiệp vụ (`auth`, `health`, `schedule`, `sessions`, `exams`). |
+| [`frontend/src/app`](frontend/src/app) | Route và layout Next.js. Trợ giảng dùng khu vực giáo viên và các màn quản trị được cấp quyền. |
+| [`frontend/src/features`](frontend/src/features) | Các khu vực `auth`, `student`, `teacher`, `admin` và biểu mẫu điểm dùng chung `score-forms`. |
+| [`frontend/src/components`](frontend/src/components) và [`lib`](frontend/src/lib) | Giao diện dùng chung, tiện ích HTTP, kết nối và định dạng dữ liệu. |
+| [`backend/app/modules`](backend/app/modules) | Nghiệp vụ chia theo chức năng và vai trò. Router xử lý HTTP, service điều phối nghiệp vụ và repository truy vấn dữ liệu. |
+| [`backend/app/core`](backend/app/core) và [`database`](backend/app/database) | Xác thực, nhật ký, SSE, đo hiệu năng và vòng đời kết nối DB. |
 | [`backend/app/models`](backend/app/models) | Model SQLAlchemy cho tài khoản, học sinh, lớp/buổi học, điểm danh, đề thi và lượt thi. |
 | [`backend/alembic/versions`](backend/alembic/versions) | Lịch sử migration cơ sở dữ liệu. |
-| [`deploy`](deploy) | Mẫu Nginx và systemd timer cho VPS. |
+| [`backend/tests`](backend/tests) và [`frontend/tests`](frontend/tests) | Kiểm thử API, MySQL, cấu trúc module, giao diện và phòng thi trên trình duyệt. |
+| [`deploy`](deploy) | Mẫu Nginx, systemd, sao lưu, báo cáo vận hành và giữ phiên bản triển khai. |
 
 ## Kiểm thử backend
 
@@ -123,6 +128,15 @@ Remove-Item Env:MYSQL_DATABASE
 # Mỗi lần chạy đủ bộ test, gồm cả ca MySQL
 $env:LMS_TEST_MYSQL_DATABASE = "vision_education_lms_test"; $env:SCHEDULE_MYSQL_TESTS = "1"
 ..\.venv-314\Scripts\python.exe -m pytest
+```
+
+Hai ca phòng thi PDF trên Chrome cần Next chạy ở http://localhost:5173 với API trỏ tới http://localhost:8000, Playwright có thể được Node nạp và cổng 33921 còn trống. Chạy sau khi thiết lập MySQL test như trên. Trong terminal test riêng, cho phép cả origin của kiểm thử API và của Next.
+
+```powershell
+$env:ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:5173"
+$env:EXAM_BROWSER_TEST = "1"
+$env:BROWSER_CHANNEL = "chrome"
+..\.venv-314\Scripts\python.exe -m pytest tests/test_exam_room_flow_mysql.py -k mobile_pdf_lobby_browser
 ```
 
 Workflow [CI](.github/workflows/ci.yml) chạy cùng bộ test này với MySQL 8.4, cộng `alembic check`, lint, typecheck và build frontend.

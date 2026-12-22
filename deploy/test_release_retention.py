@@ -1,7 +1,8 @@
-import unittest
 import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 if __package__:
     from . import release_retention as r
 else:

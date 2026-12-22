@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from subprocess import SubprocessError, check_output, run
 
-from release_retention import inventory, snapshot, ROLES, revision
+from release_retention import ROLES, inventory, revision, snapshot
 
 
 def archives():

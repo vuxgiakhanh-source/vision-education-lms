@@ -1,5 +1,11 @@
 # Mẫu triển khai lên VPS
 
+## Dọn lịch sử trong Sweeper
+
+Khi chạy liên tục, Sweeper kiểm tra mỗi giờ, mỗi lần tối đa 500 dòng mỗi bảng. Nếu đầy lô, lần sau chạy sau một phút. Chế độ chạy một lần kiểm tra một lô. Phiên ghi nhớ được dọn sau khi hết hạn hơn 24 giờ. Token bị thu hồi nhưng chưa hết hạn vẫn được giữ để phát hiện việc dùng lại.
+
+Mặc định giữ toàn bộ nhật ký quản trị. Chỉ đặt biến môi trường <code>AUDIT_RETENTION_DAYS</code> của Sweeper thành số ngày dương khi đã thống nhất chính sách lưu giữ và có bản sao cần thiết. Đặt 0 để tắt dọn nhật ký. Khởi động lại Sweeper khi thay đổi cấu hình.
+
 ## Vision live trên Podman
 
 **Từ rt53**, MySQL sử dụng volume `vlms-live-db-rt53`. API, Sweeper và Nginx cùng sử dụng `vlms-live-files-rt53` tại `/data/exam-sources`. Nginx chỉ đọc. Hai volume trước rt53 chứa dữ liệu thử và đang tách khỏi dịch vụ. Kiểm tra tên mount của hệ thống đang chạy trước mỗi lần chuyển phiên bản.
