@@ -26,14 +26,8 @@ from .repository import SessionAccount, SessionRepository
 
 # Người dùng chốt 26/11/2026: học sinh 7 ngày (không lâu hơn để các em còn nhớ mật khẩu). Giáo viên quyền lớn hơn
 # (sửa đề, xem điểm, nộp thay) nên tối đa 12 giờ. Hạn tính từ lúc đăng nhập, không kéo dài khi làm mới.
-SESSION_LIFETIME = {UserRole.STUDENT: timedelta(days=7)}
-STAFF_SESSION_LIFETIME = timedelta(hours=12)
 # Hai tab cùng làm mới bằng một token: tab đến sau trong khoảng này vẫn nhận access token, không bị coi là đánh cắp.
 REUSE_GRACE = timedelta(seconds=30)
-
-
-def lifetime_for(role: UserRole) -> timedelta:
-    return SESSION_LIFETIME.get(role, STAFF_SESSION_LIFETIME)
 
 
 def hash_token(raw: str) -> str:

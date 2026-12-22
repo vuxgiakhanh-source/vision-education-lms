@@ -13,11 +13,6 @@ export type TuitionCharge = {
     expected: number
 }
 
-export function recordReceipt(receipts: Receipt[], entry: Receipt): Receipt[] {
-    if (entry.cancellation) return receipts.map(row => row.id === entry.id ? entry : row)
-    return [...receipts, { ...entry, id: receipts.length + 1 }]
-}
-
 export function balances(month: string, receipts: Receipt[], charges: TuitionCharge[]) {
     const payments = new Map<string, number>()
     for (const r of receipts) {
@@ -52,15 +47,4 @@ export function totals(rows: Balance[]) {
 export function summary(rows: Balance[]) {
     const groups = [...new Set(rows.map(row => row.group))]
     return groups.map((group) => ({ group, ...totals(rows.filter((r) => r.group === group)) })).filter((r) => r.count)
-}
-
-export function historyFor(rows: Balance[], receipts: Receipt[], month: string, byDate = false) {
-    const people = new Map(rows.map((row) => [row.id, row]))
-    return receipts
-        .flatMap((receipt) => {
-            const student = people.get(receipt.studentId)
-            const key = byDate ? receipt.date.slice(0, 7) : receipt.month
-            return student && key === month ? [{ ...receipt, student }] : []
-        })
-        .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))
 }

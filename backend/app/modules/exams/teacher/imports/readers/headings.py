@@ -96,11 +96,6 @@ def infer_untitled_first_part(sections: list, exam: int, next_title: str) -> Non
     )
 
 
-def is_essay_section(title: str) -> bool:
-    """Phần tự luận ("PHẦN II-TỰ LUẬN"): LMS không có dạng câu tự luận (người dùng chốt 03/12/2026)."""
-    return "tự luận" in " ".join(unicodedata.normalize("NFC", title).lower().split())
-
-
 def section_kind(title: str) -> str:
     low = unicodedata.normalize("NFC", title).lower()
     low = " ".join(low.split())
