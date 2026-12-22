@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Vision operations report
+
+[Timer]
+OnStartupSec=15
+OnUnitInactiveSec=300
+
+[Install]
+WantedBy=timers.target

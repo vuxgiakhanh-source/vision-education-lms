@@ -719,7 +719,7 @@ def test_enrollment_batch_keeps_private_updates_scoped(api, monkeypatch):
     assert client.post("/teacher/students/4/enrollment", headers=auth(2), json={
         "action": "withdraw", "version": 0, "enrollment_id": None,
     }).status_code == 403
-    assert len(published) == 1
+    assert published[1:] == [("admin_journal",)]  # Only the audit log observes the rejected write.
 
 
 def test_bell_history_is_private_persistent_and_read_only_for_selected_ids(api):

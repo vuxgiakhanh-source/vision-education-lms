@@ -19,6 +19,8 @@ from app.database.database import DbSession, get_session_factory
 from .exceptions import Conflict, Denied
 from .journal.repository import journal
 from .monitor.repository import host, live_sample, monitor
+from .online.repository import snapshot
+from .operations.repository import operations
 from .overview.repository import overview, presence
 from .repository import AdminRepository, options
 from .schemas import Change, Options, Person, Pulse, SaveOptions
@@ -44,12 +46,13 @@ Admin = Annotated[AdminService, Depends(admin)]
 
 
 @router.post("/pulse")
-def pulse(identity: Identity, body: Pulse, db: DbSession):
+def pulse(request: Request, identity: Identity, body: Pulse, db: DbSession):
     if identity.must_change_password:
         raise Denied("Vui lòng đổi mật khẩu.")
     now = center_local_now()
     with db.begin():
-        AdminRepository(db).pulse(identity.user_id, body, now)
+        AdminRepository(db).pulse(identity.user_id, body, now, request.headers.get("user-agent", ""),
+                                  request.client.host if request.client else None)
         config = options(db)
         visible = config.maintenance and config.start <= now < config.end
         return {"notice": config.notice if visible else "", "contact": config.contact}
@@ -101,6 +104,39 @@ def stream_overview(request: Request, service: Admin,
     return event_stream(events())
 
 
+@router.get("/operations")
+def read_operations(service: Admin):
+    config, _, _ = service.access("root")
+    return {**operations(service.db), "disk_threshold": config.disk}
+
+
+@router.get("/online/stream")
+def stream_online(request: Request, service: Admin,
+                  credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+                  factory: Annotated[sessionmaker, Depends(get_session_factory)]):
+    service.access("root")
+    service.db.rollback()
+
+    def read():
+        identity = get_login_identity(request, credentials, factory)
+        if identity.role != UserRole.ADMIN or identity.must_change_password:
+            raise Denied("Phiên quản trị đã thay đổi.")
+        with factory() as db:
+            return snapshot(AdminRepository(db), center_local_now())
+
+    async def events():
+        while True:
+            try:
+                data = await run_in_threadpool(read)
+            except (Denied, HTTPException):
+                yield "data: revoked\n\n"
+                return
+            yield "data: " + json.dumps({"online": data}, ensure_ascii=False) + "\n\n"
+            await asyncio.sleep(3)
+
+    return event_stream(events())
+
+
 @router.get("/accounts")
 def accounts(service: Admin):
     return service.accounts()
@@ -121,7 +157,7 @@ def update(uid: int, body: Change, service: Admin):
         service.access("manage")
         service.db.rollback()
     result = service.mutate(body, uid)
-    publish(("directory", "account", f"account-{uid}", f"profile-{uid}", "roster"))
+    publish(("directory", "admin_access", "account", f"account-{uid}", f"profile-{uid}", "roster"))
     return result
 
 

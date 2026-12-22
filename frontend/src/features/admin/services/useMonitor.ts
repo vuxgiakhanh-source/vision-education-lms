@@ -1,16 +1,19 @@
+import { useScreenCache } from './workspace'
 import { useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
-import type { Summary, System } from '../types/admin'
+import type { OnlineData, Summary, System } from '../types/admin'
 import { adminApi, message } from './admin'
 
 type Sample = System['samples'][number]
 type Frame = {
+    online?: OnlineData
     history?: System
     sample?: Sample
     summary?: Summary
     presence?: Pick<Summary, 'at' | 'online' | 'groups' | 'by_role'>
 }
 type State = {
+    online?: OnlineData
     minutes: string
     data?: System
     summary?: Summary
@@ -19,8 +22,14 @@ type State = {
     recent: Sample[]
 }
 
-export function useMonitor(minutes: string, refresh: number, overviewQuery?: string) {
-    const [state, setState] = useState<State>()
+export function useMonitor(minutes: string, refresh: number, overviewQuery?: string, paused = false) {
+    const cache = useScreenCache()
+    const cacheKey = 'stream:' + minutes
+    const [state, setState] = useState<State | undefined>(() => cache?.read<State>(cacheKey))
+    useEffect(() => {
+        if (state?.minutes === minutes && (state.live || (state.data && !state.error)))
+            cache?.remember(cacheKey, { ...state, live: false, error: 'Đang cập nhật…' })
+    }, [cache, cacheKey, minutes, state])
     useEffect(() => {
         let stopped = false
         let current: AbortController | undefined
@@ -29,6 +38,17 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
         let history: System | undefined
         let summary: Summary | undefined
         let recent: Sample[] = []
+        function stale(reason: string) {
+            setState((prev) => ({
+                minutes: prev?.minutes ?? minutes,
+                online: prev?.online,
+                summary: prev?.summary,
+                data: prev?.data,
+                recent: prev?.recent ?? [],
+                live: false,
+                error: reason,
+            }))
+        }
         function pause() {
             window.clearTimeout(retry)
             current?.abort()
@@ -36,19 +56,15 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
         }
         async function connect() {
             pause()
-            if (stopped) return
+            if (stopped || paused) return
             if (!navigator.onLine) {
                 recent = []
-                setState((prev) => ({
-                    minutes, live: false, recent: [],
-                    data: prev?.minutes === minutes ? prev.data : undefined,
-                    error: 'Mất kết nối SSE · Đang ngoại tuyến',
-                }))
+                stale('Ngoại tuyến · Dữ liệu lần cuối')
                 return
             }
             if (document.hidden) {
                 recent = []
-                setState((prev) => prev && { ...prev, live: false, recent: [] })
+                stale('Đang chờ kết nối SSE')
                 return
             }
             const controller = new AbortController()
@@ -58,7 +74,11 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
             let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
             try {
                 const response = await adminApi.get<ReadableStream<Uint8Array>>(
-                    overviewQuery ? '/admin/overview/stream?' + overviewQuery : '/admin/monitor/stream?minutes=' + minutes,
+                    minutes === 'online'
+                        ? '/admin/online/stream'
+                        : overviewQuery
+                          ? '/admin/overview/stream?' + overviewQuery
+                          : '/admin/monitor/stream?minutes=' + minutes,
                     {
                         signal: controller.signal,
                         adapter: 'fetch',
@@ -72,7 +92,7 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
                 let buffer = ''
                 while (current === controller) {
                     const { done, value } = await reader.read()
-                    if (done || current !== controller) break
+                    if (done || current !== controller || controller.signal.aborted) break
                     buffer += decoder.decode(value, { stream: true })
                     let end: number
                     while ((end = buffer.indexOf('\n\n')) !== -1) {
@@ -80,6 +100,7 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
                         buffer = buffer.slice(end + 2)
                         if (!event.startsWith('data: ')) continue
                         if (event === 'data: revoked') {
+                            cache?.forget(cacheKey)
                             history = undefined
                             summary = undefined
                             recent = []
@@ -87,6 +108,13 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
                             return
                         }
                         const frame: Frame = JSON.parse(event.slice(6))
+                        if (frame.online) {
+                            delay = 1000
+                            window.clearTimeout(watchdog)
+                            watchdog = window.setTimeout(timeout, 12000)
+                            setState({ minutes, online: frame.online, live: true, recent: [] })
+                            continue
+                        }
                         if (frame.history) history = frame.history
                         if (overviewQuery) {
                             if (frame.summary) {
@@ -146,6 +174,7 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
                 if (current !== controller) return
                 if (isAxiosError(e) && [401, 403].includes(e.response?.status ?? 0)) {
                     stopped = true
+                    cache?.forget(cacheKey)
                     setState({ minutes, live: false, recent: [], error: message(e) })
                     return
                 }
@@ -153,13 +182,7 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
                 window.clearTimeout(watchdog)
                 void reader?.cancel().catch(() => undefined)
                 if (!stopped && current === controller) {
-                    setState((prev) => ({
-                        minutes,
-                        live: false,
-                        recent: [],
-                        data: prev?.minutes === minutes ? prev.data : undefined,
-                        error: 'Mất kết nối SSE · Đang kết nối lại…',
-                    }))
+                    stale('Mất kết nối SSE · Đang kết nối lại…')
                     recent = []
                     retry = window.setTimeout(connect, delay)
                     delay = Math.min(delay * 2, 10000)
@@ -177,6 +200,7 @@ export function useMonitor(minutes: string, refresh: number, overviewQuery?: str
             window.removeEventListener('online', connect)
             window.removeEventListener('offline', connect)
         }
-    }, [minutes, refresh, overviewQuery])
-    return state?.minutes === minutes ? state : undefined
+    }, [cache, cacheKey, minutes, refresh, overviewQuery, paused])
+    if (!state || state.minutes === minutes) return state
+    return { ...state, live: false, error: state.error || 'Đang cập nhật khoảng thời gian…' }
 }

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import center_local_now
 from app.core.logger import trace_id
-from app.models.admin import Activity, AdminSettings, AuditEntry
+from app.models.admin import Activity, PresenceWindow, AdminSettings, AuditEntry
 from app.models.auth_session import RefreshToken
 from app.models.user import User
 from app.modules.students.teacher.directory.repository import StudentDirectoryRepository
@@ -20,6 +20,7 @@ def options(db):
 def record(db, actor, role, area, action, target, status, ip, changes=None):
     if trace_id.get():
         changes = {**(changes or {}), "_trace": [None, trace_id.get()]}
+    db.info["admin_journal"] = True
     db.add(AuditEntry(at=center_local_now(), actor=actor, role=role, area=area, action=action,
                       target=target, status=status, ip=ip, changes=changes or {}))
 
@@ -59,11 +60,29 @@ class AdminRepository:
                     .where(AuditEntry.action == "Đăng nhập", AuditEntry.status == 200)
                     .group_by(AuditEntry.actor)).all())
 
-    def pulse(self, uid, body, now):
+    def pulse(self, uid, body, now, agent="", ip=None):
         # Serialize only concurrent tabs of this user.
         self.db.scalar(select(User.id).where(User.id == uid).with_for_update())
+        window = self.db.scalar(select(PresenceWindow).where(PresenceWindow.uid == uid)
+                                .order_by(PresenceWindow.id.desc()).limit(1))
+        if not window or now - window.seen > timedelta(seconds=60):
+            window = PresenceWindow(uid=uid, started=now, seen=now)
+            self.db.add(window)
+        if now >= window.seen:
+            ua = agent.lower()
+            tablet = "ipad" in ua or ("android" in ua and "mobile" not in ua)
+            mobile = "mobile" in ua or "iphone" in ua
+            window.device = ("tablet" if tablet else "phone" if mobile else "desktop" if any(
+                os in ua for os in ("windows", "macintosh", "linux")) else "unknown")
+            window.browser = next((name for key, name in (
+                ("edg", "Edge"), ("chrome", "Chrome"), ("crios", "Chrome"), ("firefox", "Firefox"),
+                ("fxios", "Firefox"), ("safari", "Safari")) if key in ua), "")
+            window.ip, window.seen = ip, now
         key = (now.date(), uid)
-        row = self.db.get(Activity, key, with_for_update=True)
+        # The user lock above serializes all writers for this uid before the
+        # first consistent read. FOR UPDATE on a missing daily row instead
+        # locks the same InnoDB gap for unrelated users and deadlocks inserts.
+        row = self.db.get(Activity, key)
         if not row:
             row = Activity(day=key[0], uid=uid, seen=now, views=0, materials=0)
             self.db.add(row)

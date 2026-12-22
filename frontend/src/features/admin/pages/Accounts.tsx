@@ -1,3 +1,4 @@
+import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -33,8 +34,9 @@ export function Accounts({ access, refresh }: { access: Access; refresh: number 
     return <Directory key={initial} initial={initial} access={access} refresh={refresh} />
 }
 function Directory({ initial, access, refresh }: { initial: string; access: Access; refresh: number }) {
+    const live = useLiveRevision(true, 'directory', 'admin_sessions', 'admin_operations', 'admin_access')
     const [revision, update] = useState(0)
-    const { data: rows, error, time } = useRead<Account[]>('/admin/accounts', refresh + revision, 30000)
+    const { data: rows, error, time } = useRead<Account[]>('/admin/accounts', refresh + revision + live, true)
     const [query, search] = useState(initial)
     const [role, setRole] = useState('')
     const [active, status] = useState('')
@@ -54,7 +56,9 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
             (!role || role === u.role) &&
             (!active || (active === 'yes' ? u.active : !u.active)) &&
             (!group || u.classroom === group) &&
-            normalize([u.name, u.phone, u.classroom, '#' + u.id].join(' ')).includes(normalize(query.trim()))
+            (/^#\d+$/.test(query.trim())
+                ? '#' + u.id === query.trim()
+                : normalize([u.name, u.phone, u.classroom, '#' + u.id].join(' ')).includes(normalize(query.trim())))
     )
     const current = Math.min(page, Math.max(1, Math.ceil(found.length / size)))
     const shown = found.slice((current - 1) * size, current * size)
@@ -137,6 +141,11 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
     return (
         <>
             {inputDialog}
+            {error && (
+                <p className="feedback" role="status">
+                    Chưa cập nhật được danh sách. Đang hiển thị dữ liệu lần trước.
+                </p>
+            )}
             <div className={'stats ' + (access.root ? 'five' : 'pair')}>
                 <Stat
                     action={card('')}

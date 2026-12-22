@@ -1,0 +1,636 @@
+.admin[data-screen='operations'] .ring {
+    width: 150px;
+    max-width: 100%;
+    padding: 20px;
+}
+.admin[data-screen='operations'] .ring strong {
+    font-size: 16px;
+}
+.admin[data-screen='operations'] .legend {
+    min-width: min(100%, 265px);
+}
+.admin[data-screen='operations'] .legend b {
+    white-space: nowrap;
+}
+.admin[data-screen='operations'] .opStats .stat:not(:first-child) small {
+    display: none;
+}
+.admin[data-screen='operations'] .opStats .stat:not(:first-child) strong {
+    margin-top: 11px;
+    font-size: clamp(21px, 1.65vw, 28px);
+}
+.admin[data-screen='operations'] .opStats .stat:first-child strong {
+    font-size: 18px;
+    margin: 1px 0;
+}
+.admin[data-screen='operations'] .opStats .symbol {
+    border-radius: 50%;
+    width: 42px;
+    height: 42px;
+}
+.admin[data-screen='operations'] .opStats .symbol svg {
+    width: 24px;
+    height: 24px;
+}
+.admin[data-screen='operations'] .opStats .stat {
+    background: linear-gradient(125deg, #fff, color-mix(in srgb, var(--tint) 78%, white));
+    border: 1px solid white;
+}
+.admin[data-screen='operations'] .opGrid .head {
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.admin .versionsGrid {
+    grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+}
+.admin .versionsGrid :is(td, th) {
+    padding: 5px 9px;
+    text-align: center;
+    font-size: 13px;
+}
+.admin .versionsGrid .chip,
+.admin .maintenanceGrid .chip {
+    padding: 1px 10px;
+    min-height: 21px;
+    font-size: 12px;
+}
+.admin .versionsGrid details {
+    padding: 5px 0;
+}
+.admin .versionsGrid summary {
+    display: grid;
+    grid-template-columns: 18% 30% 1fr auto;
+    align-items: center;
+    justify-items: start;
+    color: #203560;
+    gap: 5px;
+}
+.admin .versionsGrid summary .chip {
+    margin: 0;
+    min-width: 65px;
+    justify-content: center;
+}
+.admin .versionsGrid details:not(:first-of-type) summary .chip {
+    background: #e9eef8;
+    color: #344365;
+}
+.admin .versionsGrid summary span:nth-child(2):before {
+    content: '';
+    display: block;
+    background: currentColor;
+    border-radius: 50%;
+    width: 8px;
+    height: 8px;
+    margin-right: 5px;
+}
+.admin .opButtons,
+.admin .opLink,
+.admin .maintenanceGrid dt,
+.admin .maintenanceGrid .opLine b {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.admin .opLink {
+    color: #065ee4;
+    font-weight: 650;
+}
+.admin .opButtons button,
+.admin .versionsGrid .head button,
+.admin .maintenanceGrid button.chip {
+    border-radius: 9px;
+    padding: 4px 12px;
+    border: 1px solid #bad0fa;
+    background: white;
+    color: #045ace;
+    font-weight: 650;
+    font-size: 12px;
+}
+.admin .opButtons button:last-child,
+.admin .diskGrid .period button[aria-pressed='true'] {
+    color: white;
+    background: linear-gradient(110deg, #0d2858, #193484);
+    border-color: #0b2b60;
+}
+.admin .diskGrid {
+    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+    align-items: center;
+}
+.admin .diskGrid > div + div {
+    border-left: 1px solid #d8e2f6;
+    padding-left: 22px;
+}
+.admin .diskGrid .diskMeta {
+    font-size: 12px;
+    font-weight: 550;
+}
+.admin .diskGrid .legend > div {
+    font-size: 12px;
+    margin: 1px 0;
+    line-height: 17px;
+}
+.admin .diskGrid .legend i {
+    width: 11px;
+    height: 11px;
+}
+.admin .diskGrid .legend small {
+    width: 48px;
+    text-align: right;
+}
+.admin .diskGrid .diskFree {
+    display: block;
+    text-align: center;
+    font-size: 11px;
+    color: #4a6082;
+}
+.admin .diskGrid .chart svg {
+    height: 146px;
+}
+.admin .diskGrid .chart svg path[fill='none'] {
+    stroke: #7153ff;
+}
+.admin .diskGrid .chart svg circle {
+    fill: #7153ff;
+}
+.admin .diskGrid stop {
+    stop-color: #8560ff;
+}
+.admin .diskGrid .period button {
+    min-width: 78px;
+    padding-block: 3px;
+}
+.admin .maintenanceGrid .head h2 svg {
+    color: #0865f7;
+}
+.admin .maintenanceGrid section:last-child .head h2 svg {
+    color: #ff2837;
+}
+.admin .maintenanceGrid .period {
+    gap: 8px;
+}
+.admin .maintenanceGrid .period button {
+    padding: 3px 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.admin .maintenanceGrid .period button:not(:first-child):before {
+    content: '';
+    border-radius: 50%;
+    width: 10px;
+    height: 10px;
+    background: #ff364a;
+    box-shadow: inset 0 1px 2px #fff6;
+}
+.admin .maintenanceGrid .period button:nth-child(3):before {
+    background: #ffb61e;
+}
+.admin .maintenanceGrid .period button:nth-child(4):before {
+    background: #10b262;
+}
+.admin .cleanupRows > div,
+.admin .eventRow {
+    border-bottom: 1px solid #e2e9f5;
+    align-items: center;
+    color: #081635;
+}
+.admin .cleanupRows > div:last-child,
+.admin .eventRow:last-child {
+    border: none;
+}
+.admin .cleanupRows > div {
+    display: flex;
+    gap: 6px;
+    min-height: 31px;
+    font-size: 13px;
+    font-weight: 550;
+}
+.admin .cleanupRows > div > span:first-child,
+.admin .eventRow > span:first-child {
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 21px;
+    flex: none;
+}
+.admin .cleanupRows > div > span:first-child {
+    margin-right: 5px;
+    color: #112650;
+}
+.admin .cleanupRows svg {
+    width: 19px;
+    height: 19px;
+}
+.admin .cleanupRows .successMark {
+    background: linear-gradient(90deg, #effbf5, #dff8ea, #effbf5);
+}
+.admin .cleanupRows .successMark svg,
+.admin .eventRow.ok svg {
+    fill: #0bb061;
+    color: white;
+}
+.admin .cleanupRows .pendingMark svg {
+    color: #e08600;
+}
+.admin .timerState {
+    margin-left: auto;
+    background: #a2b2c8;
+    border-radius: 20px;
+    width: 42px;
+    height: 22px;
+    padding: 3px;
+}
+.admin .timerState.on {
+    background: linear-gradient(100deg, #0061fa, #508fff);
+}
+.admin .timerState:after {
+    display: block;
+    content: '';
+    background: white;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    box-shadow: 0 1px 4px #0002;
+}
+.admin .timerState.on:after {
+    margin-left: auto;
+}
+.admin .keepCount,
+.admin .savedBytes {
+    padding: 1px 7px;
+    border-radius: 7px;
+    background: #ddecff;
+    color: #0454cb;
+}
+.admin .savedBytes {
+    background: #dbf7e2;
+    color: #057f39;
+}
+.admin .cleanupRows time,
+.admin .cleanupRows button {
+    margin-left: auto;
+}
+.admin .cleanupRows button {
+    background: white;
+    border: 1px solid #81acff;
+    padding: 3px 12px;
+    border-radius: 9px;
+    font-size: 12px;
+}
+.admin .eventRow {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1.05fr) minmax(0, 1.65fr) 92px 76px;
+    gap: 8px;
+    font-size: 12px;
+    min-height: 26px;
+}
+.admin .eventRow.ok {
+    --ink: #087539;
+    --shade: #dcf8e6;
+}
+.admin .eventRow.warn {
+    --ink: #aa6000;
+    --shade: #fff0ca;
+}
+.admin .eventRow.error {
+    --ink: #ce0e29;
+    --shade: #ffdee4;
+}
+.admin .eventRow > span:first-child,
+.admin .eventRow strong {
+    background: linear-gradient(100deg, white -60%, var(--shade), white 165%);
+    color: var(--ink);
+}
+.admin .eventRow svg {
+    width: 17px;
+    height: 17px;
+    stroke-width: 2.2;
+}
+.admin .eventRow b {
+    font-size: 13px;
+    font-weight: 700;
+}
+.admin .eventRow strong {
+    border-radius: 18px;
+    text-align: center;
+    font-weight: 600;
+    padding: 1px 0;
+}
+@media (max-width: 780px) {
+    .admin .eventRow {
+        grid-template-columns: 32px minmax(0, 1fr) auto;
+        gap: 3px 8px;
+        padding: 7px 0;
+    }
+    .admin .eventRow > span:first-child {
+        width: 32px;
+    }
+    .admin .eventRow span:nth-child(3) {
+        grid-row: 2;
+        grid-column: 2/-1;
+    }
+    .admin .eventRow time {
+        grid-row: 3;
+        grid-column: 2/-1;
+        color: #476184;
+    }
+    .admin .eventRow strong {
+        padding-inline: 9px;
+    }
+    .admin .cleanupRows > div {
+        flex-wrap: wrap;
+        padding: 5px 0;
+    }
+    .admin .cleanupRows > div > span:first-child {
+        width: 26px;
+    }
+}
+@media (max-width: 1450px) {
+    .admin[data-screen='operations'] .opStats .symbol {
+        width: 26px;
+        height: 26px;
+        padding: 2px;
+    }
+    .admin .diskGrid {
+        grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
+    }
+    .admin .versionsGrid .opButtons button {
+        padding-inline: 6px;
+    }
+}
+@media (max-width: 1150px) {
+    .admin[data-screen='operations'] .opGrid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .admin .diskGrid > div + div {
+        padding: 0;
+        border: 0;
+    }
+}
+@media (max-width: 650px) {
+    .admin .versionsGrid summary {
+        grid-template-columns: auto auto 1fr auto;
+        font-size: 11px;
+    }
+    .admin .versionsGrid summary .chip {
+        min-width: 0;
+        padding: 2px 5px;
+    }
+    .admin .maintenanceGrid .period {
+        gap: 3px;
+    }
+    .admin .maintenanceGrid .period button {
+        padding: 4px 6px;
+    }
+    .admin[data-screen='operations'] .opStats .symbol {
+        width: 18px;
+        height: 18px;
+    }
+    .admin[data-screen='operations'] .opStats .stat:first-child strong {
+        font-size: 15px;
+        clear: both;
+    }
+    .admin[data-screen='operations'] .opStats .stat:not(:first-child) strong {
+        font-size: 19px;
+        clear: both;
+    }
+}
+.admin[data-screen='operations'] .opStats .stat .chip:before,
+.admin .versionsGrid td .chip:before {
+    display: none;
+}
+.admin[data-screen='operations'] .opStats .stat b {
+    font-size: 13px;
+    letter-spacing: -0.04em;
+}
+.admin[data-screen='operations'] .opStats .stat {
+    gap: 8px;
+}
+.admin[data-screen='operations'] .opStats .stat:first-child .chip svg {
+    width: 14px;
+    height: 14px;
+}
+.admin[data-screen='operations'] .opGrid details {
+    padding: 5px 0;
+}
+.admin .diskGrid .chart svg g circle {
+    display: none;
+}
+@media (min-width: 1151px) {
+    .admin .opGrid.versionsGrid {
+        grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+    }
+    .admin .opGrid.diskGrid {
+        grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+    }
+    .admin .opGrid.maintenanceGrid {
+        grid-template-columns: minmax(0, 33%) minmax(0, 1fr);
+    }
+}
+@media (min-width: 768px) {
+    .admin[data-screen='operations'] .intro.banner:after {
+        mask-image: linear-gradient(90deg, transparent 23%, black 35%);
+    }
+}
+.admin .liveGrid .opLine .person {
+    font-size: 17px;
+    min-width: 0;
+    white-space: normal;
+}
+.admin .liveGrid .person .avatar {
+    background: #d8eaff;
+    color: #0055c4;
+}
+@media (max-width: 700px) {
+    .admin .liveGrid .opLine input {
+        flex-basis: 100%;
+    }
+    .admin .liveGrid .liveFilters select {
+        font-size: 12px;
+        padding-inline: 6px;
+    }
+    .admin .liveGrid tr > :is(:first-child, :nth-child(3), :nth-child(n + 5)) {
+        display: none;
+    }
+    .admin .liveGrid tr .person {
+        white-space: normal;
+        text-align: left;
+    }
+    .admin .liveGrid .person .avatar {
+        display: none;
+    }
+    .admin .liveGrid .liveFilters select:last-child {
+        grid-column: 1/-1;
+    }
+}
+.admin[data-screen='online'] {
+    --art: url('../../../assets/images/admin-accounts.webp');
+}
+.admin[data-screen='operations'] {
+    --art: url('../../../assets/images/admin-monitor.webp');
+}
+.admin .opGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--gap);
+    font-size: 13px;
+}
+.admin .liveGrid {
+    grid-template-columns: minmax(0, 1.95fr) minmax(340px, 1fr);
+}
+.admin .maintenanceGrid {
+    grid-template-columns: minmax(300px, 1fr) minmax(0, 1.8fr);
+}
+.admin .opGrid > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.admin .opStats .stat {
+    background: linear-gradient(120deg, white 5%, color-mix(in srgb, var(--tint) 60%, white));
+    padding: 14px 12px;
+    gap: 10px;
+}
+.admin .opStats .stat .symbol {
+    background: var(--tint);
+    color: var(--tone);
+    padding: 7px;
+    border-radius: 13px;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+}
+.admin .opStats .stat b,
+.admin .opStats .stat small {
+    white-space: normal;
+}
+.admin .opStats .stat strong {
+    font-size: clamp(19px, 1.5vw, 27px);
+}
+.admin .opLine,
+.admin .opList > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 9px 0;
+    border-bottom: 1px solid #e6edf7;
+    font-size: 13px;
+}
+.admin .opList dd {
+    font-weight: 650;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.admin .opLine input {
+    flex: 1;
+    min-width: 140px;
+    border-radius: 24px;
+}
+.admin .opLine .chip {
+    gap: 6px;
+    padding: 6px 10px;
+}
+.admin .opGrid details {
+    padding: 8px 0;
+    border-bottom: 1px solid #e6edf7;
+}
+.admin .opGrid summary {
+    cursor: pointer;
+    color: var(--blue);
+}
+.admin .opGrid summary span {
+    margin: 0 12px;
+}
+.admin .opGrid .scroll {
+    max-height: 505px;
+    overflow: auto;
+}
+.admin .liveGrid tr[aria-selected] {
+    cursor: pointer;
+}
+.admin .liveGrid tr[aria-selected='true'],
+.admin .liveGrid tbody tr:hover {
+    background: #e6f1ff;
+}
+.admin .liveGrid :is(th, td) {
+    padding: 6px 6px;
+}
+.admin .liveGrid td small {
+    display: block;
+    text-align: left;
+}
+.admin .liveFilters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 8px;
+    margin: 12px 0;
+}
+.admin .liveFilters select {
+    min-width: 0;
+    width: 100%;
+    text-overflow: ellipsis;
+}
+.admin .pulseBars {
+    display: flex;
+    height: 115px;
+    gap: 2%;
+    margin: 4px 12px 26px 0;
+    border-bottom: 1px solid #d5e0ef;
+    background: repeating-linear-gradient(0deg, transparent 0 27px, #e8effa 28px);
+}
+.admin .pulseBars > div {
+    position: relative;
+    flex: 1;
+    display: flex;
+    gap: 2px;
+    align-items: end;
+    justify-content: center;
+}
+.admin .pulseBars i {
+    width: 34%;
+    background: #21c59c;
+    border-radius: 4px 4px 0 0;
+}
+.admin .pulseBars i + i {
+    background: #ff707e;
+}
+.admin .pulseBars small {
+    position: absolute;
+    top: 100%;
+    font-size: 11px;
+}
+@media (max-width: 1450px) {
+    .admin .opStats .stat .symbol {
+        width: 23px;
+        height: 26px;
+        padding: 0;
+        background: none;
+    }
+    .admin .opStats .stat {
+        gap: 6px;
+        padding: 10px;
+    }
+}
+@media (max-width: 1150px) {
+    .admin .opGrid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (max-width: 650px) {
+    .admin .opStats .stat .symbol {
+        height: 18px;
+        width: 17px;
+    }
+    .admin .opGrid .head {
+        flex-wrap: wrap;
+    }
+    .admin .opGrid .period {
+        max-width: 100%;
+        flex-wrap: wrap;
+    }
+    .admin .liveFilters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

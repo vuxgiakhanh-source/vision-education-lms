@@ -200,9 +200,28 @@ export function Modal({
         </dialog>
     )
 }
-export function Ring({ items, label }: { items: [string, number][]; label: string }) {
+export function Ring({
+    items,
+    label,
+    format = num,
+}: {
+    items: [string, number][]
+    label: string
+    format?: (n: number) => string
+}) {
     const total = items.reduce((s, i) => s + i[1], 0)
-    const colors = ['#007aff', '#56b4ff', '#f8b739', '#9960ee', '#94a3b8']
+    const colors = [
+        '#007aff',
+        '#56b4ff',
+        '#f8b739',
+        '#9960ee',
+        '#94a3b8',
+        '#13b58e',
+        '#ff8653',
+        '#5060b8',
+        '#c74499',
+        '#33476e',
+    ]
     const stops = items.map(([, v], i) => {
         const before = items.slice(0, i).reduce((s, x) => s + x[1], 0)
         return colors[i] + ' ' + (before / total) * 100 + '% ' + ((before + v) / total) * 100 + '%'
@@ -211,7 +230,7 @@ export function Ring({ items, label }: { items: [string, number][]; label: strin
         <div className="ringRow">
             <div className="ring" style={{ background: total ? 'conic-gradient(' + stops.join(',') + ')' : '#e5edf8' }}>
                 <div>
-                    <strong>{num(total)}</strong>
+                    <strong>{format(total)}</strong>
                     <small>{label}</small>
                 </div>
             </div>
@@ -220,7 +239,7 @@ export function Ring({ items, label }: { items: [string, number][]; label: strin
                     <div key={name}>
                         <i style={{ background: colors[i] }} />
                         {name}
-                        <b>{num(v)}</b>
+                        <b>{format(v)}</b>
                         <small>{total ? num(Math.round((v * 1000) / total) / 10) + '%' : '—'}</small>
                     </div>
                 ))}
@@ -228,13 +247,17 @@ export function Ring({ items, label }: { items: [string, number][]; label: strin
         </div>
     )
 }
-export function Chart({ points, unit }: { points: [string, number][]; unit: string }) {
+export function Chart({ points, unit, zoom = false }: { points: [string, number][]; unit: string; zoom?: boolean }) {
     const [index, setIndex] = useState<number>()
     const id = unit.replace(/[^a-z]/gi, '') || 'metric'
     if (!points.length) return <div className="empty">Chưa có mẫu trong khoảng này</div>
-    const max = Math.max(4, Math.ceil(Math.max(...points.map((x) => x[1])) / 4) * 4)
+    const values = points.map((p) => p[1])
+    const low = zoom ? Math.max(0, Math.floor(Math.min(...values) * 10 - 1) / 10) : 0
+    const max = zoom
+        ? Math.ceil((Math.max(...values) - low) * 10) / 10
+        : Math.max(4, Math.ceil(Math.max(...values) / 4) * 4)
     const x = (i: number) => 50 + (i * 620) / Math.max(points.length - 1, 1)
-    const y = (v: number) => 171 - (v / max) * 146
+    const y = (v: number) => 171 - ((v - low) / max) * 146
     const line = points
         .map((p, i) => {
             if (!i) return 'M' + x(i) + ' ' + y(p[1])
@@ -281,9 +304,9 @@ export function Chart({ points, unit }: { points: [string, number][]; unit: stri
                 </defs>
                 {[0, 1, 2, 3, 4].map((i) => (
                     <g key={i}>
-                        <path d={'M50 ' + y((i * max) / 4) + 'h620'} stroke="#dae5f5" />
-                        <text x={42} y={y((i * max) / 4) + 4} textAnchor="end">
-                            {num((i * max) / 4)}
+                        <path d={'M50 ' + y(low + (i * max) / 4) + 'h620'} stroke="#dae5f5" />
+                        <text x={42} y={y(low + (i * max) / 4) + 4} textAnchor="end">
+                            {num(low + (i * max) / 4)}
                         </text>
                     </g>
                 ))}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
     Shield,
@@ -58,6 +59,7 @@ export function Alerts({ items, history = false }: { items: Alert[]; history?: b
 }
 
 export function Overview({ root, refresh }: { root: boolean; refresh: number }) {
+    const router = useRouter()
     const [distribution, setDistribution] = useState(false)
     const [days, setDays] = useState('1')
     const [chart, setChart] = useState('1')
@@ -65,6 +67,9 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
     const stream = useMonitor(query, refresh, query)
     const { summary: s, data: sys, error: failure } = stream ?? {}
     if (!s) return <Load error={failure} />
+    const shown = new URLSearchParams(stream?.minutes)
+    const shownDays = shown.get('days') || days
+    const shownChart = shown.get('chart') || chart
     const g = s.groups
     const labels = ['Học sinh', 'Giáo viên', 'Trợ giảng', 'Admin']
     const roleKeys = ['student', 'teacher', 'teaching_assistant', 'admin']
@@ -79,7 +84,10 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
     return (
         <>
             <div className="stamp">
-                <span className="chip green">Kết nối SSE</span> Cập nhật lúc {date(s.at)}
+                <span role="status" className={'chip ' + (stream?.live ? 'green' : 'orange')}>
+                    {failure || (stream?.live ? 'Kết nối SSE' : 'Đang kết nối SSE…')}
+                </span>
+                <span>Cập nhật lúc {date(s.at)}</span>
             </div>
             <div className={'stats ' + (root ? '' : 'five')}>
                 <Stat icon={Users} title="Tổng tài khoản" value={num(s.total)} note="Toàn trung tâm" />
@@ -93,6 +101,7 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                 <Stat
                     icon={Radio}
                     title="Người online"
+                    action={root ? { pressed: false, select: () => router.push('/admin/online') } : undefined}
                     trend={s.points.slice(-14).map((p) => p[1])}
                     value={num(s.online)}
                     note="Trong 60 giây qua"
@@ -127,14 +136,20 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
             </div>
             <div className="grid2">
                 <section className="box">
-                    <Title icon={TrendingUp} extra={<Period values={periods} selected={chart} onChange={setChart} />}>
+                    <Title
+                        icon={TrendingUp}
+                        extra={<Period values={periods} selected={shownChart} onChange={setChart} />}
+                    >
                         Số người online theo thời gian
                     </Title>
-                    <Chart points={s.points} unit={chart === '1' ? 'đỉnh 5 phút' : 'đỉnh ngày'} />
+                    <Chart points={s.points} unit={shownChart === '1' ? 'đỉnh 5 phút' : 'đỉnh ngày'} />
                 </section>
                 <section className="box">
-                    <Title icon={CalendarDays} extra={<Period values={periods} selected={days} onChange={setDays} />}>
-                        {days === '1' ? 'Hoạt động hôm nay' : 'Hoạt động theo vai trò'}
+                    <Title
+                        icon={CalendarDays}
+                        extra={<Period values={periods} selected={shownDays} onChange={setDays} />}
+                    >
+                        {shownDays === '1' ? 'Hoạt động hôm nay' : 'Hoạt động theo vai trò'}
                     </Title>
                     {labels.map((x, i) => {
                         const Icon = [GraduationCap, UserRound, Users, Shield][i]
@@ -203,7 +218,7 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                         <Title icon={Activity} extra={<Link href="/admin/monitor">Xem chi tiết →</Link>}>
                             Tình trạng hệ thống
                         </Title>
-                        {failure ? (
+                        {!sys && failure ? (
                             <Load error={failure} />
                         ) : (
                             <div className="health">
@@ -231,7 +246,7 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                     <Title icon={TriangleAlert} extra={<Link href="/admin/monitor#alerts">Xem tất cả →</Link>}>
                         Cảnh báo gần đây
                     </Title>
-                    {failure ? (
+                    {!sys && failure ? (
                         <Load error={failure} />
                     ) : (
                         <Alerts

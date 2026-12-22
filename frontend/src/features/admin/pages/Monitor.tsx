@@ -135,7 +135,7 @@ export function Monitor({ refresh }: { refresh: number }) {
             </div>
             <div className="grid2">
                 <section className="box">
-                    <Title icon={Activity} extra={<Period selected={minutes} onChange={setMinutes} values={periods} />}>
+                    <Title icon={Activity} extra={<Period selected={stream.minutes} onChange={setMinutes} values={periods} />}>
                         {detail ? label + ' theo thời gian' : 'Hiệu năng theo thời gian'}
                     </Title>
                     {detail ? (

@@ -7,9 +7,10 @@ from pathlib import Path
 
 from sqlalchemy import delete, func, select, text
 
+from app.core.changes import publish
 from app.core.clock import center_local_now, to_center_iso
 from app.core.config import settings
-from app.models.admin import Activity, MetricSample
+from app.models.admin import Activity, MetricSample, PresenceWindow
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_source import ExamSourceFile
 from app.models.material import GradeMaterial
@@ -113,7 +114,9 @@ def sample_system(factory, success):
             if record:
                 db.execute(delete(MetricSample).where(MetricSample.at < now - timedelta(days=32),
                                                        MetricSample.at != record.at))
+            db.execute(delete(PresenceWindow).where(PresenceWindow.seen < now - timedelta(days=1)))
             db.execute(delete(Activity).where(Activity.day < now.date() - timedelta(days=62)))
+    publish(("admin_operations",))
 
 
 def warnings(db, config, now):

@@ -32,6 +32,10 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
     # to classmates, and keep autosave/heartbeat traffic off the notification path.
     if isinstance(student, str) and student.isdecimal():
         student = int(student)
+    if path == "/admin/settings":
+        return ("admin_access",)
+    if path in ("/login", "/auth/logout", "/auth/refresh", "/change-password"):
+        return ("admin_sessions",)
     personal = (f"personal-{student}",) if isinstance(student, int) else ()
     if (path == "/teacher/questions/papers" or path.startswith("/teacher/exam-bank/papers/")) and isinstance(actor, int):
         return (f"papers-{actor}",)
@@ -116,6 +120,8 @@ def publish(topics: tuple[str, ...]):
 @event.listens_for(Session, "after_commit")
 def signal_bell_notices(session):
     if not session.in_nested_transaction():
+        if session.info.pop("admin_journal", False):
+            publish(("admin_journal",))
         ids = session.info.pop("bell_notices", None)
         if ids:
             publish(tuple(f"notices-{uid}" for uid in sorted(ids)))
@@ -123,6 +129,7 @@ def signal_bell_notices(session):
 
 @event.listens_for(Session, "after_rollback")
 def clear_bell_notices(session):
+    session.info.pop("admin_journal", None)
     session.info.pop("bell_notices", None)
 
 
@@ -193,11 +200,17 @@ def notice_source_versions():
 
 @router.get("/changes/stream")
 async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
-    if identity.must_change_password or identity.role not in (UserRole.STUDENT, UserRole.TEACHER):
+    if identity.must_change_password or identity.role not in (
+            UserRole.STUDENT, UserRole.TEACHER, UserRole.ADMIN, UserRole.TEACHING_ASSISTANT):
         raise HTTPException(403, "Không có quyền theo dõi cập nhật.")
     topics = {key: key for key in _COMMON}
     topics["notices"] = f"notices-{identity.user_id}"
-    if identity.role == UserRole.TEACHER:
+    if identity.role == UserRole.ADMIN:
+        topics = {key: key for key in ("admin_access", "directory", "admin_sessions", "admin_operations", "admin_journal")}
+    elif identity.role == UserRole.TEACHING_ASSISTANT:
+        topics = {"admin_access": "admin_access"}
+    elif identity.role == UserRole.TEACHER:
+        topics["admin_access"] = "admin_access"
         topics.update({key: key for key in _TEACHER})
         topics["questions"] = f"questions-{identity.user_id}"
         topics["papers"] = f"papers-{identity.user_id}"

@@ -1,0 +1,7 @@
+[Unit]
+Description=Collect Vision operations report
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/vision-lms-live
+ExecStart=/usr/bin/python3 ops/operations_report.py

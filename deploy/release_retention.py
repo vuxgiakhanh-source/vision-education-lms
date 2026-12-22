@@ -170,6 +170,7 @@ def check(apply, bootstrap):
     if (ids or tags or paths) and busy():
         log("deferred due to active attempts")
         return
+    before = shutil.disk_usage(".").used
     for cid in ids:
         run("podman", "rm", cid)
         log("removed", cid)
@@ -186,6 +187,7 @@ def check(apply, bootstrap):
             path.unlink()
         log("removed build", path)
     save(history[-4:])
+    log("disk_delta", before - shutil.disk_usage(".").used)
     log("complete")
 
 

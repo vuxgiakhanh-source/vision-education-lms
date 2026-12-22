@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useScreenCache } from '../services/workspace'
+import { useRef, useState, type ReactNode } from 'react'
 import { Save, RotateCcw, Bell, Building2, Clock, FolderUp, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useInputDialog } from '../../../components/useInputDialog'
 import { Load, Title } from '../components/Widgets'
@@ -6,7 +7,7 @@ import { adminApi, message, useRead } from '../services/admin'
 import type { Settings, Options, Rights } from '../types/admin'
 
 const groups = {
-    center: ['Thông tin trung tâm', Building2, ['name', 'teacher', 'contact', 'address']],
+    center: ['Thông tin trung tâm', Building2, ['name']],
     sessions: ['Phiên đăng nhập', Clock, ['student_days', 'staff_hours', 'sessions']],
     roles: ['Quyền quản trị phụ', ShieldCheck, ['teacher_rights', 'assistant_rights']],
     notice: ['Thông báo bảo trì', Bell, ['maintenance', 'notice', 'start', 'end']],
@@ -18,18 +19,25 @@ const keys = Object.keys(groups) as Group[]
 
 export function Configuration() {
     const [refresh, reload] = useState(0)
-    const { data, error } = useRead<Settings>('/admin/settings', refresh)
+    const { data, error, cached } = useRead<Settings>('/admin/settings', refresh)
     return data ? (
-        <Editor key={data.version} initial={data} reload={() => reload((n) => n + 1)} />
+        <div className="contents" inert={cached} aria-busy={!!cached}>
+            <Editor key={data.version} initial={data} reload={() => reload((n) => n + 1)} />
+        </div>
     ) : (
-        <Load error={error} />
+        <>
+            <Load error={error} />
+            {error && <button className="btn" onClick={() => reload((n) => n + 1)}>Thử lại</button>}
+        </>
     )
 }
 function Editor({ initial, reload }: { initial: Settings; reload: () => void }) {
+    const cache = useScreenCache()
     const [saved, setSaved] = useState(initial)
     const [draft, setDraft] = useState(initial.data)
     const [busy, setBusy] = useState(false)
     const [note, setNote] = useState('')
+    const fields = useRef<HTMLDivElement>(null)
     const { inputDialog, confirmAction } = useInputDialog()
     function change(key: keyof Options, val: string | number | boolean | Rights | null) {
         setDraft({ ...draft, [key]: val })
@@ -42,11 +50,16 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                 <input
                     value={String(draft[key] ?? '').slice(0, time ? 16 : 300)}
                     type={time ? 'datetime-local' : range ? 'number' : 'text'}
+                    maxLength={key === 'name' ? 80 : undefined}
+                    required={!!range || key === 'name'}
+                    pattern={key === 'name' ? '.*\\S.*' : undefined}
+                    disabled={time && !draft.maintenance}
                     min={range?.[0]}
                     max={range?.[1]}
-                    onChange={(e) =>
-                        change(key, range ? Number(e.target.value) : time ? e.target.value || null : e.target.value)
-                    }
+                    onChange={(e) => {
+                        const value = e.target.value
+                        change(key, range && value !== '' ? Number(value) : time ? value || null : value)
+                    }}
                 />
             </label>
         )
@@ -66,7 +79,8 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         setBusy(true)
         try {
             const { data } = await adminApi.get<Options>('/admin/settings/defaults')
-            setDraft(data)
+            const { teacher, address, contact } = draft
+            setDraft({ ...data, teacher, address, contact })
             setNote('Đã nạp mặc định vào bản nháp.')
         } catch (e) {
             setNote(message(e))
@@ -76,8 +90,15 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
     }
     async function save() {
         if (busy) return
-        const data = draft
-        if (data.maintenance && (!data.start || !data.end || data.end <= data.start || !data.notice.trim())) {
+        const invalid = fields.current?.querySelector<HTMLInputElement>('input:invalid')
+        if (invalid) {
+            invalid.focus()
+            invalid.reportValidity()
+            return
+        }
+        const data = { ...draft, name: draft.name.trim() }
+        if ((data.start && data.end && data.end <= data.start) ||
+            (data.maintenance && (!data.start || !data.end || !data.notice.trim()))) {
             setNote('Điền thông báo, giờ bắt đầu và giờ kết thúc hợp lệ.')
             return
         }
@@ -96,6 +117,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         setBusy(true)
         try {
             const { data: result } = await adminApi.put<Settings>('/admin/settings', { version: saved.version, data })
+            cache?.remember('/admin/settings', { url: '/admin/settings', data: result, time: new Date() })
             setSaved(result)
             setDraft(result.data)
             setNote('Đã lưu thay đổi.')
@@ -134,7 +156,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                     </button>
                 </div>
             )}
-            <div className="config">
+            <div className="config" ref={fields}>
                 <nav className="box">
                     {keys.map((k) => {
                         const [label, Icon] = groups[k]
@@ -152,9 +174,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                         'center',
                         <>
                             {field('name', 'Tên trung tâm')}
-                            {field('teacher', 'Giáo viên chính')}
-                            {field('contact', 'Thông tin hỗ trợ')}
-                            {field('address', 'Địa chỉ')}
+                            <small>Tên hiển thị trên thanh điều hướng quản trị. Tối đa 80 ký tự.</small>
                         </>
                     )}
                     {group(
@@ -164,8 +184,8 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                             {field('staff_hours', 'Ghi nhớ nhân sự (1–24 giờ)', [1, 24])}
                             {field('sessions', 'Phiên ghi nhớ tối đa (0–20)', [0, 20])}
                             <small>
-                                0 là không giới hạn. Áp dụng khi cấp phiên mới. Phiên cũ nhất mất quyền làm mới khi vượt
-                                giới hạn.
+                                0 là không giới hạn. Chỉ áp dụng khi cấp phiên ghi nhớ mới. Khi vượt giới hạn, phiên cũ
+                                nhất sẽ không được gia hạn. Người dùng có thể vẫn hoạt động đến khi hết hạn truy cập.
                             </small>
                         </>
                     )}
@@ -212,13 +232,20 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                 <input
                                     type="checkbox"
                                     checked={draft.maintenance}
-                                    onChange={(e) => change('maintenance', e.target.checked)}
+                                    onChange={(e) => {
+                                        const enabled = e.target.checked
+                                        if (!enabled && draft.start && draft.end && draft.end <= draft.start) {
+                                            setDraft({ ...draft, maintenance: false, start: saved.data.start, end: saved.data.end })
+                                            setNote('Khoảng giờ không hợp lệ. Đã giữ lại thời gian lưu trước đó.')
+                                        } else change('maintenance', enabled)
+                                    }}
                                 />
                                 Hiện thông báo trong khoảng giờ
                             </label>
                             <label>
                                 Nội dung
                                 <textarea
+                                    disabled={!draft.maintenance}
                                     rows={3}
                                     maxLength={300}
                                     value={draft.notice}
@@ -227,7 +254,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                             </label>
                             {field('start', 'Bắt đầu (giờ Việt Nam)', undefined, true)}
                             {field('end', 'Kết thúc', undefined, true)}
-                            <small>Thông báo vẫn cho phép học sinh làm bài.</small>
+                            <small>Chỉ hiển thị thông báo trong thời gian đã chọn. Học sinh vẫn có thể đăng nhập và làm bài.</small>
                         </>
                     )}
                     {group(
@@ -247,6 +274,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                             {field('latency', 'API P95 (ms)', [10, 60000])}
                             {field('errors', 'Lỗi 5xx (%)', [1, 100])}
                             {field('sweeper', 'Sweeper trễ (giây)', [60, 3600])}
+                            <small>Cảnh báo hiển thị trong Admin. Tăng ngưỡng sẽ giảm độ nhạy của cảnh báo.</small>
                         </>
                     )}
                 </div>
@@ -267,7 +295,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                     </div>
                     <div className="line">
                         <Bell />
-                        Thông báo<b>{saved.data.maintenance ? 'Đã bật' : 'Tắt'}</b>
+                        Lịch thông báo<b>{saved.data.maintenance ? 'Đã bật' : 'Tắt'}</b>
                     </div>
                     <div className="line">
                         <ShieldCheck />

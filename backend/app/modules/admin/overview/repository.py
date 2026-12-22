@@ -28,7 +28,7 @@ def roles(db, start, end):
     return {role.value: count for role, count in rows}
 
 
-def presence(db, now):
+def active_areas(db, now):
     active = online(db, now)
     for model, area in ((PracticeAttempt, "practice"), (ExamAttempt, "exams")):
         q = select(model.student_id).where(model.status == "in_progress", model.deadline_at >= now)
@@ -38,6 +38,11 @@ def presence(db, now):
             if uid in active:
                 active[uid] = area
     # A visit to an exam list is not an attempt.
+    return active
+
+
+def presence(db, now):
+    active = active_areas(db, now)
     groups = Counter(active.values())
     by_role = Counter(role.value for role in db.scalars(select(User.role).where(User.id.in_(active.keys()))))
     return dict(at=to_center_iso(now), online=len(active), groups=groups, by_role=by_role)

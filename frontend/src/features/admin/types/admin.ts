@@ -1,6 +1,6 @@
 import type { UserRole } from '../../auth/me/types/meTypes'
 
-export const sections = ['overview', 'accounts', 'monitor', 'journal', 'settings'] as const
+export const sections = ['overview', 'online', 'accounts', 'monitor', 'journal', 'operations', 'settings'] as const
 export type Section = (typeof sections)[number]
 export const names = {
     admin: 'Super Admin',
@@ -42,6 +42,23 @@ export type Account = {
     grade: number | null
     classroom: string | null
     sessions: { id: number; created: string; expires: string }[]
+}
+export type OnlineData = {
+    at: string
+    users: (Pick<Account, 'id' | 'name' | 'role' | 'classroom'> & {
+        device: string
+        browser: string
+        area: string
+        seconds: number | null
+        seen: string | null
+        ip: string | null
+        login: string | null
+        sessions: number
+        gaps: string[]
+    })[]
+    points: [string, number][]
+    arrivals: number[]
+    departures: number[]
 }
 export type Entry = {
     id: number

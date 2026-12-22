@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ClipboardList, Download, Eye, Lock, LogIn, Pencil, Settings, X } from 'lucide-react'
+import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { adminApi, message, useRead } from '../services/admin'
 import { names, type Entry, type Journal as Log } from '../types/admin'
 import { date, Load, Pages, Stat, Title } from '../components/Widgets'
@@ -47,6 +48,7 @@ const areas = [
 ]
 
 export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
+    const revision = useLiveRevision(root, 'admin_journal')
     const params = useSearchParams()
     const [filters, set] = useState(() => ({ ...initial(), actor: params.get('actor') || '' }))
     const [page, go] = useState(1)
@@ -61,7 +63,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
     }
     const url = '/admin/journal?' + new URLSearchParams(Object.entries(filters).filter(([, v]) => !!v))
     const valid = filters.start && filters.end && filters.start <= filters.end
-    const { data, error } = useRead<Log>(valid ? url + '&page=' + page + '&size=' + size : null, refresh)
+    const { data, error } = useRead<Log>(valid ? url + '&page=' + page + '&size=' + size : null, refresh + revision)
     const row = data?.items.find((x) => x.id === selected) ?? data?.items[0]
     async function download() {
         wait(true)
@@ -78,7 +80,17 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
             }
             if (new Set(rows.map((x) => x.id)).size !== total) throw new Error('range')
             const csv = [
-                ['Thời gian', 'Người thực hiện', 'Vai trò', 'Nghiệp vụ', 'Hành động', 'Đối tượng', 'Kết quả', 'IP', 'Mã truy vết'],
+                [
+                    'Thời gian',
+                    'Người thực hiện',
+                    'Vai trò',
+                    'Nghiệp vụ',
+                    'Hành động',
+                    'Đối tượng',
+                    'Kết quả',
+                    'IP',
+                    'Mã truy vết',
+                ],
                 ...rows.map((r) => [
                     date(r.at),
                     r.name || '',

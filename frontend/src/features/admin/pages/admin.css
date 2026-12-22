@@ -14,7 +14,7 @@
     font-size: 14px;
     letter-spacing: -0.024em;
     line-height: 1.45;
-    --sidebar: clamp(202px, 12.86vw, 222px);
+    --sidebar: 220px;
 }
 .admin :is(section, div, aside, fieldset, label, main, form) {
     min-width: 0;
@@ -34,81 +34,26 @@
     flex: none;
 }
 .admin .side {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: var(--sidebar);
-    z-index: 15;
-    border-right: 1px solid #d3dff0;
-    padding: 16px 12px;
-    overflow-y: auto;
-    overflow-x: hidden;
-    background:
-        radial-gradient(ellipse 85% 21% at 92% 103%, #dadfff 12%, transparent 95%),
-        linear-gradient(150deg, #fbfdff, #edf3ff);
+ position:fixed; inset:0 auto 0 0; width:var(--sidebar); z-index:15;
+ border-right:1px solid #dbe5f2; background:#f0f5fc; color:#173b65;
+ padding:0 16px; overflow:auto;
 }
-.admin .side:after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    display: none;
-    top: auto;
-    right: -65px;
-    width: 145%;
-    height: 180px;
-    transform: rotate(-30deg);
-    pointer-events: none;
-    border-radius: 52% 48% 0 0;
-    background: linear-gradient(90deg, #8484ff26, #52beff23);
-    box-shadow: 0 -18px 0 #bccfff33;
-}
-.admin .brand {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    margin: 0 0 29px 6%;
-    font-size: 16px;
-    line-height: 1.14;
-}
-.admin .brand img {
-    width: 55px;
-    height: 40px;
-    object-fit: contain;
-    filter: hue-rotate(-27deg);
-}
-.admin .brand strong {
-    display: block;
-    font-size: 18px;
-    font-weight: 850;
-}
-.admin .role {
-    border-radius: 20px;
-    background: #ddecff;
-    color: #0648b5;
-    margin: 0 auto 24px;
-    font-size: 12px;
-    font-weight: 700;
-    width: max-content;
-    padding: 4px 18px;
-}
-.admin nav a {
-    display: flex;
-    align-items: center;
+.admin .side [data-teacher-brand] {padding-bottom:6px;overflow-wrap:anywhere}
+.admin .side nav {display:grid;gap:6px}
+.admin .side nav a {
+    height: auto;
     gap: 12px;
-    font-weight: 600;
-    font-size: 15px;
-    padding: 10px 14px;
-    border-radius: 12px;
-    color: #20395b;
-    margin: 4px 0;
+    padding: 10px 4px 10px 14px;
+    line-height: 1.5;
 }
-.admin nav a:hover,
-.admin nav a[aria-current='page'] {
-    background: linear-gradient(110deg, #deebff, #cfdeff);
-    color: #064cca;
-    font-weight: 750;
-}
-.admin nav a[aria-current='page'] {
-    box-shadow: inset 3px 0 #1466fc;
+.admin .side nav a svg {color:#4b6c92}
+.admin .side nav a:hover {background:#e6eef9}
+.admin .side nav a[aria-current] {background:#e0ecfc;color:#10457e;font-weight:700;box-shadow:inset 3px 0 #3972b7}
+.admin .side nav a[aria-current] svg {color:inherit}
+@media(min-width:112.5rem){.admin{--sidebar:248px}}
+@media (min-width: 64rem) and (min-resolution: 1.24dppx) and (max-resolution: 1.26dppx) {
+    .admin .side { zoom: .9; }
+    .admin[data-screen] > main { margin-left: calc(var(--sidebar) * .9); }
 }
 .admin .side .btn {
     margin: 20px auto;
@@ -260,9 +205,8 @@
     justify-content: flex-end;
     font-size: 12px;
     color: var(--muted);
-    margin: -58px 50px 32px auto;
-    z-index: 1;
-    width: max-content;
+    flex-wrap: wrap;
+    gap: 7px;
 }
 .admin .box {
     border-radius: 17px;
@@ -782,6 +726,13 @@
     padding: 8px;
 }
 .admin .config nav a {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    font-weight:600;
+    border-radius:12px;
+    color:#20395b;
+    margin:4px 0;
     padding: 11px 7px;
     font-size: 13px;
 }
@@ -991,20 +942,6 @@
     font-size: 13px;
     margin: 0;
 }
-.admin .brand {
-    overflow-wrap: anywhere;
-}
-.admin .side {
-    background: linear-gradient(145deg, #f7faff, #edf2fe);
-}
-.admin .side nav a {
-    font-weight: 500;
-    letter-spacing: -0.04em;
-    gap: 14px;
-}
-.admin .side nav a[aria-current] {
-    font-weight: 700;
-}
 .admin .intro.banner {
     margin: 0;
     min-height: 120px;
@@ -1152,11 +1089,6 @@
     top: 40px;
     width: 27%;
     height: 30px;
-}
-.admin .stamp {
-    justify-self: end;
-    margin: 0;
-    display: none;
 }
 .admin .box .head {
     margin-bottom: 7px;
@@ -1950,24 +1882,21 @@
         padding: 2px 6px;
     }
 }
-.admin .stamp {
-    display: flex;
-    margin: 0;
-    font-size: 12px;
-    position: static;
-    grid-row: 1;
-    grid-column: 1;
-    pointer-events: none;
-    justify-self: center;
-    transform: translateX(52%);
-    gap: 7px;
+.admin :is(.stamp, .monitorStatus) .chip {
+    white-space: normal;
+    max-width: 100%;
+    height: auto;
 }
-.admin main:has(.stamp) .top {
-    grid-column: 1;
-    grid-row: 1;
+.admin .feedback {
+    flex-wrap: wrap;
+    gap: 8px;
 }
-@media (max-width: 1630px) {
-    .admin .stamp {
-        display: none;
-    }
+.admin .config #center .fields {
+    grid-template-columns: minmax(0, 1fr);
+}
+.admin .config aside b {
+    overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+    .admin .stamp { justify-content: flex-start; }
 }

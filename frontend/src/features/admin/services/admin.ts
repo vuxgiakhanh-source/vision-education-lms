@@ -1,3 +1,4 @@
+import { useScreenCache } from './workspace'
 import { isAxiosError } from 'axios'
 import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../../auth/session/authenticatedApi'
@@ -10,42 +11,54 @@ export function message(error: unknown) {
     return 'Không thể kết nối máy chủ. Hãy thử lại.'
 }
 
-export function useRead<T>(url: string | null, refresh = 0, interval = 0): { data?: T; error?: string; time?: Date } {
-    const [state, setState] = useState<{ url: string; data?: T; error?: string; time?: Date }>()
+type Snapshot<T> = { url: string; data?: T; error?: string; time?: Date; cached?: boolean }
+
+export function useRead<T>(url: string | null, refresh = 0, keepOnFailure = false): Partial<Snapshot<T>> {
+    const cache = useScreenCache()
+    const [state, setState] = useState<Snapshot<T> | undefined>(() => {
+        const saved = url ? cache?.read<Snapshot<T>>(url) : undefined
+        return saved && { ...saved, cached: true }
+    })
     useEffect(() => {
         if (!url) return
         const controller = new AbortController()
-        let timer: number
+        const signal = controller.signal
         let pending = false
         async function load() {
-            if (!url || pending || controller.signal.aborted) return
-            window.clearTimeout(timer)
+            if (pending || signal.aborted || !url) return
             pending = true
             try {
-                const { data } = await adminApi.get<T>(url, { signal: controller.signal })
-                if (!controller.signal.aborted) setState({ url, data, time: new Date() })
+                const { data } = await adminApi.get<T>(url, { signal })
+                if (signal.aborted) return
+                const snapshot = { url, data, time: new Date() }
+                cache?.remember(url, snapshot)
+                setState(snapshot)
             } catch (e) {
-                if (!controller.signal.aborted) setState({ url, error: message(e) })
+                if (signal.aborted) return
+                const status = isAxiosError(e) ? e.response?.status : undefined
+                const transient = !status || status >= 500 || status === 408 || status === 429
+                cache?.forget(url)
+                setState((prev) =>
+                    keepOnFailure && transient && prev?.url === url && prev.data !== undefined
+                        ? { ...prev, error: message(e) }
+                        : { url, error: message(e) }
+                )
             } finally {
                 pending = false
-                if (interval && !controller.signal.aborted && !document.hidden)
-                    timer = window.setTimeout(load, interval)
             }
         }
-        if (interval)
+        if (keepOnFailure) {
+            window.addEventListener('online', load, { signal })
             document.addEventListener(
                 'visibilitychange',
                 () => {
-                    if (document.hidden) window.clearTimeout(timer)
-                    else void load()
+                    if (!document.hidden) void load()
                 },
-                { signal: controller.signal }
+                { signal }
             )
-        void load()
-        return () => {
-            controller.abort()
-            window.clearTimeout(timer)
         }
-    }, [url, refresh, interval])
+        void load()
+        return () => controller.abort()
+    }, [cache, url, refresh, keepOnFailure])
     return state?.url === url ? state : {}
 }

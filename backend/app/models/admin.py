@@ -36,6 +36,18 @@ class Activity(Base):
     materials = Column(Integer, nullable=False)
 
 
+class PresenceWindow(Base):
+    """One continuous pulse interval per account, across devices and calendar days."""
+    __tablename__ = "admin_presence"
+    id = Column(Integer, primary_key=True)
+    uid = Column(Integer, nullable=False, index=True)
+    started = Column(DateTime, nullable=False)
+    seen = Column(DateTime, nullable=False, index=True)
+    device = Column(String(24), nullable=False)
+    browser = Column(String(24), nullable=False)
+    ip = Column(String(64))
+
+
 class MetricSample(Base):
     __tablename__ = "admin_samples"
     at = Column(DateTime, primary_key=True)

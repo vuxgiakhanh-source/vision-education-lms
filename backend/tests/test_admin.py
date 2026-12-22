@@ -33,6 +33,60 @@ def admin(sqlite_engine, monkeypatch):
     yield TestClient(app, headers=auth(1)), factory
 
 
+def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):
+    import json
+    from app.core import changes
+
+    client, _ = admin
+    monkeypatch.setattr(changes, "_directory", lambda: tmp_path)
+    monkeypatch.setattr(changes, "CHECKS", 1)
+
+    def snapshot(uid):
+        response = client.get("/changes/stream", headers=auth(uid))
+        assert response.status_code == 200
+        return json.loads(response.text.splitlines()[0].removeprefix("data: "))
+
+    before = snapshot(1)
+    assert set(before) == {"admin_access", "directory", "admin_sessions", "admin_operations", "admin_journal"}
+    for uid in (2, 3, 4):
+        assert {k for k in snapshot(uid) if k.startswith("admin_")} == ({"admin_access"} if uid != 4 else set())
+    body = client.get("/admin/settings").json()
+    assert client.put("/admin/settings", json=body).status_code == 200
+    after = snapshot(1)
+    assert after["admin_access"] != before["admin_access"]
+    assert after["admin_journal"] != before["admin_journal"]
+
+
+def test_live_admin_only_and_gaps(admin, tmp_path, monkeypatch):
+    from app.modules.admin.online.repository import snapshot
+    from app.modules.admin.repository import AdminRepository
+    from app.modules.admin.operations import repository
+    from app.modules.admin.schemas import Pulse
+
+    client, factory = admin
+    for uid in (2, 3, 4):
+        for endpoint in ("operations", "online/stream"):
+            assert client.get("/admin/" + endpoint, headers=auth(uid)).status_code == 403
+    monkeypatch.setattr(repository, "REPORT", tmp_path / "report.json")
+    assert client.get("/admin/operations").json()["report"] is None
+    repository.REPORT.write_text("invalid")
+    assert client.get("/admin/operations").json()["report"] is None
+    now = center_local_now().replace(hour=0, minute=1, second=0)
+    pulse = Pulse(area="materials", view=True)
+    with factory.begin() as db:
+        repo = AdminRepository(db)
+        for seconds in (121, 61, 0, 0):
+            repo.pulse(4, pulse, now - timedelta(seconds=seconds), "Mobile iPhone Safari", "127.0.0.1")
+            db.flush()
+        data = snapshot(repo, now)
+        assert len(data["users"]) == 1
+        user = data["users"][0]
+        assert user["device"] == "phone" and user["area"] == "materials" and user["seconds"] == 0
+        assert len(user["gaps"]) == 1
+        assert sum(data["arrivals"]) == 2 and sum(data["departures"]) == 1
+        assert not snapshot(repo, now + timedelta(seconds=61))["users"]
+
+
 def test_admin_scope_and_no_self_elevation(admin):
     client, _ = admin
     assert client.get("/admin/settings/defaults").json()["assistant_rights"]["manage"] is False
@@ -125,6 +179,36 @@ def test_admin_temporary_secret_and_audit(admin):
         assert db.scalar(select(AuditEntry).where(AuditEntry.action == "Đăng xuất")).target == f"Phiên tài khoản #{owner}"
         failed = db.scalar(select(AuditEntry).where(AuditEntry.status == 401))
         assert failed.actor is None and failed.target == f"Tài khoản #{owner}"
+
+
+def test_account_lifecycle_and_stale_commands(admin):
+    client, _ = admin
+    body = dict(name="Lan", phone="0900556666", role="student", grade=11)
+    result = client.post("/admin/accounts", json=body)
+    assert result.status_code == 201
+    uid = result.json()["id"]
+    path = f"/admin/accounts/{uid}"
+    def row():
+        return next(u for u in client.get("/admin/accounts").json() if u["id"] == uid)
+    def change(action, **extra):
+        return client.post(path, json=dict(action=action, version=row()["version"], **extra))
+    assert row()["grade"] == 11
+    assert change("edit", person={**body, "name": "Ngọc"}).status_code == 200
+    assert row()["name"] == "Ngọc"
+    old = row()["version"]
+    assert change("lock").status_code == 200 and not row()["active"]
+    assert client.post(path, json=dict(action="unlock", version=old)).status_code == 409
+    assert change("unlock").status_code == 200 and row()["active"]
+    secret = change("reset").json()["temporary_password"]
+    login = client.post("/login", json=dict(phone_number=body["phone"], password=secret, remember=True))
+    assert login.status_code == 200 and login.json()["must_change_password"]
+    token = row()["sessions"][0]["id"]
+    assert change("session", session_id=token).status_code == 200 and not row()["sessions"]
+    assert change("session", session_id=token).status_code == 409
+    assert change("revoke").status_code == 200
+    assert client.get("/me", headers={"Authorization":"Bearer "+login.json()["access_token"]}).status_code == 401
+    for action in ("lock", "reset", "revoke", "session"):
+        assert client.post("/admin/accounts/1", json=dict(action=action, version=0)).status_code == 403
 
 
 def test_trace_export_and_permissions(admin):
