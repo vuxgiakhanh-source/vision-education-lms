@@ -1,18 +1,25 @@
-from app.modules.exams.domain.homework import reassign_homework
-from app.modules.notifications.student import schedule_notice
 from app.core.clock import center_local_now
+from app.modules.exams.homework import reassign_homework
+from app.modules.notifications.student import schedule_notice
 from app.modules.schedule.student.exceptions import StudentGradeNotFoundException
-from app.modules.schedule.student.permanent_transfers.schemas import PermanentTransferOption
-from app.modules.schedule.student.permanent_transfers.service import PermanentTransferService
-from app.modules.schedule.student.temporary_transfers.service import TemporaryTransferService
+from app.modules.schedule.student.permanent_transfers.schemas import (
+    PermanentTransferOption,
+)
+from app.modules.schedule.student.permanent_transfers.service import (
+    PermanentTransferService,
+)
+from app.modules.schedule.student.temporary_transfers.service import (
+    TemporaryTransferService,
+)
 
-from .exceptions import EnrollmentConflict
+from .exceptions import EnrollmentConflict, EnrollmentForbidden
 from .repository import EnrollmentRepository
 from .schemas import EnrollmentChange, EnrollmentOptions
 
 
 class EnrollmentService:
-    def __init__(self, repository: EnrollmentRepository):
+    def __init__(self, repository: EnrollmentRepository, assistant: int | None):
+        self.assistant = assistant
         self.repo = repository
         self.permanent = PermanentTransferService(repository.classes, repository.schedule)
         self.temporary = TemporaryTransferService(repository.temporary, repository.schedule)
@@ -22,7 +29,9 @@ class EnrollmentService:
         if student is None:
             raise StudentGradeNotFoundException()
         now = center_local_now()
-        permanent = self.permanent.get_options(student_id, now=now)
+        if self.assistant is not None and not self.repo.manages_student(self.assistant, student_id, now):
+            raise StudentGradeNotFoundException()
+        permanent = self.permanent.get_options(student_id, now=now, assistant=self.assistant)
         temporary = None
         if permanent.current_class:
             temporary = self.temporary.get_options(student_id)
@@ -35,7 +44,30 @@ class EnrollmentService:
                                         is_full=counts.get(c.id, 0) >= c.default_capacity, first_session=None)
                 for c in targets
             ]
+        if self.assistant is not None and temporary and temporary.source:
+            source = temporary.source
+            required = {source.original_session_id, source.current_session_id}
+            ids = required.union(o.session_id for o in temporary.options)
+            allowed = self.repo.temporary.managed_sessions(ids, self.assistant)
+            if not required <= allowed:
+                temporary = None
+            else:
+                temporary.options = [o for o in temporary.options if o.session_id in allowed]
+        if self.assistant is not None:
+            actions = []
+            if permanent.options:
+                actions.append("permanent")
+            if temporary and temporary.options:
+                actions.append("temporary")
+            actions.append("leave")
+        elif student.withdrawn_at is not None:
+            actions = ["resume"]
+        elif permanent.current_class:
+            actions = ["permanent", "temporary", "leave", "withdraw"]
+        else:
+            actions = ["assign", "correct_grade", "withdraw"]
         return EnrollmentOptions(
+            actions=actions,
             version=student.enrollment_version, grade=student.grade, withdrawn=student.withdrawn_at is not None,
             finished=bool(self.repo.finished_ids(now, student_id)),
             permanent=permanent, temporary=temporary,
@@ -43,6 +75,8 @@ class EnrollmentService:
         )
 
     def change(self, student_id: int, data: EnrollmentChange):
+        if self.assistant is not None and data.action not in ("assign", "leave"):
+            raise EnrollmentForbidden("Chỉ giáo viên được thay đổi trạng thái học hoặc khối.")
         with self.repo.transaction():
             student = self.repo.student(student_id, lock=True)
             if student is None:
@@ -51,13 +85,19 @@ class EnrollmentService:
             # the first snapshot read, without taking gap locks for absent enrollments.
             assigning = data.action == "assign"
             target = self.repo.classes.lock_classes([data.class_id]).get(data.class_id) if assigning and data.class_id else None
+            if self.assistant is not None and assigning and (not target or target.assistant_id != self.assistant):
+                raise StudentGradeNotFoundException()
             rows = self.repo.enrollments(student_id, center_local_now(), lock=not assigning)
             now = center_local_now()
-            # MySQL rounds DATETIME(0). A start rounded up can hide the last seat.
-            effective_at = now.replace(microsecond=0)
             current = rows[0] if rows else None
             if len(rows) > 1 or (current and current.starts_at > now):
                 raise EnrollmentConflict("Có lịch xếp lớp khác. Hãy kiểm tra lại trước khi thay đổi.")
+            if self.assistant is not None and not assigning:
+                if not current or not self.repo.manages_class(self.assistant, current.class_id, now):
+                    raise StudentGradeNotFoundException()
+                now = center_local_now()
+            # MySQL rounds DATETIME(0). A start rounded up can hide the last seat.
+            effective_at = now.replace(microsecond=0)
             expired = None
             if current:
                 ended_at = self.repo.classes.senior_class_end(current.class_id)

@@ -2,13 +2,14 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from app.core.enums.user_role import UserRole
-from app.core.security import decode_access_token
+
+from app.core.enums.user_role import TEACHING_STAFF, UserRole
 from app.core.realtime import read_for_user
+from app.core.security import decode_access_token
 from app.database.database import get_session_factory
 from app.models.user import User
 
@@ -127,6 +128,23 @@ def require_student_access(
 def require_teacher_access(
     identity: Annotated[LoginIdentity, Depends(get_login_identity)],
 ) -> int:
+    if _get_lms_role(identity) not in TEACHING_STAFF:
+        raise HTTPException(403, "Chỉ giáo viên và trợ giảng mới có quyền truy cập")
+    return identity.user_id
+
+
+def require_class_teacher(identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> int:
+    if _get_lms_role(identity) != UserRole.TEACHER:
+        raise HTTPException(403, "Chỉ giáo viên được điều chỉnh lớp và lịch dạy.")
+    return identity.user_id
+
+
+def assigned_assistant(identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> int | None:
+    require_teacher_access(identity)
+    return identity.user_id if identity.role == UserRole.TEACHING_ASSISTANT else None
+
+
+def require_finance_access(identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> int:
     if _get_lms_role(identity) != UserRole.TEACHER:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

@@ -200,6 +200,12 @@
 }
 .session:focus-visible { outline: 2px solid #216bce; outline-offset: -2px; z-index: 1; }
 
+.rail {
+    display: grid;
+    min-width: 0;
+    gap: .75rem;
+}
+
 .nextCard {
     position: relative;
     isolation: isolate;

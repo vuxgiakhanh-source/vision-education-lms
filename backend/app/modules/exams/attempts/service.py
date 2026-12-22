@@ -11,18 +11,17 @@ from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Callable
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 
-from app.modules.notifications.student import exam_notice
-from app.models.exam import Exam
 from app.core.clock import center_local_now
 from app.core.logger import logger
+from app.models.exam import Exam
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey
 from app.modules.exams.attempts.repository import AttemptRepository
@@ -49,6 +48,7 @@ from app.modules.exams.domain.monitor import (
     MAX_EVENTS_PER_REQUEST,
 )
 from app.modules.exams.domain.receipt import content_digest, new_receipt_code
+from app.modules.notifications.student import exam_notice
 
 # Máy khác đang ghi và còn "sống" trong khoảng này thì không tự chiếm quyền, phải để em xác nhận.
 TAKEOVER_IDLE_SECONDS = 60
@@ -212,12 +212,26 @@ class AttemptService:
     def sync(
         self, attempt_id: int, student_id: int, *, epoch: int, base_version: int,
         answers: dict[str, Any], progress: Progress | None = None,
+        previous_answers: dict[str, Any] | None = None,
     ) -> int:
         """Lưu toàn bộ đáp án. Trả answers_version mới. Ném lỗi nghiệp vụ nếu không ghi được."""
         validate_answers(answers)
         p = progress or Progress()
         validate_progress_item(p.current_item, p.item_ms)
         now = self.now_fn()
+        if previous_answers is not None:
+            # A final save can overtake an autosave. Advance only over that exact
+            # snapshot, with the usual epoch, ownership and deadline checks below.
+            validate_answers(previous_answers)
+            current = self.repo.lock_attempt(attempt_id, student_id)
+            if current is not None and current.write_epoch == epoch:
+                if (current.answers_version == base_version + 1
+                        and current.answers == previous_answers and current.answers != answers):
+                    base_version += 1
+                elif current.answers_version == base_version + 2 and current.answers == answers:
+                    # Lost response to the final save: let the normal replay check
+                    # acknowledge it without advancing the stored version.
+                    base_version += 1
         matched = self.repo.save_answers(
             attempt_id=attempt_id, student_id=student_id, epoch=epoch, base_version=base_version,
             answers=answers, now=now, grace_floor=grace_floor(now, self.grace_seconds),
@@ -257,6 +271,47 @@ class AttemptService:
         raise RuntimeError("Lưu bài thất bại mà không tìm ra lý do.")
 
     # ----- nộp bài -----
+    def submit_group(self, items):
+        """Fast path for independent, on-time submissions to one exam only.
+
+        Return None to retry through the single-submit rules after releasing all locks.
+        Never infer identity from the request order or use a cached key.
+        """
+        ids = {claims.attempt_id for claims, _, _ in items}
+        if not ids or len(ids) != len(items):
+            return None
+        for _, request, _ in items:
+            validate_answers(request.answers)
+        rows = {row.id: row for row in self.repo.get_locked_attempts(sorted(ids))}
+        if len(rows) != len(ids) or len({row.exam_id for row in rows.values()}) != 1:
+            return None
+        for claims, request, now in items:
+            row = rows[claims.attempt_id]
+            if (row.student_id != claims.student_id or row.write_epoch != request.epoch
+                    or row.status != "in_progress"
+                    or not is_within_grace(now, row.deadline_at, self.grace_seconds)):
+                return None
+        first = rows[items[0][0].attempt_id]
+        contexts = self.repo.submission_contexts(first.exam_id, [r.student_id for r in rows.values()])
+        if any(r.student_id not in contexts or not contexts[r.student_id].active
+               or contexts[r.student_id].status != "published" for r in rows.values()):
+            return None
+        key = self.repo.get_answer_key(contexts[first.student_id].paper_id)
+        if key is None:
+            return None
+        results = []
+        # One statement for the locked attempts, one for history. On collision the
+        # caller rolls back both before retrying with the individual receipt rules.
+        for claims, request, now in items:
+            graded = grade(key.key, key.scoring or DEFAULT_SCORING, request.answers)
+            results.append(SubmitResult(
+                attempt_id=claims.attempt_id, status="submitted", receipt_code=new_receipt_code(),
+                submitted_at=now, content_digest=content_digest(request.answers),
+                score=graded.score, max_score=graded.max_score,
+            ))
+        self.repo.finalize_submissions(results, items, key.version)
+        return results
+
     def submit(
         self, attempt_id: int, student_id: int, *, epoch: int, answers: dict[str, Any], request_id: str
     ) -> SubmitResult:
@@ -284,10 +339,15 @@ class AttemptService:
             self.db.rollback()
             raise EpochMismatch("Thiết bị khác đang giữ quyền ghi.")
 
+        late = not is_within_grace(now, attempt.deadline_at, self.grace_seconds)
         if attempt.status != "in_progress":
+            # now is the server receipt time captured before queueing. Only a sweep
+            # may yield to that submission, never a teacher's forced close or decision.
+            if (not late and attempt.status == "auto_submitted" and attempt.submit_request_id is None
+                    and self.repo.was_swept(attempt.id)):
+                return self._submit_after_sweep(attempt, context.paper_id, answers, digest, request_id, now)
             return self._keep_late_copy(attempt, answers, digest, now)
 
-        late = not is_within_grace(now, attempt.deadline_at, self.grace_seconds)
         if late:
             # Bài chính thức là bản đã đồng bộ gần nhất; phần đến muộn lưu riêng cho cô quyết định.
             self.repo.add_late_submission(
@@ -306,6 +366,30 @@ class AttemptService:
             raise
         result.late = late
         return result
+
+    def _submit_after_sweep(self, attempt, paper_id, answers, digest, request_id, received):
+        """Correct the locked result in place. Preserve the receipt and both grading records."""
+        try:
+            key = self.repo.get_answer_key(paper_id)
+            if key is None:
+                raise RuntimeError(f"Thiếu khóa đáp án cho kỳ thi {attempt.exam_id}.")
+            result = self.grade_and_record(attempt_id=attempt.id, key_row=key, answers=answers,
+                                           now=received, reason="submit_after_sweep")
+            self.repo.retire_pending_copies(attempt.id, "superseded_by_submit")
+            attempt.status = "submitted"
+            attempt.answers = answers
+            attempt.answers_version += 1
+            attempt.content_digest = digest
+            attempt.submit_request_id = request_id
+            attempt.submitted_at = received
+            attempt.score, attempt.max_score = result.score, result.max_score
+            receipt = SubmitResult(attempt.id, "submitted", attempt.receipt_code, received,
+                                   digest, result.score, result.max_score)
+            self.db.commit()
+            return receipt
+        except Exception:
+            self.db.rollback()
+            raise
 
     def _replay(self, attempt: Any, request_id: str, digest: str) -> SubmitResult:
         """Lượt đã nộp: cùng request_id và cùng nội dung thì trả lại đúng biên nhận (gửi lặp vô hại).
@@ -353,12 +437,12 @@ class AttemptService:
 
     def current_deadline(self, attempt_id: int, student_id: int) -> datetime:
         """Hạn nộp hiện tại của lượt, để router cấp lại token lượt thi khi giáo viên đã gia hạn."""
-        # Rollback expires ORM attributes. Read them first to avoid a second checkout.
+        # Avoid fetching the saved answers and progress JSON again after every sync.
         try:
-            attempt = self.repo.get_attempt(attempt_id)
-            if attempt is None or attempt.student_id != student_id:
+            deadline = self.repo.deadline(attempt_id, student_id)
+            if deadline is None:
                 raise NotAllowedToEnter("Không tìm thấy lượt thi.")
-            return attempt.deadline_at
+            return deadline
         finally:
             self.db.rollback()
 
@@ -628,7 +712,7 @@ class AttemptService:
             written += 1
         if ((written or not events) and integrity and attempt.status == "in_progress"
                 and attempt.write_epoch == integrity["epoch"] and now < attempt.deadline_at):
-            for field in ("away_count", "away_ms", "fullscreen_exit_count", "offline_count"):
-                setattr(attempt, field, max(getattr(attempt, field), integrity[field]))
+            for counter in ("away_count", "away_ms", "fullscreen_exit_count", "offline_count"):
+                setattr(attempt, counter, max(getattr(attempt, counter), integrity[counter]))
         self.db.commit()
         return written

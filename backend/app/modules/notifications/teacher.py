@@ -1,21 +1,26 @@
 """Teacher notices use shared schedules and rosters, but privately owned exams and results."""
 from collections import Counter, defaultdict
-from hashlib import sha256
 from datetime import timedelta
+from hashlib import sha256
 
 from sqlalchemy import func, select
 
 from app.core import clock
-from app.models.classroom import Class
+from app.core.enums.user_role import UserRole
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamLateSubmission
 from app.models.notification import Notification
 from app.models.schedule import ClassSession
 from app.models.user import User
-from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.teacher.attendance.repository import (
+    TeacherAttendanceRepository,
+)
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.exams.domain.integrity import FLAGGED, assess
-from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
+from app.modules.schedule.student.temporary_transfers.repository import (
+    TemporaryTransferRepository,
+)
+from app.modules.schedule.teacher.shift_transfers.repository import ShiftRepository
 from app.modules.students.teacher.attention import reminder_key
 from app.modules.students.teacher.directory.repository import StudentDirectoryRepository
 from app.modules.students.teacher.directory.service import StudentDirectoryService
@@ -29,7 +34,13 @@ def transfer_changed(db, students, source, target, *, permanent=False):
     if not students:
         return
     repo = NotificationRepository(db)
-    teachers = repo.teachers()
+    staff = repo.staff()
+    if permanent:
+        owner = target.assistant_id
+    else:
+        lesson = ShiftRepository(db).by_id([target.id]).get(target.id)
+        owner = lesson.owner if lesson else None
+    teachers = [uid for uid, role in staff.items() if role == UserRole.TEACHER or uid == owner]
     messages = []
     for uid, name in db.execute(select(User.id, User.full_name).where(User.id.in_(students)).order_by(User.id)):
         if permanent:
@@ -109,11 +120,12 @@ def _exam_messages(db, now, until):
 
 
 def _attention_messages(db, teachers, now):
-    attendance = TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db))
-    directory = StudentDirectoryService(StudentDirectoryRepository(db), attendance,
-                                        StudentResultsService(StudentResultsRepository(db)))
     sent = set(db.execute(select(Notification.user_id, Notification.topic).where(Notification.topic.like("coach:%"))))
-    for teacher in teachers:
+    for teacher, role in teachers.items():
+        assistant = teacher if role == UserRole.TEACHING_ASSISTANT else None
+        attendance = TeacherAttendanceService(TeacherAttendanceRepository(db, assistant), TemporaryTransferRepository(db))
+        directory = StudentDirectoryService(StudentDirectoryRepository(db, assistant), attendance,
+                                            StudentResultsService(StudentResultsRepository(db)))
         for row in directory.directory(teacher, now=now):
             if row["withdrawn_at"] or row["finished"]:
                 continue
@@ -137,19 +149,18 @@ def _attention_messages(db, teachers, now):
 
 def due_teacher_notices(db, now, *, exam_only=False):
     repo = NotificationRepository(db)
-    teachers = repo.teachers()
+    teachers = repo.staff()
     if not teachers:
         return
     until = now + timedelta(minutes=30)
-    repo.sync_exam_groups(list(_exam_messages(db, now, until)), teachers, now)
+    repo.sync_exam_groups(list(_exam_messages(db, now, until)), list(teachers), now)
     if exam_only:
         return
     messages = []
-    for sid, name, start in db.execute(select(ClassSession.id, Class.name, ClassSession.starts_at)
-            .join(Class, Class.id == ClassSession.class_id).where(
-                ClassSession.status == "scheduled", ClassSession.starts_at > now, ClassSession.starts_at <= until)):
+    for lesson in ShiftRepository(db).sessions(ClassSession.starts_at > now, ClassSession.starts_at <= until):
+        sid, name, start = lesson.id, lesson.name, lesson.starts_at
         messages.extend((teacher, "schedule", "Sắp đến giờ dạy", f"Lớp {name} bắt đầu lúc {start:%H:%M ngày %d/%m}.",
                          f"/teacher-schedule?session={sid}&date={start:%Y-%m-%d}", f"lesson:{sid}:{start.isoformat()}")
-                        for teacher in teachers)
+                        for teacher, role in teachers.items() if role == UserRole.TEACHER or teacher == lesson.owner)
     messages.extend(_attention_messages(db, teachers, now))
     repo.teacher_messages(messages, now)

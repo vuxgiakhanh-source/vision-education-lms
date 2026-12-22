@@ -145,9 +145,14 @@ function ExamPdfPage({ document, number, allowExternal, zoomed }: {
         let active = true
         let task: RenderTask | undefined
 
+        let release: (() => void) | undefined
         async function render(target: HTMLCanvasElement) {
             const page = await document.getPage(number)
-            if (!active) return
+            if (!active) {
+                page.cleanup()
+                return
+            }
+            release = () => { page.cleanup() }
             const original = page.getViewport({ scale: 1 })
             const viewport = page.getViewport({ scale: 1600 / Math.max(original.width, original.height) })
             target.width = Math.ceil(viewport.width)
@@ -161,6 +166,8 @@ function ExamPdfPage({ document, number, allowExternal, zoomed }: {
         return () => {
             active = false
             task?.cancel()
+            release?.()
+            target.width = target.height = 0
         }
     }, [document, number])
 

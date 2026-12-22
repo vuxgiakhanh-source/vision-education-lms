@@ -32,4 +32,4 @@ class MaterialTask(BaseModel):
 class TeacherTasks(BaseModel):
     materials: list[MaterialTask]
     period: str
-    unpaid: int
+    unpaid: int | None

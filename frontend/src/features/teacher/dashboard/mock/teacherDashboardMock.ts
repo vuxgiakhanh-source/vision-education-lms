@@ -10,7 +10,7 @@ export const studentsToWatch = [
 
 export const teacherTasks = [
     { id: 'attendance', title: 'Xác nhận điểm danh buổi 4 (12B)', color: '#ffb527' },
-    { id: 'resources', title: 'Đăng tài liệu ôn tập học kỳ I (12A, 12B)', color: '#29ba86' },
+    { id: 'resources', title: 'Đăng tài liệu ôn tập cuối tuần (12A, 12B)', color: '#29ba86' },
     { id: 'questions', title: 'Phản hồi câu hỏi của học sinh', color: '#237bd2', badge: '3 câu hỏi' },
 ]
 

@@ -72,6 +72,9 @@
 .modal small { display:block; color:#52658a; margin-top:1rem; }
 .modal textarea,.modal input { display:block; width:100%; border:1px solid #bccce1; padding:.7rem; margin:1rem 0; border-radius:.65rem; }
 .modal textarea { min-height:8rem; }
+.modal :global(.profile-account-actions) { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:1rem; }
+.modal :global(.profile-account-actions) button { padding:.5rem .75rem; border:1px solid #ccdaf4; border-radius:.6rem; color:#094bc7; }
+.modal :global(.profile-account-actions) button:disabled { opacity:.6; }
 @container roster (max-width: 58rem) {
     .panel :is(th,td) { padding-inline:.38rem; }
     .panel th { white-space:normal; line-height:1.35; }

@@ -1,6 +1,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight, MoveHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { addCalendarDays, formatDayMonth, formatWeekLabel } from '../../../../../lib/date'
+import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import { teachingShiftIds, teachingShifts } from '../../../sessions/types/teacherSessionTypes'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
 import { TeacherWeeklySessionCard } from './TeacherWeeklySessionCard'
@@ -41,6 +42,7 @@ type TeacherWeeklyGridProps = {
 }
 
 export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSwitch, notice, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
+    const assistant = useAuthProfile()?.role === 'teaching_assistant'
     const dates = weekdays.map((day, index) => ({ day, date: addCalendarDays(weekStart, index) }))
     const sessionsBySlot = new Map<string, TeacherSession[]>()
     for (const session of sessions) {
@@ -58,7 +60,7 @@ export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSw
                         <CalendarDays size={18} strokeWidth={2.2} aria-hidden="true" />
                     </span>
                     <div className="flex flex-wrap items-center gap-x-3">
-                        <h1 id="teacher-schedule-title" className={styles.weekTitle}>Lịch dạy</h1>
+                        <h1 id="teacher-schedule-title" className={styles.weekTitle}>{assistant ? 'Lịch làm việc' : 'Lịch dạy'}</h1>
                         {modeSwitch}
                     </div>
                 </div>

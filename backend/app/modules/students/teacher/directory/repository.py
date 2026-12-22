@@ -5,12 +5,14 @@ from app.models.classroom import Class, ClassEnrollment
 from app.models.student import Student
 from app.models.user import User
 from app.modules.classes.repository import senior_enrollment_open_at
+
 from ..enrollment.repository import EnrollmentRepository
 
 
 class StudentDirectoryRepository:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, assistant=None):
         self.db = db
+        self.assistant = assistant
 
     def directory(self, now):
         current = (select(ClassEnrollment.id)
@@ -28,5 +30,7 @@ class StudentDirectoryRepository:
                  .outerjoin(enrollment, (enrollment.student_id == Student.user_id) & (enrollment.id == current))
                  .outerjoin(Class, Class.id == enrollment.class_id)
                  .order_by(User.id.desc()))
+        if self.assistant is not None:
+            query = query.where(Class.assistant_id == self.assistant)
         finished = EnrollmentRepository(self.db).finished_ids(now)
         return [dict(row, finished=row["id"] in finished) for row in self.db.execute(query).mappings()]

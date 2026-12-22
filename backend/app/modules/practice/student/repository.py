@@ -1,18 +1,23 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, and_, or_, select, tuple_, update
+from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
-from app.core.enums.user_role import UserRole
+from app.core.enums.user_role import TEACHING_STAFF
 from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.material import TeacherFolderTree
-from app.models.practice import PracticeAttempt, PracticeCollection, PracticeQuestionEvent, PracticeRandomSet
+from app.models.practice import (
+    PracticeAttempt,
+    PracticeCollection,
+    PracticeQuestionEvent,
+    PracticeRandomSet,
+)
 from app.models.student import Student
 from app.models.user import User
 
@@ -58,7 +63,7 @@ class StudentPracticeRepository:
             return self.db.execute(
                 select(TeacherFolderTree.teacher_id, TeacherFolderTree.nodes)
                 .join(User, User.id == TeacherFolderTree.teacher_id)
-                .where(TeacherFolderTree.scope == "questions", User.role == UserRole.TEACHER, User.is_active.is_(True))
+                .where(TeacherFolderTree.scope == "questions", User.role.in_(TEACHING_STAFF), User.is_active.is_(True))
             ).all()
 
     def teacher_question_folders(self, owner_ids):
@@ -390,7 +395,7 @@ def _open_for_practice(grade: int, now: datetime, student_id=None) -> tuple:
     "Xong" là đã đóng, đã công bố điểm và không còn lượt đang làm. Cô đang soạn kỳ thi mới với đề này cũng tính là
     chưa xong, để học sinh không luyện trước đề sắp thi. Kỳ thi đã hủy bỏ qua.
     """
-    by_teacher = select(User.id).where(User.id == ExamPaper.created_by, User.role == UserRole.TEACHER).exists()
+    by_teacher = select(User.id).where(User.id == ExamPaper.created_by, User.role.in_(TEACHING_STAFF)).exists()
     used_by_grade = (
         select(Exam.id)
         .join(ExamParticipant, ExamParticipant.exam_id == Exam.id)

@@ -723,22 +723,11 @@ def test_missing_personal_key_rechecks_latest_and_duplicate_survives_removal(api
     assert personal_questions()[0]["status"] == "correct"
 
 
-def test_recurring_calendar_is_shared_validated_and_versioned(api):
+def test_no_school_term_calendar(api):
     client, _ = api
-    url = "/teacher/practice/calendar"
-    student = "/student/practice/calendar"
-    initial = client.get(url, headers=auth(TEACHER)).json()
-    assert initial == {"version": 0, "boundaries": ["09-01", "12-31", "01-01", "05-31"]}
-    assert client.put(url, headers=auth(STUDENT), json=initial).status_code == 403
-    for invalid in ["02-29", "01-01", "13-05", "06-01"]:
-        bad = dict(initial, boundaries=["08-15", invalid, "01-01", "05-31"])
-        assert client.put(url, headers=auth(TEACHER), json=bad).status_code == 422
-    for version in [0, 1]:
-        body = dict(initial, version=version, boundaries=["08-15", "01-10", "01-12", "06-01"])
-        saved = client.put(url, headers=auth(TEACHER), json=body)
-        assert saved.json() == dict(body, version=version+1)
-        assert client.get(student, headers=auth(STUDENT)).json() == saved.json()
-        assert client.put(url, headers=auth(TEACHER), json=body).status_code == 409
+    assert client.get("/student/practice/calendar", headers=auth(STUDENT)).status_code == 404
+    assert client.get("/teacher/practice/calendar", headers=auth(TEACHER)).status_code == 404
+    assert client.put("/teacher/practice/calendar", headers=auth(TEACHER), json={}).status_code == 404
 
 
 def test_composed_paper_uses_latest_key_for_open_attempt_and_keeps_finished_result(api):

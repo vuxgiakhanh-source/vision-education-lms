@@ -1,3 +1,7 @@
+class AccountAccessChanged(Exception):
+    pass
+
+
 class StudentAccountNotFound(Exception):
     pass
 

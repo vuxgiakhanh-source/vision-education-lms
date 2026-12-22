@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field, NaiveDatetime, PositiveInt
 
 from app.modules.sessions.teacher.schemas import TeachingSessionResponse
 
-
 AttendanceAssignment = Literal["assigned", "transferred_in", "transferred_out"]
 AttendanceStatus = Literal["present", "absent", "pending"]
 

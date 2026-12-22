@@ -21,6 +21,10 @@ class NotAllowedToEnter(ExamDomainError):
     code = "not_allowed_to_enter"  # 403: không có tên, kỳ thi chưa mở/đã đóng/chưa phát hành
 
 
+class ExamExtensionBusy(ExamDomainError):
+    code = "exam_extension_busy"
+
+
 class ExamNotFound(ExamDomainError):
     code = "exam_not_found"  # 404: kỳ thi/lượt thi không tồn tại hoặc không thuộc giáo viên đang thao tác
 

@@ -1,11 +1,9 @@
 """Truy vấn phía học sinh: kỳ thi, đề làm bài và bài đã nộp của chính em."""
 
 from collections.abc import Sequence
-from datetime import datetime
 
 from sqlalchemy import Row, and_, func, select, tuple_
-from sqlalchemy.orm import Session
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import Session, aliased
 
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent
@@ -155,6 +153,10 @@ class StudentRoomRepository:
         return self.db.execute(self._timings().where(
             ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id,
         )).one_or_none()
+
+    def initial_timings(self, pairs):
+        rows = self.db.execute(self._timings().where(ExamAttempt.id.in_({aid for aid, _ in pairs})))
+        return {(row.id, row.student_id): row for row in rows if (row.id, row.student_id) in pairs}
 
     def room_timings(self, exam_id: int):
         rows = self.db.execute(self._timings().where(ExamAttempt.exam_id == exam_id))

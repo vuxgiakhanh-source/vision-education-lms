@@ -1,3 +1,11 @@
+class StudentCreationForbidden(Exception):
+    pass
+
+
+class StudentClassNotFound(Exception):
+    pass
+
+
 class ImportProblem(Exception):
     """File cannot be imported without corrections or another preview."""
 

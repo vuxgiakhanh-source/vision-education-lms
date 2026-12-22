@@ -1,9 +1,9 @@
 import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { schoolTerm, useTermScores } from './useTermScores'
+import { useExamScores } from './useExamScores'
 import type { ExamScore } from '../services/studentExamStatisticsService'
 import { EmptyState } from '../../../../../components/EmptyState'
-import { formatCenterDate, formatDayMonth } from '../../../../../lib/date'
+import { formatDayMonth } from '../../../../../lib/date'
 import layout from './StudentExamOverview.module.css'
 import styles from './StudentExamStatistics.module.css'
 
@@ -18,15 +18,11 @@ const topicTones = {
     high: 'bg-emerald-100! [&>span]:bg-emerald-600!',
 }
 
-export function StudentExamStatistics({ preview, term }: { preview?: StatisticsPreview; term: string }) {
-    const [expandedTerm, setExpandedTerm] = useState<string | null>(null)
-    const { rows, attempts, graded, average, best, retry, topics: topicRows } = useTermScores(term, preview?.scores, true)
-    const allTopics = expandedTerm === term
-    const currentYear = schoolTerm(formatCenterDate(new Date())).year
+export function StudentExamStatistics({ preview }: { preview?: StatisticsPreview }) {
+    const [allTopics, setAllTopics] = useState(false)
+    const { rows, attempts, graded, average, best, retry, topics: topicRows } = useExamScores(preview?.scores, true)
     const grouped = new Map<string, Topic>()
     for (const item of topicRows) {
-        const period = schoolTerm(item.submitted_at)
-        if (period.term !== term || period.year !== currentYear) continue
         const totals = grouped.get(item.name) ?? { name: item.name, correct: 0, total: 0 }
         totals.correct += item.correct
         totals.total += item.total
@@ -65,7 +61,7 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                         {graded.length > 0 && <span className={styles.scale}>Thang điểm 10</span>}
                     </div>
                     {graded.length > 0 ? <ScoreTrend scores={graded.slice(-12)} /> : Array.isArray(rows) &&
-                        <EmptyState icon={TrendingUp} title="Chưa có điểm thi trong học kỳ này.">
+                        <EmptyState icon={TrendingUp} title="Chưa có điểm thi.">
                             Mỗi lần thi được chấm sẽ thêm một điểm vào biểu đồ.
                         </EmptyState>}
                     {graded.length > 12 && <p className={styles.note}>Hiển thị 12 lần thi gần nhất.</p>}
@@ -77,7 +73,7 @@ export function StudentExamStatistics({ preview, term }: { preview?: StatisticsP
                             <p className={styles.note}>{topics.length > 0 ? `${displayedTopics.length} trong ${topics.length} chủ đề` : null}</p>
                         </div>
                         {topics.length > 6 && <button type="button" className={styles.topicsAction} aria-expanded={allTopics}
-                            aria-controls="student-exam-topics" onClick={() => setExpandedTerm(allTopics ? null : term)}>{allTopics ? 'Thu gọn' : 'Xem tất cả'}</button>}
+                            aria-controls="student-exam-topics" onClick={() => setAllTopics(!allTopics)}>{allTopics ? 'Thu gọn' : 'Xem tất cả'}</button>}
                     </div>
                     {rows === 'failed' ? <p>Chưa tải được chủ đề.</p>
                         : rows === null ? <p role="status">Đang tải thống kê…</p>

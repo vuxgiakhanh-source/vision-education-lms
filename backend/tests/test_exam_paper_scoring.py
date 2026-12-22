@@ -337,11 +337,11 @@ def test_parallel_saves_of_one_version_keep_one_on_mysql():
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
 def test_publish_racing_a_scale_save_does_not_deadlock_on_mysql():
     """Phát hành khóa kỳ thi rồi đến đề; lưu thang chỉ khóa đề. Chạy song song nhiều lượt, cả hai đều phải xong."""
+    from app.modules.exams.attempts.repository import AttemptRepository
+    from app.modules.exams.attempts.service import AttemptService
     from app.modules.exams.teacher.drafts.repository import ExamDraftRepository
     from app.modules.exams.teacher.drafts.schemas import PublishExamRequest
     from app.modules.exams.teacher.drafts.service import ExamDraftService
-    from app.modules.exams.attempts.repository import AttemptRepository
-    from app.modules.exams.attempts.service import AttemptService
     from app.modules.exams.teacher.papers.repository import PaperRepository
     from app.modules.exams.teacher.papers.schemas import UpdatePaperScoringRequest
     from app.modules.exams.teacher.papers.service import PaperService

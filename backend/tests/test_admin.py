@@ -33,8 +33,55 @@ def admin(sqlite_engine, monkeypatch):
     yield TestClient(app, headers=auth(1)), factory
 
 
+def test_assistant_dashboard_excludes_finance(admin):
+    client, _ = admin
+    for uid, unpaid in ((2, 0), (3, None)):
+        response = client.get("/teacher/dashboard/tasks", headers=auth(uid))
+        assert response.status_code == 200
+        assert response.json()["unpaid"] == unpaid
+    assert client.get("/teacher/dashboard/tasks", headers=auth(4)).status_code == 403
+    params = {"period": "2026-12-01", "received_period": "2026-12-01"}
+    assert client.get("/teacher/finance", params=params, headers=auth(2)).status_code == 200
+    assert client.get("/teacher/finance", params=params, headers=auth(3)).status_code == 403
+    charges = "/teacher/finance/charges"
+    receipt = "45a3f617-3fb0-4727-b4ea-f4fe9c0d8929"
+    assert client.post(f"{charges}/2026-12-01", headers=auth(3),
+                       json={"student_id": 4, "amount": 50000}).status_code == 403
+    assert client.put(f"{charges}/1", headers=auth(3),
+                      json={"amount": 60000, "previous_amount": 50000}).status_code == 403
+    payment = {"amount": 50000, "received_on": "2026-12-01", "method": "cash", "client_key": receipt}
+    assert client.post(f"{charges}/1/receipts", headers=auth(3), json=payment).status_code == 403
+    assert client.put(f"{charges}/1/receipts/{receipt}/cancel", headers=auth(3),
+                      json={"reason": "Nhập nhầm"}).status_code == 403
+
+
+def test_assistant_journal_only_shows_own_non_sensitive_events(admin):
+    from app.modules.admin.repository import record
+
+    client, factory = admin
+    with factory.begin() as db:
+        for area in ("Lớp học", "Tài chính", "Cấu hình", "Quản trị"):
+            record(db, 3, "teaching_assistant", area, "Sửa", "10A", 200, "127.0.0.1", {"a": [1, 2]})
+        record(db, 2, "teacher", "Lớp học", "Sửa", "10B", 200, None)
+
+    today = center_local_now().date().isoformat()
+    params = {"start": today, "end": today, "action": "Sửa"}
+    result = client.get("/teacher/journal", headers=auth(3), params=params).json()
+    assert result["total"] == 1 and result["counts"] == {"Sửa": 1}
+    event, = result["items"]
+    assert event["actor"] == 3 and event["area"] == "Lớp học"
+    assert event["ip"] is None and event["changes"] == {}
+    other = client.get("/teacher/journal", headers=auth(3), params={**params, "actor": 2})
+    assert other.json()["total"] == 0
+    export = {"start": today, "end": today, "rows": 1}
+    assert client.post("/admin/journal/export", headers=auth(3), params=export).status_code == 403
+    assert client.post("/teacher/journal/export", headers=auth(3), params=export).status_code == 204
+    assert client.get("/teacher/journal", headers=auth(4), params=params).status_code == 403
+
+
 def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):
     import json
+
     from app.core import changes
 
     client, _ = admin
@@ -67,6 +114,7 @@ def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):
 
 def test_linux_server_capacity(monkeypatch):
     from pathlib import Path
+
     from app.modules.admin.monitor.repository import host
 
     files = {"meminfo": "MemTotal: 8192 kB\nMemAvailable: 2048 kB",
@@ -81,8 +129,8 @@ def test_linux_server_capacity(monkeypatch):
 
 def test_live_admin_only_and_gaps(admin, tmp_path, monkeypatch):
     from app.modules.admin.online.repository import snapshot
-    from app.modules.admin.repository import AdminRepository
     from app.modules.admin.operations import repository
+    from app.modules.admin.repository import AdminRepository
     from app.modules.admin.schemas import Pulse
 
     client, factory = admin
@@ -109,9 +157,29 @@ def test_live_admin_only_and_gaps(admin, tmp_path, monkeypatch):
         assert not snapshot(repo, now + timedelta(seconds=61))["users"]
 
 
+def test_pulse_limits_and_repeated_tabs(admin):
+    from app.models.admin import Activity, PresenceWindow
+    from app.modules.admin.repository import AdminRepository
+    from app.modules.admin.schemas import Pulse
+
+    client, factory = admin
+    body = client.get("/admin/settings").json()
+    body["data"].update(exam_mb=7, material_mb=12)
+    assert client.put("/admin/settings", json=body).status_code == 200
+    result = client.post("/activity/pulse", headers=auth(2), json={"area": "other"}).json()
+    assert (result["exam_mb"], result["material_mb"]) == (7, 12)
+    now = center_local_now()
+    with factory.begin() as db:
+        event = (4, Pulse(area="materials", view=True), now, "Android", None)
+        AdminRepository(db).pulses([event, event])
+    with factory() as db:
+        assert db.get(Activity, (now.date(), 4)).materials == 2
+        assert db.scalars(select(PresenceWindow).where(PresenceWindow.uid == 4)).one().device == "tablet"
+
+
 def test_admin_scope_and_no_self_elevation(admin):
     client, _ = admin
-    assert client.get("/admin/settings/defaults").json()["assistant_rights"]["manage"] is False
+    assert client.get("/admin/settings/defaults").json()["assistant_rights"]["manage"] is True
     assert client.get("/admin/settings/defaults", headers=auth(2)).status_code == 403
     for path in ["access", "overview", "accounts", "monitor", "settings"]:
         assert client.get("/admin/" + path, headers=auth(4)).status_code == 403
@@ -119,9 +187,14 @@ def test_admin_scope_and_no_self_elevation(admin):
         assert client.get("/admin/monitor/stream", headers=auth(uid)).status_code == 403
         assert client.get("/admin/settings", headers=auth(uid)).status_code == 403
         assert client.get("/admin/monitor", headers=auth(uid)).status_code == 403
-        assert client.get("/admin/overview", headers=auth(uid)).json()["alerts"] is None
-    assert [u["id"] for u in client.get("/admin/accounts", headers=auth(2)).json()] == [4]
-    assert client.get("/admin/accounts", headers=auth(3)).status_code == 403
+        for path in ("access", "overview", "overview/stream", "accounts", "journal", "operations", "online/stream"):
+            assert client.get("/admin/" + path, headers=auth(uid)).status_code == 403
+        assert client.post("/admin/accounts/4", headers=auth(uid), json={"action": "lock", "version": 0}).status_code == 403
+    for uid in (2, 3):
+        account = client.get("/teacher/students/4/account", headers=auth(uid))
+        assert account.status_code == 200 and account.json()["full_name"]
+        assert client.get("/teacher/students/1/account", headers=auth(uid)).status_code == 404
+        assert client.post("/teacher/students/2/account/reset-password", headers=auth(uid)).status_code == 404
     for uid in [1, 2, 3]:
         assert client.post("/admin/accounts/1", headers=auth(uid), json={"action":"lock","version":0}).status_code == 403
     assert client.post("/admin/accounts", json={"role":"admin","name":"New","phone":"0999999999"}).status_code == 422
@@ -130,24 +203,70 @@ def test_admin_scope_and_no_self_elevation(admin):
 def test_admin_settings_version_and_delegation(admin):
     client, _ = admin
     body = client.get("/admin/settings").json()
+    body["data"]["assistant_rights"] = dict(accounts=False, manage=False, journal=True)
+    assert client.put("/admin/settings", json=body).status_code == 200
+    assert client.get("/admin/accounts", headers=auth(3)).status_code == 403
+    assert client.get("/teacher/students/4/account", headers=auth(3)).status_code == 403
+    assert client.post("/teacher/students/4/account/reset-password", headers=auth(3)).status_code == 403
+    body = client.get("/admin/settings").json()
     body["data"]["assistant_rights"] = dict(accounts=True, manage=True, journal=True)
     assert client.put("/admin/settings", json=body, headers=auth(3)).status_code == 403
     assert client.put("/admin/settings", json=body).status_code == 200
     assert client.put("/admin/settings", json=body).status_code == 409
-    assert client.get("/admin/accounts", headers=auth(3)).status_code == 200
+    assert client.get("/admin/accounts", headers=auth(3)).status_code == 403
+    assert client.get("/teacher/students/4/account", headers=auth(3)).status_code == 200
     change = {"action":"lock","version":0}
     assert client.post("/admin/accounts/2", headers=auth(3), json=change).status_code == 403
-    assert client.post("/admin/accounts/4", headers=auth(3), json=change).status_code == 200
+    assert client.put("/teacher/students/4/account/active", headers=auth(3), json={"is_active": False}).status_code == 200
     assert client.post("/admin/accounts/4", json=change).status_code == 409
     assert client.get("/me", headers=auth(4)).status_code == 403
-    assert client.get("/admin/accounts", headers=auth(3)).json()[0]["active"] is False
+    assert client.get("/teacher/students/4/account", headers=auth(3)).json()["is_active"] is False
+    assert client.put("/teacher/students/4/account/active", headers=auth(2), json={"is_active": True}).status_code == 200
+
+
+@pytest.mark.parametrize("revoke", ["settings", "password", "session"])
+def test_support_rechecks_access_after_hashing(admin, monkeypatch, revoke):
+    client, factory = admin
+
+    def revoke_during_hash(password):
+        if revoke == "settings":
+            body = client.get("/admin/settings").json()
+            body["data"]["assistant_rights"]["manage"] = False
+            assert client.put("/admin/settings", json=body).status_code == 200
+        else:
+            with factory.begin() as db:
+                actor = db.get(User, 3)
+                if revoke == "password":
+                    actor.must_change_password = True
+                else:
+                    actor.access_version += 1
+        return "unused"
+
+    monkeypatch.setattr("app.modules.students.teacher.accounts.service.hash_password", revoke_during_hash)
+    assert client.post("/teacher/students/4/account/reset-password", headers=auth(3)).status_code == 403
+    with factory() as db:
+        student = db.get(User, 4)
+        assert student.hashed_password == "private" and student.access_version == 0
+
+
+def test_teacher_account_support_can_be_read_only_without_admin_access(admin):
+    client, _ = admin
+    settings = client.get("/admin/settings").json()
+    settings["data"]["teacher_rights"] = dict(accounts=True, manage=False, journal=False)
+    assert client.put("/admin/settings", json=settings).status_code == 200
+    assert client.get("/teacher/students/4/account", headers=auth(2)).json()["can_manage"] is False
+    assert client.put("/teacher/students/4/account/active", headers=auth(2), json={"is_active": False}).status_code == 403
+    today = center_local_now().date().isoformat()
+    params = {"start": today, "end": today}
+    assert client.get("/teacher/journal", headers=auth(2), params=params).status_code == 403
+    assert client.get("/admin/accounts", headers=auth(2)).status_code == 403
 
 
 def test_admin_presence_and_monitor(admin):
     client, factory = admin
     assert client.get("/admin/monitor/stream", headers=auth(4)).status_code == 403
     for _ in range(2):
-        assert client.post("/admin/pulse", headers=auth(4), json=dict(area="materials", view=True)).status_code == 200
+        assert client.post("/activity/pulse", headers=auth(4), json=dict(area="materials", view=True)).status_code == 200
     result = client.get("/admin/overview").json()
     assert result["activity"] == [1, 2, 0, 2]
     assert result["active_roles"] == result["by_role"] == {"student": 1}
@@ -156,12 +275,13 @@ def test_admin_presence_and_monitor(admin):
     assert result["online"] == 1 and result["groups"] == {"materials": 1}
     sample_system(factory, False)
     assert client.get("/admin/monitor").json()["alerts"]
-    assert client.post("/admin/pulse", headers=auth(4), json=dict(area="exams")).status_code == 422
+    assert client.post("/activity/pulse", headers=auth(4), json=dict(area="exams")).status_code == 422
 
 
 def test_monitor_live_window_excludes_stale_workers(tmp_path, monkeypatch):
     import json
     import time
+
     from app.core import admin_metrics
     from app.modules.admin.monitor.repository import live_sample
 
@@ -175,6 +295,25 @@ def test_monitor_live_window_excludes_stale_workers(tmp_path, monkeypatch):
     result = live_sample({"ticks": [100, 60]})
     assert result["cpu"] == 50 and result["latency"] == 20
     assert result["workers"] == 2 and result["streams"] == 4 and result["requests"] == 3
+
+
+def test_admin_creates_first_teacher_and_distinguishes_conflicts(admin):
+    client, factory = admin
+    with factory.begin() as db:
+        db.get(User, 2).role = UserRole.TEACHING_ASSISTANT
+    body = dict(role="teacher", name="Minh An", phone="0900777777")
+    duplicate = client.post("/admin/accounts", json={**body, "phone": "0900000003"})
+    assert duplicate.status_code == 409 and "điện thoại" in duplicate.json()["detail"]
+    created = client.post("/admin/accounts", json=body)
+    assert created.status_code == 201
+    login = client.post("/login", json=dict(phone_number=body["phone"], password=created.json()["temporary_password"]))
+    assert login.status_code == 200 and login.json()["must_change_password"]
+    again = client.post("/admin/accounts", json={**body, "phone": "0900777778"})
+    assert again.status_code == 409 and "giáo viên chính" in again.json()["detail"]
+    edit = client.post("/admin/accounts/3", json=dict(action="edit", version=0, person=body))
+    assert edit.status_code == 409 and "giáo viên chính" in edit.json()["detail"]
+    with factory() as db:
+        assert db.scalars(select(User.id).where(User.role == UserRole.TEACHER)).all() == [created.json()["id"]]
 
 
 def test_admin_temporary_secret_and_audit(admin):
@@ -221,11 +360,19 @@ def test_account_lifecycle_and_stale_commands(admin):
     assert change("lock").status_code == 200 and not row()["active"]
     assert client.post(path, json=dict(action="unlock", version=old)).status_code == 409
     assert change("unlock").status_code == 200 and row()["active"]
+    previous = client.post("/login", json=dict(phone_number=body["phone"],
+                                              password=result.json()["temporary_password"], remember=True))
+    assert previous.status_code == 200
     secret = change("reset").json()["temporary_password"]
+    assert client.get("/me", headers={"Authorization": "Bearer " + previous.json()["access_token"]}).status_code == 401
+    assert client.post("/auth/refresh").status_code == 401
     login = client.post("/login", json=dict(phone_number=body["phone"], password=secret, remember=True))
     assert login.status_code == 200 and login.json()["must_change_password"]
     token = row()["sessions"][0]["id"]
     assert change("session", session_id=token).status_code == 200 and not row()["sessions"]
+    # Single-session revocation affects remembering only. Revoke-all also invalidates access.
+    assert client.get("/me", headers={"Authorization": "Bearer " + login.json()["access_token"]}).status_code == 200
+    assert client.post("/auth/refresh").status_code == 401
     assert change("session", session_id=token).status_code == 409
     assert change("revoke").status_code == 200
     assert client.get("/me", headers={"Authorization":"Bearer "+login.json()["access_token"]}).status_code == 401
@@ -245,7 +392,7 @@ def test_trace_export_and_permissions(admin):
     assert [item["status"] for item in rows] == [204, 403]
     assert [item["trace"] for item in rows] == [r.headers["x-request-id"] for r in (ok, denied)]
     assert all("_trace" not in row["changes"] for row in rows)
-    assert not client.get("/admin/journal", params=params, headers=auth(2)).json()["items"]
+    assert not client.get("/teacher/journal", params=params, headers=auth(2)).json()["items"]
     failed = client.get("/teacher/reports/classes/export", headers=auth(4))
     assert failed.status_code >= 400
     paper = client.put("/teacher/exams/papers/42/answers", headers=auth(4), json={})

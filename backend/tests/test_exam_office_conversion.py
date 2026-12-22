@@ -18,19 +18,26 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from PIL import Image
+from scripts.cleanup_exam_sources import derived_orphans
 
 from app.core.clock import center_local_now
 from app.core.config import settings
 from app.main import app
-from app.modules.exams.source_files import docx_images, docx_preview, exceptions, libreoffice
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token
-from app.modules.exams.source_files.docx_preview import docx_preview_pdf
 from app.modules.exams.domain.errors import ExamNotFound
+from app.modules.exams.source_files import (
+    docx_images,
+    docx_preview,
+    exceptions,
+    libreoffice,
+)
+from app.modules.exams.source_files.docx_preview import docx_preview_pdf
 from app.modules.exams.student.room.router import get_room_service
 from app.modules.exams.student.room.schemas import StudentQuestionBlock
 from app.modules.exams.student.room.service import StudentRoomService
-from scripts.cleanup_exam_sources import derived_orphans
-from test_exam_source_upload import UPLOAD_URL, authorization, upload_client, upload_session_factory  # noqa: F401
+from exam_uploads import UPLOAD_URL, authorization
+from exam_uploads import upload_client as upload_client_fixture  # noqa: F401 - pytest fixture
+from exam_uploads import upload_session_factory as upload_session_fixture  # noqa: F401 - pytest fixture
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 NS = (

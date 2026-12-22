@@ -1,7 +1,17 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Path,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse
 
 from app.core.config import settings
@@ -18,18 +28,36 @@ from app.modules.exams.source_files.exceptions import (
     SourceFileReadError,
     SourceFileUnavailableError,
 )
-from app.modules.exams.source_files.repository import MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE_MESSAGE
-from app.modules.exams.source_files.safety import UnsafeFileError, UnsupportedFormatError
-
-from app.modules.exams.teacher.papers.exceptions import InvalidPaperError, PaperConflictError, PaperNotFoundError
+from app.modules.exams.source_files.repository import (
+    MAX_UPLOAD_BYTES,
+    UPLOAD_TOO_LARGE_MESSAGE,
+)
+from app.modules.exams.source_files.safety import (
+    UnsafeFileError,
+    UnsupportedFormatError,
+)
+from app.modules.exams.teacher.papers.exceptions import (
+    InvalidPaperError,
+    PaperConflictError,
+    PaperNotFoundError,
+)
 from app.modules.exams.teacher.papers.router import get_paper_service
 from app.modules.exams.teacher.papers.schemas import CreatePaperResponse
 from app.modules.exams.teacher.papers.service import PaperService
-from app.modules.practice.student.preview import WordCatalog, imported_paper, practice_sections
+from app.modules.practice.student.preview import (
+    WordCatalog,
+    imported_paper,
+    practice_sections,
+)
 from app.modules.practice.student.repository import StudentPracticeRepository
 
 from .repository import ExamImportRepository
-from .schemas import DocxReviewResponse, ExamSourceInfo, ExamSourceUploadResponse, PdfReviewResponse
+from .schemas import (
+    DocxReviewResponse,
+    ExamSourceInfo,
+    ExamSourceUploadResponse,
+    PdfReviewResponse,
+)
 from .service import ExamImportService
 
 ImportRoute = mapped_error_route({

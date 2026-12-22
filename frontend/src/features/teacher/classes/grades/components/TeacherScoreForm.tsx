@@ -12,7 +12,7 @@ import s from '../../../../score-forms/ScoreForm.module.css'
 
 export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemoved }: {
     actions: HTMLSpanElement | null; sid: number; revision: number; changed: () => void
-    sessionRemoved: (error: unknown, id: number, signal: AbortSignal) => Promise<boolean>
+    sessionRemoved?: (error: unknown, id: number, signal: AbortSignal) => Promise<boolean>
 }) {
     const [sheet, setSheet] = useState<TeacherSheet>()
     const [error, setError] = useState('')
@@ -27,7 +27,6 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
     const [expanded, setExpanded] = useState(true)
     const [busy, setBusy] = useState(false)
     const [problem, setProblem] = useState('')
-    const open = sheet?.closed === false && !!sheet.items.length
     const pendingRequest = useRef<AbortController | null>(null)
     const fallback = useScoreUpdates('/teacher/score-forms/' + sid, data => {
         if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows)) {
@@ -55,7 +54,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
                     setSheet(undefined)
                     setDialog(undefined)
                 }
-                if (await sessionRemoved(e, sid, controller.signal) || controller.signal.aborted) return
+                if (await sessionRemoved?.(e, sid, controller.signal) || controller.signal.aborted) return
                 setError(scoreFormLoadError(e))
             }
         }
@@ -94,14 +93,20 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
     const currentRow = typeof editing === 'object' ? sheet.rows.find(row => row.id === editing.id) : undefined
     const structureChanged = original.closed !== sheet.closed || original.items.length !== sheet.items.length ||
         original.items.some((item, i) => item.id !== sheet.items[i]?.id)
-    const stale = !!error || structureChanged || (typeof editing === 'object'
+    const permissions = sheet.permissions
+    const canEdit = permissions?.can_edit_scores === true
+    const allowed = !editing || (editing === 'add' ? permissions?.can_add_items :
+        editing === 'close' ? permissions?.can_close :
+        typeof editing === 'object' ? canEdit : permissions?.can_delete)
+    const stale = !allowed || !!error || structureChanged || (typeof editing === 'object'
         ? !currentRow?.present || editing.scores.some((score, i) => score !== currentRow.scores[i])
         : original.version !== sheet.version || (editing === 'close' &&
             (original.rows.length !== sheet.rows.length || original.rows.some((row, i) => {
                 const latest = sheet.rows[i]
                 return row.id !== latest.id || row.present !== latest.present || row.absent !== latest.absent
             }))))
-    const conflict = stale ? 'Phiếu đã thay đổi hoặc chưa cập nhật được. Đóng và mở lại để kiểm tra trước khi lưu.' : undefined
+    const conflict = !allowed ? 'Bạn không còn quyền thực hiện thao tác này trên phiếu hiện tại.' :
+        stale ? 'Phiếu đã thay đổi hoặc chưa cập nhật được. Đóng và mở lại để kiểm tra trước khi lưu.' : undefined
     const pending = sheet.rows.filter(row => !row.present && !row.absent).length
     const incomplete = present.filter(row => row.scores.includes(null)).length
     const exists = sheet.items.length > 0
@@ -112,7 +117,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
     const version = { version: sheet.version, first_item: sheet.items[0]?.id }
     return <>
         {warning}
-        {!error && !exists && actions && createPortal(
+        {!error && !exists && permissions?.can_add_items && actions && createPortal(
             <button type="button" className="class-button class-primary" onClick={() => setEditing('add')}>
                 <Plus size={16} aria-hidden="true" />Tạo phiếu nhập điểm
             </button>, actions
@@ -127,11 +132,11 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
                     </div>
                     <div className={s.actions}>
                         <button onClick={() => setExpanded(!expanded)}>{expanded ? 'Thu gọn' : 'Xem phiếu'}</button>
-                        {!error && !sheet.closed && limit > 0 && <button onClick={() => setEditing('add')}>
+                        {!error && permissions?.can_add_items && limit > 0 && <button onClick={() => setEditing('add')}>
                             <Plus size={16} />Thêm bài</button>}
-                        {!error && open && <button disabled={!!pending || !present.length} className={s.primary}
+                        {!error && permissions?.can_close && <button disabled={!!pending || !present.length} className={s.primary}
                             onClick={() => setEditing('close')}>Chốt phiếu</button>}
-                        {!error && open && <details className={s.menu} onBlur={e => {
+                        {!error && permissions?.can_delete && <details className={s.menu} onBlur={e => {
                             if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
                         }} onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false }}>
                             <summary aria-label="Thao tác phiếu"><Ellipsis size={19} /></summary>
@@ -143,13 +148,13 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
                     </div>
                 </div>
                 {expanded && <div className={s.scroll}><table>
-                    <thead><tr><th>Học sinh</th>{sheet.items.map(item => <th key={item.id}>{item.title}</th>)}<th>Thao tác</th></tr></thead>
+                    <thead><tr><th>Học sinh</th>{sheet.items.map(item => <th key={item.id}>{item.title}</th>)}{canEdit && <th>Thao tác</th>}</tr></thead>
                     <tbody>{sheet.rows.map(row => <tr key={row.id}>
                         <td>{row.name} <small>HS{row.id}</small></td>
                         {row.present ? <>{row.scores.map((score, i) => <td key={i}>{score ?? '—'}</td>)}
-                            <td><button disabled={!!error} aria-label={'Sửa điểm ' + row.name + ' HS' + row.id} onClick={() => setEditing(row)}>
-                                <ClipboardPenLine size={16}/> Sửa</button></td></> :
-                            <td colSpan={sheet.items.length + 1}>{row.absent ? 'Vắng · Không tính điểm' : 'Chưa điểm danh'}</td>}
+                            {canEdit && <td><button disabled={!!error} aria-label={'Sửa điểm ' + row.name + ' HS' + row.id} onClick={() => setEditing(row)}>
+                                <ClipboardPenLine size={16}/> Sửa</button></td>}</> :
+                            <td colSpan={sheet.items.length + (canEdit ? 1 : 0)}>{row.absent ? 'Vắng · Không tính điểm' : 'Chưa điểm danh'}</td>}
                     </tr>)}</tbody>
                 </table></div>}
             </div>
@@ -192,7 +197,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
                 </div>
             </div> : editing === 'close' ? <div className={s.fields}>
                 <p>Còn <b>{incomplete} học sinh</b> chưa nhập đủ điểm. Các ô trống của học sinh có mặt sẽ được tính <b>0 điểm</b>. Học sinh vắng không tính điểm.</p>
-                <p>Sau khi chốt, chỉ cô có thể sửa điểm.</p>
+                <p>Sau khi chốt, chỉ giáo viên có thể sửa điểm.</p>
                 <div className={s.actions}><button disabled={busy} onClick={cancel}>Hủy</button>
                     <button disabled={busy || stale || !!pending || !present.length} className={s.primary} onClick={() => send(() => closeScoreForm(sid, {
                         ...version, present: present.map(row => row.id),

@@ -2,9 +2,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from app.core.dependencies import require_teacher_access
-from app.database.database import DbSession
 from app.core.changes import publish
+from app.core.dependencies import (
+    LoginIdentity,
+    get_login_identity,
+    require_teacher_access,
+)
+from app.core.enums.user_role import UserRole
+from app.database.database import DbSession
 from app.modules.students.teacher.directory.router import get_directory_service
 from app.modules.students.teacher.directory.service import StudentDirectoryService
 
@@ -23,9 +28,10 @@ def get_attention(response: Response, db: DbSession, teacher_id: Annotated[int, 
 
 
 @teacher_dashboard_router.get("/tasks")
-def get_tasks(response: Response, db: DbSession, teacher_id: Annotated[int, Depends(require_teacher_access)]) -> TeacherTasks:
+def get_tasks(response: Response, db: DbSession, identity: Annotated[LoginIdentity, Depends(get_login_identity)],
+              teacher_id: Annotated[int, Depends(require_teacher_access)]) -> TeacherTasks:
     response.headers["Cache-Control"] = "no-store"
-    return DashboardService(DashboardRepository(db)).tasks(teacher_id)
+    return DashboardService(DashboardRepository(db)).tasks(teacher_id, include_finance=identity.role == UserRole.TEACHER)
 
 
 @teacher_dashboard_router.put("/attention/{student_id}/reminder", status_code=204)

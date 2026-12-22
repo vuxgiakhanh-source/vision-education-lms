@@ -1,7 +1,8 @@
-from app.modules.exams.domain.homework import move_homework
-from app.modules.notifications.teacher import transfer_changed
-from app.modules.notifications.student import transfer_notice
 from app.core import clock
+from app.modules.exams.homework import move_homework
+from app.modules.notifications.student import transfer_notice
+from app.modules.notifications.teacher import transfer_changed
+
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
 from .repository import TemporaryTransferRepository
@@ -172,7 +173,8 @@ class TemporaryTransferService:
                     for uid in accepted}
 
     def confirm_transfer(
-        self, student_id: int, original_session_id: int, request: ConfirmTemporaryTransferRequest
+        self, student_id: int, original_session_id: int, request: ConfirmTemporaryTransferRequest,
+        *, assistant: int | None = None,
     ) -> ConfirmTemporaryTransferResponse:
         with self.repository.transaction():
             grade = self.schedule_repository.lock_student_grade(student_id)
@@ -180,11 +182,12 @@ class TemporaryTransferService:
                 raise StudentGradeNotFoundException()
 
             current_session_id = request.expected_current_session_id
-            self.repository.lock_sessions(
-                # The student is locked exclusively. Prevent concurrent schedule
-                # changes while other students can read the same lessons.
-                [original_session_id, current_session_id, request.target_session_id], shared=True
-            )
+            ids = {original_session_id, current_session_id, request.target_session_id}
+            # Hold shared locks through commit, including the assigned classes for staff.
+            if assistant is None:
+                self.repository.lock_sessions(sorted(ids), shared=True)
+            elif self.repository.managed_sessions(ids, assistant, lock=True) != ids:
+                raise StudentGradeNotFoundException()
             now = clock.center_local_now()
 
             if not request.makeup and self.repository.is_attendance_closed(current_session_id):

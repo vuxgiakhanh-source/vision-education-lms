@@ -4,18 +4,25 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.encoders import jsonable_encoder
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import sessionmaker
 from starlette.concurrency import run_in_threadpool
 
 from app.core.changes import publish
 from app.core.clock import center_local_now
-from app.core.dependencies import LoginIdentity, get_login_identity, security
+from app.core.dependencies import (
+    LoginIdentity,
+    get_login_identity,
+    live_identity,
+    require_teacher_access,
+    security,
+)
 from app.core.enums.user_role import UserRole
 from app.core.http_errors import mapped_error_route
-from app.core.realtime import event_stream
+from app.core.realtime import event_stream, grouped_write
 from app.database.database import DbSession, get_session_factory
+
 from .exceptions import Conflict, Denied
 from .journal.repository import journal
 from .monitor.repository import host, live_sample, monitor
@@ -31,9 +38,17 @@ def private(response: Response):
     response.headers["Cache-Control"] = "private, no-store"
 
 
-router = APIRouter(prefix="/admin", dependencies=[Depends(private)],
-                   route_class=mapped_error_route({Conflict: 409, Denied: 403}))
 Identity = Annotated[LoginIdentity, Depends(get_login_identity)]
+
+
+def require_admin(identity: Identity):
+    if identity.role != UserRole.ADMIN or identity.must_change_password:
+        raise Denied("Chỉ quản trị viên được vào khu vực này.")
+
+
+errors = mapped_error_route({Conflict: 409, Denied: 403})
+router = APIRouter(prefix="/admin", dependencies=[Depends(private), Depends(require_admin)], route_class=errors)
+activity_router = APIRouter(dependencies=[Depends(private)], route_class=errors)
 
 
 def admin(request: Request, identity: Identity, db: DbSession):
@@ -45,17 +60,28 @@ def admin(request: Request, identity: Identity, db: DbSession):
 Admin = Annotated[AdminService, Depends(admin)]
 
 
-@router.post("/pulse")
-def pulse(request: Request, identity: Identity, body: Pulse, db: DbSession):
+def _pulses(factory, items):
+    with factory() as db:
+        with db.begin():
+            AdminRepository(db).pulses(items)
+            config = options(db)
+    return [config] * len(items)
+
+
+@activity_router.post("/activity/pulse")
+async def pulse(request: Request, identity: Annotated[LoginIdentity, Depends(live_identity)],
+                body: Pulse, factory=Depends(get_session_factory)):
     if identity.must_change_password:
         raise Denied("Vui lòng đổi mật khẩu.")
     now = center_local_now()
-    with db.begin():
-        AdminRepository(db).pulse(identity.user_id, body, now, request.headers.get("user-agent", ""),
-                                  request.client.host if request.client else None)
-        config = options(db)
-        visible = config.maintenance and config.start <= now < config.end
-        return {"notice": config.notice if visible else "", "contact": config.contact}
+    config = await grouped_write(factory, _pulses, (
+        identity.user_id, body, now, request.headers.get("user-agent", ""), request.client.host if request.client else None,
+    ))
+    visible = config.maintenance and config.start <= now < config.end
+    response = {"notice": config.notice if visible else "", "contact": config.contact}
+    if identity.role in (UserRole.TEACHER, UserRole.TEACHING_ASSISTANT):
+        response.update(exam_mb=config.exam_mb, material_mb=config.material_mb)
+    return response
 
 
 @router.get("/access")
@@ -223,6 +249,7 @@ def stream_system(request: Request, service: Admin,
     return event_stream(events())
 
 
+@activity_router.get("/teacher/journal", dependencies=[Depends(require_teacher_access)])
 @router.get("/journal")
 def audit(service: Admin, start: date, end: date, actor: int | None = None, role: str = "", area: str = "", action: str = "",
           result: Literal["", "ok", "failed"] = "", query: str = Query("", max_length=120),
@@ -232,6 +259,7 @@ def audit(service: Admin, start: date, end: date, actor: int | None = None, role
     return journal(service, start, end, role, area, action, result, query.strip(), page, size, actor)
 
 
+@activity_router.post("/teacher/journal/export", status_code=204, dependencies=[Depends(require_teacher_access)])
 @router.post("/journal/export", status_code=204)
 def prepare_export(service: Admin, start: date, end: date, rows: int = Query(ge=1, le=50000)):
     if start > end or end == date.max:

@@ -1,10 +1,18 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { authenticatedApi } from '../features/auth/session/authenticatedApi'
 
-export function ActivityPulse() {
+const UploadLimits = createContext({ exam_mb: 50, material_mb: 50 })
+
+export function useUploadLimits() {
+    return useContext(UploadLimits)
+}
+
+export function ActivityPulse({ children }: { children: ReactNode }) {
+    const defaults = useUploadLimits()
+    const [limits, setLimits] = useState(defaults)
     const path = usePathname()
     const [notice, setNotice] = useState('')
     useEffect(() => {
@@ -17,13 +25,19 @@ export function ActivityPulse() {
             if (document.hidden || !navigator.onLine || busy || controller.signal.aborted) return
             busy = true
             try {
-                const result = await authenticatedApi.post<{ notice: string }>(
-                    '/admin/pulse',
+                const result = await authenticatedApi.post<{ notice: string } & Partial<typeof defaults>>(
+                    '/activity/pulse',
                     { area, view },
                     { signal: controller.signal, timeout: 8000 }
                 )
                 view = false
-                if (!controller.signal.aborted) setNotice(result.data.notice)
+                if (controller.signal.aborted) return
+                const { notice, exam_mb, material_mb } = result.data
+                setNotice(notice)
+                if (exam_mb && material_mb) {
+                    setLimits(old => old.exam_mb === exam_mb && old.material_mb === material_mb
+                        ? old : { exam_mb, material_mb })
+                }
             } catch {
                 /* A missed heartbeat must not block an exam. */
             } finally {
@@ -43,9 +57,12 @@ export function ActivityPulse() {
             window.clearTimeout(timer)
         }
     }, [path])
-    return notice ? (
+    return <UploadLimits.Provider value={limits}>
+        {notice && (
         <div role="status" className="bg-amber-100 p-2 text-center text-sm font-semibold break-words text-amber-950">
             {notice}
         </div>
-    ) : null
+        )}
+        {children}
+    </UploadLimits.Provider>
 }

@@ -13,7 +13,12 @@ from app.modules.admin.repository import options
 from ..exceptions import MaterialNotFound
 from ..repository import MaterialRepository
 from ..schemas import MaterialInfo, MaterialKind
-from .exceptions import InvalidFolder, InvalidMaterialFile, MaterialConflict, MaterialTooLarge
+from .exceptions import (
+    InvalidFolder,
+    InvalidMaterialFile,
+    MaterialConflict,
+    MaterialTooLarge,
+)
 from .schemas import FolderTree, UpdateMaterial
 from .service import MaterialService
 

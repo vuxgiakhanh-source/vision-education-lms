@@ -2,11 +2,17 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_serializer,
+    field_validator,
+)
 
-from app.modules.exams.domain.kind import ExamKind
 from app.core.clock import CENTER_TZ, to_center_iso
 from app.modules.exams.domain.deadline import normalize_exam_time
+from app.modules.exams.domain.kind import ExamKind
 from app.modules.exams.student.room.schemas import StudentPaper
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -73,6 +79,7 @@ class StudentRow(_CenterTime):
 
 
 class ExamMonitorInfo(_AssignmentInfo):
+    read_only: bool = Field(default=False, exclude_if=lambda value: not value)
     kind: ExamKind = "exam"
     version: int
     title: str

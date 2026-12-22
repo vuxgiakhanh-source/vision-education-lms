@@ -13,6 +13,7 @@ type Props = {
 
 export function TeacherWeeklySessionCard({ session, weekday, onSelect }: Props) {
     const { id, className, grade, date, shift, teachingWeek, topic } = session
+    const duty = session.duty === 'cover' ? 'Làm thay' : session.duty === 'swap' ? 'Đổi ca' : ''
     const displayClassName = teacherClassLabel(className.replace(/^\[DEMO(?:\s+[^\]]+)?\]\s*(?=\S)/i, ''), grade)
     return (
         <button
@@ -21,9 +22,12 @@ export function TeacherWeeklySessionCard({ session, weekday, onSelect }: Props) 
             data-grade={grade}
             className={styles.session}
             onClick={() => onSelect(session)}
-            aria-label={`${displayClassName}, ${weekday} ${formatDayMonth(date)}, ${teachingShifts[shift].label}, ${topic}`}
+            aria-label={`${displayClassName}, ${weekday} ${formatDayMonth(date)}, ${teachingShifts[shift].label}, ${duty} ${topic}`}
         >
-            {teachingWeek !== undefined && (
+            {duty ? <span className={'mb-2 rounded-md px-1.5 py-0.5 text-[11px] font-bold ' +
+                (session.duty === 'cover' ? 'bg-violet-100 text-violet-800' : 'bg-emerald-100 text-emerald-800')}>
+                {duty}
+            </span> : teachingWeek !== undefined && (
                 <span className="mb-2 inline-flex max-w-full items-center gap-1 rounded-md bg-[#dbe8fa] px-1.5 py-0.5 text-[10px] leading-normal font-semibold text-[#275685]">
                     <BookOpen size={11} aria-hidden="true" className="shrink-0" />
                     <span>Tuần {teachingWeek}</span>

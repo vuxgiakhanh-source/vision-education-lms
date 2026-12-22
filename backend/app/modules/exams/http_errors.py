@@ -13,6 +13,7 @@ from app.modules.exams.domain.errors import (
     AttemptClosed,
     EpochMismatch,
     ExamDomainError,
+    ExamExtensionBusy,
     ExamNotFound,
     InvalidAnswers,
     InvalidTeacherAction,
@@ -20,11 +21,15 @@ from app.modules.exams.domain.errors import (
     RequestIdReused,
     VersionConflict,
 )
-from app.modules.exams.source_files.exceptions import OfficeConverterBusy, OfficeConverterTimeout
+from app.modules.exams.source_files.exceptions import (
+    OfficeConverterBusy,
+    OfficeConverterTimeout,
+)
 
 ExamDomainRoute = mapped_error_route({
     OfficeConverterBusy: status.HTTP_503_SERVICE_UNAVAILABLE,
     OfficeConverterTimeout: status.HTTP_503_SERVICE_UNAVAILABLE,
+    ExamExtensionBusy: status.HTTP_503_SERVICE_UNAVAILABLE,
     ExamNotFound: status.HTTP_404_NOT_FOUND,
     NotAllowedToEnter: status.HTTP_403_FORBIDDEN,
     AttemptClosed: status.HTTP_410_GONE,

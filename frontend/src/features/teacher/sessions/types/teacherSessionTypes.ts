@@ -26,12 +26,14 @@ export type TeacherSessionDetails = {
 }
 
 export type TeacherSessionRecord = TeacherSessionDetails & {
+    duty?: 'cover' | 'swap' | 'primary'
     id: number
     startsAt: string
     endsAt: string
 }
 
 export type TeachingSessionResponse = {
+    duty?: TeacherSessionRecord['duty']
     id: number
     class_name: string
     grade?: number

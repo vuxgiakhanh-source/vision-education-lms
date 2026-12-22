@@ -2,8 +2,8 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.question import TeacherQuestion
 from app.models.material import TeacherFolderTree
+from app.models.question import TeacherQuestion
 
 
 class QuestionRepository:

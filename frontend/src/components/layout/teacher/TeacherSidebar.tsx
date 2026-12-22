@@ -2,8 +2,9 @@
 
 import { StaffBrand, staffNavItem } from '../StaffBrand'
 import Link from 'next/link'
+import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { usePathname } from 'next/navigation'
-import { Calculator, CalendarDays, Wallet, FileText, House, MonitorCheck, Users } from 'lucide-react'
+import { Calculator, CalendarDays, ClipboardList, Wallet, FileText, House, MonitorCheck, Users } from 'lucide-react'
 
 
 const teacherNavigation = [
@@ -14,21 +15,24 @@ const teacherNavigation = [
     { label: 'Phòng thi ảo', icon: MonitorCheck, href: '/teacher-exams' },
     { label: 'Tài liệu', icon: FileText, href: '/teacher-materials' },
     { label: 'Tài chính', icon: Wallet, href: '/teacher-finance' },
-    { label: 'Quản trị', icon: MonitorCheck, href: '/admin' },
+    { label: 'Nhật ký của tôi', icon: ClipboardList, href: '/teacher-journal' },
 ]
 
 export function TeacherSidebar({ onNavigate }: { onNavigate?: () => void }) {
     const pathname = usePathname()
+    const role = useAuthProfile()?.role
+    const canViewFinance = role === 'teacher'
 
     return (
         <aside className="flex h-full flex-col border-r border-[#dbe5f2] bg-[#f0f5fc] px-4 text-[#173b65]">
             <StaffBrand href="/teacher-dashboard" onNavigate={onNavigate} />
             <nav aria-label="Menu giáo viên" className="grid gap-[6px]">
                 {teacherNavigation.map(({ label, icon: Icon, href }) => {
+                    if (href === '/teacher-finance' && !canViewFinance) return null
                     const row = (
                         <>
                             <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
-                            <span>{label}</span>
+                            <span>{role === 'teaching_assistant' && href === '/teacher-schedule' ? 'Lịch làm việc' : label}</span>
                         </>
                     )
                     const itemClass = staffNavItem

@@ -4,7 +4,7 @@ import { useLiveRevision } from '../../../lib/useLiveRevision'
 import dynamic from 'next/dynamic'
 import { uploadExamSource, type UploadedExamSource } from '../../teacher/exams/imports/services/sourceFileService'
 import Link from 'next/link'
-import { getPracticeCalendar, getPracticeHistory, getQuestionSummary, practiceError } from './services/studentPracticeService'
+import { getPracticeHistory, getQuestionSummary, practiceError } from './services/studentPracticeService'
 import type { PracticeHistoryItem, QuestionSummary } from './types/studentPracticeTypes'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -12,8 +12,7 @@ import {
   Clock, FileText, FolderOpen, House, Pencil, Target, Upload,
 } from 'lucide-react'
 import { StudentPracticeLibrary, StudentPracticePrompt, type PracticeQuestionFilter, type PracticeSource } from './StudentPracticeLibrary'
-import { formatCenterDate } from '../../../lib/date'
-import { practiceBreakdown, studyTerms } from './practiceStatistics'
+import { practiceBreakdown } from './practiceStatistics'
 import { StudentPracticeStatistics } from './components/StudentPracticeStatistics'
 import styles from './StudentPractice.module.css'
 
@@ -39,8 +38,8 @@ function HistoryRows({ items }: { items: PracticeHistoryItem[] }) {
         <span className={styles.symbol}><FileText /></span>
         <strong className="break-words">{item.paper_title}{!item.available && ' (đề đã xóa)'}</strong>
         <small>{submittedTime.format(new Date(item.submitted_at))} · {Math.floor(item.seconds / 60)} phút {item.seconds % 60} giây</small>
-        <span className={styles.badge} data-tone={item.correct === item.question_count ? 'green' : 'orange'}>
-          {item.correct}/{item.question_count} câu đúng
+        <span className={styles.badge} data-tone={item.gradable > 0 && item.correct === item.gradable ? 'green' : 'orange'}>
+          {item.gradable ? `${item.correct}/${item.gradable} câu đúng` : 'Chưa có đáp án đối chiếu'}
         </span>
       </>)
       if (item.random_id) return <button type="button" key={'random-' + item.random_id}
@@ -82,19 +81,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
     }
   }
   const [tab, setTab] = useState(fromTeacher ? 'Kho đề & câu hỏi' : 'Tổng quan')
-  const [range, setStatisticsPeriod] = useState(30)
-  const [schedule, setSchedule] = useState<string[] | null>()
-  useEffect(() => {
-    if (tab !== 'Thống kê') return
-    const controller = new AbortController()
-    getPracticeCalendar(controller.signal).then(data => {
-      if (!controller.signal.aborted) setSchedule(data)
-    }).catch(() => { if (!controller.signal.aborted) setSchedule(null) })
-    return () => controller.abort()
-  }, [tab])
-  const terms = schedule ? studyTerms(formatCenterDate(new Date()), schedule) : []
-  const term = range < 0 ? terms[-range - 1] : undefined
-  const statisticsPeriod = term?.days ?? range
+  const [statisticsPeriod, setStatisticsPeriod] = useState(30)
   const daysBack = Math.max(30, statisticsPeriod)
   const [loadedDays, setLoadedDays] = useState(0)
   const [libraryEntry, setLibraryEntry] = useState<{ source: PracticeSource; questions?: PracticeQuestionFilter }>({ source: fromTeacher ? 'teacher' : 'all' })
@@ -135,12 +122,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
     setRevision(value => value + 1)
   }}>Thử lại</button></p> : !history || loadedDays < daysBack ? <p role="status">Đang tải lịch sử…</p> : null
   const { chapters, suggestions } = practiceBreakdown(summary, 30)
-  const exclude = term?.exclude ?? 0
-  const visible = history?.filter(item => item.days_ago >= exclude && item.days_ago < statisticsPeriod) ?? []
-  const scoped = exclude ? summary.map(item => ({
-    ...item, checks: item.checks.filter(([day]) => day >= exclude),
-    singles: item.singles.filter(([, day]) => day >= exclude),
-  })) : summary
+  const visible = history?.filter(item => item.days_ago < statisticsPeriod) ?? []
 
   if (panel) {
     return <StudentPracticeUpload {...panel} onBack={() => setPanel(undefined)} onSaved={() => {
@@ -163,11 +145,9 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
           </button>
         ))}
         {stats && <label className={styles.statsRange}>
-          <select aria-label="Khoảng thời gian thống kê" value={range} onChange={event => setStatisticsPeriod(Number(event.target.value))}>
+          <select aria-label="Khoảng thời gian thống kê" value={statisticsPeriod} onChange={event => setStatisticsPeriod(Number(event.target.value))}>
             <option value={7}>7 ngày gần nhất</option>
             <option value={30}>30 ngày gần nhất</option>
-            {schedule === null && <option disabled>Chưa tải được lịch học kỳ</option>}
-            {terms.map((entry, i) => <option key={entry.label} value={-i-1} disabled={entry.days < 1}>{entry.label}</option>)}
           </select>
           <ChevronDown aria-hidden="true" />
         </label>}
@@ -221,7 +201,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
         </section>
       </div>}
       {tab === 'Kho đề & câu hỏi' && <StudentPracticeLibrary uploading={uploading} onUpload={() => picker.current?.click()} initialSource={libraryEntry.source} questionFilter={libraryEntry.questions} />}
-      {stats && (feedback ?? <StudentPracticeStatistics summary={scoped} items={visible} period={statisticsPeriod} onPractice={(chapter, type, lesson, grade) => openLibrary('all', { chapter, type, lesson, grade })}>
+      {stats && (feedback ?? <StudentPracticeStatistics summary={summary} items={visible} period={statisticsPeriod} onPractice={(chapter, type, lesson, grade) => openLibrary('all', { chapter, type, lesson, grade })}>
         <HistoryRows items={visible} />
       </StudentPracticeStatistics>)}
 

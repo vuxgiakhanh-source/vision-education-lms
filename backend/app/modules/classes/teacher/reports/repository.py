@@ -1,15 +1,17 @@
 from datetime import datetime
 
-from sqlalchemy import extract, func, select, or_, and_
+from sqlalchemy import and_, extract, func, or_, select
 from sqlalchemy.orm import aliased
 
-from app.models.classroom import Class, ClassEnrollment as Enrollment
-from app.models.exam import Exam, ExamParticipant as Participant
+from app.models.classroom import Class
+from app.models.classroom import ClassEnrollment as Enrollment
+from app.models.exam import Exam
+from app.models.exam import ExamParticipant as Participant
 from app.models.exam_attempt import ExamAttempt as Attempt
-from app.models.student import Student
 from app.models.schedule import ClassSession, SessionAttendanceNote
+from app.models.student import Student
 from app.models.user import User
-from app.modules.classes.repository import assigned_to_class, must_take_exam
+from app.modules.classes.repository import assigned_to_class, can_read_class_scores, must_take_exam
 from app.modules.classes.score_forms.repository import forms_ready, posted_scores
 
 
@@ -83,7 +85,7 @@ class ReportRepository:
                        must_take_exam().label("must_take")).select_from(Exam).join(
             Participant, Participant.exam_id == Exam.id).outerjoin(
                 Attempt, and_(Attempt.id == latest_id, Attempt.student_id == Participant.student_id)
-            ).where(Exam.created_by == teacher_id, Exam.status == "published", Exam.kind != "practice",
+            ).where(can_read_class_scores(teacher_id, class_id), Exam.status == "published", Exam.kind != "practice",
                      Exam.opens_at >= start, Exam.opens_at < end)
         query = query.where(assigned_to_class(class_id))
         if summary_at is not None:

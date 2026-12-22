@@ -16,7 +16,7 @@ router = APIRouter(prefix="/notifications")
 
 
 async def recipient(identity=Depends(live_identity)):
-    if identity.must_change_password or identity.role not in (UserRole.TEACHER, UserRole.STUDENT):
+    if identity.must_change_password or identity.role not in (UserRole.TEACHER, UserRole.TEACHING_ASSISTANT, UserRole.STUDENT):
         raise HTTPException(403, "Không có quyền xem thông báo.")
     return identity.user_id
 

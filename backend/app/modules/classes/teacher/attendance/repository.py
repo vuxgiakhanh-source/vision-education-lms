@@ -1,26 +1,61 @@
 from collections.abc import Collection, Sequence
+from contextlib import contextmanager
 from datetime import date, datetime
 
 from sqlalchemy import DateTime, and_, case, func, literal, or_, select, tuple_, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, aliased
 
-from app.core.enums.user_role import UserRole
+from app.core import clock
+from app.modules.admin.repository import record
+from app.modules.classes.repository import assigned_students
+from app.core.enums.user_role import TEACHING_STAFF
+from app.models.assistant_shift import AssistantShift
+from app.modules.schedule.teacher.shift_transfers.repository import duty_owner
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionAttendanceNote, SessionsTransfer
+from app.models.schedule import (
+    ClassSession,
+    SessionAbsence,
+    SessionAttendance,
+    SessionAttendanceNote,
+    SessionsTransfer,
+)
 from app.models.student import Student
 from app.models.user import User
-from app.modules.schedule.student.repository import ScheduleRepository, enrollment_covers_session
+from app.modules.schedule.student.repository import (
+    ScheduleRepository,
+    enrollment_covers_session,
+)
+
+from .exceptions import AttendanceBusyError, AttendanceDeadlockError
 
 
 class TeacherAttendanceRepository:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, assistant=None):
         self.db = db
+        self.assistant = assistant
 
     def transaction(self):
         return self.db.begin()
 
+    @contextmanager
+    def addition_transaction(self):
+        try:
+            with self.transaction():
+                yield
+        except OperationalError as exc:
+            # Only translate known MySQL lock errors after the entire transaction rolls back.
+            code = exc.orig.args[0] if exc.orig.args else None
+            if self.db.get_bind().dialect.name != "mysql" or code not in (1205, 1213):
+                raise
+            error = AttendanceDeadlockError if code == 1213 else AttendanceBusyError
+            raise error() from exc
+
     def get_classes(self) -> Sequence[Class]:
-        return self.db.scalars(select(Class).order_by(Class.grade, Class.name, Class.id)).all()
+        query = select(Class).order_by(Class.grade, Class.name, Class.id)
+        if self.assistant is not None:
+            query = query.where(Class.assistant_id == self.assistant)
+        return self.db.scalars(query).all()
 
     def history_class_names(self, class_ids: set[int]) -> dict[int, str]:
         if not class_ids:
@@ -28,10 +63,14 @@ class TeacherAttendanceRepository:
         return dict(self.db.execute(select(Class.id, Class.name).where(Class.id.in_(class_ids))).all())
 
     def get_class(self, class_id: int) -> Class | None:
-        return self.db.get(Class, class_id)
+        group = self.db.get(Class, class_id)
+        return group if self.assistant is None or group and group.assistant_id == self.assistant else None
 
     def grade_state(self, student_id: int):
-        return self.db.execute(select(Student.grade, Student.promoted_at).where(Student.user_id == student_id)).one_or_none()
+        query = select(Student.grade, Student.promoted_at).where(Student.user_id == student_id)
+        if self.assistant is not None:
+            query = query.where(Student.user_id.in_(assigned_students(self.assistant, clock.center_local_now())))
+        return self.db.execute(query).one_or_none()
 
     def grade_states(self, ids: set[int]):
         return {row.user_id: row for row in self.db.execute(
@@ -76,6 +115,8 @@ class TeacherAttendanceRepository:
         query = select(ClassSession.id).join(Class).where(
             ClassSession.status == "scheduled", ClassSession.starts_at <= now,
         )
+        if self.assistant is not None:
+            query = query.where(Class.assistant_id == self.assistant)
         if start is not None:
             weeks = select(Class.grade, ClassSession.teaching_week).join(ClassSession).where(
                 ClassSession.status == "scheduled", ClassSession.starts_at >= start,
@@ -122,10 +163,13 @@ class TeacherAttendanceRepository:
     def get_session(self, session_id: int, *, lock: bool = False,
                     viewer: tuple[int, int] | None = None) -> ClassSession | None:
         query = select(ClassSession).where(ClassSession.id == session_id, ClassSession.status == "scheduled")
+        if self.assistant is not None:
+            query = query.join(Class).outerjoin(AssistantShift, AssistantShift.session_id == ClassSession.id).where(
+                duty_owner() == self.assistant)
         if viewer is not None:
             teacher_id, version = viewer
             query = query.where(select(User.id).where(
-                User.id == teacher_id, User.role == UserRole.TEACHER, User.access_version == version,
+                User.id == teacher_id, User.role.in_(TEACHING_STAFF), User.access_version == version,
                 User.is_active.is_(True), User.must_change_password.is_(False),
             ).exists())
         return self.db.scalar(query.with_for_update() if lock else query)
@@ -325,6 +369,12 @@ class TeacherAttendanceRepository:
         if entry is not None:
             self.db.delete(entry)
         self.db.add(SessionAttendance(session_id=session_id, student_id=student_id))
+
+    def record_reset(self, session_id: int, student_id: int, actor: tuple[int, str, str | None], present: bool):
+        uid, role, ip = actor
+        record(self.db, uid, role, "Điểm danh", "Đặt lại Chưa điểm danh sau chốt",
+               f"Buổi #{session_id} · HS{student_id}", 204, ip,
+               {"Điểm danh": ["Có mặt" if present else "Vắng", "Chưa điểm danh"]})
 
     def set_absence_entry(self, session_id: int, student_id: int, entry: SessionAbsence | None, *, pending: bool) -> None:
         if entry is None:

@@ -1,5 +1,7 @@
 'use client'
 
+import { useAuthProfile } from '../../../auth/guards/AuthGuard'
+import { AssistantMonth } from '../components/AssistantMonth'
 import { useTeacherScheduleData } from '../../schedule/services/useTeacherScheduleData'
 import { teacherClassLabel } from '../../sessions/services/teacherSessionService'
 import Image from 'next/image'
@@ -66,6 +68,9 @@ function DashboardPanel({ id, title, icon: Icon, action, children }: {
 }
 
 export function TeacherDashboardPage({ preview }: { preview: boolean }) {
+    const profile = useAuthProfile()
+    const assistant = profile?.role === 'teaching_assistant'
+    const skipTasks = preview || profile?.role !== 'teacher'
     const [attendanceClass, setAttendanceClass] = useState('all')
     const [now, setNow] = useState(Date.now)
     const today = formatCenterDate(new Date(now))
@@ -77,8 +82,8 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
             return end <= now ? Math.max(latest, end) : latest
         }, 0) : 0
     const reportRevision = useLiveRevision(!preview, 'reports')
-    const taskRevision = useLiveRevision(!preview, 'materials', 'finance')
-    const tasks = useTeacherScheduleData(preview, today, loadTasks, taskRevision)
+    const taskRevision = useLiveRevision(!skipTasks, 'materials', 'finance')
+    const tasks = useTeacherScheduleData(skipTasks, today, loadTasks, taskRevision)
     const attendance = useTeacherScheduleData(preview, today, loadAttendance, `${latestEnd}:${reportRevision}`)
     const weeklyAttendance = attendance.data
     const attention = useTeacherScheduleData(preview, today, loadAttention, `${latestEnd}:${reportRevision}`)
@@ -163,7 +168,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                     <GraduationCap aria-hidden="true" className="size-[3.05rem] max-[752px]:size-9" strokeWidth={1.8} />
                 </span>
                 <div className="relative min-w-0">
-                    <h1>Dashboard giáo viên</h1>
+                    <h1>Dashboard {assistant ? 'trợ giảng' : 'giáo viên'}</h1>
                     {process.env.NODE_ENV === 'development' ? (
                         <p>
                             {preview && 'Đang xem dữ liệu mẫu · '}
@@ -175,7 +180,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                                 {preview ? 'Xem dữ liệu thật' : 'Xem dữ liệu mẫu'}
                             </Link>
                         </p>
-                    ) : <p>Theo dõi lịch dạy, lớp học và công việc trong ngày</p>}
+                    ) : <p>{assistant ? 'Theo dõi lịch trực, lớp phụ trách và chấm công' : 'Theo dõi lịch dạy, lớp học và công việc trong ngày'}</p>}
                 </div>
             </header>
             {(schedule.failed || attendance.failed) && <p role="status" className="text-sm text-amber-900">
@@ -240,7 +245,10 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                         </p>}
                     </DashboardPanel>
 
-                    <DashboardPanel id="viec-can-lam" title="Việc cần làm" icon={SquareCheck} action={preview && (
+                    {assistant ? <DashboardPanel id="cham-cong" title="Chấm công tháng này" icon={ClipboardCheck}
+                        action={<Link className={linkStyle} href="/teacher-schedule">Lịch làm việc <ArrowRight size={15} /></Link>}>
+                        <AssistantMonth today={today} now={now} />
+                    </DashboardPanel> : <DashboardPanel id="viec-can-lam" title="Việc cần làm" icon={SquareCheck} action={preview && (
                         <button type="button" disabled className={linkStyle}>Xem tất cả <ChevronRight size={13} aria-hidden="true" /></button>
                     )}>
                         {preview ? <div className={styles.tasks}>
@@ -266,7 +274,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                                     <ChevronRight size={16} aria-hidden="true" />
                                 </Link>
                             ))}
-                            {tasks.data && tasks.data.unpaid > 0 && (
+                            {tasks.data && tasks.data.unpaid !== null && tasks.data.unpaid > 0 && (
                                 <Link href={`/teacher-finance?unpaid=${tasks.data.period}`}
                                     className={styles.task} style={{ borderInlineStartColor: '#d97706' }}>
                                     <Wallet size={18} aria-hidden="true" />
@@ -275,7 +283,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                                 </Link>
                             )}
                         </div>}
-                    </DashboardPanel>
+                    </DashboardPanel>}
                 </div>
 
                 <div className={styles.column}>

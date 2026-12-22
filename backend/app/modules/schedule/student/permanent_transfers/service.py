@@ -1,12 +1,12 @@
-from app.modules.exams.domain.homework import reassign_homework
 from datetime import datetime
 
-from app.modules.notifications.teacher import transfer_changed
-from app.modules.notifications.student import schedule_notice
+from app.core import clock
 from app.models.classroom import Class
 from app.models.schedule import ClassSession
+from app.modules.exams.homework import reassign_homework
+from app.modules.notifications.student import schedule_notice
+from app.modules.notifications.teacher import transfer_changed
 
-from app.core import clock
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
 from .repository import PermanentTransferRepository
@@ -49,7 +49,8 @@ class PermanentTransferService:
         self.repository = repository
         self.schedule_repository = schedule_repository
 
-    def get_options(self, student_id: int, *, now: datetime | None = None) -> PermanentTransferOptionsResponse:
+    def get_options(self, student_id: int, *, now: datetime | None = None,
+                    assistant: int | None = None) -> PermanentTransferOptionsResponse:
         grade = self.schedule_repository.get_student_grade(student_id)
         if grade is None:
             raise StudentGradeNotFoundException()
@@ -67,6 +68,10 @@ class PermanentTransferService:
 
         current_class = self.repository.get_class(current.class_id)
         classroom_options = self.repository.list_target_classes(current.class_id, grade, now)
+        if assistant is not None:
+            if current_class.assistant_id != assistant:
+                raise StudentGradeNotFoundException()
+            classroom_options = [group for group in classroom_options if group.assistant_id == assistant]
         class_ids = [classroom.id for classroom in classroom_options]
         counts = self.repository.get_enrollment_counts(class_ids, now)
         sessions = self.repository.get_first_sessions(class_ids, completed_through or 0, now)
@@ -129,7 +134,7 @@ class PermanentTransferService:
             ) for uid, row in new.items()}
 
     def confirm_transfer(
-        self, student_id: int, request: ConfirmPermanentTransferRequest
+        self, student_id: int, request: ConfirmPermanentTransferRequest, *, assistant: int | None = None
     ) -> ConfirmPermanentTransferResponse:
         with self.repository.transaction():
             grade = self.schedule_repository.lock_student_grade(student_id)
@@ -145,6 +150,11 @@ class PermanentTransferService:
             locked_classes = self.repository.lock_classes([current.class_id, request.target_class_id])
             now = clock.center_local_now().replace(microsecond=0)
             source = locked_classes[current.class_id]
+            if assistant is not None and (
+                source.assistant_id != assistant or request.target_class_id not in locked_classes
+                or locked_classes[request.target_class_id].assistant_id != assistant
+            ):
+                raise StudentGradeNotFoundException()
             source_end = self.repository.senior_class_end(source.id) if source.grade == 12 and source.ends_at else None
             if source_end is not None and source_end <= now:
                 raise PermanentTransferConflict(PermanentTransferConflictDetail(code="SOURCE_CHANGED"))

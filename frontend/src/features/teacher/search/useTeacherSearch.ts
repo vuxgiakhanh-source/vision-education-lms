@@ -1,3 +1,4 @@
+import { useAuthProfile } from '../../auth/guards/AuthGuard'
 import { useEffect, useState } from 'react'
 import { getTeacherAttendanceClasses } from '../classes/attendance/services/teacherAttendanceService'
 import { getGradeMaterials } from '../materials/services/teacherMaterialService'
@@ -8,7 +9,6 @@ import { useLiveRevision } from '../../../lib/useLiveRevision'
 const sections = [
     { label: 'Lịch dạy hôm nay', href: '/teacher-dashboard#lich-day-hom-nay' },
     { label: 'Học sinh cần chú ý', href: '/teacher-dashboard#hoc-sinh-can-chu-y' },
-    { label: 'Việc cần làm', href: '/teacher-dashboard#viec-can-lam' },
     { label: 'Chuyên cần tuần này', href: '/teacher-dashboard#chuyen-can-tuan-nay' },
 ]
 
@@ -31,6 +31,9 @@ async function loadAll(signal: AbortSignal) {
 }
 
 export function useTeacherSearch(query: string) {
+    const work = useAuthProfile()?.role === 'teaching_assistant'
+        ? { label: 'Chấm công tháng này', href: '/teacher-dashboard#cham-cong' }
+        : { label: 'Việc cần làm', href: '/teacher-dashboard#viec-can-lam' }
     const [live, setLive] = useState<Awaited<ReturnType<typeof loadAll>>>()
     const revision = useLiveRevision(true, 'directory', 'classes', 'materials')
     useEffect(() => {
@@ -65,7 +68,7 @@ export function useTeacherSearch(query: string) {
                 href: '/teacher-materials?q=' + encodeURIComponent(d.name),
                 key: 'material:' + d.id,
             })),
-        ...sections.filter((s) => matches(s.label)).map((s) => ({ ...s, detail: 'Trang chủ' })),
+        ...[...sections, work].filter((s) => matches(s.label)).map((s) => ({ ...s, detail: 'Trang chủ' })),
     ]
     return { results, loading: !live, failed: live?.failed ?? false }
 }

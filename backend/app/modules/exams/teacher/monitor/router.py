@@ -15,12 +15,13 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from app.core.clock import center_local_now, to_center_iso
-from app.core.dependencies import LoginIdentity, live_identity, require_teacher_access
+from app.core.enums.user_role import UserRole
+from app.core.dependencies import LoginIdentity, assigned_assistant, live_identity, require_teacher_access
 from app.core.realtime import notify_change
 from app.database.database import DbSession, get_session_factory
-from app.modules.exams.domain.errors import AttemptClosed
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
+from app.modules.exams.domain.errors import AttemptClosed
 from app.modules.exams.http_errors import ExamDomainRoute
 
 from .repository import MonitorRepository
@@ -51,12 +52,12 @@ TeacherId = Annotated[int, Depends(require_teacher_access)]
 ExamId = Annotated[int, Path(gt=0)]
 
 
-def get_monitor_service(db: DbSession) -> MonitorService:
-    return MonitorService(MonitorRepository(db))
+def get_monitor_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)]) -> MonitorService:
+    return MonitorService(MonitorRepository(db, assistant))
 
 
-def get_control_service(db: DbSession) -> TeacherControlService:
-    return TeacherControlService(AttemptService(AttemptRepository(db)), MonitorRepository(db))
+def get_control_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)]) -> TeacherControlService:
+    return TeacherControlService(AttemptService(AttemptRepository(db)), MonitorRepository(db, assistant))
 
 
 Monitor = Annotated[MonitorService, Depends(get_monitor_service)]
@@ -175,16 +176,16 @@ def extend_attempt(
 _pending_submissions = {}
 
 
-async def _collect_submissions(factory, exam_id, teacher_id, attempt_id, reason):
+async def _collect_submissions(factory, exam_id, teacher_id, attempt_id, reason, assistant=None):
     # Group only authenticated requests for the same owner, room and database.
-    key = asyncio.get_running_loop(), factory, exam_id, teacher_id
+    key = asyncio.get_running_loop(), factory, exam_id, teacher_id, assistant
     group = _pending_submissions.get(key)
     if group is None:
         reasons = {}
 
         def submit():
             with factory() as db:
-                return get_control_service(db).force_submit_group(exam_id, teacher_id, reasons)
+                return get_control_service(db, assistant).force_submit_group(exam_id, teacher_id, reasons)
 
         async def collect():
             try:
@@ -218,7 +219,8 @@ async def force_submit(
     identity: Annotated[LoginIdentity, Depends(live_identity)], factory=Depends(get_session_factory),
 ) -> ActionResult:
     teacher_id = require_teacher_access(identity)
-    result = await _collect_submissions(factory, exam_id, teacher_id, attempt_id, request.reason)
+    assistant = teacher_id if identity.role == UserRole.TEACHING_ASSISTANT else None
+    result = await _collect_submissions(factory, exam_id, teacher_id, attempt_id, request.reason, assistant)
     return ActionResult(attempt_id=attempt_id, receipt_code=result.receipt_code, score=result.score)
 
 

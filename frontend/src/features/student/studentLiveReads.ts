@@ -3,7 +3,7 @@ import { getAccessToken, tokenUserId } from '../auth/session/accessToken'
 import { authenticatedApi } from '../auth/session/authenticatedApi'
 
 type Part = 'exams' | 'leaderboard' | 'statistics' | 'papers' | 'practice_attempt' | 'history'
-    | 'notifications' | 'review_pdf' | 'review_pdf_sha256'
+    | 'materials' | 'notifications' | 'review_pdf' | 'review_pdf_sha256'
 type Options = {
     class_id?: string; exam_id?: string; limit?: number; attempt_id?: number
     review_exam_id?: number; review_attempt_id?: number
@@ -45,7 +45,7 @@ async function flush(token: string | null, queued: ReadRequest[]) {
     try {
         if (!sameSession(token)) throw new CanceledError('Phiên đăng nhập đã thay đổi.')
         const unique = new Map(requests.map(request => [request.part, JSON.stringify(request.options)]))
-        const canBatch = (unique.size > 1 || unique.has('review_pdf_sha256'))
+        const canBatch = (unique.size > 1 || unique.has('review_pdf_sha256') || (requests.length > 1 && unique.has('materials')))
             && requests.every(request => unique.get(request.part) === JSON.stringify(request.options))
         let snapshot: Partial<Record<Part, unknown>> = {}
         if (canBatch) {

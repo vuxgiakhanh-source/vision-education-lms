@@ -13,10 +13,16 @@ from app.modules.exams.domain.deadline import (
     compute_deadline,
     duration_fits,
     grace_floor,
-    normalize_exam_time,
     is_within_grace,
+    normalize_exam_time,
 )
-from app.modules.exams.domain.grading import DEFAULT_SCORING, QuestionResult, grade, normalize_short, question_result
+from app.modules.exams.domain.grading import (
+    DEFAULT_SCORING,
+    QuestionResult,
+    grade,
+    normalize_short,
+    question_result,
+)
 from app.modules.exams.domain.receipt import (
     RECEIPT_ALPHABET,
     RECEIPT_LENGTH,

@@ -3,8 +3,8 @@
 - Màn theo dõi: MỘT câu lấy mọi em, không cộng dồn từ nhật ký sự kiện.
 - Thao tác lên lượt thi (gia hạn, mở lại, mở lượt mới) nằm ở đây; vòng đời lượt thi dùng chung
   (khóa dòng, chốt bài, ghi sự kiện) vẫn ở attempts/repository.py.
-- Mọi câu kiểm quyền sở hữu lọc theo exams.created_by. Người tạo kỳ thi không đổi sau khi tạo,
-  nên kiểm bằng câu đọc thường rồi mới khóa dòng lượt thi là đủ.
+- Trợ giảng chỉ điều khiển phòng tự tạo khi còn phụ trách toàn bộ thí sinh.
+  Khi thay đổi phân công, chỉ cho xem những em còn trong phạm vi.
 
 Quy ước: repository không commit. Service quyết định ranh giới giao dịch.
 """
@@ -17,6 +17,8 @@ from sqlalchemy import and_, case, exists, func, or_, select, text, update
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
+from app.core import clock
+from app.modules.classes.repository import assigned_students
 from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
@@ -24,28 +26,77 @@ from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamLateSubmi
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
-from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
 from app.models.user import User
+from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
 
 
 class MonitorRepository:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, assistant=None) -> None:
         self.db = db
+        self.assistant = assistant
+
+    def _visible_participants(self, *, lock=False):
+        # Exams addressed to individual accounts have no participant class_id.
+        scope = assigned_students(self.assistant, clock.center_local_now())
+        classes = select(Class.id).where(Class.assistant_id == self.assistant)
+        if lock:
+            scope = scope.with_for_update(read=True)
+            classes = classes.with_for_update(read=True)
+        return and_(ExamParticipant.student_id.in_(scope), or_(
+            ExamParticipant.class_id.is_(None),
+            ExamParticipant.class_id.in_(classes),
+        ))
+
+    def _owns(self, teacher_id, *, lock=False):
+        own = Exam.created_by == teacher_id
+        if self.assistant is None:
+            return own
+        outside = select(ExamParticipant.student_id).where(
+            ExamParticipant.exam_id == Exam.id, ~self._visible_participants(lock=lock),
+        ).correlate(Exam)
+        if lock:
+            outside = outside.with_for_update(read=True)
+        return and_(own, ~outside.exists())
+
+    def _visible_exams(self, teacher_id):
+        if self.assistant is None:
+            return Exam.created_by == teacher_id
+        shared = select(ExamParticipant.exam_id).where(self._visible_participants())
+        teacher_room = and_(
+            Exam.status == "published", Exam.kind != "practice",
+            Exam.created_by.in_(select(User.id).where(User.role == UserRole.TEACHER)),
+        )
+        return and_(Exam.id.in_(shared), or_(Exam.created_by == teacher_id, teacher_room))
+
+    def monitored_exam(self, exam_id, teacher_id):
+        return self.db.scalar(select(Exam).where(Exam.id == exam_id, self._visible_exams(teacher_id)))
+
+    def monitored_classes(self, exam, teacher_id):
+        ids = (exam.audience or {}).get("class_ids", [])
+        if self.assistant is None:
+            return ids
+        return [cid for cid in ids if cid in self.assigned_ids]
+
+    @property
+    def assigned_ids(self):
+        if not hasattr(self, "_assigned_ids"):
+            self._assigned_ids = set(self.db.scalars(select(Class.id).where(Class.assistant_id == self.assistant)))
+        return self._assigned_ids
 
     # ----- quyền sở hữu -----
     def get_owned_exam(self, exam_id: int, teacher_id: int, *, for_update: bool = False) -> Exam | None:
         statement = (
             select(Exam)
-            .where(Exam.id == exam_id, Exam.created_by == teacher_id)
+            .where(Exam.id == exam_id, self._owns(teacher_id, lock=for_update))
             .execution_options(populate_existing=True)
         )
         return self.db.scalar(statement.with_for_update() if for_update else statement)
 
-    def lock_published_for_submission(self, exam_id: int, teacher_id: int) -> bool:
-        # Multiple attempts may finish together. Cancellation must wait for their commits.
-        return self.db.scalar(select(Exam.id).where(
-            Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status == "published",
-        ).with_for_update(read=True)) is not None
+    def lock_published_for_read(self, exam_id: int, teacher_id: int) -> Exam | None:
+        # Different attempts may change concurrently. Cancellation must wait for their commits.
+        return self.db.scalar(select(Exam).where(
+            Exam.id == exam_id, self._owns(teacher_id, lock=True), Exam.status == "published",
+        ).with_for_update(read=True).execution_options(populate_existing=True))
 
     def has_attempt(self, exam_id: int) -> bool:
         return self.db.scalar(select(ExamAttempt.id).where(ExamAttempt.exam_id == exam_id).limit(1)) is not None
@@ -55,7 +106,7 @@ class MonitorRepository:
         statement = (
             select(ExamAttempt.id)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
-            .where(ExamAttempt.id == attempt_id, Exam.created_by == teacher_id)
+            .where(ExamAttempt.id == attempt_id, self._owns(teacher_id))
         )
         if exam_id is not None:
             statement = statement.where(ExamAttempt.exam_id == exam_id)
@@ -72,12 +123,21 @@ class MonitorRepository:
 
     def list_exams(self, teacher_id: int) -> list[Row]:
         """Kỳ thi đã phát hành hoặc đã hủy của giáo viên, kèm số người thi và số bài đã nộp."""
+        visible = self._visible_exams(teacher_id)
+        participant_filters, attempt_filters = [], []
+        if self.assistant is not None:
+            permitted = self._visible_participants()
+            participant_filters.append(permitted)
+            attempt_filters.append(exists().where(
+                ExamParticipant.exam_id == ExamAttempt.exam_id,
+                ExamParticipant.student_id == ExamAttempt.student_id, permitted,
+            ))
         owned_exam_ids = select(Exam.id).where(
-            Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")),
+            visible, Exam.status.in_(("published", "cancelled")),
         )
         participants = (
             select(ExamParticipant.exam_id, func.count().label("participants"))
-            .where(ExamParticipant.exam_id.in_(owned_exam_ids))
+            .where(ExamParticipant.exam_id.in_(owned_exam_ids), *participant_filters)
             .group_by(ExamParticipant.exam_id)
             .subquery()
         )
@@ -90,14 +150,14 @@ class MonitorRepository:
                     (ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.student_id),
                 ))).label("submitted_students"),
             )
-            .where(ExamAttempt.exam_id.in_(owned_exam_ids))
+            .where(ExamAttempt.exam_id.in_(owned_exam_ids), *attempt_filters)
             .group_by(ExamAttempt.exam_id)
             .subquery()
         )
         return list(self.db.execute(
             select(
                 Exam.id, Exam.title, Exam.kind, Exam.homework_week, Exam.homework_mode, Exam.status, Exam.opens_at, Exam.closes_at, Exam.duration_minutes,
-                Exam.results_visible_at, Exam.audience,
+                Exam.results_visible_at, Exam.audience, Exam.created_by,
                 func.coalesce(participants.c.participants, 0).label("participants"),
                 func.coalesce(attempts.c.started, 0).label("started"),
                 func.coalesce(attempts.c.finished, 0).label("finished"),
@@ -105,7 +165,7 @@ class MonitorRepository:
             )
             .outerjoin(participants, participants.c.exam_id == Exam.id)
             .outerjoin(attempts, attempts.c.exam_id == Exam.id)
-            .where(Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")))
+            .where(visible, Exam.status.in_(("published", "cancelled")))
             .order_by(Exam.opens_at.desc(), Exam.id.desc())
         ).all())
 
@@ -205,7 +265,7 @@ class MonitorRepository:
             .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
             .outerjoin(ExamAnswerKey, ExamAnswerKey.paper_id == ExamPaper.id)
             .where(
-                ExamAttempt.id == attempt_id, ExamAttempt.exam_id == exam_id, Exam.created_by == teacher_id,
+                ExamAttempt.id == attempt_id, ExamAttempt.exam_id == exam_id, self._owns(teacher_id),
                 ExamAttempt.status.in_(("submitted", "auto_submitted")),
             )
         ).first()
@@ -251,14 +311,10 @@ class MonitorRepository:
         )
         return result.rowcount
 
-    def set_results_visible_at(self, exam_id: int, teacher_id: int, at: datetime | None) -> int:
-        result = self.db.execute(
-            update(Exam)
-            .where(Exam.id == exam_id, Exam.created_by == teacher_id, Exam.status.in_(("published", "cancelled")))
-            .values(results_visible_at=at, results_scheduled_at=None, version=Exam.version + 1)
-            .execution_options(synchronize_session=False)
-        )
-        return result.rowcount
+    def has_in_progress_attempt(self, exam_id: int) -> bool:
+        return self.db.scalar(select(ExamAttempt.id).where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress",
+        ).limit(1)) is not None
 
     def lock_due_results(self, now: datetime) -> list[Exam]:
         active = exists().where(ExamAttempt.exam_id == Exam.id, ExamAttempt.status == "in_progress")
@@ -273,7 +329,7 @@ class MonitorRepository:
         return list(self.db.scalars(stmt))
 
     # ----- theo dõi -----
-    def list_participants_with_latest_attempt(self, exam_id: int) -> list[Row]:
+    def list_participants_with_latest_attempt(self, exam_id: int, *, scoped=False) -> list[Row]:
         """Mọi người có tên trong kỳ thi kèm lượt hiện hành (attempt_no lớn nhất), kể cả em chưa vào.
 
         Không kéo cột đáp án (JSON) về: 500 em x vài KB mỗi lần cô làm mới là vô ích. Số câu đã trả lời lấy bằng
@@ -332,6 +388,8 @@ class MonitorRepository:
             .where(ExamParticipant.exam_id == exam_id)
             .order_by(User.full_name, ExamParticipant.student_id)
         )
+        if scoped:
+            stmt = stmt.where(self._visible_participants())
         return list(self.db.execute(stmt).all())
 
     def is_participant(self, exam_id: int, student_id: int) -> bool:
@@ -341,13 +399,19 @@ class MonitorRepository:
             )
         ) is not None
 
-    @staticmethod
-    def _active_student_accounts():
-        return (
+    def _active_student_accounts(self, *, lock=False):
+        statement = (
             select(User.id.label("student_id"), User.full_name, User.phone_number, Student.grade)
             .join(Student, Student.user_id == User.id)
             .where(User.role == UserRole.STUDENT, User.is_active.is_(True))
         )
+
+        if self.assistant is not None:
+            scope = assigned_students(self.assistant, clock.center_local_now())
+            if lock:
+                scope = scope.with_for_update(read=True)
+            statement = statement.where(User.id.in_(scope), Student.withdrawn_at.is_(None))
+        return statement
 
     def find_addable_students(self, exam_id: int, query: str) -> list[Row]:
         already_in_exam = exists().where(ExamParticipant.exam_id == exam_id, ExamParticipant.student_id == User.id)
@@ -359,7 +423,7 @@ class MonitorRepository:
 
     def lock_active_student(self, student_id: int) -> Row | None:
         return self.db.execute(
-            self._active_student_accounts().where(User.id == student_id).with_for_update(read=True)
+            self._active_student_accounts(lock=True).where(User.id == student_id).with_for_update(read=True)
         ).first()
 
     def add_student(self, exam_id: int, student_id: int) -> None:
@@ -376,25 +440,23 @@ class MonitorRepository:
         )
         return result.rowcount
 
-    def lock_in_progress_attempt_ids(self, exam_id: int) -> list[int]:
-        """Khóa mọi lượt đang làm của kỳ thi trước khi gia hạn cả phòng."""
-        return list(
-            self.db.scalars(
-                select(ExamAttempt.id)
-                .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress")
-                .with_for_update()
-            )
-        )
+    def lock_extendable_attempt_ids(self, exam_id: int, now: datetime) -> list[int]:
+        return list(self.db.scalars(
+            select(ExamAttempt.id)
+            .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress",
+                   ExamAttempt.deadline_at > now)
+            .with_for_update(nowait=True)
+        ))
 
-    def extend_all_in_progress(self, exam_id: int, minutes: int) -> int:
-        """Gia hạn mọi lượt đang làm của kỳ thi bằng một câu lệnh."""
-        result = self.db.execute(
-            update(ExamAttempt)
-            .where(ExamAttempt.exam_id == exam_id, ExamAttempt.status == "in_progress")
-            .values(deadline_at=func.date_add(ExamAttempt.deadline_at, text(f"INTERVAL {int(minutes)} MINUTE")))
-            .execution_options(synchronize_session=False)
-        )
-        return result.rowcount
+    def extend_attempts(self, exam_id: int, ids: list[int], minutes: int) -> None:
+        # Update exactly the locked attempts that receive an extension event.
+        if ids:
+            self.db.execute(
+                update(ExamAttempt)
+                .where(ExamAttempt.exam_id == exam_id, ExamAttempt.id.in_(ids))
+                .values(deadline_at=func.date_add(ExamAttempt.deadline_at, text(f"INTERVAL {int(minutes)} MINUTE")))
+                .execution_options(synchronize_session=False)
+            )
 
     def extend_exam_close(self, exam_id: int, teacher_id: int, minutes: int) -> int:
         """Dời giờ đóng phòng để em vào muộn sau này cũng được tính theo giờ mới. Chỉ kỳ thi của chính giáo viên."""

@@ -2,10 +2,17 @@ from collections.abc import Sequence
 from datetime import datetime
 from functools import lru_cache
 from typing import NamedTuple
+
 from sqlalchemy import Row, and_, bindparam, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased
+
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
+from app.models.schedule import (
+    ClassSession,
+    SessionAbsence,
+    SessionAttendance,
+    SessionsTransfer,
+)
 from app.models.student import Student
 
 

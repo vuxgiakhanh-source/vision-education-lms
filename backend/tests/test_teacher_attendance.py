@@ -9,27 +9,38 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from app.core import clock
 from app.core.dependencies import LoginIdentity
-from app.core.realtime import notify_change, shared_tick
 from app.core.enums.user_role import UserRole
+from app.core.realtime import notify_change, shared_tick
 from app.core.security import create_access_token
-from app.database.database import engine as mysql_engine, get_session_factory
+from app.database.database import engine as mysql_engine
+from app.database.database import get_session_factory
 from app.main import app
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
+from app.models.schedule import (
+    ClassSession,
+    SessionAbsence,
+    SessionAttendance,
+    SessionsTransfer,
+)
 from app.models.student import Student
 from app.models.user import User
-from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
 from app.modules.classes.teacher.attendance import router as attendance_router
+from app.modules.classes.teacher.attendance.repository import (
+    TeacherAttendanceRepository,
+)
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
-from app.modules.dashboard.student.attendance.repository import StudentAttendanceRepository
 from app.modules.dashboard.student.attendance import router as student_attendance_router
+from app.modules.dashboard.student.attendance.repository import (
+    StudentAttendanceRepository,
+)
 from app.modules.schedule.student.repository import ScheduleRepository
-from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
-
+from app.modules.schedule.student.temporary_transfers.repository import (
+    TemporaryTransferRepository,
+)
 
 START = datetime(2026, 12, 8, 7, 30)
 NOW = START + timedelta(minutes=15)
@@ -66,6 +77,74 @@ def test_sweep_publishes_committed_lesson_before_next_commit_fails(attendance_wo
     assert sweep_attempts.finalize_attendance_once() == 1
     assert sweep_attempts.finalize_attendance_once() == 0
     assert changes == [("schedule", "reports")] * 2
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_add_student_rechecks_roster_after_mysql_deadlock(attendance_world, monkeypatch):
+    client, factory, (teacher, _, _, regular, *_), (origin, target, *_), _ = attendance_world
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    path = f"{attendance(target)}/{regular}/addition"
+    body = {"original_session_id": origin, "expected_current_session_id": origin, "acknowledged_session_ids": []}
+    locked = Event()
+    original = TeacherAttendanceRepository.lock_student
+    attempts = []
+
+    def observe_lock(repo, uid):
+        result = original(repo, uid)
+        attempts.append(uid)
+        locked.set()
+        return result
+
+    monkeypatch.setattr(TeacherAttendanceRepository, "lock_student", observe_lock)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with factory.begin() as other:
+            # A competing writer already modified both lessons. InnoDB rolls back
+            # the cheaper transaction holding only the student lock.
+            for sid in (origin, target):
+                other.get(ClassSession, sid, with_for_update=True).topic = "Đổi nội dung"
+            other.flush()
+            pending = pool.submit(client.put, path, headers=auth(teacher), json=body)
+            assert locked.wait(5)
+            other.get(Student, regular, with_for_update=True)
+        assert pending.result(timeout=10).status_code == 204
+    assert attempts == [regular, regular]
+    with factory() as db:
+        assert db.get(SessionsTransfer, (regular, origin)).replacement_sessions_id == target
+        assert db.get(SessionAttendance, (target, regular)) is None
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+@pytest.mark.parametrize("code, expected_attempts", [(1213, 2), (1205, 1)])
+def test_add_student_bounds_lock_retries_and_rolls_back(attendance_world, monkeypatch, code, expected_attempts):
+    from sqlalchemy.exc import OperationalError
+
+    client, factory, (teacher, _, _, regular, *_), (origin, target, *_), _ = attendance_world
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    attempts = []
+
+    def fail_addition(db, *_):
+        if any(isinstance(row, SessionsTransfer) for row in db.new):
+            attempts.append(code)
+            raise OperationalError("insert", {}, Exception(code, "simulated contention"))
+
+    event.listen(factory, "before_flush", fail_addition)
+    try:
+        response = client.put(f"{attendance(target)}/{regular}/addition", headers=auth(teacher), json={
+            "original_session_id": origin, "expected_current_session_id": origin, "acknowledged_session_ids": [],
+        })
+    finally:
+        event.remove(factory, "before_flush", fail_addition)
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "ATTENDANCE_BUSY"
+    assert response.json()["detail"]["message"]
+    assert attempts == [code] * expected_attempts
+    with factory() as db:
+        assert db.get(SessionsTransfer, (regular, origin)) is None
+        for sid in (origin, target):
+            assert db.get(ClassSession, sid).attendance_closed_at is None
+            assert db.get(SessionAbsence, (sid, regular)) is None
 
 
 def attendance(session):
@@ -281,6 +360,23 @@ def test_edit_from_one_of_multiple_origins_preserves_the_shared_destination(atte
         assert db.get(SessionAttendance, (target, moved)) is not None
         assert db.get(SessionsTransfer, (moved, origin)).replacement_sessions_id == future
         assert db.get(SessionsTransfer, (moved, second_id)).replacement_sessions_id == target
+
+
+@pytest.mark.parametrize("before,label", [("present", "Có mặt"), ("absent", "Vắng")])
+def test_closed_attendance_reset_logged_once(attendance_world, monkeypatch, before, label):
+    from app.models.admin import AuditEntry
+
+    client, factory, (teacher, _, _, student, *_), (origin, *_), _ = attendance_world
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    url = attendance(origin)
+    assert client.put(url + "/close", headers=auth(teacher)).status_code == 204
+    for value in (before, "pending", "pending"):
+        assert client.put(f"{url}/{student}/status", headers=auth(teacher), json={"status": value}).status_code == 204
+    with factory() as db:
+        assert db.get(SessionAbsence, (origin, student)).pending
+        log = db.query(AuditEntry).filter_by(action="Đặt lại Chưa điểm danh sau chốt").one()
+        assert log.actor == teacher and log.target == f"Buổi #{origin} · HS{student}"
+        assert log.changes["Điểm danh"] == [label, "Chưa điểm danh"]
 
 
 def test_background_finalization_persists_only_unmarked_absences_and_counts(attendance_world, monkeypatch):
@@ -538,6 +634,65 @@ def test_batch_check_in_filters_students_individually(attendance_world):
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
 @pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_score_form_creation_waits_for_handover_before_locking_lesson(attendance_world):
+    from app.models.assistant_shift import AssistantShift
+    from app.models.score_form import ScoreForm, ScoreItem
+    from app.modules.classes.score_forms.exceptions import FormUnavailable
+    from app.modules.classes.score_forms.router import service
+    from app.modules.classes.score_forms.schemas import Items
+    from app.modules.schedule.teacher.shift_transfers.repository import ShiftRepository
+
+    _, factory, _, (_, _, sid, _), _ = attendance_world
+    with factory.begin() as db:
+        staff = [User(full_name="[TEST] TG", phone_number=uuid4().hex, hashed_password="unused",
+                      role=UserRole.TEACHING_ASSISTANT, must_change_password=False) for _ in range(2)]
+        db.add_all(staff)
+        db.flush()
+        sender, recipient = (u.id for u in staff)
+        class_id = db.get(ClassSession, sid).class_id
+        db.get(Class, class_id).assistant_id = sender
+
+    waiting = Event()
+
+    def create():
+        with factory() as db:
+            # Signal just before the first staff lock (previously the FK check on INSERT).
+            @event.listens_for(db, "after_begin")
+            def watch(session, transaction, connection):
+                @event.listens_for(connection, "before_cursor_execute")
+                def before(conn, cursor, statement, parameters, context, executemany):
+                    if statement.startswith("INSERT INTO score_forms") or (
+                        "FROM users" in statement and ("FOR SHARE" in statement or "LOCK IN SHARE MODE" in statement)
+                    ):
+                        waiting.set()
+
+            service(db, sender).add(sid, sender, Items(version=0, titles=["KT"]))
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with factory.begin() as db:
+                shifts = ShiftRepository(db)
+                shifts.lock_staff()
+                task = pool.submit(create)
+                assert waiting.wait(5)
+                shifts.set_owner(sid, recipient, "cover")
+            with pytest.raises(FormUnavailable):
+                task.result(timeout=5)
+        with factory() as db:
+            assert db.get(AssistantShift, sid).assistant_id == recipient
+            assert db.get(ScoreForm, sid) is None
+    finally:
+        with factory.begin() as db:
+            db.execute(delete(ScoreItem).where(ScoreItem.session_id == sid))
+            db.execute(delete(ScoreForm).where(ScoreForm.session_id == sid))
+            db.execute(delete(AssistantShift).where(AssistantShift.session_id == sid))
+            db.get(Class, class_id).assistant_id = None
+            db.flush()
+            db.execute(delete(User).where(User.id.in_([sender, recipient])))
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
 def test_score_submissions_serialize_per_student_and_advance_version(attendance_world):
     from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
 
@@ -578,7 +733,10 @@ def test_score_submissions_serialize_per_student_and_advance_version(attendance_
 @pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
 def test_batch_auth_never_shares_permissions_or_results(attendance_world, monkeypatch):
     import httpx
-    from app.modules.dashboard.student.attendance.service import StudentAttendanceService
+
+    from app.modules.dashboard.student.attendance.service import (
+        StudentAttendanceService,
+    )
 
     _, factory, (teacher, moved, pending, regular, late, historical), (origin, *_), _ = attendance_world
     stale = create_access_token({"id": regular, "access_version": 99}, timedelta(minutes=5))
@@ -904,7 +1062,7 @@ def test_reconfirming_an_existing_change_preserves_ended_origin_absence(attendan
 def test_add_student_to_ended_attendance_then_tick_separately(attendance_world, monkeypatch):
     client, factory, (teacher, moved, _, regular, *_), (origin, target, _, _), _ = attendance_world
     headers = auth(teacher)
-    source, destination = attendance(origin), attendance(target)
+    destination = attendance(target)
     monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
     assert client.get(f"{destination}/addition-candidates", headers=auth(regular)).status_code == 403
     candidates = {row["student_id"]: row for row in client.get(f"{destination}/addition-candidates", headers=headers).json()}
@@ -914,8 +1072,20 @@ def test_add_student_to_ended_attendance_then_tick_separately(attendance_world, 
     path = f"{destination}/{regular}/addition"
     with ThreadPoolExecutor(max_workers=2) as pool:
         if factory.kw["bind"].dialect.name == "mysql":
+            from app.core import error_middleware
+
+            failures = []
+            log_error = error_middleware.log_unhandled_request
+
+            def capture(method, route, exc):
+                cause = getattr(exc, "orig", exc)
+                code = cause.args[0] if cause.args and isinstance(cause.args[0], int) else None
+                failures.append((route, type(exc).__name__, code))
+                log_error(method, route, exc)
+
+            monkeypatch.setattr(error_middleware, "log_unhandled_request", capture)
             calls = [pool.submit(client.put, path, headers=headers, json=request) for _ in range(2)]
-            assert [call.result().status_code for call in calls] == [204, 204]
+            assert [call.result().status_code for call in calls] == [204, 204], failures
         else:
             assert client.put(path, headers=headers, json=request).status_code == 204
             assert client.put(path, headers=headers, json=request).status_code == 204
@@ -1436,6 +1606,7 @@ def test_presence_and_temporary_transfer_cannot_both_succeed(attendance_world, m
 
 def test_month_export_matches_roster_states(attendance_world, monkeypatch):
     from io import BytesIO
+
     from openpyxl import load_workbook
 
     client, factory, (teacher, moved, pending, regular, late, historical), (origin, target, *_), _ = attendance_world
@@ -1471,6 +1642,7 @@ def test_month_export_matches_roster_states(attendance_world, monkeypatch):
 
 def test_month_export_keeps_names_as_text_and_bounds_month(attendance_world, monkeypatch):
     from io import BytesIO
+
     from openpyxl import load_workbook
 
     client, factory, (teacher, _, _, regular, *_), (origin, *_), _ = attendance_world

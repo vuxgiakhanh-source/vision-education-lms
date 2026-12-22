@@ -9,7 +9,9 @@ from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.schedule import ClassSession
 from app.models.student import Student
-from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.teacher.attendance.repository import (
+    TeacherAttendanceRepository,
+)
 from app.modules.exams.attempts.repository import AttemptRepository
 
 from .repository import NotificationRepository

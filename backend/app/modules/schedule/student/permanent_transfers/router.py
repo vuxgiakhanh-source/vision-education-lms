@@ -7,10 +7,10 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
 from app.database.database import DbSession, get_session_factory
-from ..transfer_batch import try_group
 
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
+from ..transfer_batch import try_group
 from .repository import PermanentTransferRepository
 from .schemas import (
     ConfirmPermanentTransferRequest,
@@ -18,7 +18,6 @@ from .schemas import (
     PermanentTransferOptionsResponse,
 )
 from .service import PermanentTransferConflict, PermanentTransferService
-
 
 permanent_transfer_router = APIRouter(prefix="/schedule/permanent-transfers")
 _destinations: WeakValueDictionary[tuple, asyncio.Semaphore] = WeakValueDictionary()

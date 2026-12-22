@@ -22,10 +22,11 @@ const states = {
     auto_submitted: { label: 'Đã nộp tự động', icon: CircleCheck },
 }
 
-export function TeacherExamParticipants({ examId, students, initialFilter, canExtend, serverNow, onRefresh }: {
+export function TeacherExamParticipants({ examId, students, initialFilter, readOnly, canExtend, serverNow, onRefresh }: {
     examId: number
     students: ExamMonitorStudent[]
     initialFilter: ExamStudentFilter
+    readOnly?: boolean
     canExtend: boolean
     serverNow: string
     onRefresh: () => void
@@ -109,7 +110,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, canEx
                                             {student.homework_due_at && <small className="block font-normal">
                                                 Hạn nộp {student.homework_due_at.slice(11, 16)} · {student.homework_due_at.slice(0, 10).split('-').reverse().join('/')}
                                             </small>}
-                                            {attemptId != null && <button type="button"
+                                            {!readOnly && attemptId != null && <button type="button"
                                                 className="block py-1 text-sm font-semibold text-blue-700 hover:underline"
                                                 aria-label={'Nhật ký thi của ' + student.full_name}
                                                 onClick={() => setLog({ attemptId, name: student.full_name })}>Nhật ký thi</button>}

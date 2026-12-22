@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, aliased
 from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
-from app.modules.classes.repository import assigned_to_class, must_take_exam
+from app.modules.classes.repository import assigned_to_class, can_read_class_scores, must_take_exam
 from app.modules.classes.score_forms.repository import forms_ready, posted_scores
 from app.modules.classes.teacher.students.repository import ClassStudentsRepository
 
@@ -27,7 +27,8 @@ class ClassGradesRepository:
         """Kỳ thi đã mở của lớp, gồm cả bài giao riêng."""
         assigned = exists().where(ExamParticipant.exam_id == Exam.id, assigned_to_class(class_id))
         query = select(Exam.id, Exam.title, Exam.opens_at, Exam.closes_at).where(
-            Exam.created_by == teacher_id, Exam.status == "published", Exam.kind != "practice", Exam.opens_at <= now, assigned,
+            can_read_class_scores(teacher_id, class_id), Exam.status == "published", Exam.kind != "practice",
+            Exam.opens_at <= now, assigned,
         ).order_by(Exam.opens_at, Exam.id)
         return self.db.execute(query).all()
 

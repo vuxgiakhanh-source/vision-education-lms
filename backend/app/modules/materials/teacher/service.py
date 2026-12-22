@@ -5,16 +5,21 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
-from app.modules.notifications.student import material_uploaded
 from app.core import clock
 from app.core.logger import logger
 from app.models.material import GradeMaterial
+from app.modules.notifications.student import material_uploaded
 
 from ..exceptions import MaterialNotFound
 from ..repository import MaterialRepository
 from ..schemas import MaterialInfo, MaterialKind
 from ..service import material_path, open_material_file
-from .exceptions import InvalidFolder, InvalidMaterialFile, MaterialConflict, MaterialTooLarge
+from .exceptions import (
+    InvalidFolder,
+    InvalidMaterialFile,
+    MaterialConflict,
+    MaterialTooLarge,
+)
 from .schemas import FolderTree, UpdateMaterial
 
 MAX_UPLOAD_BYTES = 50_000_000

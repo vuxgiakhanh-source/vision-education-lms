@@ -1,7 +1,12 @@
 """Dựng lại đề đúng thứ tự của một lượt thi từ cấu trúc đã khóa."""
 
 from app.modules.exams.domain.shuffle import (
-    DOCX_SHUFFLE_VERSION, ShuffleItem, display_labels, has_shared_context, options_are_shufflable, order_section,
+    DOCX_SHUFFLE_VERSION,
+    ShuffleItem,
+    display_labels,
+    has_shared_context,
+    options_are_shufflable,
+    order_section,
 )
 
 # Trường của câu hỏi học sinh được thấy. Danh sách cho phép (không phải danh sách cấm) để trường mới thêm vào

@@ -193,25 +193,6 @@
     line-height: 1.45;
 }
 .upcomingDetails > p:first-child { color: var(--schedule-ink); font-weight: 700; }
-.transferButton {
-    display: flex;
-    width: 100%;
-    min-height: calc(3.25 * var(--student-unit));
-    align-items: center;
-    justify-content: space-between;
-    gap: .5rem;
-    padding: .5rem var(--student-unit);
-    border-radius: calc(1 * var(--student-unit));
-    background: var(--schedule-action);
-    color: #fff;
-    box-shadow: 0 4px 12px #15468027;
-    cursor: pointer;
-    text-align: start;
-    font-size: calc(.90625 * var(--student-unit));
-    font-weight: 600;
-}
-.transferButton:hover { background: #174f91; }
-
 @container weekly (min-width: 25rem) {
     .weekHeader { grid-template-columns: minmax(0, 1fr) auto; }
     .weekNavigation { justify-content: flex-end; }

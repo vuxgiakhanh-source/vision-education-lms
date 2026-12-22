@@ -5,10 +5,11 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import center_local_now
 from app.core.logger import trace_id
-from app.models.admin import Activity, PresenceWindow, AdminSettings, AuditEntry
+from app.models.admin import Activity, AdminSettings, AuditEntry, PresenceWindow
 from app.models.auth_session import RefreshToken
 from app.models.user import User
 from app.modules.students.teacher.directory.repository import StudentDirectoryRepository
+
 from .schemas import Options
 
 
@@ -63,12 +64,25 @@ class AdminRepository:
                     .group_by(AuditEntry.actor)).all())
 
     def pulse(self, uid, body, now, agent="", ip=None):
-        # Serialize only concurrent tabs of this user.
-        self.db.scalar(select(User.id).where(User.id == uid).with_for_update())
-        window = self.db.scalar(select(PresenceWindow).where(PresenceWindow.uid == uid)
-                                .order_by(PresenceWindow.id.desc()).limit(1))
+        self.pulses([(uid, body, now, agent, ip)])
+
+    def pulses(self, items):
+        ids = sorted({item[0] for item in items})
+        # Lock accounts before the first consistent read, always in primary key order.
+        self.db.scalars(select(User.id).where(User.id.in_(ids)).order_by(User.id).with_for_update()).all()
+        latest = select(func.max(PresenceWindow.id)).where(PresenceWindow.uid.in_(ids)).group_by(PresenceWindow.uid)
+        windows = {w.uid: w for w in self.db.scalars(select(PresenceWindow).where(PresenceWindow.id.in_(latest)))}
+        days = {item[2].date() for item in items}
+        daily = {(r.day, r.uid): r for r in self.db.scalars(
+            select(Activity).where(Activity.day.in_(days), Activity.uid.in_(ids)))}
+        for uid, body, now, agent, ip in items:
+            self._pulse(uid, body, now, agent, ip, windows, daily)
+
+    def _pulse(self, uid, body, now, agent, ip, windows, daily):
+        window = windows.get(uid)
         if not window or now - window.seen > timedelta(seconds=60):
             window = PresenceWindow(uid=uid, started=now, seen=now)
+            windows[uid] = window
             self.db.add(window)
         if now >= window.seen:
             ua = agent.lower()
@@ -84,9 +98,10 @@ class AdminRepository:
         # The user lock above serializes all writers for this uid before the
         # first consistent read. FOR UPDATE on a missing daily row instead
         # locks the same InnoDB gap for unrelated users and deadlocks inserts.
-        row = self.db.get(Activity, key)
+        row = daily.get(key)
         if not row:
             row = Activity(day=key[0], uid=uid, seen=now, views=0, materials=0)
+            daily[key] = row
             self.db.add(row)
         if now >= row.seen:
             row.area, row.seen = body.area, now

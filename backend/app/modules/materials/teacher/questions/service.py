@@ -1,9 +1,13 @@
 import re
 
+from app.modules.exams.teacher.papers.schemas import (
+    CreatePaperRequest,
+    CreatePaperResponse,
+)
+
 from .exceptions import QuestionConflict
 from .repository import QuestionRepository
 from .schemas import Question, SavedQuestion
-from app.modules.exams.teacher.papers.schemas import CreatePaperRequest, CreatePaperResponse
 
 
 def _content_blocks(text):

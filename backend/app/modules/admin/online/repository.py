@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.core.clock import to_center_iso
 from app.models.admin import PresenceWindow
 from app.models.user import User
+
 from ..overview.repository import active_areas
 
 

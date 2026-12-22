@@ -1,6 +1,6 @@
 """Test phần giáo viên theo dõi và điều khiển phòng thi, cùng ghi sự kiện, trên MySQL thật.
 
-Dùng lại fixture `engine`, `world` của test_exam_attempts_mysql (kỳ thi 08:00–10:00, 90 phút, 40 học sinh).
+Dùng lại fixture `engine`, `world` của exam_attempts (kỳ thi 08:00–10:00, 90 phút, 40 học sinh).
 """
 
 from __future__ import annotations
@@ -12,22 +12,6 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_exam_attempts_mysql import (  # noqa: F401  (fixture phải được import vào module này)
-    CLOSES,
-    FULL_MARKS,
-    OPENS,
-    Clock,
-    count,
-    engine,
-    errs,
-    fetch,
-    oks,
-    pytestmark,
-    run_parallel,
-    service_for,
-    start_attempt,
-    world,
-)
 
 from app.core.enums.user_role import UserRole
 from app.models.exam import Exam
@@ -43,7 +27,26 @@ from app.modules.exams.domain.errors import (
     NotAllowedToEnter,
 )
 from app.modules.exams.teacher.monitor.repository import MonitorRepository
-from app.modules.exams.teacher.monitor.service import MonitorService, TeacherControlService
+from app.modules.exams.teacher.monitor.service import (
+    MonitorService,
+    TeacherControlService,
+)
+from exam_attempts import (
+    CLOSES,
+    FULL_MARKS,
+    OPENS,
+    Clock,
+    count,
+    errs,
+    fetch,
+    oks,
+    run_parallel,
+    service_for,
+    start_attempt,
+)
+from exam_attempts import engine as engine_fixture  # noqa: F401
+from exam_attempts import pytestmark as pytestmark
+from exam_attempts import world as world_fixture  # noqa: F401 - pytest fixture
 
 TEACHER_REASON = "Mất điện giữa giờ"
 
@@ -199,6 +202,66 @@ def test_cannot_extend_a_submitted_attempt(engine, world):
             teacher_service(db, clock).extend_attempt(view.id, minutes=5, teacher_id=world["teacher"], reason=TEACHER_REASON)
 
 
+@pytest.mark.parametrize("now", [OPENS - timedelta(seconds=1), CLOSES, CLOSES + timedelta(minutes=2)])
+def test_room_extension_requires_open_window(engine, world, now):
+    with Session(engine) as db:
+        with pytest.raises(InvalidTeacherAction):
+            teacher_service(db, Clock(now)).extend_exam(
+                world["exam"], minutes=5, teacher_id=world["teacher"], reason=TEACHER_REASON,
+            )
+        assert not db.in_transaction()
+        assert db.get(Exam, world["exam"]).closes_at == CLOSES
+
+
+def test_individual_extension_rechecks_cancellation_after_ownership_check(engine, world):
+    clock = Clock(OPENS + timedelta(minutes=10))
+    view = start_attempt(engine, world, clock)
+
+    class CancelBeforeLock(AttemptRepository):
+        def lock_attempt(self, attempt_id, student_id=None):
+            with Session(engine) as other:
+                teacher_service(other, clock).cancel_exam(
+                    world["exam"], teacher_id=world["teacher"], reason="Hủy kỳ thi",
+                )
+            return super().lock_attempt(attempt_id, student_id)
+
+    with Session(engine) as db:
+        control = TeacherControlService(AttemptService(CancelBeforeLock(db), now_fn=clock))
+        with pytest.raises(InvalidTeacherAction):
+            control.extend_attempt(view.id, minutes=5, teacher_id=world["teacher"], reason=TEACHER_REASON)
+    assert fetch(engine, view.id).deadline_at == view.deadline_at
+    assert not events_of(engine, view.id)
+
+
+def test_individual_extension_uses_personal_deadline_after_close(engine, world):
+    view = start_attempt(engine, world, Clock(CLOSES - timedelta(minutes=10)))
+    with Session(engine) as db:
+        def extend(now):
+            return teacher_service(db, Clock(now)).extend_attempt(
+                view.id, minutes=5, teacher_id=world["teacher"], reason=TEACHER_REASON,
+            )
+
+        assert extend(CLOSES - timedelta(seconds=1)) == CLOSES + timedelta(minutes=5)
+        assert extend(CLOSES) == CLOSES + timedelta(minutes=10)
+        with pytest.raises(InvalidTeacherAction):
+            extend(CLOSES + timedelta(minutes=10))
+        assert fetch(engine, view.id).deadline_at == CLOSES + timedelta(minutes=10)
+        assert len([e for e in events_of(engine, view.id) if e.type == "teacher_extend"]) == 2
+
+
+def test_room_extension_skips_expired_attempt_awaiting_sweep(engine, world):
+    expired = start_attempt(engine, world, Clock(OPENS), index=0)
+    active = start_attempt(engine, world, Clock(OPENS + timedelta(minutes=15)), index=1)
+    with Session(engine) as db:
+        count = teacher_service(db, Clock(expired.deadline_at)).extend_exam(
+            world["exam"], minutes=5, teacher_id=world["teacher"], reason=TEACHER_REASON,
+        )
+    assert count == 1
+    assert fetch(engine, expired.id).deadline_at == expired.deadline_at
+    assert not events_of(engine, expired.id)
+    assert fetch(engine, active.id).deadline_at == active.deadline_at + timedelta(minutes=5)
+
+
 def test_extend_whole_exam_moves_close_time_and_every_running_attempt(engine, world):
     clock = Clock(OPENS + timedelta(minutes=10))
     running = [start_attempt(engine, world, clock, index=i) for i in (11, 12, 13)]
@@ -305,6 +368,27 @@ def test_force_submit_racing_with_the_students_own_submit_grades_once(engine, wo
 
 
 # ----- mở lại lượt đã bị tự chốt -----
+def test_reopen_retires_pending_copy_before_new_submission(engine, world):
+    clock = Clock(OPENS + timedelta(minutes=20))
+    view = start_attempt(engine, world, clock, index=18)
+    sid = world["students"][18]
+    with Session(engine) as db:
+        control = teacher_service(db, clock)
+        control.force_submit(view.id, teacher_id=world["teacher"], reason=TEACHER_REASON)
+        result = service_for(db, clock).submit(view.id, sid, epoch=1, answers={"q1": "A"}, request_id="old")
+        assert result.late
+        old, = MonitorService(MonitorRepository(db)).late_submissions(world["exam"], world["teacher"])
+        control.reopen_attempt(view.id, minutes=20, teacher_id=world["teacher"], reason=TEACHER_REASON)
+        new = service_for(db, clock).submit(view.id, sid, epoch=2, answers=FULL_MARKS, request_id="new")
+        with pytest.raises(InvalidTeacherAction):
+            control.decide_late_submission(world["exam"], old.late_id, teacher_id=world["teacher"],
+                                           accept=True, reason=TEACHER_REASON)
+        row = fetch(engine, view.id)
+        assert row.score == new.score and row.answers == FULL_MARKS and row.receipt_code == new.receipt_code
+        archived, = MonitorService(MonitorRepository(db)).late_submissions(world["exam"], world["teacher"])
+        assert archived.decision == "rejected"
+
+
 def test_reopen_after_system_close_keeps_answers_and_cuts_off_old_device(engine, world):
     clock = Clock(OPENS + timedelta(minutes=20))
     view = start_attempt(engine, world, clock, index=18, device="may-a")

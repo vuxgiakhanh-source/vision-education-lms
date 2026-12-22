@@ -7,7 +7,7 @@ import '../../features/admin/pages/operations.css'
 export default function AdminLayout({ children }: { children: ReactNode }) {
     return (
         <Suspense>
-            <AuthGuard>
+            <AuthGuard requiredRole="admin">
                 <AdminDashboardLayout>{children}</AdminDashboardLayout>
             </AuthGuard>
         </Suspense>

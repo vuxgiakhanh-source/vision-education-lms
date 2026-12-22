@@ -1,5 +1,8 @@
 from sqlalchemy.orm import Session
+
 from app.models.user import User
+
+
 class MeRepository:
     def __init__(self, db:Session):
         self.db = db

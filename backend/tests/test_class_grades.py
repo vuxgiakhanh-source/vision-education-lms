@@ -3,24 +3,30 @@ import json
 from datetime import timedelta
 from io import BytesIO
 
-from openpyxl import load_workbook
-from app.models.schedule import ClassSession, SessionAttendanceNote, SessionAttendance, SessionsTransfer
-from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
-
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy.orm import sessionmaker
 
-from app.core.clock import center_local_now
 from app.core.changes import topics_for
+from app.core.clock import center_local_now
 from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
 from app.database.database import get_session_factory
 from app.main import app
+from app.models.assistant_shift import AssistantShift
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamPaper
+from app.models.schedule import (
+    ClassSession,
+    SessionAbsence,
+    SessionAttendance,
+    SessionAttendanceNote,
+    SessionsTransfer,
+)
+from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
 from app.models.student import Student
 from app.models.user import User
 
@@ -212,11 +218,11 @@ def test_score_stream_access_and_payload(api, monkeypatch):
     assert json.loads(response.text.removeprefix("data: ")) == client.get("/teacher/score-forms/1").json()
 
     # A revoked teacher session must not receive the next version of the grade sheet.
-    from app.modules.classes.score_forms.router import service
     from app.modules.classes.score_forms.exceptions import FormUnavailable
+    from app.modules.classes.score_forms.router import service
     with factory() as db:
         with pytest.raises(FormUnavailable):
-            service(db).view(1, teacher=1, access_version=99)
+            service(db, assistant=None).view(1, teacher=1, access_version=99)
 
     def read(uid):
         response = client.get(student, headers=auth(uid))
@@ -311,6 +317,221 @@ def test_score_batch_keeps_stale_and_absent_rows_out_of_commit(api):
     assert client.get(url).json()["version"] == 4
     for uid, score in [(2, 0), (3, 8.5)]:
         assert client.get("/student/score-forms/1", headers=auth(uid)).json()["scores"] == [score]
+
+
+def assign_assistants(db, start):
+    for uid in (5, 6):
+        db.add(User(id=uid, full_name=f"[TEST] Trợ giảng {uid}", role=UserRole.TEACHING_ASSISTANT,
+                    phone_number=f"090000000{uid}", hashed_password="unused", must_change_password=False))
+    db.flush()
+    for class_id, uid in [(1, 5), (2, 6)]:
+        group = db.get(Class, class_id)
+        group.assistant_id = uid
+        group.assigned_at = start - timedelta(days=1)
+
+
+@pytest.fixture
+def score_form_assistants(api):
+    client, factory = api
+    start = center_local_now() - timedelta(minutes=10)
+    with factory.begin() as db:
+        assign_assistants(db, start)
+        db.add(ClassSession(id=1, class_id=1, teaching_week=1, topic="Test",
+                            starts_at=start, ends_at=start + timedelta(hours=1)))
+        db.flush()
+        db.add(SessionAttendance(session_id=1, student_id=2))
+    return client, factory
+
+
+def test_duty_assistant_can_create_score_form(score_form_assistants):
+    client, factory = score_form_assistants
+    url = "/teacher/score-forms/1"
+    assert client.get(url, headers=auth(5)).json()["permissions"] == {
+        "can_add_items": True, "can_edit_scores": False, "can_close": False, "can_delete": False,
+    }
+    response = client.post(url + "/items", headers=auth(5), json={"version": 0, "titles": ["A"]})
+    assert response.status_code == 204
+    with factory() as db:
+        assert db.get(ScoreForm, 1).teacher_id == 5
+
+
+@pytest.mark.parametrize("suffix", ["", "/stream"], ids=["view", "stream"])
+def test_other_class_assistant_cannot_read_roster_before_score_form_exists(
+    score_form_assistants, monkeypatch, suffix
+):
+    client, _ = score_form_assistants
+    monkeypatch.setattr("app.core.realtime.TICKS", 0)
+    response = client.get("/teacher/score-forms/1" + suffix, headers=auth(6))
+    contains_student = "[TEST] An" in response.text
+    assert (response.status_code, contains_student) == (404, False)
+
+
+def test_other_class_assistant_cannot_create_score_form(score_form_assistants):
+    client, factory = score_form_assistants
+    response = client.post("/teacher/score-forms/1/items", headers=auth(6),
+                           json={"version": 0, "titles": ["A"]})
+    with factory() as db:
+        created = db.get(ScoreForm, 1) is not None
+        item_count = db.query(ScoreItem).filter_by(session_id=1).count()
+    assert (response.status_code, created, item_count) == (404, False, 0)
+
+
+@pytest.fixture
+def out_of_scope_form(score_form_assistants):
+    client, factory = score_form_assistants
+    # Phiếu đã tạo sai phạm vi trước khi sửa R01. Người tạo không trực buổi này.
+    with factory.begin() as db:
+        db.add(ScoreForm(session_id=1, teacher_id=6))
+        db.flush()
+        db.add(ScoreItem(id=1, session_id=1, title="A"))
+    return client, factory
+
+
+def test_other_class_assistant_cannot_score_even_as_form_creator(out_of_scope_form):
+    client, factory = out_of_scope_form
+    response = client.put("/teacher/score-forms/1/students/2", headers=auth(6),
+                          json={"items": [1], "previous": [None], "scores": [8]})
+    with factory() as db:
+        mark = db.get(ScoreMark, (1, 2))
+        score = mark.score if mark else None
+        version = db.get(ScoreForm, 1).version
+    assert (response.status_code, score, version) == (404, None, 1)
+
+
+@pytest.mark.parametrize("method, suffix, data", [
+    ("POST", "/close", {"present": [2]}),
+    ("DELETE", "", {"confirmed_students": 0}),
+])
+def test_out_of_scope_creator_cannot_close_or_delete_form(out_of_scope_form, method, suffix, data):
+    client, factory = out_of_scope_form
+    response = client.request(method, "/teacher/score-forms/1" + suffix, headers=auth(6),
+                              json={"first_item": 1, "version": 1, **data})
+    assert response.status_code == 404
+    with factory() as db:
+        form = db.get(ScoreForm, 1)
+        assert form is not None and form.closed_at is None and form.version == 1
+        assert db.get(ScoreItem, 1) is not None
+
+
+def test_score_form_stream_stops_when_duty_changes(score_form_assistants, monkeypatch):
+    client, factory = score_form_assistants
+    url = "/teacher/score-forms/1"
+    with factory.begin() as db:
+        lesson = db.get(ClassSession, 1)
+        lesson.starts_at = center_local_now() + timedelta(hours=1)
+        lesson.ends_at = lesson.starts_at + timedelta(hours=1)
+        db.delete(db.get(SessionAttendance, (1, 2)))
+
+    async def hand_over_before_next_read(key, read, interval):
+        with factory.begin() as db:
+            db.add(AssistantShift(session_id=1, assistant_id=6, kind="cover"))
+        return read()
+
+    monkeypatch.setattr("app.core.realtime.TICKS", 1)
+    monkeypatch.setattr("app.core.realtime.shared_tick", hand_over_before_next_read)
+    response = client.get(url + "/stream", headers=auth(5))
+    assert response.status_code == 200
+    initial, last = response.text.strip().split("\n\n")
+    assert json.loads(initial.removeprefix("data: "))["rows"]
+    assert last == "data: refresh"
+    assert client.get(url, headers=auth(5)).status_code == 404
+    assert client.get(url, headers=auth(6)).status_code == 200
+
+
+@pytest.mark.parametrize("creator, editor", [(5, 1), (1, 5), (5, 6)])
+def test_shared_score_form_by_duty(score_form_assistants, monkeypatch, creator, editor):
+    client, factory = score_form_assistants
+    url = "/teacher/score-forms/1"
+    if editor == 6:
+        # The primary assistant prepared the form before the cover shift started.
+        with factory.begin() as db:
+            db.add(ScoreForm(session_id=1, teacher_id=creator))
+            db.flush()
+            db.add(ScoreItem(id=1, session_id=1, title="A"))
+            db.add(AssistantShift(session_id=1, assistant_id=editor, kind="cover"))
+        assert client.get(url, headers=auth(creator)).status_code == 404
+    else:
+        assert client.post(url + "/items", headers=auth(creator),
+                           json={"version": 0, "titles": ["A"]}).status_code == 204
+    with factory.begin() as db:
+        db.add(SessionAbsence(session_id=1, student_id=3))
+
+    headers = auth(editor)
+    response = client.get(url, headers=headers)
+    assert response.status_code == 200
+    sheet = response.json()
+    assert sheet["permissions"] == {
+        "can_add_items": True, "can_edit_scores": True, "can_close": True, "can_delete": editor == 1,
+    }
+    monkeypatch.setattr("app.core.realtime.TICKS", 0)
+    stream = client.get(url + "/stream", headers=headers)
+    assert stream.status_code == 200
+    assert json.loads(stream.text.removeprefix("data: ")) == sheet
+    first = sheet["items"][0]["id"]
+    assert client.post(url + "/items", headers=headers, json={
+        "version": sheet["version"], "first_item": first, "titles": ["B"],
+    }).status_code == 204
+    items = client.get(url, headers=headers).json()["items"]
+    change = {"items": [item["id"] for item in items], "previous": [None, None], "scores": [8, 9]}
+    assert client.put(url + "/students/2", headers=headers, json=change).status_code == 204
+    assert client.put(url + "/students/2", headers=auth(1), json=change).status_code == 409
+    correction = {**change, "previous": [8, 9], "scores": [7, 9]}
+    assert client.put(url + "/students/2", headers=headers, json=correction).status_code == 204
+    assert client.post(url + "/close", headers=headers, json={
+        "version": 4, "first_item": first, "present": [2],
+    }).status_code == 204
+    closed = client.get(url, headers=headers).json()
+    assert closed["permissions"] == {
+        "can_add_items": False, "can_edit_scores": editor == 1, "can_close": False, "can_delete": False,
+    }
+    stream = client.get(url + "/stream", headers=headers)
+    assert json.loads(stream.text.removeprefix("data: ")) == closed
+    assert "permissions" not in client.get("/student/score-forms/1", headers=auth(2)).json()
+    with factory() as db:
+        form = db.get(ScoreForm, 1)
+        assert form.teacher_id == creator and form.closed_at is not None
+        assert db.get(ScoreMark, (first, 2)).score == 7
+
+
+@pytest.mark.parametrize("method, suffix, data", [
+    ("DELETE", "", {"version": 1, "first_item": 1}),
+    ("POST", "/close", {"version": 1, "first_item": 1, "present": [2]}),
+    ("PUT", "/students/2", {"items": [1], "previous": [None], "scores": [7]}),
+])
+def test_student_cannot_manage_staff_score_form(score_form_assistants, method, suffix, data):
+    client, _ = score_form_assistants
+    response = client.request(method, "/teacher/score-forms/1" + suffix, headers=auth(2), json=data)
+    assert response.status_code == 403
+
+
+def test_only_teacher_can_delete_open_assistant_form(score_form_assistants):
+    client, factory = score_form_assistants
+    url = "/teacher/score-forms/1"
+    assert client.post(url + "/items", headers=auth(5), json={"version": 0, "titles": ["A"]}).status_code == 204
+    first = client.get(url, headers=auth(5)).json()["items"][0]["id"]
+    data = {"version": 1, "first_item": first, "confirmed_students": 0}
+    assert client.request("DELETE", url, headers=auth(5), json=data).status_code == 403
+    assert client.request("DELETE", url, headers=auth(1), json=data).status_code == 204
+    with factory() as db:
+        assert db.get(ScoreForm, 1) is None
+
+
+def test_only_teacher_can_correct_closed_assistant_form(score_form_assistants):
+    client, factory = score_form_assistants
+    url = "/teacher/score-forms/1"
+    with factory.begin() as db:
+        db.add(SessionAbsence(session_id=1, student_id=3))
+    assert client.post(url + "/items", headers=auth(5), json={"version": 0, "titles": ["A"]}).status_code == 204
+    first = client.get(url, headers=auth(5)).json()["items"][0]["id"]
+    close = {"version": 1, "first_item": first, "present": [2]}
+    assert client.post(url + "/close", headers=auth(5), json=close).status_code == 204
+    change = {"items": [first], "previous": [0], "scores": [9]}
+    assert client.put(url + "/students/2", headers=auth(5), json=change).status_code == 403
+    with factory() as db:
+        assert db.get(ScoreMark, (first, 2)) is None
+        assert db.get(ScoreForm, 1).version == 2
+    assert client.put(url + "/students/2", headers=auth(1), json=change).status_code == 204
+    assert client.get("/student/score-forms/1", headers=auth(2)).json()["scores"] == [9]
 
 
 def test_score_form(api):
@@ -460,6 +681,158 @@ def screens(client, class_id, student_id, month):
             pick(report["current"]["students"])["score"]]
 
 
+@pytest.mark.parametrize("creator, viewer", [(5, 1), (1, 5), (6, 5)])
+def test_posted_scores_follow_home_class_on_all_screens(score_form_assistants, creator, viewer):
+    client, factory = score_form_assistants
+    with factory.begin() as db:
+        # Isolate classroom scores from online exams and their separate visibility rules.
+        db.get(Exam, 1).status = "cancelled"
+        month = db.get(ClassSession, 1).starts_at.strftime("%Y-%m")
+        db.add(SessionAbsence(session_id=1, student_id=3))
+        if creator == 6:
+            db.add(AssistantShift(session_id=1, assistant_id=6, kind="cover"))
+    url = "/teacher/score-forms/1"
+    headers = auth(creator)
+    assert client.post(url + "/items", headers=headers, json={"version": 0, "titles": ["KT"]}).status_code == 204
+    item = client.get(url, headers=headers).json()["items"][0]["id"]
+    assert client.put(url + "/students/2", headers=headers, json={
+        "items": [item], "previous": [None], "scores": [8],
+    }).status_code == 204
+    client.headers.update(auth(viewer))
+    assert screens(client, 1, 2, month) == [None] * 5
+    assert client.post(url + "/close", headers=headers, json={
+        "version": 2, "first_item": item, "present": [2],
+    }).status_code == 204
+    assert screens(client, 1, 2, month) == [8] * 5
+    assert client.get(URL, headers=auth(6)).status_code == 404
+    assert client.get("/teacher/students/2/results", headers=auth(6)).status_code == 404
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_online_scores_and_alerts_follow_class_not_creator(score_form_assistants, direct):
+    client, factory = score_form_assistants
+    now = center_local_now().replace(microsecond=0)
+    with factory.begin() as db:
+        # Bình missed the first exam and scored 6 on the assistant's exam.
+        first = db.get(Exam, 1)
+        first.opens_at = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        first.closes_at = now
+        second = db.get(Exam, 2)
+        second.created_by = 5
+        second.opens_at = now
+        if direct:
+            db.get(ExamParticipant, (1, 3)).class_id = None
+            db.get(ExamParticipant, (1, 3)).added_via = "student"
+        db.add(ExamParticipant(exam_id=2, student_id=3, added_via="student" if direct else "class",
+                               class_id=None if direct else 1))
+        db.add(ExamAttempt(exam_id=2, student_id=3, attempt_no=1, started_at=now, deadline_at=now,
+                           answers={}, score=12, max_score=20, status="submitted", submitted_at=now))
+    # Student history includes the submitted attempt, not a fabricated attempt for the missed exam.
+    own = client.get("/student/exams/scores", headers=auth(3)).json()
+    assert [(float(s["score"]), float(s["max_score"])) for s in own] == [(12, 20)]
+    for viewer in (1, 5):
+        client.headers.update(auth(viewer))
+        assert screens(client, 1, 3, now.strftime("%Y-%m")) == [3] * 5
+        profile = client.get("/teacher/students/3/results").json()
+        assert profile["counted"] == 2 and profile["needs_attention"]
+        assert {a["exam_id"]: a["normalized"] for a in profile["attempts"]} == {1: 0, 2: 6}
+        alerts = client.get("/teacher/dashboard/attention").json()["students"]
+        assert any(s["id"] == 3 and s["score_warning"] for s in alerts)
+    assert client.get(URL, headers=auth(6)).status_code == 404
+    assert client.get("/teacher/students/3/results", headers=auth(6)).status_code == 404
+    alerts = client.get("/teacher/dashboard/attention", headers=auth(6)).json()["students"]
+    assert all(s["id"] != 3 for s in alerts)
+
+    from app.modules.notifications.teacher import _attention_messages
+
+    with factory() as db:
+        roles = {1: UserRole.TEACHER, 5: UserRole.TEACHING_ASSISTANT, 6: UserRole.TEACHING_ASSISTANT}
+        messages = list(_attention_messages(db, roles, center_local_now()))
+        recipients = [m[0] for m in messages if m[4] == "/teacher-students?q=HS3" and "dưới 7" in m[3]]
+        assert sorted(recipients) == [1, 5]
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_online_scores_stay_with_original_class_after_transfer(score_form_assistants, direct):
+    client, factory = score_form_assistants
+    now = center_local_now().replace(microsecond=0)
+    with factory.begin() as db:
+        # Chi joined class 2 yesterday. The author now manages class 2, not class 1.
+        db.get(Exam, 4).status = "cancelled"
+        for eid in (1, 2):
+            db.get(Exam, eid).created_by = 6
+            db.add(ExamParticipant(exam_id=eid, student_id=4, added_via="student" if direct else "class",
+                                   class_id=None if direct else 1))
+        db.add(ExamAttempt(exam_id=2, student_id=4, attempt_no=1, started_at=now - timedelta(days=4),
+                           deadline_at=now, answers={}, score=4, max_score=10, status="submitted", submitted_at=now))
+    path = "/teacher/students/4/results"
+    teacher = client.get(path, headers=auth(1)).json()
+    assert teacher["average"] == 2 and teacher["needs_attention"]
+    assert client.get(path, headers=auth(5)).status_code == 404
+    profile = client.get(path, headers=auth(6)).json()
+    assert profile["attempts"] == [] and not profile["needs_attention"]
+    row = next(r for r in client.get("/teacher/students", headers=auth(6)).json() if r["id"] == 4)
+    assert row["average_score"] is None and not row["score_warning"]
+
+
+def test_online_and_posted_marks_trigger_one_warning_without_practice(score_form_assistants):
+    client, factory = score_form_assistants
+    now = center_local_now().replace(microsecond=0)
+    with factory.begin() as db:
+        first = db.get(Exam, 1)
+        first.opens_at = now.replace(hour=0, minute=0, second=0)
+        first.closes_at = now
+        attempt = db.query(ExamAttempt).filter_by(exam_id=1, student_id=2, attempt_no=2).one()
+        attempt.score, attempt.started_at, attempt.submitted_at = 12, now, now
+        db.get(Exam, 2).kind = "practice"
+        practice = db.query(ExamAttempt).filter_by(exam_id=2, student_id=2).one()
+        practice.status, practice.submitted_at = "submitted", now
+        practice.score, practice.max_score = 10, 10
+        lesson = db.get(ClassSession, 1)
+        lesson.starts_at, lesson.ends_at = now, now + timedelta(hours=1)
+        db.add(ScoreForm(session_id=1, teacher_id=5, closed_at=now))
+        db.flush()
+        db.add(ScoreItem(id=1, session_id=1, title="KT"))
+        db.flush()
+        db.add(ScoreMark(student_id=2, item_id=1, score=6))
+    for viewer in (1, 5):
+        client.headers.update(auth(viewer))
+        assert screens(client, 1, 2, now.strftime("%Y-%m")) == [6] * 5
+        profile = client.get("/teacher/students/2/results").json()
+        assert profile["counted"] == 2 and profile["needs_attention"]
+        assert {row["exam_id"] for row in profile["attempts"]} == {-1, 1}
+        alerts = client.get("/teacher/dashboard/attention").json()["students"]
+        assert [s["id"] for s in alerts if s["score_warning"]] == [2]
+
+
+def test_new_class_assistant_cannot_see_previous_class_scores(score_form_assistants):
+    client, factory = score_form_assistants
+    now = center_local_now()
+    with factory.begin() as db:
+        # Chi moved from 12A to 12B yesterday. Both scores are in the same school grade.
+        db.get(Exam, 4).status = "cancelled"
+        for sid, class_id, start, score in [(2, 1, now - timedelta(days=2), 4),
+                                            (3, 2, now - timedelta(hours=2), 8)]:
+            db.add(ClassSession(id=sid, class_id=class_id, teaching_week=1, topic="Test",
+                                starts_at=start, ends_at=start + timedelta(hours=1)))
+            db.flush()
+            db.add(SessionAttendance(session_id=sid, student_id=4))
+            db.add(ScoreForm(session_id=sid, teacher_id=1, closed_at=start + timedelta(hours=1)))
+            db.flush()
+            db.add(ScoreItem(id=sid, session_id=sid, title="KT"))
+            db.flush()
+            db.add(ScoreMark(item_id=sid, student_id=4, score=score))
+
+    path = "/teacher/students/4/results"
+    assert client.get(path, headers=auth(5)).status_code == 404
+    assert client.get(path, headers=auth(1)).json()["average"] == 6
+    profile = client.get(path, headers=auth(6)).json()
+    assert profile["average"] == 8
+    assert [row["class_id"] for row in profile["attempts"]] == [2]
+    directory = client.get("/teacher/students", headers=auth(6)).json()
+    assert next(s for s in directory if s["id"] == 4)["average_score"] == 8
+
+
 def test_only_individual_homework_deadline_counts_for_missing_work(api):
     client, factory = api
     with factory.begin() as db:
@@ -513,6 +886,24 @@ def swapped_lesson(api):
         db.flush()
         db.add(ScoreMark(student_id=2, item_id=9, score=6))
     return client, factory, (start + timedelta(hours=1)).strftime("%Y-%m")
+
+
+def test_swapped_score_visible_only_to_home_class_assistant(swapped_lesson):
+    client, factory, _ = swapped_lesson
+    with factory.begin() as db:
+        assign_assistants(db, db.get(ClassSession, 1).starts_at)
+        db.get(ScoreForm, 2).teacher_id = 6
+    report = client.get("/teacher/reports/classes/1/sessions/1/grades", headers=auth(5)).json()
+    assert report["cells"]["2"].count({"exam_id": -9, "status": "scored", "score": 6}) == 1
+    profile = client.get("/teacher/students/2/results", headers=auth(5)).json()
+    # One posted score, two attempts on exam 1 and one unfinished attempt on exam 2.
+    assert sorted((a["exam_id"], a["class_id"]) for a in profile["attempts"]) == [
+        (-9, 1), (1, 1), (1, 1), (2, 1),
+    ]
+    assert profile["average"] == 6.5 and profile["counted"] == 2
+    with factory() as db:
+        from app.modules.students.teacher.results.repository import StudentResultsRepository
+        assert list(StudentResultsRepository(db).classroom_scores(6, 2)) == []
 
 
 def test_score_of_a_swapped_lesson_belongs_to_the_home_class(swapped_lesson):

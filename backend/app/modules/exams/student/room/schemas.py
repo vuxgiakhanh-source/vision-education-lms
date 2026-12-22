@@ -2,53 +2,56 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_serializer, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    field_validator,
+)
 
-from app.modules.exams.domain.kind import ExamKind
 from app.core.clock import to_center_iso
+from app.modules.exams.domain.kind import ExamKind
 from app.modules.exams.source_files.docx_images import docx_image_type
 
 DeviceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=64)]
 
 
-class _CenterTime(BaseModel):
-    @field_serializer("*", when_used="json")
-    def serialize_times(self, value: Any) -> Any:
-        return to_center_iso(value) if isinstance(value, datetime) else value
+CenterTime = Annotated[datetime, PlainSerializer(to_center_iso, return_type=str, when_used="json")]
 
 
-class StudentExamItem(_CenterTime):
+class StudentExamItem(BaseModel):
     next_change_ms: int | None = None
     kind: ExamKind = "exam"
     homework_week: int | None = Field(default=None, exclude_if=lambda value: value is None)
     homework_status: Literal["pending", "due_soon", "overdue", "submitted", "finalizing"] | None = None
-    homework_due_at: datetime | None = None
+    homework_due_at: CenterTime | None = None
     exam_id: int
     title: str
-    opens_at: datetime
-    closes_at: datetime
+    opens_at: CenterTime
+    closes_at: CenterTime
     duration_minutes: int
     state: Literal["upcoming", "lobby", "open", "in_progress", "submitted", "closed"]
     attempt_id: int | None
-    deadline_at: datetime | None
+    deadline_at: CenterTime | None
     receipt_code: str | None
     # Chỉ có ở phòng chờ: số giây tới giờ mở, tính theo đồng hồ máy chủ để không lệch theo máy học sinh.
     opens_in_seconds: int | None = None
 
 
-class StudentExamScore(_CenterTime):
+class StudentExamScore(BaseModel):
     attempt_id: int
-    submitted_at: datetime
+    submitted_at: CenterTime
     title: str
     score: Decimal | None
     max_score: Decimal | None
 
 
-class StudentExamTopicBreakdown(_CenterTime):
+class StudentExamTopicBreakdown(BaseModel):
     name: str
     correct: int
     total: int
-    submitted_at: datetime
+    submitted_at: CenterTime
 
 
 class StudentExamStatistics(BaseModel):
@@ -104,7 +107,7 @@ class StudentPaper(BaseModel):
     page_view: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
-class StudentExamReview(_CenterTime):
+class StudentExamReview(BaseModel):
     paper: StudentPaper
     pdf_size: int | None = Field(default=None, exclude_if=lambda value: value is None)
     receipt_code: str | None
@@ -115,12 +118,12 @@ class StudentExamReview(_CenterTime):
     short_answer_matches: dict[str, bool] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-class AttemptState(_CenterTime):
+class AttemptState(BaseModel):
     attempt_id: int
     status: str
-    started_at: datetime
-    deadline_at: datetime
-    server_now: datetime
+    started_at: CenterTime
+    deadline_at: CenterTime
+    server_now: CenterTime
     answers: dict[str, Any]
     answers_version: int
     # None: máy này phải xác nhận chuyển máy (take-over) trước khi được ghi.
@@ -155,15 +158,16 @@ class SaveRequest(BaseModel):
     base_version: int = Field(ge=0)
     # Kiểm hình dạng chi tiết ở domain/answers.py (giá trị đúng/sai phải là true/false thật).
     answers: dict[str, Any]
+    previous_answers: dict[str, Any] | None = None
     progress: ProgressIn | None = None
 
 
-class LobbyState(_CenterTime):
+class LobbyState(BaseModel):
     state: Literal["upcoming", "lobby", "open", "closed", "cancelled"]
-    opens_at: datetime
-    closes_at: datetime
+    opens_at: CenterTime
+    closes_at: CenterTime
     duration_minutes: int
-    server_now: datetime
+    server_now: CenterTime
 
 
 class AttemptControl(BaseModel):
@@ -171,9 +175,9 @@ class AttemptControl(BaseModel):
     receipt_code: str | None = None
 
 
-class AttemptTiming(_CenterTime):
-    deadline_at: datetime
-    server_now: datetime
+class AttemptTiming(BaseModel):
+    deadline_at: CenterTime
+    server_now: CenterTime
     # Có khi giáo viên vừa gia hạn quá hạn của token đang dùng: trình duyệt thay token cũ bằng token này.
     attempt_token: str | None = None
 
@@ -188,11 +192,11 @@ class SubmitRequest(BaseModel):
     answers: dict[str, Any]
 
 
-class Receipt(_CenterTime):
+class Receipt(BaseModel):
     attempt_id: int
     status: str
     receipt_code: str
-    submitted_at: datetime
+    submitted_at: CenterTime
     content_digest: str
     late: bool
     # Điểm của lượt đã chấm, độc lập với quyền xem đáp án đúng.

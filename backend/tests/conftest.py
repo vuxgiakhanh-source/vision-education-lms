@@ -14,6 +14,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 # 1. Máy dev: đọc backend/.env. Biến đã có sẵn trong môi trường (CI) không bị ghi đè.
 load_dotenv(BACKEND_DIR / ".env")
+# Never rotate a running development server's log from a concurrent pytest process.
+os.environ["VISION_STDOUT_ONLY"] = "1"
 
 # 2. CI hoặc máy chưa có .env: giá trị tối thiểu để import được `app`. Không bao giờ ghi đè biến thật.
 for name, value in {

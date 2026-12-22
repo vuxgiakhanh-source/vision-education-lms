@@ -10,6 +10,7 @@ from app.database.database import get_session_factory
 from app.modules.exams.student.leaderboard.repository import LeaderboardRepository
 from app.modules.exams.student.leaderboard.service import LeaderboardService
 from app.modules.exams.student.room.router import get_room_service
+from app.modules.materials.student.router import get_service as get_material_service
 from app.modules.notifications.repository import NotificationRepository
 from app.modules.notifications.service import NotificationService
 from app.modules.practice.student.router import get_service as get_practice_service
@@ -17,7 +18,7 @@ from app.modules.practice.student.router import get_service as get_practice_serv
 router = APIRouter(prefix="/student")
 
 Part = Literal["exams", "leaderboard", "statistics", "papers", "practice_attempt", "history",
-               "notifications", "review_pdf", "review_pdf_sha256"]
+               "notifications", "materials", "review_pdf", "review_pdf_sha256"]
 INLINE_LIMIT = 64 * 1024
 
 
@@ -25,7 +26,7 @@ INLINE_LIMIT = 64 * 1024
 async def live_reads(
     request: Request,
     identity: Annotated[LoginIdentity, Depends(live_identity)],
-    part: Annotated[list[Part], Query(min_length=1, max_length=8)],
+    part: Annotated[list[Part], Query(min_length=1, max_length=9)],
     review_exam_id: Annotated[int | None, Query(gt=0)] = None,
     review_attempt_id: Annotated[int | None, Query(gt=0)] = None,
     class_id: Annotated[int | None, Query(gt=0)] = None,
@@ -79,6 +80,8 @@ def _snapshots(factory, keys, parts, class_id, exam_id, limit, review_exam_id):
         exams = get_room_service(db)
         practice = get_practice_service(db)
         sections = {}
+        if "materials" in parts:
+            sections["materials"] = get_material_service(db).libraries(students)
         if "exams" in parts:
             sections["exams"] = exams.list_exams(students)
         if "leaderboard" in parts:

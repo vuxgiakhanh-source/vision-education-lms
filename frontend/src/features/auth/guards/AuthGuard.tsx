@@ -1,6 +1,8 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import Link from 'next/link'
+import { dashboardPath } from '../session/dashboardPath'
 import { usePathname, useRouter } from 'next/navigation'
 import { meService } from '../me/services/meService'
 import { ActivityPulse } from '../../../components/ActivityPulse'
@@ -51,6 +53,7 @@ export function AuthGuard({ children, requiredRole }: AuthGuardProps) {
 
 function PasswordChangeGuard({ children, requiredRole }: AuthGuardProps) {
     const router = useRouter()
+    const pathname = usePathname()
     const [profileCheck, setProfileCheck] = useState<MeResponse | 'checking' | 'failed'>('checking')
     const studentId = typeof profileCheck === 'object' && profileCheck.role === 'student' ? profileCheck.id : null
     const accountRevision = useLiveRevision(studentId !== null, 'profile', 'account')
@@ -108,15 +111,22 @@ function PasswordChangeGuard({ children, requiredRole }: AuthGuardProps) {
 
     if (profileCheck === 'checking') return <p role="status" className="p-6 text-center">Đang xác minh tài khoản…</p>
 
-    if (requiredRole && profileCheck.role !== requiredRole) {
+    const assistant = requiredRole === 'teacher' && profileCheck.role === 'teaching_assistant'
+        && !pathname.startsWith('/teacher-finance')
+    if (requiredRole && profileCheck.role !== requiredRole && !assistant) {
         return (
             <main className="p-6">
                 <h1 className="text-xl font-semibold">Không có quyền truy cập</h1>
                 <p className="mt-2">Tài khoản của bạn chưa được cấp quyền vào khu vực này.</p>
-                <button className="mt-3 rounded-md border px-4 py-2" type="button" onClick={() => void signOut()}>Đăng xuất</button>
+                <div className="mt-3 flex flex-wrap gap-3">
+                    <Link href={dashboardPath(profileCheck.role) ?? '/'} replace className="rounded-md border px-4 py-2">
+                        Về trang chủ
+                    </Link>
+                    <button className="rounded-md border px-4 py-2" type="button" onClick={() => void signOut()}>Đăng xuất</button>
+                </div>
             </main>
         )
     }
 
-    return <AuthProfileContext.Provider value={profileCheck}><ActivityPulse />{children}</AuthProfileContext.Provider>
+    return <AuthProfileContext.Provider value={profileCheck}><ActivityPulse>{children}</ActivityPulse></AuthProfileContext.Provider>
 }

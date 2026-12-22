@@ -5,17 +5,41 @@ from unicodedata import normalize
 
 from app.core import clock
 from app.models.schedule import ClassSession, SessionAttendance
-from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
+from app.modules.schedule.student.temporary_transfers.repository import (
+    TemporaryTransferRepository,
+)
 from app.modules.sessions.teacher.schemas import TeachingSessionResponse
 from app.modules.students.teacher.attention import episode_state
 
-from .exceptions import AttendanceClassNotFoundError, AttendanceConflictError, AttendanceSessionNotFoundError, AttendanceStudentNotFoundError
+from .exceptions import (
+    AttendanceClassNotFoundError,
+    AttendanceConflictError,
+    AttendanceDeadlockError,
+    AttendanceSessionNotFoundError,
+    AttendanceStudentNotFoundError,
+)
 from .repository import TeacherAttendanceRepository
 from .schemas import (
-    AttendanceAdditionCandidate, AttendanceAdditionOrigin, AttendanceAdditionRequest, AttendanceClass, AttendanceClassTotals, AttendanceStatus, AttendanceStudent, AttendanceTransferOption, AttendanceTransferOptions,
-    AttendanceTransferRequest, ClassAttendanceSchedule, MonthAttendance, MonthAttendanceCell, MonthAttendanceSession,
-    MonthAttendanceStudent, SessionAttendanceResponse,
-    StudentAttendanceHistory, StudentAttendanceHistoryItem, StudentAttendanceMove, StudentAttendanceSummary,
+    AttendanceAdditionCandidate,
+    AttendanceAdditionOrigin,
+    AttendanceAdditionRequest,
+    AttendanceClass,
+    AttendanceClassTotals,
+    AttendanceStatus,
+    AttendanceStudent,
+    AttendanceTransferOption,
+    AttendanceTransferOptions,
+    AttendanceTransferRequest,
+    ClassAttendanceSchedule,
+    MonthAttendance,
+    MonthAttendanceCell,
+    MonthAttendanceSession,
+    MonthAttendanceStudent,
+    SessionAttendanceResponse,
+    StudentAttendanceHistory,
+    StudentAttendanceHistoryItem,
+    StudentAttendanceMove,
+    StudentAttendanceSummary,
 )
 
 
@@ -403,7 +427,15 @@ class TeacherAttendanceService:
         return candidates
 
     def add_student(self, session_id: int, student_id: int, request: AttendanceAdditionRequest) -> None:
-        with self.repository.transaction():
+        # A concurrent add may have committed already. Reacquire both locks and
+        # check the roster again, never replay just the failed SQL statement.
+        try:
+            self._add_student_once(session_id, student_id, request)
+        except AttendanceDeadlockError:
+            self._add_student_once(session_id, student_id, request)
+
+    def _add_student_once(self, session_id: int, student_id: int, request: AttendanceAdditionRequest) -> None:
+        with self.repository.addition_transaction():
             self.repository.lock_student(student_id)
             self.transfers.lock_sessions([request.original_session_id, request.expected_current_session_id, session_id])
             session = self._get_session(session_id)
@@ -474,7 +506,8 @@ class TeacherAttendanceService:
     def mark_present(self, session_id: int, student_id: int) -> None:
         self.set_status(session_id, student_id, "present")
 
-    def set_status(self, session_id: int, student_id: int, status: AttendanceStatus) -> None:
+    def set_status(self, session_id: int, student_id: int, status: AttendanceStatus, *,
+                   actor: tuple[int, str, str | None] | None = None) -> bool:
         with self.repository.transaction():
             # Transfers acquire the student lock before touching sessions or enrollment.
             student_exists = self.repository.lock_student(student_id)
@@ -493,12 +526,18 @@ class TeacherAttendanceService:
             if status == "present":
                 if presence is None:
                     self.repository.mark_present(session_id, student_id, entry)
-                return
+                return False
 
             if presence is not None:
                 self.repository.remove_presence(presence, now)
+            audited = closed and status == "pending" and (presence is not None or (entry is not None and not entry.pending))
+            if audited:
+                if actor is None:
+                    raise ValueError("Missing attendance actor")
+                self.repository.record_reset(session_id, student_id, actor, presence is not None)
             # Keep a teacher's pending choice distinct from a recorded absence.
             self.repository.set_absence_entry(session_id, student_id, entry, pending=status == "pending")
+            return audited
 
     def _can_set_status(self, session_id: int, student_id: int, now: datetime, *, closed: bool, has_entry: bool) -> bool:
         added = self.repository.get_roster_additions(session_id, student_id=student_id)

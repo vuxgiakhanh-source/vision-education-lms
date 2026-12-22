@@ -1,0 +1,292 @@
+.admin .configSave {
+    justify-content: flex-end;
+}
+.admin .configSave button {
+    min-width: 160px;
+}
+.admin .config aside p {
+    padding-bottom: 13px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+}
+.admin .config nav.box a {
+    color: var(--ink);
+    font-weight: 500;
+}
+.admin .config nav.box a:hover,
+.admin .config nav.box a:focus {
+    color: var(--blue);
+}
+.admin .config .line svg {
+    color: var(--blue);
+}
+.admin .config .fields {
+    gap: 5px;
+}
+.admin .config .box {
+    padding: 10px 15px;
+}
+.admin .config nav.box {
+    padding: 8px;
+}
+.admin .config .fields small {
+    line-height: 1.2;
+}
+.admin .config h2 {
+    font-size: 17px;
+}
+.admin .config label {
+    letter-spacing: -0.02em;
+}
+.admin #alerts .fields label {
+    grid-template-columns: 1fr 42%;
+    align-items: center;
+}
+.admin[data-screen='monitor'] .banner:after {
+    mask-image: linear-gradient(90deg, transparent 23%, black 33%);
+}
+.admin .tabs {
+    gap: 5px;
+}
+.admin .tabs button {
+    padding: 9px 7px;
+    gap: 7px;
+}
+.admin .actions button.editDetails {
+    display: none;
+}
+.admin .details .line {
+    padding: 7px 0;
+}
+.admin .details .line .chip {
+    margin-left: auto;
+}
+.admin .identity {
+    margin: 13px 0;
+}
+.admin .split td,
+.admin .split th {
+    padding: 5px 7px;
+}
+.admin .split td:last-child button {
+    vertical-align: middle;
+}
+.admin .split .person {
+    min-height: 33px;
+}
+.admin .split .person small {
+    line-height: 1.2;
+}
+.admin .split .person span {
+    max-width: 190px;
+}
+.admin .split .tools > input {
+    min-width: 150px;
+}
+.admin .split .tools > select {
+    max-width: 148px;
+}
+.admin .details .identity h2 {
+    margin-bottom: 4px;
+}
+.admin .details a {
+    display: block;
+    text-align: right;
+    margin-top: 8px;
+}
+.admin .head h2 {
+    letter-spacing: -0.035em;
+}
+.admin .ring {
+    border: 0;
+    outline: none;
+    box-shadow: none;
+}
+.admin .config .line b {
+    font-weight: 600;
+}
+.admin .connections .line b {
+    font-size: 18px;
+}
+.admin .timeAxis {
+    position: absolute;
+    inset: 83.42% 2.9% 0 7.25%;
+    pointer-events: none;
+    color: #344e77;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+}
+.admin .timeAxis span {
+    position: absolute;
+    transform: translateX(-50%);
+    padding-top: 6px;
+}
+.admin .timeAxis span::before {
+    content: '';
+    display: block;
+    position: absolute;
+    inset: 0 50% auto;
+    height: 4px;
+    width: 1px;
+    background: #9fb9db;
+}
+.admin .chart output {
+    z-index: 1;
+}
+@media (max-width: 1500px) and (min-width: 721px) {
+    .admin .tabs {
+        flex-wrap: wrap;
+    }
+    .admin .split td,
+    .admin .split th {
+        font-size: 12px;
+        padding: 5px 4px;
+    }
+    .admin[data-screen='accounts'] .split tr > :nth-child(6),
+    .admin[data-screen='journal'] .split tr > :nth-child(6):not(:last-child) {
+        display: none;
+    }
+    .admin .split .tools > select {
+        max-width: 128px;
+    }
+    .admin .split .tools > input {
+        flex-basis: 100%;
+    }
+    .admin .split .tabs button {
+        padding: 7px 4px;
+        font-size: 13px;
+    }
+}
+@media (max-width: 1360px) {
+    .admin[data-screen='accounts'] .split tr > :nth-child(4) {
+        display: none;
+    }
+}
+@media (max-width: 720px) {
+    .admin .pager .pageNum:not(.primary) {
+        display: none;
+    }
+    .admin .configSave button {
+        min-width: 0;
+        padding: 8px;
+    }
+    .admin .actions button.editDetails {
+        display: flex;
+    }
+    .admin .split td,
+    .admin .split th {
+        padding: 5px 3px;
+    }
+    .admin .split .tools > select {
+        max-width: 100%;
+    }
+    .admin[data-screen='journal'] .split tr > :nth-child(6):not(:last-child) {
+        display: none;
+    }
+    .admin .config #alerts .fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .admin .tabs button {
+        padding: 6px;
+        font-size: 12px;
+    }
+    .admin .config .fields input {
+        font-size: 14px;
+    }
+    .admin .chart svg {
+        overflow: visible;
+    }
+    .admin .chart {
+        overflow: visible;
+    }
+    .admin .split .person small {
+        white-space: normal;
+    }
+    .admin .stat .spark {
+        max-width: 32px;
+    }
+    .admin .stats.five .stat:last-child {
+        grid-column: 1/-1;
+        min-height: 85px;
+    }
+    .admin .stats.five .stat:last-child .spark {
+        max-width: 80px;
+    }
+}
+.admin .alertTable {
+    container-type: inline-size;
+}
+.admin .alertTable td:first-child svg {
+    display: inline-block;
+    margin-right: 12px;
+    color: #ef6800;
+}
+.admin .alertTable td:first-child,
+.admin .alertTable td:last-child {
+    width: 18%;
+}
+.admin .alertTable td,
+.admin .alertTable th {
+    padding: 5px 10px;
+}
+.admin .alertNote,
+.admin .stat.red .spark {
+    color: #dd1427;
+}
+@container (max-width:450px) {
+    .admin .alertTable thead {
+        display: none;
+    }
+    .admin .alertTable tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 5px;
+        border-bottom: 1px solid var(--line);
+        padding: 10px 0;
+    }
+    .admin .alertTable :is(table, tbody) {
+        display: block;
+    }
+    .admin .alertTable td:nth-child(2) {
+        grid-row: 2;
+        grid-column: 1/-1;
+    }
+    .admin .alertTable td:first-child,
+    .admin .alertTable td:last-child,
+    .admin .alertTable td {
+        width: auto;
+        padding: 0;
+        border: 0;
+        font-size: 12px;
+        white-space: normal;
+    }
+    .admin .alertTable td:first-child svg {
+        margin-right: 3px;
+        width: 14px;
+    }
+    .admin .alertTable td .chip {
+        font-size: 11px;
+        padding: 2px 6px;
+    }
+}
+.admin :is(.stamp, .monitorStatus) .chip {
+    white-space: normal;
+    max-width: 100%;
+    height: auto;
+}
+.admin .feedback {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.admin .config #center .fields {
+    grid-template-columns: minmax(0, 1fr);
+}
+.admin .config aside b {
+    overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+    .admin .stamp { justify-content: flex-start; }
+}

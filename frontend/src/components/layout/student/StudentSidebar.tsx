@@ -58,7 +58,7 @@ function SidebarNavigation({ activePath, onClose }: { activePath: string; onClos
 export function StudentSidebar({ isOpen, onClose, dashboard }: { isOpen: boolean; onClose: () => void; dashboard: boolean }) {
   const pathname = usePathname()
   const drawer = useRef<HTMLDialogElement>(null)
-  const activePath = dashboard ? '/student-dashboard' : pathname === '/schedule-preview' ? '/student-schedule' : pathname
+  const activePath = dashboard ? '/student-dashboard' : pathname
 
   useEffect(() => {
     const dialog = drawer.current

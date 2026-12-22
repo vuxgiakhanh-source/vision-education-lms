@@ -1,6 +1,7 @@
 from datetime import date, datetime, time, timedelta
 
 from app.core import clock
+
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
 from .repository import WeeklyScheduleRepository

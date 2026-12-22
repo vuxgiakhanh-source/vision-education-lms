@@ -1,15 +1,26 @@
-from app.modules.exams.domain.homework import reassign_homework, attach_new_lessons, refresh_lesson_deadlines
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 
 from app.core import clock
 from app.models.classroom import Class
+from app.modules.exams.homework import (
+    attach_new_lessons,
+    reassign_homework,
+    refresh_lesson_deadlines,
+)
 from app.modules.sessions.teacher.service import TEACHING_HOURS
 
 from .exceptions import ClassConflict, ClassNotFound, InvalidSchedule
 from .repository import ClassOverviewRepository
-from .schemas import AddSessionsResult, ClassOverview, CreateClass, EndClassResult, UpdateClass, WeeklySchedule
+from .schemas import (
+    AddSessionsResult,
+    ClassOverview,
+    CreateClass,
+    EndClassResult,
+    UpdateClass,
+    WeeklySchedule,
+)
 
 
 def generate_times(data: WeeklySchedule):
@@ -65,13 +76,14 @@ class ClassOverviewService:
     def __init__(self, repository: ClassOverviewRepository):
         self.repo = repository
 
-    def list_classes(self):
+    def list_classes(self, assistant=None):
         now = clock.center_local_now()
         counts = self.repo.counts(now)
         sessions = defaultdict(list)
         for row in self.repo.sessions():
             sessions[row.class_id].append(row)
-        items = [describe(c, sessions[c.id], counts.get(c.id, 0), now) for c in self.repo.classes()]
+        items = [describe(c, sessions[c.id], counts.get(c.id, 0), now) for c in self.repo.classes()
+                 if assistant is None or c.assistant_id == assistant]
         # Lớp đang học lên đầu, lớp đã kết thúc xuống cuối.
         return sorted(items, key=lambda item: {"live": 0, "ended": 2}.get(item.status, 1))
 
@@ -231,7 +243,11 @@ class ClassOverviewService:
                 raise ClassConflict("Tên lớp này đã có trong khối.")
             self._require_free(times)
             # Allow placement immediately, even before the first class session.
-            classroom = Class(name=title, grade=data.grade, default_capacity=data.capacity,
+            staff = self.repo.active_assistants()
+            if data.assistant_id not in staff:
+                raise InvalidSchedule("Chọn một trợ giảng đang hoạt động.")
+            classroom = Class(assistant_id=data.assistant_id, assigned_at=now,
+                              name=title, grade=data.grade, default_capacity=data.capacity,
                               starts_at=now.replace(microsecond=0),
                               ends_at=datetime.combine(data.last_date, time(23, 59, 59)) if data.last_date else None)
             self.repo.insert(classroom, times)

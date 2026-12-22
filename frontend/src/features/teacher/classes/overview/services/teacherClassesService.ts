@@ -23,7 +23,7 @@ export async function getClasses(signal: AbortSignal) {
 export async function createTeacherClass(setup: ClassSetup) {
     const { title, grade, capacity, weeklySlots, firstDate, lastDate } = setup
     const { data } = await authenticatedApi.post<{ id: number }>(url, {
-        title, grade, capacity, weekly_slots: weeklySlots, first_date: firstDate, last_date: lastDate || null,
+        title, grade, capacity, assistant_id: setup.assistantId, weekly_slots: weeklySlots, first_date: firstDate, last_date: lastDate || null,
     })
     return data.id
 }

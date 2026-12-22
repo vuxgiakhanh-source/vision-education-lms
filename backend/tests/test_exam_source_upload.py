@@ -1,28 +1,20 @@
-from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import func, select
-from sqlalchemy.orm import sessionmaker
 
-from app.core.config import settings
-from app.core.enums.user_role import UserRole
-from app.core.security import create_access_token
-from app.database.database import get_session_factory
-from app.main import app
 from app.models.exam_source import ExamSourceFile
-from app.models.user import User
 from app.modules.exams.teacher.imports import router as upload_router
 from app.modules.exams.teacher.imports.repository import ExamImportRepository
 from app.modules.exams.teacher.imports.service import ExamImportService
-from test_exam_readers import make_docx, make_pdf, opts, p, run
+from exam_documents import make_docx, make_pdf, opts, p, run
+from exam_uploads import UPLOAD_URL, authorization
+from exam_uploads import upload_client as upload_client_fixture  # noqa: F401 - pytest fixture
+from exam_uploads import upload_session_factory as upload_session_fixture  # noqa: F401 - pytest fixture
 
-
-UPLOAD_URL = "/teacher/exams/imports/source-files"
 PDF = b"%PDF-1.7\nSource bytes"
 
 
@@ -83,36 +75,6 @@ def test_upload_and_review_docx(upload_client, upload_session_factory, tmp_path)
     assert upload_client.get(image_url, headers=authorization(3), params=params).status_code == 404
     for path in ("word/document.xml", "word/media/unsafe.svg", "word/media/../diagram.png"):
         assert upload_client.get(image_url, headers=headers, params={"reference": path}).status_code == 404
-
-
-def authorization(user_id: int) -> dict[str, str]:
-    token = create_access_token({"id": user_id}, timedelta(minutes=5))
-    return {"Authorization": f"Bearer {token}"}
-
-
-@pytest.fixture
-def upload_session_factory(sqlite_engine):
-    factory = sessionmaker(bind=sqlite_engine)
-    with factory.begin() as db:
-        for user_id, role in ((1, UserRole.TEACHER), (2, UserRole.STUDENT), (3, UserRole.TEACHER)):
-            db.add(User(
-                id=user_id,
-                phone_number=str(user_id),
-                full_name=f"User {user_id}",
-                hashed_password="unused",
-                role=role,
-                is_active=True,
-                must_change_password=False,
-            ))
-    return factory
-
-
-@pytest.fixture
-def upload_client(monkeypatch, upload_session_factory, tmp_path):
-    monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: upload_session_factory)
-    monkeypatch.setattr(settings, "exam_source_storage_root", tmp_path)
-    with TestClient(app) as client:
-        yield client
 
 
 def test_upload_uses_completed_file_when_another_upload_wins_the_rename(monkeypatch, upload_session_factory, tmp_path):
@@ -237,6 +199,7 @@ def test_student_review_owns_source_and_cannot_use_teacher_route(upload_client):
 
 def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_client, upload_session_factory):
     from uuid import uuid4
+
     from app.models.exam_paper import ExamAnswerKey
 
     path = "/student/practice/imports/source-files"
@@ -271,6 +234,7 @@ def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_cli
 
 def test_student_word_tags_and_key_after_answer(upload_client, upload_session_factory):
     from uuid import uuid4
+
     from app.models.material import TeacherFolderTree
     from app.models.student import Student
 

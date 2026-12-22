@@ -3,20 +3,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
+from app.core.dependencies import assigned_assistant
 from app.database.database import DbSession
 from app.modules.sessions.teacher.repository import TeachingSessionRepository
 
 from .schemas import TeacherWeeklyScheduleResponse
 from .service import TeacherWeeklyScheduleService
 
-
 weekly_router = APIRouter()
 
 
 def get_teacher_weekly_service(
-    db: DbSession,
+    db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)],
 ) -> TeacherWeeklyScheduleService:
-    return TeacherWeeklyScheduleService(TeachingSessionRepository(db))
+    return TeacherWeeklyScheduleService(TeachingSessionRepository(db, assistant))
 
 
 @weekly_router.get("/schedule/weekly")

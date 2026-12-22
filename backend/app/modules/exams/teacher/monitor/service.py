@@ -12,25 +12,31 @@ Nguyên tắc:
 from __future__ import annotations
 
 import secrets
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.modules.notifications.student import exam_notice, results_released
 from app.core.clock import center_local_now
 from app.models.exam import Exam
 from app.modules.exams.attempts.service import AttemptService, SubmitResult
 from app.modules.exams.domain.deadline import duration_fits
-from app.modules.exams.domain.errors import AttemptClosed, ExamNotFound, InvalidTeacherAction
+from app.modules.exams.domain.errors import (
+    AttemptClosed,
+    ExamExtensionBusy,
+    ExamNotFound,
+    InvalidTeacherAction,
+)
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.domain.integrity import FLAGGED, OK, assess
 from app.modules.exams.domain.monitor import answered_count, classify
 from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.domain.receipt import content_digest
+from app.modules.notifications.student import exam_notice, results_released
 
 from .repository import MonitorRepository
 from .schemas import (
@@ -133,15 +139,18 @@ class MonitorService:
             ]
 
     def overview(self, exam_id: int, teacher_id: int) -> ExamOverview:
-        exam = self.repo.get_owned_exam(exam_id, teacher_id)
+        exam = self.repo.monitored_exam(exam_id, teacher_id)
         if exam is None:
             raise ExamNotFound("Không tìm thấy kỳ thi.")
         now = self.now_fn()
         info = None
         if exam.status != "draft":
-            class_ids = (exam.audience or {}).get("class_ids", [])
+            class_ids = self.repo.monitored_classes(exam, teacher_id)
             names = self.repo.list_class_names(set(class_ids))
             info = ExamMonitorInfo(
+                read_only=exam.created_by != teacher_id or (
+                    self.repo.assistant is not None and self.repo.get_owned_exam(exam_id, teacher_id) is None
+                ),
                 version=exam.version, kind=exam.kind,
                 homework_week=exam.homework_week, homework_mode=exam.homework_mode,
                 title=exam.title, state=_exam_state(exam.status, exam.opens_at, exam.closes_at, now),
@@ -152,7 +161,7 @@ class MonitorService:
                 results_scheduled_at=exam.results_scheduled_at,
             )
         students: list[StudentStatus] = []
-        for row in self.repo.list_participants_with_latest_attempt(exam_id):
+        for row in self.repo.list_participants_with_latest_attempt(exam_id, scoped=self.repo.assistant is not None):
             state = classify(status=row.status, last_seen_at=row.last_seen_at, now=now)
             seen = max(0, int((now - row.last_seen_at).total_seconds())) if row.last_seen_at else None
             counters = {
@@ -181,7 +190,8 @@ class MonitorService:
 
     def list_exams(self, teacher_id: int) -> list[TeacherExamItem]:
         rows = self.repo.list_exams(teacher_id)
-        class_ids = {class_id for row in rows for class_id in (row.audience or {}).get("class_ids", [])}
+        by_exam = {row.id: self.repo.monitored_classes(row, teacher_id) for row in rows}
+        class_ids = {cid for ids in by_exam.values() for cid in ids}
         class_names = self.repo.list_class_names(class_ids)
         self.repo.db.rollback()
         now = self.now_fn()
@@ -194,9 +204,9 @@ class MonitorService:
                 closes_at=row.closes_at, duration_minutes=row.duration_minutes, results_visible_at=row.results_visible_at,
                 participants=row.participants, started=row.started, finished=row.finished,
                 submitted_students=row.submitted_students,
-                class_ids=(row.audience or {}).get("class_ids", []),
+                class_ids=by_exam[row.id],
                 class_names=[class_names.get(class_id, f"Lớp #{class_id}") for class_id in
-                             (row.audience or {}).get("class_ids", [])],
+                             by_exam[row.id]],
             ))
         return items
 
@@ -328,11 +338,6 @@ class TeacherControlService:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
 
-    def _require_published_exam(self, exam_id: int) -> None:
-        if self.attempts.repo.get_exam_status(exam_id) != "published":
-            self.db.rollback()
-            raise InvalidTeacherAction("Kỳ thi không còn mở.")
-
     def _log(self, attempt_id: int, kind: str, teacher_id: int, reason: str | None, **extra: Any) -> None:
         payload = {"teacher_id": teacher_id, **extra}
         if reason is not None:
@@ -353,15 +358,21 @@ class TeacherControlService:
         if attempt is None:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
-        self._require_published_exam(attempt.exam_id)
+        exam = self.monitor.lock_published_for_read(attempt.exam_id, teacher_id)
+        if exam is None:
+            self.db.rollback()
+            raise InvalidTeacherAction("Kỳ thi không còn mở.")
         if attempt.status != "in_progress":
             self.db.rollback()
             raise InvalidTeacherAction('Lượt thi đã nộp; dùng "mở lại" hoặc "mở lượt mới".')
+        if attempt.deadline_at <= self.now_fn():
+            self.db.rollback()
+            raise InvalidTeacherAction("Lượt thi đã hết giờ. Chờ chốt bài rồi mở lại nếu cần.")
         old_deadline = attempt.deadline_at
         new_deadline = old_deadline + timedelta(minutes=minutes)
         try:
             self.monitor.extend_attempt_deadline(attempt_id, new_deadline)
-            exam_notice(self.db, self.monitor.get_owned_exam(attempt.exam_id, teacher_id), "Được gia hạn làm bài",
+            exam_notice(self.db, exam, "Được gia hạn làm bài",
                         ids=[attempt.student_id], detail=f" · Hạn mới {new_deadline:%H:%M ngày %d/%m}.")
             self._log(
                 attempt_id, "teacher_extend", teacher_id, reason, minutes=minutes,
@@ -404,28 +415,40 @@ class TeacherControlService:
     def extend_exam(self, exam_id: int, *, minutes: int, teacher_id: int, reason: str) -> int:
         """Gia hạn cả phòng: dời giờ đóng phòng và hạn của mọi em đang làm. Trả số lượt đã gia hạn."""
         reason, minutes = self._need_reason(reason), self._need_minutes(minutes)
-        owned = self.monitor.get_owned_exam(exam_id, teacher_id)
-        if owned is None:
-            self.db.rollback()
-            raise ExamNotFound("Không tìm thấy kỳ thi.")
-        if owned.kind != "exam":
-            self.db.rollback()
-            raise InvalidTeacherAction("Chỉ gia hạn cả phòng cho bài thi tập trung.")
-        try:
-            self._require_published_exam(exam_id)
-            ids = self.monitor.lock_in_progress_attempt_ids(exam_id)
+        for delay in (0, 0.025, 0.075):
+            if delay:
+                time.sleep(delay)  # The failed transaction has already released its connection.
+            try:
+                return self._extend_room_once(exam_id, minutes, teacher_id, reason)
+            except OperationalError as exc:
+                code = exc.orig.args[0] if exc.orig.args else None
+                if self.db.get_bind().dialect.name != "mysql" or code not in (1205, 1213, 3572):
+                    raise
+                if code == 1205:  # The server has already waited for a lock.
+                    break
+        raise ExamExtensionBusy("Phòng thi đang được cập nhật. Chưa gia hạn, vui lòng thử lại.")
+
+    def _extend_room_once(self, exam_id: int, minutes: int, teacher_id: int, reason: str) -> int:
+        with self.db.begin():
+            # Match first entry: lock the exam before touching the attempt index.
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            if exam.kind != "exam":
+                raise InvalidTeacherAction("Chỉ gia hạn cả phòng cho bài thi tập trung.")
+            now = self.now_fn()
+            if exam.status != "published" or not exam.opens_at <= now < exam.closes_at:
+                raise InvalidTeacherAction("Chỉ gia hạn cả phòng khi kỳ thi đang mở.")
+            # Force-submit and reopen may hold an attempt while waiting for the exam.
+            # NOWAIT releases the entire transaction instead of creating the reverse wait.
+            ids = self.monitor.lock_extendable_attempt_ids(exam_id, now)
             if self.monitor.extend_exam_close(exam_id, teacher_id, minutes) != 1:
                 raise ExamNotFound("Không tìm thấy kỳ thi.")
-            self.monitor.extend_all_in_progress(exam_id, minutes)
-            exam_notice(self.db, self.monitor.get_owned_exam(exam_id, teacher_id), "Gia hạn phòng thi",
-                        detail=f" · Thêm {minutes} phút.")
+            self.monitor.extend_attempts(exam_id, ids, minutes)
+            exam_notice(self.db, exam, "Gia hạn phòng thi", detail=f" · Thêm {minutes} phút.")
             for attempt_id in ids:
                 self._log(attempt_id, "teacher_extend_exam", teacher_id, reason, minutes=minutes)
-            self.db.commit()
-        except Exception:
-            self.db.rollback()
-            raise
-        return len(ids)
+            return len(ids)
 
     # ----- buộc nộp, mở lại, mở lượt mới -----
     def _lock_published_exam(self, exam_id: int, teacher_id: int) -> None:
@@ -441,7 +464,7 @@ class TeacherControlService:
             if self.monitor.get_owned_exam(exam_id, teacher_id) is None:
                 raise ExamNotFound("Không tìm thấy kỳ thi.")
             rows = self.attempts.repo.lock_room_attempts(exam_id, sorted(reasons))
-            if not self.monitor.lock_published_for_submission(exam_id, teacher_id):
+            if not self.monitor.lock_published_for_read(exam_id, teacher_id):
                 raise InvalidTeacherAction("Kỳ thi không còn mở.")
             outcomes: dict[int, SubmitResult | ExamNotFound | AttemptClosed] = {}
             active = []
@@ -471,7 +494,7 @@ class TeacherControlService:
         if attempt is None:
             self.db.rollback()
             raise ExamNotFound("Không tìm thấy lượt thi.")
-        if not self.monitor.lock_published_for_submission(attempt.exam_id, teacher_id):
+        if not self.monitor.lock_published_for_read(attempt.exam_id, teacher_id):
             self.db.rollback()
             raise InvalidTeacherAction("Kỳ thi không còn mở.")
         return self.attempts.force_submit(
@@ -513,8 +536,9 @@ class TeacherControlService:
         try:
             if self.monitor.reopen_attempt(attempt_id, new_deadline) != 1:
                 raise InvalidTeacherAction("Không mở lại được lượt thi.")
+            retired = self.attempts.repo.retire_pending_copies(attempt_id, "superseded_by_reopen")
             self._log(
-                attempt_id, "teacher_reopen", teacher_id, reason, minutes=minutes,
+                attempt_id, "teacher_reopen", teacher_id, reason, minutes=minutes, retired_copies=retired,
                 previous_receipt=previous_receipt, new_deadline=new_deadline.isoformat(),
             )
             exam_notice(self.db, self.monitor.get_owned_exam(attempt.exam_id, teacher_id), "Lượt thi đã mở lại",
@@ -553,8 +577,8 @@ class TeacherControlService:
                 raise InvalidTeacherAction("Bài chính thức đã thay đổi. Hãy kiểm tra lại trước khi duyệt.")
             if late.decision != "pending":
                 raise InvalidTeacherAction("Bài nộp muộn này đã được quyết định.")
-            if attempt.status == "in_progress":
-                raise InvalidTeacherAction("Lượt thi đang được làm tiếp; chờ em nộp hoặc hết giờ rồi mới quyết định.")
+            if attempt.status != "auto_submitted":
+                raise InvalidTeacherAction("Lượt thi đã thay đổi. Hãy tải lại danh sách bài nộp muộn.")
             result = None
             if accept:
                 key_row = self.attempts.answer_key_for(attempt.exam_id)
@@ -604,19 +628,20 @@ class TeacherControlService:
             raise
 
     def set_results_visible_at(self, exam_id: int, *, teacher_id: int, at: datetime | None) -> None:
-        """Giờ học sinh được xem điểm. None là ẩn điểm."""
-        if at is not None and at > self.now_fn():
-            self.schedule_results(exam_id, teacher_id=teacher_id, at=at)
+        """Legacy API: publish now, schedule publication, or hide results."""
+        if at is not None:
+            if at > self.now_fn():
+                self.schedule_results(exam_id, teacher_id=teacher_id, at=at)
+            else:
+                self.release_results(exam_id, teacher_id=teacher_id)
             return
-        try:
-            if self.monitor.set_results_visible_at(exam_id, teacher_id, at) != 1:
+        with self.db.begin():
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None or exam.status not in ("published", "cancelled"):
                 raise ExamNotFound("Không tìm thấy kỳ thi đã phát hành.")
-            if at is not None:
-                results_released(self.db, self.monitor.get_owned_exam(exam_id, teacher_id))
-            self.db.commit()
-        except Exception:
-            self.db.rollback()
-            raise
+            if exam.results_visible_at is not None or exam.results_scheduled_at is not None:
+                exam.results_visible_at = exam.results_scheduled_at = None
+                exam.version += 1
 
     def schedule_results(self, exam_id: int, *, teacher_id: int, at: datetime | None) -> None:
         try:
@@ -642,7 +667,9 @@ class TeacherControlService:
             if exam is None or exam.status != "published":
                 raise ExamNotFound("Không tìm thấy kỳ thi đã phát hành.")
             now = self.now_fn()
-            if exam.closes_at > now or self.monitor.lock_in_progress_attempt_ids(exam_id):
+            # Entry and reopening need the exam lock. Check even expired attempts
+            # still awaiting finalization without waiting on the opposite lock order.
+            if exam.closes_at > now or self.monitor.has_in_progress_attempt(exam_id):
                 raise InvalidTeacherAction("Chờ kỳ thi đóng và mọi lượt làm bài được chốt trước khi công bố.")
             if exam.results_visible_at is None or exam.results_visible_at > now:
                 # MySQL DATETIME rounds fractions to a whole second. The change
@@ -679,7 +706,6 @@ class TeacherControlService:
             if not self.monitor.is_participant(exam_id, student_id):
                 raise InvalidTeacherAction("Học sinh không có tên trong kỳ thi.")
             attempts = self.monitor.lock_student_attempts(exam_id, student_id)
-            # Cùng thứ tự khóa lượt → kỳ thi với gia hạn cả phòng.
             # Đọc có khóa để thấy trạng thái mới nhất, kể cả khi lượt bị giữ trong lúc cô hủy.
             exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
             if exam is None or exam.status != "published":

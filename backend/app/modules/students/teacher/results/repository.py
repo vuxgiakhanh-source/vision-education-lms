@@ -5,7 +5,7 @@ from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.student import Student
-from app.modules.classes.repository import must_take_exam
+from app.modules.classes.repository import can_read_participant_scores, must_take_exam
 from app.modules.classes.score_forms.repository import forms_ready, posted_scores
 
 
@@ -35,7 +35,7 @@ class StudentResultsRepository:
                                   ExamParticipant.student_id == ExamAttempt.student_id),
         ).join(Student, Student.user_id == ExamAttempt.student_id).outerjoin(
             Class, Class.id == ExamParticipant.class_id,
-        ).where(Exam.created_by == teacher_id, Exam.status == "published")
+        ).where(can_read_participant_scores(teacher_id), Exam.status == "published", Exam.kind != "practice")
 
     def classroom_scores(self, teacher_id, student_id=None):
         if not forms_ready(self.db):
@@ -63,7 +63,7 @@ class StudentResultsRepository:
         ).select_from(ExamParticipant).join(Exam, Exam.id == ExamParticipant.exam_id).join(
             Student, Student.user_id == ExamParticipant.student_id,
         ).outerjoin(Class, Class.id == ExamParticipant.class_id).where(
-            Exam.created_by == teacher_id, Exam.status == "published", Exam.kind != "practice",
+            can_read_participant_scores(teacher_id), Exam.status == "published", Exam.kind != "practice",
             func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at) <= now, ~attempted, must_take_exam(),
         )
         if student_id is not None:

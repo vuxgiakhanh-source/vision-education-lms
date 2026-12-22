@@ -15,8 +15,19 @@ import unicodedata
 
 from app.modules.exams.source_files.safety import MAX_FILE_BYTES, UnsafeFileError
 
-from .answer_text import RE_CHOSEN, RE_SHORT_ANSWER_ANYWHERE, short_answer_value, tf_verdict
-from .headings import RE_FIRST_PART, UNTITLED_SECTION, exam_heading_number, infer_untitled_first_part, section_kind
+from .answer_text import (
+    RE_CHOSEN,
+    RE_SHORT_ANSWER_ANYWHERE,
+    short_answer_value,
+    tf_verdict,
+)
+from .headings import (
+    RE_FIRST_PART,
+    UNTITLED_SECTION,
+    exam_heading_number,
+    infer_untitled_first_part,
+    section_kind,
+)
 from .model import Answer, Block, ParsedDocument, Question, Section
 from .validators import validate
 
@@ -365,7 +376,7 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
             while i < len(lines):
                 line_text = _norm(lines[i].get_text())
                 stripped = line_text.strip()
-                if not in_solution and RE_SOLUTION_PART.match(stripped):
+                if not in_solution and (RE_SOLUTION_PART.match(stripped) or (question and re.fullmatch(r"ĐÁP\s+ÁN\s*:?", stripped))):
                     in_solution, solution_page, solved = True, page_no, None
                     i += 1
                     continue
@@ -384,7 +395,9 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
                     if RE_SECTION.match(stripped):
                         solution.append(Section(title=stripped, kind=_section_kind(stripped)))
                         solved = None
-                    elif (qm := RE_QUESTION.match(line_text)) and solution:
+                    elif (qm := RE_QUESTION.match(line_text)):
+                        if not solution:
+                            solution.append(Section(title=UNTITLED_SECTION))
                         number = int(qm.group(1))
                         if number == 1 and solution[-1].questions and solution[-1].questions[-1].number > 1:
                             # cùng quy tắc tách phần như phần đề, để hình dạng hai bên còn so khớp được
@@ -392,7 +405,7 @@ def read_pdf(data: bytes, source_name: str = "") -> ParsedDocument:
                         solved = Question(number=number, kind=solution[-1].kind)
                         solution[-1].questions.append(solved)
                         rest = line_text[qm.end():]
-                        if (chosen := RE_CHOSEN.search(rest)):
+                        if (chosen := RE_CHOSEN.search(rest) or re.fullmatch(r"\s*([A-D])[.]?\s*", rest)):
                             solved.solution_choice = chosen.group(1)
                     elif solved is not None:
                         short = RE_SHORT_ANSWER_ANYWHERE.search(line_text) if solved.kind in ("short_answer", "unknown") else None

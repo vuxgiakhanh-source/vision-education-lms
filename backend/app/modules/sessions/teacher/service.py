@@ -1,21 +1,39 @@
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
-from app.modules.exams.domain.homework import refresh_lesson_deadlines
-from app.modules.notifications.student import assignments, schedule_changes, schedule_notice
 from app.core import clock
 from app.models.schedule import ClassSession
+from app.modules.exams.homework import refresh_lesson_deadlines
+from app.modules.schedule.teacher.shift_transfers.repository import ShiftRepository
+from app.modules.schedule.teacher.shift_transfers.service import ShiftService
+from app.modules.notifications.student import (
+    assignments,
+    schedule_changes,
+    schedule_notice,
+)
 
 from .exceptions import (
-    InvalidScheduleChangeError, ScheduleChangeConflictError, SessionNotFoundError, SessionTimeChangedError,
+    InvalidScheduleChangeError,
+    ScheduleChangeConflictError,
+    SessionNotFoundError,
+    SessionTimeChangedError,
     SessionTopicChangedError,
 )
 from .repository import ScheduleAdjustmentRepository, TeachingSessionRepository
 from .schemas import (
-    CancelledSessionResponse, CancelSessionRequest, CancelSessionResponse, ChangeFixedSlotRequest, ChangeFixedSlotResponse,
-    MakeupSessionRequest, MakeupSessionResponse, MoveSessionRequest, SessionTime, SwapSessionsRequest, TeachingSessionDetailResponse, UpdateSessionTopicRequest,
+    CancelledSessionResponse,
+    CancelSessionRequest,
+    CancelSessionResponse,
+    ChangeFixedSlotRequest,
+    ChangeFixedSlotResponse,
+    MakeupSessionRequest,
+    MakeupSessionResponse,
+    MoveSessionRequest,
+    SessionTime,
+    SwapSessionsRequest,
+    TeachingSessionDetailResponse,
+    UpdateSessionTopicRequest,
 )
-
 
 TEACHING_HOURS = {
     "morning": (time(7, 30), time(10, 30)),
@@ -192,6 +210,7 @@ class SessionAdjustmentService:
             for lesson in lessons:
                 lesson.starts_at += week
                 lesson.ends_at += week
+            ShiftService(ShiftRepository(self.repository.db)).reconfirm_moved(ids, now)
             refresh_lesson_deadlines(self.repository.db, ids, now)
             self.repository.extend_class_end(session.class_id, lessons[-1].starts_at.date())
             return CancelSessionResponse(returned_students=returned)
@@ -320,6 +339,7 @@ def apply_schedule_change(
         sessions[session_id].starts_at = slots[session_id].starts_at
         sessions[session_id].ends_at = slots[session_id].ends_at
     if changed:
+        ShiftService(ShiftRepository(repository.db)).reconfirm_moved(changed, now)
         repository.require_transfer_confirmation(changed)
         refresh_lesson_deadlines(repository.db, changed, now)
     for class_id in affected_classes:

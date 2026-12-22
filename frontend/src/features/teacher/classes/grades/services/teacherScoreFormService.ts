@@ -3,7 +3,18 @@ import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import type { Scores, Sheet } from '../../../../score-forms/ScoreEntry'
 
 export type ScoreRow = { id: number; name: string; present: boolean; absent: boolean; scores: Scores }
-export type TeacherSheet = Sheet & { rows: ScoreRow[]; version: number; marked_students: number }
+type ScoreFormPermissions = {
+    can_add_items: boolean
+    can_edit_scores: boolean
+    can_close: boolean
+    can_delete: boolean
+}
+export type TeacherSheet = Sheet & {
+    rows: ScoreRow[]
+    version: number
+    marked_students: number
+    permissions: ScoreFormPermissions
+}
 type Version = { version: number; first_item?: number }
 
 const url = (sid: number) => '/teacher/score-forms/' + sid

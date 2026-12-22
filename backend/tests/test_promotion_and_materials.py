@@ -13,10 +13,10 @@ from app.core.security import create_access_token
 from app.database.database import get_session_factory
 from app.main import app
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAttendance, SessionAbsence
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance
 from app.models.student import Student
 from app.models.user import User
 
@@ -61,12 +61,13 @@ def test_leaderboard_exposes_only_released_class_results_without_names(api):
 
 @pytest.mark.parametrize("scheduled", [False, True])
 def test_release_results_updates_all_three_student_views(api, monkeypatch, scheduled):
+    from scripts import sweep_attempts
+
     from app.database.database import DbSession
     from app.modules.exams.attempts.repository import AttemptRepository
     from app.modules.exams.attempts.service import AttemptService
     from app.modules.exams.teacher.monitor.router import get_control_service
     from app.modules.exams.teacher.monitor.service import TeacherControlService
-    from scripts import sweep_attempts
 
     now = NOW.replace(microsecond=900_000)
 
@@ -109,6 +110,9 @@ def test_release_results_updates_all_three_student_views(api, monkeypatch, sched
         attempt = db.scalar(select(ExamAttempt))
         attempt.status = "in_progress"
     assert client.post(release).status_code == 409
+    legacy = "/teacher/exams/1/results-visibility"
+    assert client.put(legacy, json={"visible_at": NOW.isoformat()}).status_code == 409
+    assert client.get(ranking, headers=learner).json()["rows"] == []
     visible_at = NOW
     if scheduled:
         due = NOW + timedelta(seconds=2)
@@ -145,7 +149,7 @@ def test_release_results_updates_all_three_student_views(api, monkeypatch, sched
         assert signals == [("exams", "monitor", "reports")]
         assert client.put(schedule, json={"visible_at": None}).status_code == 409
     else:
-        assert client.post(release).status_code == 200
+        assert client.put(legacy, json={"visible_at": start.isoformat()}).status_code == 200
     with factory() as db:
         snapshot = db.get(Exam, 1)
         original = snapshot.results_visible_at, snapshot.version
@@ -174,6 +178,8 @@ def test_release_results_updates_all_three_student_views(api, monkeypatch, sched
 def api(sqlite_engine, monkeypatch, tmp_path):
     factory = sessionmaker(bind=sqlite_engine)
     with factory.begin() as db:
+        db.add(User(id=99, full_name="Trợ giảng", role=UserRole.TEACHING_ASSISTANT,
+                    phone_number="99", hashed_password="unused", must_change_password=False))
         for uid in range(1, 7):
             db.add(User(id=uid, full_name=f"HS {uid}", role=UserRole.TEACHER if uid == 1 else UserRole.STUDENT,
                         phone_number=str(uid), hashed_password="unused", must_change_password=False))
@@ -192,8 +198,13 @@ def api(sqlite_engine, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("status", ["open", "closed", "absent", "present"])
 def test_ongoing_group_matches_individual(api, status):
-    from app.modules.dashboard.student.attendance.router import get_student_attendance_service
-    from app.modules.schedule.student.weekly.router import _read_overviews, _read_overview
+    from app.modules.dashboard.student.attendance.router import (
+        get_student_attendance_service,
+    )
+    from app.modules.schedule.student.weekly.router import (
+        _read_overview,
+        _read_overviews,
+    )
 
     _, factory = api
     with factory.begin() as db:
@@ -448,7 +459,7 @@ def test_promoted_student_starts_at_lesson_one_and_keeps_old_lessons(api, monkey
     assert client.put("/teacher/classes/1/end").status_code == 200
     assert client.post(PROMOTION, json=selection(5, version=1)).json() == {"promoted": 1}
     created = client.post("/teacher/classes", json={
-        "title": "11A", "grade": 11, "capacity": 5, "first_date": "2027-06-14", "last_date": "2027-07-05",
+        "assistant_id": 99, "title": "11A", "grade": 11, "capacity": 5, "first_date": "2027-06-14", "last_date": "2027-07-05",
         "weekly_slots": [{"weekday": 1, "shift": "evening"}],
     }).json()["id"]
     added = client.post(f"/teacher/classes/{created}/students", json={"students": [{"student_id": 5, "version": 2}]})
@@ -570,7 +581,7 @@ def test_promotion_midweek_keeps_old_and_new_lessons_on_the_same_calendar(api, m
     assert [lesson["id"] for lesson in week()["sessions"]] == [1]
 
     created = client.post("/teacher/classes", json={
-        "title": "11A", "grade": 11, "capacity": 5, "first_date": NOW.date().isoformat(),
+        "assistant_id": 99, "title": "11A", "grade": 11, "capacity": 5, "first_date": NOW.date().isoformat(),
         "weekly_slots": [{"weekday": 4, "shift": "evening"}],
     })
     assert created.status_code == 201
@@ -793,6 +804,7 @@ def test_bell_history_cursor_stays_stable_across_new_arrivals(api):
 
 def test_material_change_stream_tracks_only_successful_writes(api, monkeypatch):
     import json
+
     from app.core import changes
 
     client, _ = api
@@ -822,6 +834,7 @@ def test_material_change_stream_tracks_only_successful_writes(api, monkeypatch):
 
 def test_changes_stream_keeps_personal_signals_private(api, monkeypatch):
     import json
+
     from app.core import changes
 
     client, _ = api
@@ -887,6 +900,35 @@ def test_material_lifecycle(api):
     assert client.delete(url).status_code == 204
     assert client.get(url + "/content").status_code == 404
     assert stored(settings.material_storage_root) == []
+
+
+def test_assistant_manages_shared_materials_without_class_assignment(api):
+    client, factory = api
+    assistant = auth(99)
+    with factory.begin() as db:
+        db.add(Class(id=2, name="10B", grade=10, starts_at=NOW - timedelta(days=90)))
+        db.flush()
+        db.add(ClassEnrollment(student_id=2, class_id=2, starts_at=NOW - timedelta(days=80)))
+
+    item = upload(client, grade=10, teaching_week=3, description="Bản đầu").json()
+    url = f"{MATERIALS}/{item['id']}"
+    assert client.get(MATERIALS, params={"grade": 10}, headers=assistant).json() == [item]
+    assert client.get(url + "/content", headers=assistant).content == PDF
+    change = {"description": "Đã sửa", "previous_description": "Bản đầu"}
+    assert client.put(url, headers=assistant, json=change).status_code == 204
+
+    def materials(uid):
+        return client.get("/student/materials", headers=auth(uid)).json()["materials"]
+
+    for uid in (2, 5):
+        assert [(row["id"], row["description"]) for row in materials(uid)] == [(item["id"], "Đã sửa")]
+    assert materials(3) == []
+    assert client.delete(url, headers=assistant).status_code == 204
+    assert materials(2) == materials(5) == []
+    other = upload(client, grade=11, teaching_week=3, headers=assistant)
+    assert other.status_code == 201
+    assert materials(3) == [other.json()]
+    assert materials(2) == materials(5) == []
 
 
 def test_material_rejects_bad_files_and_students(api, monkeypatch):
@@ -1035,6 +1077,48 @@ def test_reminder_windows_and_audiences(api):
     assert not messages(3)
 
 
+def test_staff_notices_follow_actual_lesson_and_home_class(api):
+    from app.models.assistant_shift import AssistantShift
+    from app.models.notification import Notification
+    from app.modules.notifications.teacher import due_teacher_notices
+
+    client, factory = api
+    with factory.begin() as db:
+        db.add(User(id=98, full_name="Trợ giảng B", role=UserRole.TEACHING_ASSISTANT,
+                    phone_number="98", hashed_password="unused", must_change_password=False))
+        db.flush()
+        db.get(Class, 1).assistant_id = 99
+        for sid in (1, 2, 3):
+            start = NOW + (timedelta(minutes=15) if sid == 3 else timedelta(days=sid-4))
+            db.add(ClassSession(id=sid, class_id=1, teaching_week=sid, topic="Test",
+                                starts_at=start, ends_at=start + timedelta(hours=1),
+                                attendance_closed_at=start + timedelta(hours=1) if sid < 3 else None))
+            db.flush()
+            if sid < 3:
+                db.add(SessionAbsence(session_id=sid, student_id=5, pending=False))
+        db.add(AssistantShift(session_id=3, assistant_id=98, kind="cover"))
+        db.flush()
+        due_teacher_notices(db, NOW)
+        db.flush()
+        recipients = set(db.execute(select(Notification.user_id, Notification.topic)))
+        assert recipients == {(1, "directory"), (1, "schedule"), (99, "directory"), (98, "schedule")}
+
+    def topics(uid):
+        return {row["topic"] for row in client.get("/notifications", headers=auth(uid)).json()["items"]}
+
+    assert topics(99) == {"directory"}
+    assert topics(98) == {"schedule"}
+    with factory.begin() as db:
+        db.get(Class, 1).assistant_id = 98
+        db.get(AssistantShift, 3).assistant_id = 99
+    assert not topics(99) and not topics(98)
+    assert topics(1) == {"directory", "schedule"}
+    with factory.begin() as db:
+        db.delete(db.get(AssistantShift, 3))
+    assert topics(98) == {"schedule"}
+    assert not topics(99)
+
+
 def test_teacher_notices_follow_each_alert_until_two_good_outcomes(api, monkeypatch):
     monkeypatch.setattr("app.modules.students.teacher.directory.service.center_local_now", lambda: NOW)
     from app.modules.notifications.teacher import due_teacher_notices
@@ -1079,9 +1163,10 @@ def test_teacher_notices_follow_each_alert_until_two_good_outcomes(api, monkeypa
 
 
 def test_teacher_notices_time_windows_grouping_and_exam_owner(api, monkeypatch):
+    from scripts import sweep_attempts
+
     from app.models.exam_attempt import ExamLateSubmission
     from app.modules.notifications.teacher import due_teacher_notices
-    from scripts import sweep_attempts
 
     client, factory = api
     with factory.begin() as db:
@@ -1182,8 +1267,9 @@ def test_unread_filter_and_grouped_upload_beyond_first_page(api):
 
 
 def test_event_scan_runs_after_commit_and_never_wakes_itself(api, monkeypatch):
-    from app.core import changes
     from scripts import sweep_attempts
+
+    from app.core import changes
     from app.modules.notifications.repository import NotificationRepository
 
     client, factory = api
@@ -1259,7 +1345,7 @@ def test_folder_assignment_and_removal(api):
 
 
 def test_word_to_bank_to_graded_practice(api, tmp_path, monkeypatch):
-    from test_exam_readers import make_docx, opts, p, run
+    from exam_documents import make_docx, opts, p, run
 
     client, _ = api
     monkeypatch.setattr(settings, "exam_source_storage_root", tmp_path / "source")

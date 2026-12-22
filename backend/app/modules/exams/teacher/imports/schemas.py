@@ -7,8 +7,6 @@ from app.modules.exams.source_files.repository import ExamSourceKind
 from .readers.model import QuestionKind
 
 
-
-
 class ExamSourceUploadResponse(BaseModel):
     source_file_id: int
     kind: ExamSourceKind

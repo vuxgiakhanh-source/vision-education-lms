@@ -19,6 +19,7 @@ class WeeklySchedule(BaseModel):
 
 
 class CreateClass(WeeklySchedule):
+    assistant_id: int = Field(gt=0, strict=True)
     title: str = Field(min_length=1, max_length=60)
     grade: Literal[10, 11, 12]
     capacity: int = Field(ge=1, le=2147483647, strict=True)

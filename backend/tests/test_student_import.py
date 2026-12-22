@@ -16,7 +16,12 @@ from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamPaper
-from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
+from app.models.schedule import (
+    ClassSession,
+    SessionAbsence,
+    SessionAttendance,
+    SessionsTransfer,
+)
 from app.models.student import Student
 from app.models.user import User
 from app.modules.auth.session.repository import SessionRepository
@@ -274,7 +279,9 @@ def test_profile_persists_without_changing_login_or_class(api, monkeypatch):
     from app.core import changes
 
     signals = []
-    monkeypatch.setattr(changes, "publish", signals.append)
+    journals = []
+    monkeypatch.setattr(changes, "publish", lambda topics:
+                        (journals if "admin_journal" in topics else signals).append(topics))
     client, factory = api
     with factory.begin() as db:
         db.add(Student(user_id=2, grade=12))
@@ -289,6 +296,7 @@ def test_profile_persists_without_changing_login_or_class(api, monkeypatch):
                   parent_phone="0900000010", teacher_note="  Dòng một\nDòng hai  ")
     saved = client.put(url, json=edited)
     assert saved.status_code == 200
+    assert ("admin_journal", "journal-1") in journals
     assert signals == [("directory", "roster", "profile-2")]
     current = client.get(url).json()
     assert saved.json() == current == dict(edited, full_name="[TEST] An", school_name="THPT A",
@@ -324,7 +332,9 @@ def test_teacher_manages_student_login_and_invalidates_old_sessions(api, monkeyp
     from app.core import changes
 
     signals = []
-    monkeypatch.setattr(changes, "publish", signals.append)
+    journals = []
+    monkeypatch.setattr(changes, "publish", lambda topics:
+                        (journals if "admin_journal" in topics else signals).append(topics))
     client, factory = api
     account_url = "/teacher/students/2/account"
     with factory.begin() as db:
@@ -340,6 +350,7 @@ def test_teacher_manages_student_login_and_invalidates_old_sessions(api, monkeyp
     assert account.headers["cache-control"] == "no-store"
     assert account.json()["is_active"] is True
     assert client.post(account_url + "/reset-password").json()["must_change_password"] is True
+    assert ("admin_journal", "journal-1") in journals
     assert signals[-1] == ("account", "account-2")
     assert client.put("/change-password", headers=auth(2), json={"new_password": "OtherPassword"}).status_code == 401
     client.cookies.set("lms_refresh", session.raw_token)
@@ -408,9 +419,10 @@ def test_student_history_counts_makeup_once_and_shows_moves(api):
 
 
 def test_two_consecutive_results_and_recurrence():
+    from decimal import Decimal
+
     from app.modules.students.teacher.attention import active_episode
     from app.modules.students.teacher.results.service import score_episode
-    from decimal import Decimal
 
     assert active_episode(enumerate([False, True, False])) is None
     assert active_episode(enumerate([False, False, True, False, True])) == "1"

@@ -22,6 +22,8 @@ class StudentMaterialService:
             windows[uid].append((grade, starts, ends))
         needed_grades = set(grades.values()) | {grade for entries in windows.values() for grade, _, _ in entries}
         materials = {grade: self.repo.by_grade(grade) for grade in needed_grades}
+        # Validate public fields once per file. History windows still differ per student.
+        public = {item.id: MaterialInfo.model_validate(item) for group in materials.values() for item in group}
         libraries = {}
         for uid in student_ids:
             grade = grades.get(uid)
@@ -31,7 +33,7 @@ class StudentMaterialService:
                     if starts <= item.created_at <= ends:
                         items.setdefault(item.id, item)
             libraries[uid] = StudentMaterialLibrary(
-                grade=grade, materials=[MaterialInfo.model_validate(item) for item in items.values()],
+                grade=grade, materials=[public[item_id] for item_id in items],
             )
         return libraries
 

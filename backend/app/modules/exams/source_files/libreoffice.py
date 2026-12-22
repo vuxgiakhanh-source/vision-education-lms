@@ -24,7 +24,12 @@ from threading import BoundedSemaphore
 
 from app.core.config import settings
 
-from .exceptions import OfficeConversionFailed, OfficeConverterBusy, OfficeConverterTimeout, OfficeConverterUnavailable
+from .exceptions import (
+    OfficeConversionFailed,
+    OfficeConverterBusy,
+    OfficeConverterTimeout,
+    OfficeConverterUnavailable,
+)
 
 DERIVED_DIRNAME = "_derived"
 # Chờ tối đa bấy nhiêu giây để tới lượt dùng soffice; quá thì báo bận cho người dùng thử lại.

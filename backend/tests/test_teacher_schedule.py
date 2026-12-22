@@ -1,6 +1,6 @@
+import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-import os
 from threading import Barrier
 from uuid import uuid4
 
@@ -9,16 +9,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core import clock
 from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
-from app.database.database import engine as local_engine, get_session_factory
+from app.database.database import engine as local_engine
+from app.database.database import get_session_factory
 from app.main import app
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfer
 from app.models.student import Student
 from app.models.user import User
-from app.core import clock
-
 
 WEEKLY = "/teacher/schedule/weekly?week_start=2026-11-27"
 UPCOMING = "/teacher/schedule/upcoming"

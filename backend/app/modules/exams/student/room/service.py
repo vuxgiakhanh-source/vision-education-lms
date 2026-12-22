@@ -12,12 +12,21 @@ from pathlib import Path
 from app.core import clock
 from app.core.clock import center_local_now
 from app.modules.exams.attempts.service import AttemptService, AttemptView, Progress
-from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token, renewed_token, verify_attempt_token
+from app.modules.exams.attempts.token import (
+    AttemptClaims,
+    issue_attempt_token,
+    renewed_token,
+    verify_attempt_token,
+)
 from app.modules.exams.domain.deadline import EARLY_ENTRY_MINUTES, in_lobby
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.domain.grading import question_result, short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
-from app.modules.exams.source_files.docx_images import docx_image_type, paper_image_references, read_docx_image
+from app.modules.exams.source_files.docx_images import (
+    docx_image_type,
+    paper_image_references,
+    read_docx_image,
+)
 from app.modules.exams.source_files.docx_preview import PREVIEW_NAME
 from app.modules.exams.source_files.exceptions import (
     OfficeConversionFailed,
@@ -31,11 +40,11 @@ from app.modules.exams.source_files.repository import resolve_owned_file
 from .lobby_pdf import MAX_BYTES, seal_pdf
 from .repository import StudentRoomRepository
 from .schemas import (
+    AttemptControl,
     AttemptState,
     AttemptTiming,
-    AttemptControl,
-    LobbyState,
     EventsRequest,
+    LobbyState,
     ProgressIn,
     Receipt,
     SaveRequest,
@@ -43,12 +52,13 @@ from .schemas import (
     StartResponse,
     StudentExamItem,
     StudentExamReview,
-    StudentPaper,
     StudentExamScore,
-    StudentExamTopicBreakdown,
     StudentExamStatistics,
+    StudentExamTopicBreakdown,
+    StudentPaper,
     SubmitRequest,
 )
+
 
 class StudentRoomService:
     def __init__(
@@ -170,20 +180,23 @@ class StudentRoomService:
         self.repository.db.rollback()
         if row is None:
             raise NotAllowedToEnter("Kỳ thi chưa có đề.")
+        shared = None
+        if row.source_kind != "docx" or row.shuffle_questions is False:
+            shared = StudentPaper.model_validate(build_exam_paper(row, None, 0))
         return {
-            uid: StartResponse(**self._state(view, uid).model_dump(),
-                               paper=build_exam_paper(row, view.shuffle_seed, view.shuffle_version))
+            uid: StartResponse(**self._state_fields(view, uid),
+                               paper=shared or build_exam_paper(row, view.shuffle_seed, view.shuffle_version))
             for uid, view in views.items()
         }
 
     def start(self, exam_id: int, student_id: int, device_id: str) -> StartResponse:
         view = self.attempts.start(exam_id, student_id, device_id)
         paper = self._paper(exam_id, view)
-        return StartResponse(**self._state(view, student_id).model_dump(), paper=paper)
+        return StartResponse(**self._state_fields(view, student_id), paper=paper)
 
     def take_over(self, claims: AttemptClaims, device_id: str) -> AttemptState:
         view = self.attempts.take_over(claims.attempt_id, claims.student_id, device_id)
-        return self._state(view, claims.student_id)
+        return AttemptState(**self._state_fields(view, claims.student_id))
 
     def review(
         self, exam_id: int, student_id: int, *, include_answers: bool, attempt_id: int | None = None,
@@ -249,7 +262,7 @@ class StudentRoomService:
         progress = _progress(request.progress)
         version = self.attempts.sync(
             claims.attempt_id, claims.student_id, epoch=request.epoch, base_version=request.base_version,
-            answers=request.answers, progress=progress,
+            answers=request.answers, progress=progress, previous_answers=request.previous_answers,
         )
         deadline = self.attempts.current_deadline(claims.attempt_id, claims.student_id)
         return SaveResponse(answers_version=version, **self._timing(claims, deadline).model_dump())
@@ -259,6 +272,10 @@ class StudentRoomService:
             claims.attempt_id, claims.student_id, epoch=request.epoch, answers=request.answers,
             request_id=request.request_id,
         )
+        return self.receipt(result)
+
+    @staticmethod
+    def receipt(result) -> Receipt:
         return Receipt(
             attempt_id=result.attempt_id, status=result.status, receipt_code=result.receipt_code,
             submitted_at=result.submitted_at, content_digest=result.content_digest, late=result.late,
@@ -383,8 +400,8 @@ class StudentRoomService:
             raise NotAllowedToEnter("Kỳ thi chưa có đề.")
         return StudentPaper.model_validate(build_exam_paper(row, view.shuffle_seed, view.shuffle_version))
 
-    def _state(self, view: AttemptView, student_id: int) -> AttemptState:
-        return AttemptState(
+    def _state_fields(self, view: AttemptView, student_id: int) -> dict:
+        return dict(
             attempt_id=view.id, status=view.status, started_at=view.started_at,
             deadline_at=view.deadline_at, server_now=self.now_fn(),
             answers=view.answers, answers_version=view.answers_version, write_epoch=view.write_epoch,

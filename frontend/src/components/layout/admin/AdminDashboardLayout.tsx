@@ -57,18 +57,8 @@ function Workspace({ children }: { children: ReactNode }) {
     const router = useRouter()
     const [menu, setMenu] = useState(false)
     const [refresh, setRefresh] = useState(0)
-    const revision = useLiveRevision(profile.role !== 'student', 'admin_access')
-    const { data: access, error } = useRead<Access>(
-        profile.role === 'student' ? null : '/admin/access',
-        refresh + revision,
-        true
-    )
-    if (profile.role === 'student')
-        return (
-            <main className="p-6">
-                Không có quyền quản trị. <Link href="/student-dashboard">Về Trang chủ</Link>
-            </main>
-        )
+    const revision = useLiveRevision(true, 'admin_access')
+    const { data: access, error } = useRead<Access>('/admin/access', refresh + revision, true)
     if (!access)
         return (
             <main className="admin p-6">
@@ -81,23 +71,15 @@ function Workspace({ children }: { children: ReactNode }) {
                 )}
             </main>
         )
-    const visible = sections.filter(
-        (s) =>
-            access.root ||
-            s === 'overview' ||
-            (s === 'accounts' && access.accounts) ||
-            (s === 'journal' && access.journal)
-    )
     const [Icon, title, subtitle] = pages[section]
     const dashboard = section === 'overview'
-    const teacher = profile.role === 'teacher'
     return (
         <div className="admin" data-screen={section}>
             {menu && <button className="veil" aria-label="Đóng menu" onClick={() => setMenu(false)} />}
             <aside className={'side ' + (menu ? 'open' : '')}>
                 <StaffBrand href="/admin" name={access.name} onNavigate={() => setMenu(false)} />
                 <nav aria-label="Quản trị">
-                    {visible.map((s) => {
+                    {sections.map((s) => {
                         const [Item, label] = pages[s]
                         return (
                             <Link
@@ -114,11 +96,6 @@ function Workspace({ children }: { children: ReactNode }) {
                         )
                     })}
                 </nav>
-                {teacher && (
-                    <Link className="btn" href="/teacher-dashboard">
-                        Về trang giáo viên
-                    </Link>
-                )}
             </aside>
             <main>
                 <header className="top">
@@ -191,19 +168,9 @@ function Workspace({ children }: { children: ReactNode }) {
                         <p>{subtitle}</p>
                     </div>
                 </section>
-                {!visible.includes(section) ? (
-                    <p role="alert" className="box">
-                        Bạn chưa được cấp quyền xem mục này.
-                    </p>
-                ) : (
-                    <Authorized
-                        key={[access.root, access.accounts, access.manage, access.journal].join(':')}
-                        access={access}
-                        refresh={refresh}
-                    >
-                        {children}
-                    </Authorized>
-                )}
+                <Authorized access={access} refresh={refresh}>
+                    {children}
+                </Authorized>
             </main>
         </div>
     )

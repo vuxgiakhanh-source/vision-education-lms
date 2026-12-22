@@ -8,26 +8,20 @@ DB phải được `alembic upgrade head`.
 
 from __future__ import annotations
 
-import os
-import threading
-import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, delete, func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.core.enums.user_role import UserRole
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
-from app.models.exam_paper import ExamAnswerKey, ExamPaper
-from app.models.user import User
+from app.models.exam_attempt import ExamAttempt, ExamGradeHistory, ExamLateSubmission
+from app.models.exam_paper import ExamPaper
 from app.modules.exams.attempts import service as service_module
 from app.modules.exams.attempts.repository import AttemptRepository
-from app.modules.exams.attempts.service import AttemptService, Progress
+from app.modules.exams.attempts.service import Progress
 from app.modules.exams.domain.errors import (
     AttemptClosed,
     EpochMismatch,
@@ -36,136 +30,22 @@ from app.modules.exams.domain.errors import (
     RequestIdReused,
     VersionConflict,
 )
-
-pytestmark = pytest.mark.skipif(
-    os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head"
+from exam_attempts import (
+    CLOSES,
+    FULL_MARKS,
+    OPENS,
+    Clock,
+    count,
+    errs,
+    fetch,
+    oks,
+    run_parallel,
+    service_for,
+    start_attempt,
 )
-
-OPENS = datetime(2030, 1, 1, 8, 0)
-CLOSES = datetime(2030, 1, 1, 10, 0)
-KEY = {
-    "q1": {"type": "multiple_choice", "correct": "B"},
-    "q2": {"type": "true_false", "correct": {"a": True, "b": False, "c": True, "d": False}},
-    "q3": {"type": "short_answer", "correct": "3,5"},
-}
-FULL_MARKS = {"q1": "B", "q2": {"a": True, "b": False, "c": True, "d": False}, "q3": "3,5"}  # 1.75 điểm
-
-
-class Clock:
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-
-    def __call__(self) -> datetime:
-        return self.now
-
-
-@pytest.fixture(scope="module")
-def engine():
-    eng = create_engine(settings.database_url, pool_size=40, max_overflow=0)
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def world(engine):
-    """Giáo viên, 40 học sinh, một đề có khóa, một kỳ thi đã phát hành 08:00–10:00 (90 phút)."""
-    tag = uuid.uuid4().hex[:8]
-    ids: dict = {"students": []}
-    with Session(engine) as db:
-        def user(name: str, role: UserRole) -> int:
-            u = User(full_name=name, phone_number=f"t{tag}{name}"[:30], hashed_password="x", role=role)
-            db.add(u)
-            db.flush()
-            return u.id
-
-        ids["teacher"] = user("gv", UserRole.TEACHER)
-        ids["students"] = [user(f"hs{i}", UserRole.STUDENT) for i in range(40)]
-        paper = ExamPaper(
-            created_by=ids["teacher"], title="Đề thử", kind="structured", structure={}, structure_hash="0" * 64,
-            status="locked", version=1, created_at=OPENS,
-        )
-        db.add(paper)
-        db.flush()
-        db.add(ExamAnswerKey(paper_id=paper.id, key=KEY, scoring={"multiple_choice": "0.25", "true_false": ["0", "0.1", "0.25", "0.5", "1"], "short_answer": "0.5"}, version=3))
-        exam = Exam(
-            paper_id=paper.id, created_by=ids["teacher"], title="Thi thử", opens_at=OPENS, closes_at=CLOSES,
-            duration_minutes=90, status="published", version=1, created_at=OPENS,
-        )
-        db.add(exam)
-        db.flush()
-        for sid in ids["students"]:
-            db.add(ExamParticipant(exam_id=exam.id, student_id=sid, added_via="student"))
-        db.commit()
-        ids["paper"], ids["exam"] = paper.id, exam.id
-
-    yield ids
-
-    with Session(engine) as db:
-        exam_ids = [i for i in (ids["exam"], *ids.get("extra_exams", [])) if i]
-        attempt_ids = db.scalars(select(ExamAttempt.id).where(ExamAttempt.exam_id.in_(exam_ids))).all()
-        if attempt_ids:
-            db.execute(delete(ExamGradeHistory).where(ExamGradeHistory.attempt_id.in_(attempt_ids)))
-            db.execute(delete(ExamAttemptEvent).where(ExamAttemptEvent.attempt_id.in_(attempt_ids)))
-            db.execute(delete(ExamLateSubmission).where(ExamLateSubmission.attempt_id.in_(attempt_ids)))
-            db.execute(delete(ExamAttempt).where(ExamAttempt.id.in_(attempt_ids)))
-        db.execute(delete(ExamParticipant).where(ExamParticipant.exam_id.in_(exam_ids)))
-        db.execute(delete(Exam).where(Exam.id.in_(exam_ids)))
-        paper_ids = [ids["paper"], *ids.get("extra_papers", [])]
-        db.execute(delete(ExamAnswerKey).where(ExamAnswerKey.paper_id.in_(paper_ids)))
-        db.execute(delete(ExamPaper).where(ExamPaper.id.in_(paper_ids)))
-        db.execute(delete(User).where(User.id.in_([ids["teacher"], *ids["students"]])))
-        db.commit()
-
-
-# ----- trợ giúp -----
-def service_for(db: Session, clock: Clock) -> AttemptService:
-    return AttemptService(AttemptRepository(db), now_fn=clock)
-
-
-def run_parallel(engine, clock: Clock, count: int, fn):
-    """Chạy `fn(service, i)` ở `count` luồng, mỗi luồng một kết nối, cùng xuất phát nhờ Barrier."""
-    barrier = threading.Barrier(count)
-    results: list = [None] * count
-
-    def worker(i: int) -> None:
-        with Session(engine) as db:
-            svc = service_for(db, clock)
-            barrier.wait(timeout=30)
-            try:
-                results[i] = ("ok", fn(svc, i))
-            except Exception as exc:  # noqa: BLE001 - test cần xem mọi loại lỗi
-                results[i] = ("err", exc)
-
-    threads = [threading.Thread(target=worker, args=(i,)) for i in range(count)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=60)
-    assert all(r is not None for r in results), "có luồng không kết thúc"
-    return results
-
-
-def oks(results):
-    return [r[1] for r in results if r[0] == "ok"]
-
-
-def errs(results):
-    return [r[1] for r in results if r[0] == "err"]
-
-
-def start_attempt(engine, world, clock, index=0, device="dev-1"):
-    with Session(engine) as db:
-        return service_for(db, clock).start(world["exam"], world["students"][index], device)
-
-
-def count(engine, model, *conds):
-    with Session(engine) as db:
-        return db.scalar(select(func.count()).select_from(model).where(*conds))
-
-
-def fetch(engine, attempt_id):
-    with Session(engine) as db:
-        return db.get(ExamAttempt, attempt_id)
+from exam_attempts import engine as engine_fixture  # noqa: F401
+from exam_attempts import pytestmark as pytestmark
+from exam_attempts import world as world_fixture  # noqa: F401 - pytest fixture
 
 
 # ----- rowcount -----
@@ -248,6 +128,33 @@ def test_save_increments_version_and_progress_counters_never_go_back(engine, wor
     assert row.answers == {"q1": "B"}
     assert row.current_item == "q3"
     assert (row.away_count, row.away_ms, row.offline_count) == (3, 9000, 1)  # GREATEST: không lùi
+
+
+@pytest.mark.parametrize("autosave_first", [True, False])
+def test_leave_keeps_latest_answer_in_either_delivery_order(engine, world, autosave_first):
+    view = start_attempt(engine, world, Clock(OPENS), index=8)
+    sid = world["students"][8]
+    old, latest = {"q1": "A"}, {"q1": "B"}
+    with Session(engine) as db:
+        svc = service_for(db, Clock(OPENS))
+        if autosave_first:
+            assert svc.sync(view.id, sid, epoch=1, base_version=0, answers=old) == 1
+            with pytest.raises(VersionConflict):
+                svc.sync(view.id, sid, epoch=1, base_version=0, answers=latest, previous_answers={"q1": "C"})
+            with pytest.raises(EpochMismatch):
+                svc.sync(view.id, sid, epoch=2, base_version=0, answers=latest, previous_answers=old)
+        version = 2 if autosave_first else 1
+        assert svc.sync(view.id, sid, epoch=1, base_version=0, answers=latest, previous_answers=old) == version
+        if not autosave_first:
+            with pytest.raises(VersionConflict):
+                svc.sync(view.id, sid, epoch=1, base_version=0, answers=old)
+        assert svc.sync(view.id, sid, epoch=1, base_version=0, answers=latest, previous_answers=old) == version
+        assert svc.sync(view.id, sid, epoch=1, base_version=version - 1, answers=latest, previous_answers=latest) == version
+        late = service_for(db, Clock(view.deadline_at + timedelta(seconds=31)))
+        with pytest.raises(AttemptClosed):
+            late.sync(view.id, sid, epoch=1, base_version=version - 1, answers=old, previous_answers=latest)
+    row = fetch(engine, view.id)
+    assert (row.answers, row.answers_version, row.status) == (latest, version, "in_progress")
 
 
 def test_racing_saves_with_same_base_version_exactly_one_wins(engine, world):
@@ -655,6 +562,27 @@ def test_resending_a_late_submit_returns_the_same_receipt(engine, world):
     assert first.late and again.replayed and again.late
     assert again.receipt_code == first.receipt_code
     assert count(engine, ExamLateSubmission, ExamLateSubmission.attempt_id == view.id) == 1
+
+
+@pytest.mark.parametrize("sweep_first", [True, False])
+def test_received_at_grace_boundary_beats_sweep(engine, world, sweep_first):
+    view = start_attempt(engine, world, Clock(OPENS), index=36)
+    sid = world["students"][36]
+    with Session(engine) as db:
+        received = Clock(view.deadline_at)
+        service = service_for(db, received)
+        received.now += timedelta(seconds=service.grace_seconds)
+        sweep = service_for(db, Clock(received.now + timedelta(seconds=2)))
+        if sweep_first:
+            assert sweep.sweep() >= 1
+        result = service.submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="received-in-time")
+        sweep.sweep()
+        again = sweep.submit(view.id, sid, epoch=1, answers=FULL_MARKS, request_id="received-in-time")
+        assert result.status == "submitted" and not result.late
+        assert again.replayed and again.receipt_code == result.receipt_code
+        assert result.score == Decimal("1.75")
+        assert fetch(engine, view.id).answers == FULL_MARKS
+        assert count(engine, ExamLateSubmission, ExamLateSubmission.attempt_id == view.id) == 0
 
 
 def test_submit_after_the_sweeper_keeps_one_late_copy_and_returns_the_receipt(engine, world):

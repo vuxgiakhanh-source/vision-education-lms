@@ -15,7 +15,11 @@ from app.models.user import User
 from app.modules.auth.change_password import service as change_password_service
 from app.modules.auth.login import service as login_service
 from app.modules.auth.session.repository import SessionRepository
-from app.modules.auth.session.router import REFRESH_COOKIE, get_session_service, get_session_starter
+from app.modules.auth.session.router import (
+    REFRESH_COOKIE,
+    get_session_service,
+    get_session_starter,
+)
 from app.modules.auth.session.service import SessionService
 
 T0 = datetime(2026, 11, 26, 8, 0, 0)
@@ -50,6 +54,8 @@ def env(sqlite_engine, monkeypatch):
     app.dependency_overrides[get_session_factory] = lambda: factory
     app.dependency_overrides[get_db] = db_override
     app.dependency_overrides[get_session_service] = sessions_override
+    monkeypatch.setattr(change_password_service, "SessionService",
+                        lambda repo: SessionService(repo, now_fn=lambda: clock["now"]))
 
     def start_override(user_id, role, access_version):
         with factory() as db:
@@ -72,6 +78,25 @@ def refresh(client, token=None):
     if token is not None:
         client.cookies.set(REFRESH_COOKIE, token)
     return client.post("/auth/refresh")
+
+
+def test_cleanup_keeps_live_families_and_defaults_to_preserving_audit(env):
+    from scripts.sweep_attempts import cleanup_history
+    from app.models.admin import AuditEntry
+
+    client, clock, factory = env
+    assert login(client).status_code == 200
+    assert refresh(client).status_code == 200
+    now = clock["now"]
+    with factory.begin() as db:
+        db.add(AuditEntry(at=now, action="test", area="test", target="test", status=200, changes={}))
+    assert cleanup_history(factory, now) == (0, 0)
+    assert cleanup_history(factory, now + timedelta(days=9), batch=1) == (1, 0)
+    assert cleanup_history(factory, now + timedelta(days=9)) == (1, 0)
+    with factory() as db:
+        assert db.query(AuditEntry).count() > 0
+    assert cleanup_history(factory, now + timedelta(days=400), audit_days=365)[1] >= 1
+    assert cleanup_history(factory, now + timedelta(days=400), audit_days=365) == (0, 0)
 
 
 def test_remember_uses_only_injected_database(env, monkeypatch):
@@ -156,9 +181,12 @@ def test_session_expires_after_seven_days(env):
 
 def test_logout_ends_the_session(env):
     client, _, _ = env
-    login(client)
+    access = login(client).json()["access_token"]
     token = client.cookies[REFRESH_COOKIE]
     assert client.post("/auth/logout").status_code == 204
+    assert REFRESH_COOKIE not in client.cookies
+    # Logging out revokes the remembered family, not other access tokens of this user.
+    assert client.get("/me", headers={"Authorization": "Bearer " + access}).status_code == 200
     assert refresh(client, token).status_code == 401
 
 
@@ -180,7 +208,8 @@ def test_regular_password_change_requires_current_password(env):
             "new_password": "mat-khau-moi-2026", "current_password": current,
         }, headers=headers)
         assert response.status_code == 400
-    assert login(client).status_code == 200
+    assert client.get("/me", headers=headers).status_code == 200
+    assert refresh(client).status_code == 200
 
 
 def test_locked_account_cannot_refresh(env):
@@ -193,18 +222,74 @@ def test_locked_account_cannot_refresh(env):
     assert response.status_code == 403 and response.json()["detail"]["code"] == "ACCOUNT_LOCKED"
 
 
-def test_password_change_keeps_this_device_and_ends_other_devices(env):
-    client, _, _ = env
+@pytest.mark.parametrize("first_change", [False, True])
+def test_password_change_replaces_access_even_without_remember(env, first_change):
+    client, _, factory = env
+    with factory.begin() as db:
+        db.get(User, 1).must_change_password = first_change
     other = TestClient(app)
-    login(other)
+    old = login(other, remember=False).json()["access_token"]
+    authorization = {"Authorization": "Bearer " + login(client, remember=False).json()["access_token"]}
+    body = {"new_password": "mat-khau-moi-2026"}
+    if not first_change:
+        body["current_password"] = "pw"
+    response = client.put("/change-password", json=body, headers=authorization)
+    assert response.status_code == 200
+    assert other.get("/me", headers={"Authorization": "Bearer " + old}).status_code == 401
+    assert client.get("/me", headers=authorization).status_code == 401
+    fresh = {"Authorization": "Bearer " + response.json()["access_token"]}
+    profile = client.get("/me", headers=fresh)
+    assert profile.status_code == 200 and not profile.json()["must_change_password"]
+    assert REFRESH_COOKIE not in client.cookies
+    assert refresh(client).status_code == 401
+
+
+@pytest.mark.parametrize("scenario", ["expired", "revoked", "rotated", "different_user"])
+def test_change_does_not_restore_invalid_or_unrelated_cookie(env, scenario):
+    client, clock, _ = env
+    access = login(client).json()["access_token"]
+    cookie = client.cookies[REFRESH_COOKIE]
+    if scenario == "expired":
+        clock["now"] += timedelta(days=8)
+    elif scenario == "revoked":
+        assert client.post("/auth/logout").status_code == 204
+    elif scenario == "rotated":
+        assert refresh(client).status_code == 200
+    else:
+        assert login(client, phone=TEACHER).status_code == 200
+        cookie = client.cookies[REFRESH_COOKIE]
+    client.cookies.clear()
+    client.cookies.set(REFRESH_COOKIE, cookie)
+    result = client.put("/change-password", headers={"Authorization": "Bearer " + access},
+                        json={"current_password": "pw", "new_password": "mat-khau-moi-2026"})
+    assert result.status_code == 200 and "set-cookie" not in result.headers
+    assert client.get("/me", headers={"Authorization": "Bearer " + result.json()["access_token"]}).json()["id"] == 1
+    if scenario == "different_user":
+        assert refresh(client).json()["role"] == "teacher"
+    else:
+        assert refresh(client).status_code == 401
+
+
+def test_password_change_keeps_this_device_and_ends_other_devices(env):
+    client, clock, _ = env
+    other = TestClient(app)
+    other_access = login(other).json()["access_token"]
     other_rotated = other.cookies[REFRESH_COOKIE]
     assert refresh(other).status_code == 200
     other_token = other.cookies[REFRESH_COOKIE]
     access = login(client).json()["access_token"]
+    original = client.cookies[REFRESH_COOKIE]
+    clock["now"] += timedelta(hours=2)
     response = client.put(
         "/change-password", json={"new_password": "mat-khau-moi-2026", "current_password": "pw"}, headers={"Authorization": f"Bearer {access}"},
     )
-    assert response.status_code == 200, response.text
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "Max-Age=597600" in response.headers["set-cookie"]
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert client.cookies[REFRESH_COOKIE] != original
+    assert other.get("/me", headers={"Authorization": "Bearer " + other_access}).status_code == 401
+    assert refresh(TestClient(app), original).status_code == 401
     assert refresh(client).status_code == 200
     assert refresh(other, other_token).status_code == 401
     assert refresh(other, other_rotated).status_code == 401

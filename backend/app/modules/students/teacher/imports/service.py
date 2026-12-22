@@ -1,28 +1,42 @@
 import hashlib
 import re
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
-from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
 from app.core.security import hash_password
 from app.models.student import StudentImportReceipt
+
 from .. import INITIAL_STUDENT_PASSWORD
-from .exceptions import ImportProblem, StudentClassUnavailable, StudentPhoneTaken
+from .exceptions import (
+    ImportProblem,
+    StudentClassNotFound,
+    StudentClassUnavailable,
+    StudentCreationForbidden,
+    StudentPhoneTaken,
+)
 from .repository import ImportRepository
-from .schemas import CreateStudentRequest, ImportResult, StudentClassOption, StudentCreateOptions, StudentLine
+from .schemas import (
+    CreateStudentRequest,
+    ImportResult,
+    StudentClassOption,
+    StudentCreateOptions,
+    StudentLine,
+)
 
 HEADERS = ["Họ và tên", "SĐT học sinh", "SĐT phụ huynh", "Trường", "Khối", "Lớp"]
 LIMIT = 500
 
 
-def build_template(classes, schools):
+def build_template(classes, schools, *, require_class=False):
     book = Workbook()
     sheet = book.active
     sheet.title = "Học sinh"
@@ -45,15 +59,19 @@ def build_template(classes, schools):
         address = f"'Lop'!${letter}$1:${letter}${max(1, len(values))}"
         book.defined_names.add(DefinedName(key, attr_text=address))
     for column, source in [("D", "Truong"), ("E", '"10,11,12"'), ("F", 'INDIRECT("Khoi"&$E2)')]:
-        rule = DataValidation(type="list", formula1=source, allow_blank=column == "F", showErrorMessage=False)
+        rule = DataValidation(type="list", formula1=source, allow_blank=column == "F" and not require_class, showErrorMessage=False)
         if column == "F":
             rule.showInputMessage = True
-            rule.prompt = "Chọn khối trước. Để trống nếu chưa xếp lớp."
+            rule.prompt = "Chọn lớp phụ trách." if require_class else "Chọn khối trước. Để trống nếu chưa xếp lớp."
         sheet.add_data_validation(rule)
         rule.add(f"{column}2:{column}{LIMIT + 1}")
     out = BytesIO()
     book.save(out)
     return out.getvalue()
+
+
+# Share the CPU budget across simultaneous imports. Each student keeps a fresh bcrypt salt.
+_import_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="student-import")
 
 
 def read_rows(data: bytes):
@@ -94,15 +112,17 @@ def read_rows(data: bytes):
 
 
 class ImportService:
-    def __init__(self, repo: ImportRepository):
+    def __init__(self, repo: ImportRepository, assistant: int | None):
+        self.assistant = assistant
         self.repo = repo
 
     def create_options(self) -> StudentCreateOptions:
         now = center_local_now()
         with self.repo.transaction():
-            groups = self.repo.classes(now)
+            groups = self.repo.classes(now, assistant=self.assistant)
             counts = self.repo.counts([group.id for group in groups], now)
             return StudentCreateOptions(
+                class_required=self.assistant is not None,
                 schools=self.repo.schools(),
                 classes=[StudentClassOption(id=group.id, name=group.name, grade=group.grade,
                                             count=counts.get(group.id, 0), capacity=group.default_capacity)
@@ -110,6 +130,8 @@ class ImportService:
             )
 
     def create_student(self, request: CreateStudentRequest) -> int:
+        if self.assistant is not None and request.class_id is None:
+            raise StudentCreationForbidden("Trợ giảng cần chọn lớp phụ trách.")
         row = StudentLine(line=1, name=request.name, phone=request.phone, school=request.school,
                           parent=request.parent or "", grade=str(request.grade), classroom="",
                           class_id=request.class_id)
@@ -118,6 +140,8 @@ class ImportService:
             with self.repo.transaction():
                 # Khóa cùng dòng lớp với luồng nhập Excel và chuyển lớp cố định.
                 group = self.repo.lock_class(request.class_id) if request.class_id is not None else None
+                if self.assistant is not None and (not group or group.assistant_id != self.assistant):
+                    raise StudentClassNotFound("Không tìm thấy lớp học.")
                 now = center_local_now()
                 if self.repo.existing([request.phone]):
                     raise StudentPhoneTaken
@@ -138,15 +162,15 @@ class ImportService:
 
     def template(self):
         with self.repo.transaction():
-            groups = self.repo.classes(center_local_now())
+            groups = self.repo.classes(center_local_now(), assistant=self.assistant)
             names = {f"Khoi{grade}": sorted({c.name for c in groups if c.grade == grade})
                      for grade in (10, 11, 12)}
             schools = self.repo.schools()
-        return build_template(names, schools)
+        return build_template(names, schools, require_class=self.assistant is not None)
 
-    def validate(self, rows, now, lock=False):
+    def validate(self, rows, now):
         groups = defaultdict(list)
-        for group in self.repo.classes(now, lock):
+        for group in self.repo.classes(now, assistant=self.assistant):
             groups[group.name.strip().casefold()].append(group)
         phones = Counter(r.phone for r in rows)
         existing = self.repo.existing(list(phones))
@@ -168,6 +192,8 @@ class ImportService:
             if r.grade not in ("10", "11", "12"):
                 r.errors.append("Chọn khối 10, 11 hoặc 12")
             if not r.classroom:
+                if self.assistant is not None:
+                    r.errors.append("Trợ giảng cần chọn lớp phụ trách")
                 continue
             choices = groups[r.classroom.casefold()]
             matched = [c for c in choices if str(c.grade) == r.grade]
@@ -192,8 +218,9 @@ class ImportService:
     def _digest(rows: list[StudentLine]) -> str:
         return hashlib.sha256(repr([row.model_dump() for row in rows]).encode()).hexdigest()
 
-    @staticmethod
-    def _recover(rows: list[StudentLine], fingerprint: str | None, receipt: StudentImportReceipt) -> ImportResult:
+    def _recover(self, rows: list[StudentLine], fingerprint: str | None, receipt: StudentImportReceipt) -> ImportResult:
+        if self.assistant is not None and not self.repo.manages_import(self.assistant, receipt.class_ids):
+            raise StudentCreationForbidden("Bạn không còn phụ trách đủ các lớp trong danh sách.")
         if fingerprint is not None and fingerprint != receipt.fingerprint:
             raise ImportProblem("Dữ liệu đã thay đổi hoặc có lỗi. Hãy kiểm tra lại file.")
         for row, class_id in zip(rows, receipt.class_ids, strict=True):
@@ -215,16 +242,19 @@ class ImportService:
             raise ImportProblem("Dữ liệu đã thay đổi hoặc có lỗi. Hãy kiểm tra lại file.")
         # Băm trước khi khóa lớp để không giữ connection trong lúc chạy bcrypt.
         passwords = [INITIAL_STUDENT_PASSWORD] * len(rows)
-        hashes = [hash_password(password) for password in passwords]
+        hashes = list(_import_workers.map(hash_password, passwords, buffersize=4))
         try:
             with self.repo.transaction():
                 # Kiểm tra lại sau khóa vì một lượt gửi khác có thể đã lưu trong lúc băm mật khẩu.
                 self.repo.lock_importer(teacher_id)
+                # Under REPEATABLE READ even a missing receipt starts a snapshot.
+                # Lock the previewed classes first, then recheck the receipt, IDs and seats.
+                self.repo.lock_destinations(rows)
                 receipt = self.repo.receipt(teacher_id, input_digest)
                 if receipt is not None:
                     return self._recover(rows, fingerprint, receipt)
                 now = center_local_now()
-                if self.validate(rows, now, lock=True) != digest:
+                if self.validate(rows, now) != digest:
                     raise ImportProblem("Sĩ số, lớp hoặc tài khoản đã thay đổi. Hãy kiểm tra lại.")
                 self.repo.insert(rows, hashes, now)
                 self.repo.record_import(teacher_id, input_digest, digest, rows)

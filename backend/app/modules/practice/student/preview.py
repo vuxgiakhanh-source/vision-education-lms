@@ -5,7 +5,10 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from app.modules.exams.source_files.exceptions import SourceFileReadError
-from app.modules.exams.teacher.imports.schemas import DocxReviewResponse, PdfReviewResponse
+from app.modules.exams.teacher.imports.schemas import (
+    DocxReviewResponse,
+    PdfReviewResponse,
+)
 from app.modules.exams.teacher.papers.schemas import CreatePaperRequest
 
 

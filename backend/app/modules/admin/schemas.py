@@ -41,7 +41,7 @@ class Options(Form):
     errors: int = Field(default=5, ge=1, le=100)
     sweeper: int = Field(default=180, ge=60, le=3600)
     teacher_rights: Rights = Rights(accounts=True, manage=True, journal=True)
-    assistant_rights: Rights = Rights()
+    assistant_rights: Rights = Rights(accounts=True, manage=True, journal=True)
 
     @model_validator(mode="after")
     def validate_times(self):

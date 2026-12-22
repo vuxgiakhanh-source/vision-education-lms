@@ -1,12 +1,12 @@
 import { isAxiosError } from 'axios'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { LoadExamImage } from '../../../../../components/exams/ExamQuestionText'
 import type { ExamScore } from '../../../../../components/exams/examPaperTypes'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 import { useExamIntegrity } from '../integrity/useExamIntegrity'
 import { writeStudentAttemptDraft, type StudentAttemptDraft } from '../services/studentAttemptDraft'
 import {
-    loadStudentExamImage, loadStudentExamPdf, loadStudentExamReview, saveStudentAnswers, submitStudentAnswers,
+    createExamClientId, ExamIdUnavailable, loadStudentExamImage, loadStudentExamPdf, loadStudentExamReview, saveStudentAnswers, submitStudentAnswers,
     takeOverStudentAttempt,
 } from '../services/studentExamRoomService'
 import type { StartedExam, StudentAnswer, StudentAnswers } from '../types/studentExamRoomTypes'
@@ -84,6 +84,9 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     const saveClosedAt = useRef<number | null>(null)
     const finalSave = useRef<Promise<void> | null>(null)
     const pendingSave = useRef<StudentAnswers | null>(restoredDraft?.sent ?? null)
+    const previousSave = useRef(restoredDraft?.previous)
+    const exitSnapshot = useRef<StudentAnswers | null>(null)
+    const detached = useRef(false)
     const draftClosed = useRef(false)
     const pendingSubmit = useRef<{ key: string; answers: StudentAnswers } | null>(null)
     const submitting = useRef(false)
@@ -100,9 +103,9 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
 
     const persistDraft = useCallback(() => {
         const { epoch, version } = auth.current
-        if (draftClosed.current || epoch === null) return false
+        if (detached.current || draftClosed.current || epoch === null) return false
         return writeStudentAttemptDraft(draftKey, latest.current === saved.current ? null : {
-            epoch, version, answers: latest.current, sent: pendingSave.current,
+            epoch, version, answers: latest.current, sent: pendingSave.current, previous: previousSave.current,
         })
     }, [draftKey])
 
@@ -111,22 +114,29 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
         writeStudentAttemptDraft(draftKey, null)
     }, [draftKey])
 
-    const flush = useCallback(() => {
-        if (saveTask.current) return saveTask.current
+    const flush = useCallback((leaving = false) => {
+        if (saveTask.current && (!leaving || exitSnapshot.current === latest.current)) return saveTask.current
         const { epoch, token, version } = auth.current
         const progress = getProgress()
         const progressChanged = Object.entries(progress).some(([key, value]) =>
-            value !== (savedProgress.current?.[key as keyof IntegrityCounters] ?? 0))
+            value > (savedProgress.current?.[key as keyof IntegrityCounters] ?? 0))
         if (epoch === null || saveClosedAt.current === timing.deadlineAt || pendingSubmit.current
             || latest.current === saved.current && !pendingSave.current && !progressChanged) {
             return Promise.resolve()
         }
-        const snapshot = pendingSave.current ?? latest.current
+        const snapshot = leaving ? latest.current : pendingSave.current ?? latest.current
+        if (pendingSave.current && pendingSave.current !== snapshot) previousSave.current = pendingSave.current
+        exitSnapshot.current = leaving ? snapshot : null
         pendingSave.current = snapshot
         persistDraft()
         setStatus('Đang lưu…')
-        const request = saveStudentAnswers(attemptId, token, epoch, version, snapshot, progress).then(result => {
+        const request = saveStudentAnswers(
+            attemptId, token, epoch, version, snapshot, progress, leaving, previousSave.current,
+        ).then(result => {
+            // An earlier request may complete after the exit save or after a new room mounts.
+            if (saveTask.current !== request || detached.current) return
             pendingSave.current = null
+            previousSave.current = undefined
             saved.current = snapshot
             savedProgress.current = progress
             auth.current.version = result.answers_version
@@ -136,6 +146,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
                 .format(new Date(result.server_now))
             setStatus(latest.current === snapshot ? `Đã tự động lưu lúc ${time}` : 'Đang chờ lưu…')
         }).catch(reason => {
+            if (saveTask.current !== request || detached.current) return
             const code = isAxiosError(reason) ? reason.response?.status : undefined
             if (code === 410 && Date.now() >= timing.endsAt) {
                 // Lưu nháp đã đóng, nhưng vẫn có thể gửi bản trên máy qua API nộp bài.
@@ -149,10 +160,37 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
                 setError(requestError(reason, 'Chưa lưu được bài. Hãy mở lại phòng thi để tiếp tục.'))
             }
             setStatus('Bài chưa đồng bộ')
-        }).finally(() => { saveTask.current = null })
+        }).finally(() => {
+            if (saveTask.current === request) saveTask.current = null
+        })
         saveTask.current = request
         return request
     }, [applyTiming, attemptId, getProgress, persistDraft, timing.deadlineAt, timing.endsAt])
+
+    const saveOnLeave = useEffectEvent(() => {
+        if (!inProgress || !canWrite || locked || draftClosed.current || pendingSubmit.current ||
+            submitting.current || latest.current === saved.current) return
+        persistDraft()
+        if (navigator.onLine) void flush(true)
+    })
+
+    useEffect(() => {
+        detached.current = false
+        const leave = () => saveOnLeave()
+        const visibility = () => {
+            if (document.visibilityState === 'hidden') leave()
+        }
+        document.addEventListener('visibilitychange', visibility)
+        window.addEventListener('pagehide', leave)
+        window.addEventListener('popstate', leave)
+        return () => {
+            document.removeEventListener('visibilitychange', visibility)
+            window.removeEventListener('pagehide', leave)
+            window.removeEventListener('popstate', leave)
+            leave()
+            detached.current = true
+        }
+    }, [])
 
     useEffect(() => {
         if (!inProgress) return
@@ -161,7 +199,15 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             if (Date.now() < endsAt || expiredDeadline === deadlineAt) return
             setExpiredDeadline(deadlineAt)
             // Sau giới hạn chỉnh bài, bộ đệm phía máy chủ vẫn cho đồng bộ bản cuối.
-            if (canWrite && !locked && navigator.onLine) finalSave.current = flush().then(flush)
+            if (canWrite && !locked && navigator.onLine) {
+                finalSave.current = flush().then(() => {
+                    // Chỉ gửi tiếp khi lần vừa đợi chưa lưu được đáp án cuối.
+                    // Nếu mất phản hồi của bản cũ, gửi kèm nó để máy chủ đối chiếu.
+                    if (latest.current !== saved.current && !detached.current && navigator.onLine) {
+                        return flush(pendingSave.current !== null && pendingSave.current !== latest.current)
+                    }
+                })
+            }
         }
         const timer = window.setTimeout(closeWhenDue, Math.max(0, endsAt - Date.now()))
         window.addEventListener('focus', closeWhenDue)
@@ -239,7 +285,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
         else next[questionId] = value
         latest.current = next
         setAnswers(next)
-        setStatus(persistDraft() ? 'Lưu tạm trên thiết bị, chờ đồng bộ.' : 'Chưa lưu được trên thiết bị, chờ đồng bộ.')
+        setStatus(persistDraft() ? 'Đã lưu tạm trong thẻ này. Đừng đóng thẻ khi chưa đồng bộ.' : 'Chưa lưu được bản nháp. Giữ thẻ này mở để đồng bộ.')
     }
 
     async function changeDevice() {
@@ -252,6 +298,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             auth.current.version = response.answers_version
             latest.current = saved.current = response.answers
             pendingSave.current = null
+            previousSave.current = undefined
             writeStudentAttemptDraft(draftKey, null)
             setAnswers(response.answers)
             applyTiming(response)
@@ -272,9 +319,9 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
         submitting.current = true
         setWorking(true)
         setError('')
-        const request = pendingSubmit.current ?? { key: crypto.randomUUID(), answers: latest.current }
-        pendingSubmit.current = request
         try {
+            const request = pendingSubmit.current ?? { key: createExamClientId(), answers: latest.current }
+            pendingSubmit.current = request
             await saveTask.current
             const { token, epoch } = auth.current
             if (epoch === null) {
@@ -290,6 +337,10 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             setScore(result)
             setReceivedLate(result.late)
         } catch (reason) {
+            if (reason instanceof ExamIdUnavailable) {
+                setError(reason.message)
+                return
+            }
             const response = isAxiosError<{ detail?: { code?: string } }>(reason) ? reason.response : undefined
             const code = response?.status
             if (code === 409 && response?.data?.detail?.code === 'epoch_mismatch') {

@@ -9,4 +9,4 @@ npm ci
 npm run dev
 ```
 
-Mở [Lịch học mẫu](http://localhost:5173/schedule-preview) hoặc [Đăng nhập](http://localhost:5173/login). Hướng dẫn chạy API và kiểm tra frontend nằm trong [README của dự án](../README.md).
+Mở [Đăng nhập](http://localhost:5173/login). Hướng dẫn chạy API và kiểm tra frontend nằm trong [README của dự án](../README.md).

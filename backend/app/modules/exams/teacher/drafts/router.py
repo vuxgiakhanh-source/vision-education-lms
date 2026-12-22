@@ -3,10 +3,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, status
 
-from app.core.dependencies import require_teacher_access
+from app.core.config import settings
+from app.core.dependencies import assigned_assistant, require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
-from app.core.config import settings
 from app.modules.exams.teacher.imports.repository import ExamImportRepository
 from app.modules.exams.teacher.imports.service import ExamImportService
 from app.modules.exams.teacher.papers.repository import PaperRepository
@@ -33,7 +33,6 @@ from .schemas import (
 )
 from .service import ExamDraftService
 
-
 DraftRoute = mapped_error_route({
     DraftNotFoundError: status.HTTP_404_NOT_FOUND,
     DraftConflictError: status.HTTP_409_CONFLICT,
@@ -48,9 +47,9 @@ DraftRoute = mapped_error_route({
 exam_drafts_router = APIRouter(prefix="/teacher/exams", route_class=DraftRoute)
 
 
-def get_exam_draft_service(db: DbSession) -> ExamDraftService:
+def get_exam_draft_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)]) -> ExamDraftService:
     imports = ExamImportService(ExamImportRepository(db), settings.exam_source_storage_root)
-    return ExamDraftService(ExamDraftRepository(db), PaperRepository(db), imports)
+    return ExamDraftService(ExamDraftRepository(db, assistant), PaperRepository(db), imports)
 
 
 @exam_drafts_router.post("", status_code=status.HTTP_201_CREATED)

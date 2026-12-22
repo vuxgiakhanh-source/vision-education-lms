@@ -1,9 +1,9 @@
-from .repository import MeRepository
-from .exceptions import UserLockedException, UserNotFoundException
-from app.models.user import User
-from .schemas import MeResponse
 from app.database.database import DbSession
+from app.models.user import User
 
+from .exceptions import UserLockedException, UserNotFoundException
+from .repository import MeRepository
+from .schemas import MeResponse
 
 
 class MeService:

@@ -87,6 +87,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     const [snapshot, setSnapshot] = useState<{ key: string; ledger: Ledger }>()
     const [loadError, setLoadError] = useState('')
     const [actionError, setActionError] = useState('')
+    const [receiptCancelled, setReceiptCancelled] = useState(false)
     const [saving, setSaving] = useState(false)
     const [reload, setReload] = useState(0)
     const [trend, setTrend] = useState<{ key: string; paid: number }[]>([])
@@ -147,6 +148,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     const rows = [...charges].map(([id, row]) => balance(studentsById.get(id), id, row.student, row.amount, row.paid))
     const groups = [...new Set([...students.map(row => row.group), ...rows.map(row => row.group)])].sort()
     function openReceipt(selection: Selection) {
+        setNotice('')
+        setReceiptCancelled(false)
         setActionError('')
         setSelection(selection)
     }
@@ -203,7 +206,14 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             return true
         } catch (problem) {
             const detail = isAxiosError(problem) ? problem.response?.data?.detail : null
-            setActionError(typeof detail === 'string' ? detail : 'Chưa xác nhận được thao tác. Vui lòng thử lại.')
+            if (detail?.code === 'receipt_cancelled') {
+                // Chỉ bỏ mã khi máy chủ xác nhận phiếu cũ đã hủy. Lỗi mạng phải giữ mã để gửi lại.
+                payment.current = null
+                setReceiptCancelled(true)
+                setActionError(detail.message)
+            } else {
+                setActionError(typeof detail === 'string' ? detail : 'Chưa xác nhận được thao tác. Vui lòng thử lại.')
+            }
             return false
         } finally {
             setSaving(false)
@@ -529,6 +539,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                     month={selection.receipt?.month ?? month}
                     today={today}
                     onSave={save}
+                    receiptCancelled={receiptCancelled}
                     busy={saving}
                     error={actionError}
                     onClose={() => setSelection(undefined)}

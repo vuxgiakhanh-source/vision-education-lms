@@ -15,14 +15,23 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
-from app.models.practice import PracticeAttempt, PracticeCollection, PracticeQuestionEvent, PracticeRandomSet
+from app.models.practice import (
+    PracticeAttempt,
+    PracticeCollection,
+    PracticeQuestionEvent,
+    PracticeRandomSet,
+)
 from app.modules.exams.domain.answers import validate_answers
 from app.modules.exams.domain.deadline import DEFAULT_GRACE_SECONDS
 from app.modules.exams.domain.errors import InvalidAnswers
 from app.modules.exams.domain.grading import question_result
 from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.domain.question_edits import edit_plain_text
-from app.modules.exams.source_files.docx_images import docx_image_type, paper_image_references, read_docx_image
+from app.modules.exams.source_files.docx_images import (
+    docx_image_type,
+    paper_image_references,
+    read_docx_image,
+)
 from app.modules.exams.source_files.exceptions import (
     OfficeConversionFailed,
     OfficeConverterUnavailable,
@@ -33,25 +42,30 @@ from app.modules.exams.source_files.libreoffice import derived_root
 from app.modules.exams.source_files.repository import resolve_owned_file
 from app.modules.exams.student.room.schemas import StudentPaper
 
-from .exceptions import PracticeAttemptClosed, PracticeNotFound, PracticePaperClosed, PracticeVersionConflict
+from .exceptions import (
+    PracticeAttemptClosed,
+    PracticeNotFound,
+    PracticePaperClosed,
+    PracticeVersionConflict,
+)
 from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
     CollectionRequest,
-    SavedCollection,
-    QuestionAction,
-    QuestionSummary,
     PendingRandom,
-    RandomDraw,
-    RandomReview,
+    PersonalPracticePaper,
     PracticeAttemptState,
     PracticeHistoryItem,
-    PersonalPracticePaper,
     PracticePaper,
     PracticeResult,
     PracticeSaveRequest,
     PracticeSaveResponse,
     PracticeSubmitRequest,
+    QuestionAction,
+    QuestionSummary,
+    RandomDraw,
+    RandomReview,
+    SavedCollection,
     StudentPracticePapers,
 )
 
@@ -142,7 +156,7 @@ class StudentPracticeService:
             histories[attempt.student_id].append(PracticeHistoryItem(
                 attempt_id=attempt.id, paper_id=attempt.paper_id, paper_title=attempt.paper_title,
                 available=visibility == "bank" or attempt.student_id != creator, submitted_at=attempt.submitted_at, days_ago=(now.date() - attempt.submitted_at.date()).days,
-                seconds=max(0, int(elapsed.total_seconds())), correct=attempt.correct_count, checked=checked,
+                seconds=max(0, int(elapsed.total_seconds())), correct=attempt.correct_count, checked=checked, gradable=len(questions),
                 practiced=min(attempt.question_count, checked + pending), question_count=attempt.question_count,
             ))
         for group in self.repo.random_history(student_ids, since, now):
@@ -150,7 +164,7 @@ class StudentPracticeService:
                 random_id=group.id, attempt_id=None, paper_id=None, paper_title=group.title,
                 submitted_at=group.submitted_at, available=True, days_ago=(now.date() - group.submitted_at.date()).days,
                 seconds=max(0, int((group.submitted_at - group.started_at).total_seconds())),
-                correct=group.correct, checked=group.checked, practiced=group.question_count,
+                correct=group.correct, checked=group.checked, gradable=group.checked, practiced=group.question_count,
                 question_count=group.question_count,
             ))
         for items in histories.values():

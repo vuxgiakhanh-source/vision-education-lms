@@ -1,7 +1,8 @@
-from .repository import ExamBankRepository
-from .exceptions import BankLabelConflict, BankPaperMissing
 from app.core.clock import to_center_iso
-from .schemas import BankPaper, BankLabels, EditLabels, ExamPaperChoice
+
+from .exceptions import BankLabelConflict, BankPaperMissing
+from .repository import ExamBankRepository
+from .schemas import BankLabels, BankPaper, EditLabels, ExamPaperChoice
 
 
 class ExamBankService:

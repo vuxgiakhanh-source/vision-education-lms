@@ -4,8 +4,12 @@ from app.core import clock
 
 from .exceptions import PromotionConflict
 from .repository import PromotionRepository
-from .schemas import PromoteStudents, PromotionPreview, PromotionResult, PromotionStudent
-
+from .schemas import (
+    PromoteStudents,
+    PromotionPreview,
+    PromotionResult,
+    PromotionStudent,
+)
 
 # Năm học mới bắt đầu từ lúc cô chuyển khối, không theo tháng cố định. Khoảng này chỉ để chặn bấm nhầm lần hai:
 # dài hơn một đợt chuyển khối, ngắn hơn một năm học.

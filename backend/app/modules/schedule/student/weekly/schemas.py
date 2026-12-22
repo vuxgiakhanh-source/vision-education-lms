@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
+
 from ..temporary_transfers.schemas import PendingTemporaryTransfer
 from ..upcoming.schemas import UpcomingSessionResponse
 

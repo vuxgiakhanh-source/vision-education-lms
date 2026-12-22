@@ -1,3 +1,4 @@
+import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CalendarPlus, CircleAlert, FileText, Layers, Upload } from 'lucide-react'
@@ -36,7 +37,9 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     onSourceChange: (sourceFileId: number | null, paperId?: number | null, labels?: BankLabels | null) => void
     onPublished: (id: number) => void
 }) {
+    const assistant = useAuthProfile()?.role === 'teaching_assistant'
     const { fields, status, message, invalidField, hasDraft, edit, editFields, flush, publish } = draft
+    const restrictedHomework = assistant && fields.kind === 'homework'
     const [source, setSource] = useState<(typeof sourceOptions)[number]['value']>(
         fields.paper_id && !fields.source_file_id ? 'library' : 'upload',
     )
@@ -67,7 +70,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (publishing) return
+        if (publishing || restrictedHomework) return
         const missing = Object.entries(readiness).flatMap(([section, messages]) =>
             messages.map((message) => ({ message, openReview: section === 'paper' && source === 'upload' && fields.source_file_id !== null })),
         )
@@ -113,8 +116,9 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                                     homework_mode: kind === 'homework' ? 'next_lesson' : null, opens_at: null, closes_at: null, early_entry: false,
                                     audience: kind === 'homework' || fields.kind === 'homework' ? null : fields.audience })
                             }}>
-                                {Object.entries(examKindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                                {Object.entries(examKindLabels).map(([value, label]) => <option key={value} value={value} disabled={assistant && value === 'homework'}>{label}</option>)}
                             </select>
+                            {restrictedHomework && <span role="alert">Chỉ giáo viên được giao bài tập toàn khối. Hãy chọn loại bài khác.</span>}
                         </label>
                         <div className="exam-wizard-desc">
                             <label htmlFor="exam-event-description">Mô tả (tùy chọn)</label>
@@ -161,7 +165,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                 <TeacherExamSaveStatus draft={draft} publishing={publishing} />
                 {hasDraft && <button className="exam-button exam-draft-delete" type="button" onClick={() => void onDiscard()}>Xóa bản nháp</button>}
                 <Link className="exam-button" href="/teacher-exams" onClick={() => void flush()}>Quay lại</Link>
-                <button className="exam-button exam-primary" type="submit" disabled={publishing}>
+                <button className="exam-button exam-primary" type="submit" disabled={publishing || restrictedHomework}>
                     <CalendarPlus aria-hidden="true" />
                     {fields.kind === 'practice' ? 'Đăng đề tự luyện' : fields.kind === 'homework' ? 'Giao bài tập' : 'Tạo kỳ thi'}
                 </button>

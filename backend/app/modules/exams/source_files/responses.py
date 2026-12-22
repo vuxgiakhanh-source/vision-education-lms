@@ -1,11 +1,11 @@
 """Trả tệp và ảnh đề cho học sinh (phòng thi, phòng luyện): không cache, sau Nginx thì giao cho Nginx gửi tệp."""
 
 import re
-from compression import zstd
 from functools import lru_cache
 from pathlib import Path
 from threading import BoundedSemaphore
 
+from compression import zstd
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
 

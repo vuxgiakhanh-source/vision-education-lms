@@ -3,13 +3,12 @@ import { splitQuestionEdit } from '../../../../components/exams/ExamQuestionText
 import { MathFormula } from '../../../../lib/math'
 import { KnowledgeFilter } from '../../../../components/KnowledgeFilter'
 import { useTeacherFolders } from './TeacherFolders'
-import { useEffect, useState, useRef, type FormEvent } from 'react'
+import { useState, useRef, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { useTeacherQuestions } from './useTeacherQuestions'
 import {
     createPaperFromQuestions,
     deleteBankQuestion,
-    getQuestions,
     saveQuestion,
     type Question,
 } from '../services/teacherQuestionService'
@@ -17,8 +16,8 @@ import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { useRouter } from 'next/navigation'
 import { TeacherPaperTopicsDialog } from '../../exams/paper_topics/TeacherPaperTopicsDialog'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
-import { Plus, Pencil, X, Layers } from 'lucide-react'
 import {
+    Plus, Pencil, X, Layers,
     ChartNoAxesColumn,
     Copy,
     Dices,
@@ -35,7 +34,8 @@ import {
     TeacherBankFilter,
     TeacherBankSearch,
 } from './TeacherBankLayout'
-import { matchMatrix } from './questionMatrix'
+import { TeacherQuestionMatrixDialog } from './TeacherQuestionMatrixDialog'
+import { answerIssue, formatOf, formats, levels, randomQuestions, type QuestionFormat } from './questionSelection'
 import b from './TeacherBank.module.css'
 import { searchText } from '../../../../lib/text'
 import s from '../TeacherMaterials.module.css'
@@ -49,41 +49,13 @@ function QuestionText({ text }: { text: string }) {
 
 const optionLabels = ['A', 'B', 'C', 'D'] as const
 const statementLabels = ['a', 'b', 'c', 'd'] as const
-const formats = { short_answer: 'Trả lời ngắn', multiple_choice: 'Trắc nghiệm', true_false: 'Đúng/Sai' } as const
-type QuestionFormat = keyof typeof formats
-
-function formatOf(question?: Question): QuestionFormat {
-    if (!question?.options) return 'short_answer'
-    return 'a' in question.options ? 'true_false' : 'multiple_choice'
-}
-const levels = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
-
-function randomQuestions(source: Question[], count: number) {
-    const available = [...source]
-    for (let index = 0; index < count; index++) {
-        const swap = index + Math.floor(Math.random() * (available.length - index))
-        const previous = available[index]
-        available[index] = available[swap]
-        available[swap] = previous
-    }
-    return available.slice(0, count).map(({ id, version }) => ({ id, version }))
-}
-
 type BuildKind = 'exam' | 'practice' | 'homework'
-
-function answerIssue(question: Question) {
-    const length = Array.from(question.answer.trim()).length
-    if (!length) return 'Chưa có đáp án.'
-    if (formatOf(question) === 'true_false' && question.answer.includes('-')) return 'Chưa chọn Đúng hoặc Sai cho đủ bốn ý.'
-    if (formatOf(question) === 'short_answer' && length > 50) return 'Đáp án dài ' + length + ' ký tự.'
-    return ''
-}
 
 export function TeacherQuestionBank() {
     const { confirmAction, inputDialog } = useInputDialog()
     const profile = useAuthProfile()
     const router = useRouter()
-    const [questions, setQuestions] = useState<Question[]>([])
+    const { questions, failed, rememberSaved, refresh } = useTeacherQuestions()
     const [grade, setGrade] = useState('')
     const folders = useTeacherFolders('questions', Number(grade))
     const [chapter, setChapter] = useState('')
@@ -103,8 +75,6 @@ export function TeacherQuestionBank() {
     const newId = useRef('')
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
-    const [failed, setFailed] = useState(false)
-    const [reload, setReload] = useState(0)
     const [selection, setSelection] = useState<Pick<Question, 'id' | 'version'>[]>([])
     const [naming, setNaming] = useState<BuildKind>()
     const [matrix, setMatrix] = useState(false)
@@ -116,20 +86,6 @@ export function TeacherQuestionBank() {
     const [drawError, setDrawError] = useState('')
     const [answerIssues, setAnswerIssues] = useState<{ id: string; position: number; reason: string }[]>([])
     const creation = useRef<{ signature: string; key: string }>(null)
-    const live = useLiveRevision(true, 'questions')
-    useEffect(() => {
-        const controller = new AbortController()
-        getQuestions(controller.signal)
-            .then((rows) => {
-                if (controller.signal.aborted) return
-                setQuestions(rows)
-                setFailed(false)
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setFailed(true)
-            })
-        return () => controller.abort()
-    }, [live, reload])
     const visible = questions.filter(
         (q) =>
             (!grade || q.grade === grade) &&
@@ -169,7 +125,7 @@ export function TeacherQuestionBank() {
             )
         } finally {
             setDeleting(undefined)
-            setReload((n) => n + 1)
+            refresh()
         }
     }
     function open(q?: Question, copying = false) {
@@ -256,7 +212,7 @@ export function TeacherQuestionBank() {
         setSaving(true)
         try {
             const saved = await saveQuestion(question)
-            setQuestions((old) => [saved, ...old.filter((q) => q.id !== saved.id)])
+            rememberSaved(saved)
             setAnswerIssues([])
             setBuildError('')
             setSelection((old) =>
@@ -271,7 +227,7 @@ export function TeacherQuestionBank() {
             return
         } finally {
             setSaving(false)
-            setReload((n) => n + 1)
+            refresh()
         }
         setChapter('')
         setBranch('')
@@ -387,7 +343,7 @@ export function TeacherQuestionBank() {
                         </div>
                     </div>
                     {failed ? (
-                        <button onClick={() => setReload((n) => n + 1)}>Chưa tải được câu hỏi. Thử lại</button>
+                        <button onClick={refresh}>Chưa tải được câu hỏi. Thử lại</button>
                     ) : !rows.length ? (
                         <p className={b.empty}>
                             {questions.length
@@ -594,7 +550,7 @@ export function TeacherQuestionBank() {
                     </div>}
                 </aside>
             </div>
-            {matrix && <MatrixDialog questions={questions} folders={folders} grade={grade}
+            {matrix && <TeacherQuestionMatrixDialog questions={questions} folders={folders} grade={grade}
                 close={() => setMatrix(false)} apply={ids => {
                     const byId = new Map(questions.map(question => [question.id, question.version]))
                     setSelection(ids.map(id => ({ id, version: byId.get(id)! })))
@@ -608,7 +564,7 @@ export function TeacherQuestionBank() {
                     event.preventDefault()
                     void buildPaper(naming, String(new FormData(event.currentTarget).get('title')).trim())
                 }}>
-                    <label>Tên đề mới<input name="title" required pattern=".*\S.*" maxLength={255} placeholder="Ví dụ Đề ôn tập học kỳ I" /></label>
+                    <label>Tên đề mới<input name="title" required pattern=".*\S.*" maxLength={255} placeholder="Ví dụ Đề ôn tập cuối tuần" /></label>
                     {buildError && <p role="alert">{buildError}</p>}
                     <div className={b.actions}>
                         <button type="button" disabled={building} onClick={() => setNaming(undefined)}>Hủy</button>
@@ -755,74 +711,4 @@ export function TeacherQuestionBank() {
             </dialog>
         </section>
     )
-}
-
-
-function MatrixDialog({ questions, folders, grade, apply, close }: {
-    questions: Question[]
-    folders: ReturnType<typeof useTeacherFolders>
-    grade: string
-    apply: (ids: string[]) => void
-    close: () => void
-}) {
-    const blank = { branch: '', level: '', format: '', count: '1' }
-    const [rows, setRows] = useState([blank])
-    const [error, setError] = useState('')
-    const candidates = questions.filter(q => (!grade || q.grade === grade) && !answerIssue(q))
-        .map(q => ({ q, path: folders.ancestors(q.id, q.grade) }))
-    const pools = rows.map(row => candidates.filter(({ q, path }) =>
-        (!row.branch || path.includes(row.branch)) && (!row.level || q.level === row.level)
-        && (!row.format || row.format === formatOf(q))).map(({ q }) => q))
-    const total = rows.reduce((sum, row) => sum + Number(row.count), 0)
-    function update(index: number, patch: Partial<typeof blank>) {
-        setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row))
-        setError('')
-    }
-    return <TeacherBankDialog wide title="Chọn câu theo ma trận" close={close}>
-        <form onSubmit={event => {
-            event.preventDefault()
-            if (total > 100 || rows.some(row => !Number.isInteger(Number(row.count)) || Number(row.count) < 1)) {
-                setError('Mỗi dòng cần ít nhất 1 câu. Tổng không quá 100 câu.')
-                return
-            }
-            const { failed, result } = matchMatrix(rows.map((row, i) => ({
-                count: Number(row.count),
-                ids: randomQuestions(pools[i], pools[i].length).map(q => q.id),
-            })))
-            if (failed >= 0) {
-                setError(`Dòng ${failed + 1} không đủ câu riêng. Giảm số câu hoặc điều chỉnh các nhóm trùng nhau.`)
-                return
-            }
-            apply(result)
-        }}>
-            <p className="text-sm text-slate-600">{grade ? 'Khối ' + grade : 'Tất cả khối'} · {candidates.length} câu đủ đáp án.
-                Ma trận dùng toàn bộ câu trong khối, độc lập với các bộ lọc khác.</p>
-            {rows.map((row, i) => <fieldset className={b.matrixRow} key={i}>
-                <legend>Nhóm {i + 1} · {pools[i].length} câu phù hợp</legend>
-                <label>Kiến thức<select value={row.branch} onChange={e => update(i, { branch: e.target.value })}>
-                    <option value="">Mọi chương, bài và dạng</option>
-                    {folders.options.map(node => <option key={node.id} value={node.id}>{node.label}</option>)}
-                    {row.branch && !folders.options.some(n => n.id === row.branch) && <option value={row.branch}>Nhánh đã bị xóa</option>}
-                </select></label>
-                <label>Mức độ<select value={row.level} onChange={e => update(i, { level: e.target.value })}>
-                    <option value="">Mọi mức độ</option>
-                    {levels.map(value => <option key={value}>{value}</option>)}
-                </select></label>
-                <label>Hình thức<select value={row.format} onChange={e => update(i, { format: e.target.value })}>
-                    <option value="">Mọi hình thức</option>
-                    {Object.entries(formats).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
-                </select></label>
-                <label>Số câu<input type="number" min={1} max={100} required value={row.count} onChange={e => update(i, { count: e.target.value })} /></label>
-                <button type="button" aria-label={`Bỏ nhóm ${i + 1}`} disabled={rows.length === 1}
-                    onClick={() => { setRows(rows.filter((_, j) => i !== j)); setError('') }}><Trash2 /></button>
-            </fieldset>)}
-            <button type="button" className={b.outline} disabled={rows.length >= 100}
-                onClick={() => { setRows([...rows, blank]); setError('') }}><Plus /> Thêm nhóm</button>
-            {error && <p role="alert" className="text-red-700">{error}</p>}
-            <div className={b.actions}>
-                <button type="button" onClick={close}>Hủy</button>
-                <button className={b.primary}>{'Thay lựa chọn bằng ' + total + ' câu'}</button>
-            </div>
-        </form>
-    </TeacherBankDialog>
 }

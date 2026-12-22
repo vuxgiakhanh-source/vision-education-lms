@@ -6,20 +6,35 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
-from app.core.dependencies import LoginIdentity, live_identity, login_claims, read_login_accounts, require_student_access, security, validate_login
+from app.core.dependencies import (
+    LoginIdentity,
+    live_identity,
+    login_claims,
+    read_login_accounts,
+    require_student_access,
+    security,
+    validate_login,
+)
 from app.core.http_errors import mapped_error_route
 from app.core.realtime import notify_change, read_for_user
 from app.database.database import DbSession, get_session_factory
-from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.teacher.attendance.repository import (
+    TeacherAttendanceRepository,
+)
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.schedule.student.repository import ScheduleRepository
-from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
+from app.modules.schedule.student.temporary_transfers.repository import (
+    TemporaryTransferRepository,
+)
 
 from .exceptions import StudentCheckInConflict
 from .repository import StudentAttendanceRepository
-from .schemas import AttendanceOverview, StudentAttendanceResponse, StudentAttendanceTotals
+from .schemas import (
+    AttendanceOverview,
+    StudentAttendanceResponse,
+    StudentAttendanceTotals,
+)
 from .service import StudentAttendanceService
-
 
 student_attendance_router = APIRouter(
     prefix="/student/attendance",

@@ -1,0 +1,167 @@
+from calendar import monthrange
+from datetime import timedelta
+
+from app.core import clock
+from app.models.assistant_shift import ShiftRequest
+
+from .exceptions import ShiftConflict, ShiftDenied
+
+
+def describe(s):
+    return dict(id=s.id, name=s.name, start=clock.to_center_iso(s.starts_at),
+                end=clock.to_center_iso(s.ends_at), owner=s.owner, kind=s.kind or "primary")
+
+
+def matches(request, sessions):
+    source = sessions.get(request.session_id)
+    target = sessions.get(request.exchange_id)
+    return (source and source.owner == request.sender_id and source.starts_at == request.starts_at
+            and (not request.exchange_id or target and target.owner == request.recipient_id
+                 and target.starts_at == request.exchange_at))
+
+
+class ShiftService:
+    def __init__(self, repo):
+        self.repo = repo
+
+    def assignment(self, class_id):
+        group = self.repo.classroom(class_id) if class_id else None
+        if class_id and not group:
+            raise ShiftConflict("Lớp không còn tồn tại.")
+        return dict(current=group.assistant_id if group else None, staff=self.repo.roster())
+
+    def assign(self, class_id, data):
+        with self.repo.transaction():
+            staff = self.repo.lock_staff()
+            group = self.repo.classroom(class_id, lock=True)
+            now = clock.center_local_now()
+            if not group or group.ends_at and group.ends_at <= now or data.assistant_id not in staff:
+                raise ShiftConflict("Lớp hoặc trợ giảng không còn hoạt động.")
+            if group.assistant_id == data.assistant_id:
+                return
+            if group.assistant_id != data.previous_id:
+                raise ShiftConflict("Phân công đã thay đổi. Vui lòng tải lại.")
+            previous = group.assistant_id
+            self.repo.assign(group, data.assistant_id, now)
+            self.repo.notify([data.assistant_id], "Bạn được phân công phụ trách lớp", group.name, now)
+            if previous:
+                self.repo.notify([previous], "Đã thay đổi trợ giảng phụ trách", group.name, now)
+
+    def monthly(self, uid):
+        now = clock.center_local_now()
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=monthrange(now.year, now.month)[1])
+        shifts = self.repo.period(start, end, uid)
+        completed = sum(s.ends_at <= now for s in shifts)
+        return dict(completed=completed, month=start.strftime("%Y-%m"), now=clock.to_center_iso(now),
+                    shifts=[describe(s) for s in shifts])
+
+    def board(self, uid):
+        now = clock.center_local_now()
+        staff = self.repo.roster()
+        future = self.repo.period(now, now + timedelta(days=90))
+        requests = [r for r in self.repo.pending(now)
+                    if r.sender_id in staff and (not r.recipient_id or
+                        r.recipient_id in staff and uid in (r.sender_id, r.recipient_id))]
+        ids = {sid for r in requests for sid in (r.session_id, r.exchange_id) if sid}
+        sessions = self.repo.by_id(ids) if ids else {}
+        return dict(staff=staff, me=uid,
+                    shifts=[describe(s) for s in future if s.owner in staff and s.starts_at > now],
+                    requests=[dict(id=r.id, sender=r.sender_id, recipient=r.recipient_id,
+                                   source=describe(sessions[r.session_id]),
+                                   exchange=describe(sessions[r.exchange_id]) if r.exchange_id else None)
+                              for r in requests if matches(r, sessions)])
+
+    def reconfirm_moved(self, session_ids, now):
+        """Called in the schedule transaction, after the final lesson times are known."""
+        if not session_ids:
+            return
+        previous = self.repo.reset_moved(set(session_ids), now)
+        if not previous:
+            return
+        staff = self.repo.roster()
+        for lesson in self.repo.by_id(list(previous)).values():
+            recipient = previous[lesson.id]
+            if recipient == lesson.owner:
+                continue
+            body = f"{lesson.name} · {lesson.starts_at:%d/%m %H:%M}"
+            if lesson.owner not in staff or recipient not in staff:
+                self.repo.notify([recipient, lesson.owner], "Lịch dạy thay đã đổi", body, now, include_teachers=True)
+                continue
+            self.repo.add(ShiftRequest(sender_id=lesson.owner, recipient_id=recipient, session_id=lesson.id,
+                                       starts_at=lesson.starts_at, status="reconfirm", created_at=now))
+            self.repo.notify([recipient], "Xác nhận lại ca theo giờ mới", body, now)
+            self.repo.notify([lesson.owner], "Bạn phụ trách ca trong lúc chờ xác nhận", body, now)
+
+    def offer(self, uid, data):
+        with self.repo.transaction():
+            staff = self.repo.lock_staff()
+            now = clock.center_local_now()
+            rows = self.repo.by_id([data.session_id, data.exchange_id or 0])
+            source = rows.get(data.session_id)
+            target = rows.get(data.exchange_id)
+            if uid not in staff or not source or source.owner != uid:
+                raise ShiftDenied("Bạn không phụ trách ca này.")
+            if source.starts_at <= now or data.recipient_id == uid or (
+                data.recipient_id and data.recipient_id not in staff
+            ):
+                raise ShiftConflict("Ca hoặc người nhận không còn phù hợp.")
+            if data.exchange_id and (not target or target.starts_at <= now or
+                                     not data.recipient_id or target.owner != data.recipient_id):
+                raise ShiftConflict("Ca đổi không hợp lệ.")
+            for pending in self.repo.pending(now):
+                if pending.session_id != source.id:
+                    continue
+                if matches(pending, self.repo.by_id([source.id, pending.exchange_id or 0])):
+                    raise ShiftConflict("Ca này đã có yêu cầu đang chờ.")
+                pending.status, pending.resolved_at = "cancelled", now
+            self.repo.add(ShiftRequest(sender_id=uid, recipient_id=data.recipient_id,
+                                      session_id=source.id, exchange_id=data.exchange_id,
+                                      starts_at=source.starts_at, exchange_at=target.starts_at if target else None,
+                                      status="pending", created_at=now))
+            recipients = {data.recipient_id} if data.recipient_id else staff - {uid}
+            if not recipients:
+                raise ShiftConflict("Chưa có trợ giảng khác nhận ca.")
+            title = "Yêu cầu đổi ca" if target else "Nhờ làm thay"
+            self.repo.notify(recipients, title, f"{source.name} · {source.starts_at:%d/%m %H:%M}", now)
+
+    def decide(self, uid, request_id, action):
+        with self.repo.transaction():
+            staff = self.repo.lock_staff()
+            r = self.repo.request(request_id)
+            now = clock.center_local_now()
+            if not r or r.status not in ("pending", "reconfirm"):
+                raise ShiftConflict("Yêu cầu đã được xử lý.")
+            allowed = (uid == r.sender_id if action == "cancel" else
+                       uid != r.sender_id and (uid == r.recipient_id or
+                                               not r.recipient_id and action == "accept"))
+            if uid not in staff or not allowed:
+                raise ShiftDenied("Bạn không thể xử lý yêu cầu này.")
+            if action == "accept":
+                ids = [r.session_id] + ([r.exchange_id] if r.exchange_id else [])
+                rows = self.repo.by_id(ids)
+                if (r.sender_id not in staff or not matches(r, rows)
+                        or any(s.starts_at <= now for s in rows.values())):
+                    raise ShiftConflict("Lịch hoặc người phụ trách đã thay đổi.")
+                if self.repo.overlaps(uid, rows[r.session_id], ids) or (
+                    r.exchange_id and self.repo.overlaps(r.sender_id, rows[r.exchange_id], ids)
+                ):
+                    raise ShiftConflict("Trùng giờ với ca khác.")
+                for other in self.repo.pending(now):
+                    if other.id != r.id and (other.session_id in ids or other.exchange_id in ids):
+                        other.status, other.resolved_at = "cancelled", now
+                self.repo.set_owner(r.session_id, uid, "swap" if r.exchange_id else "cover")
+                if r.exchange_id:
+                    self.repo.set_owner(r.exchange_id, r.sender_id, "swap")
+                r.recipient_id = uid
+            r.status = {"accept": "accepted", "reject": "rejected", "cancel": "cancelled"}[action]
+            r.resolved_at = now
+            recipients = [r.sender_id] if action != "cancel" else ([r.recipient_id] if r.recipient_id else [])
+            title = {"accept": "Đã nhận ca", "reject": "Yêu cầu bị từ chối", "cancel": "Đã hủy yêu cầu"}[action]
+            body = f"Ca {r.starts_at:%d/%m %H:%M}"
+            if action == "accept":
+                names = self.repo.roster()
+                body = f"{names[uid]} nhận {rows[r.session_id].name} · {r.starts_at:%d/%m %H:%M}"
+                if r.exchange_id:
+                    body += f". {names[r.sender_id]} nhận {rows[r.exchange_id].name} · {r.exchange_at:%d/%m %H:%M}"
+            self.repo.notify(recipients, title, body, now, include_teachers=action == "accept")

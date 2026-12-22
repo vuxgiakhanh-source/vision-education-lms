@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Response
 
-from app.core.dependencies import require_teacher_access
+from app.core.dependencies import require_finance_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
@@ -16,7 +16,7 @@ from .service import TuitionService
 router = APIRouter(prefix="/teacher/finance", route_class=mapped_error_route({
     TuitionNotFound: 404, TuitionConflict: 409, InvalidTuition: 422,
 }))
-Teacher = Annotated[int, Depends(require_teacher_access)]
+Teacher = Annotated[int, Depends(require_finance_access)]
 ChargeId = Annotated[int, Path(gt=0)]
 
 

@@ -6,6 +6,7 @@ from sqlalchemy import func, select, text
 
 from app.models.exam_source import ExamSourceFile
 from app.models.material import GradeMaterial
+
 from ..monitor.repository import host
 
 REPORT = Path("/run/vision-report/report.json")

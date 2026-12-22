@@ -3,7 +3,7 @@
 import os
 import threading
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,8 +21,8 @@ from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
-from app.models.student import Student
 from app.models.schedule import ClassSession
+from app.models.student import Student
 from app.models.user import User
 
 KEY = {"1.1": {"type": "multiple_choice", "correct": "B"}}
@@ -74,6 +74,70 @@ def ready_draft(client, **overrides):
     body.update(overrides)
     exam_id = client.post("/teacher/exams", headers=authorization(), json=body).json()["exam_id"]
     return exam_id, client.get(f"/teacher/exams/{exam_id}", headers=authorization()).json()["version"]
+
+
+@pytest.fixture
+def assistant_api(publish_api):
+    client, factory = publish_api
+    with factory.begin() as db:
+        db.get(User, 1).role = UserRole.TEACHING_ASSISTANT
+        db.get(Class, 100).assistant_id = 1
+        db.add(Class(id=101, name="12B", grade=12, starts_at=center_local_now() - timedelta(days=4)))
+        db.flush()
+        db.add(ClassEnrollment(student_id=13, class_id=101, starts_at=center_local_now() - timedelta(days=2)))
+    client.headers.update(authorization())
+    return client, factory
+
+
+def test_assistant_rechecks_current_scope_on_save_and_publish(assistant_api):
+    client, factory = assistant_api
+    url = "/teacher/exams"
+    options = client.get(url + "/audience-options").json()
+    assert [c["id"] for c in options["classes"]] == [100]
+    assert [s["id"] for s in options["students"]] == [10]
+    for body in ({"audience": {"class_ids": [101]}}, {"audience": {"student_ids": [13]}, "kind": "practice"},
+                 {"kind": "homework", "homework_mode": "fixed", "homework_week": 2, "audience": {"class_ids": [100]}}):
+        assert client.post(url, json=body).status_code == 422
+    eid, version = ready_draft(client, audience={"class_ids": [100]})
+    path = f"{url}/{eid}"
+    assert client.put(path, json={"version": version, "audience": {"class_ids": [100, 101]}}).status_code == 422
+    with factory.begin() as db:
+        db.get(Class, 100).assistant_id = None
+    assert client.post(path + "/publish", json={"version": version}).status_code == 422
+    with factory() as db:
+        assert db.get(Exam, eid).status == "draft"
+        assert db.scalar(select(ExamParticipant.student_id)) is None
+
+
+def test_assistant_multiple_classes_then_partial_and_full_revocation(assistant_api):
+    client, factory = assistant_api
+    with factory.begin() as db:
+        db.get(Class, 101).assistant_id = 1
+    eid, version = ready_draft(client, audience={"class_ids": [100, 101]})
+    path = f"/teacher/exams/{eid}"
+    assert client.post(path + "/publish", json={"version": version}).status_code == 200
+    assert len(client.get(path + "/monitor").json()["students"]) == 2
+    with factory.begin() as db:
+        db.get(Class, 101).assistant_id = None
+    view = client.get(path + "/monitor").json()
+    assert view["exam"]["read_only"]
+    assert [s["student_id"] for s in view["students"]] == [10]
+    assert client.get(path + "/results/export").status_code == 404
+    with factory.begin() as db:
+        db.get(Class, 100).assistant_id = None
+    for resource in ("/monitor", "/results", "/results.csv", "/addable-students?q=U13"):
+        assert client.get(path + resource).status_code == 404
+
+
+def test_assistant_cannot_add_other_student_to_open_room(assistant_api):
+    client, _ = assistant_api
+    now = center_local_now().replace(microsecond=0)
+    eid, version = ready_draft(client, audience={"student_ids": [10]}, opens_at=(now - timedelta(minutes=5)).isoformat(),
+                               closes_at=(now + timedelta(minutes=115)).isoformat())
+    path = f"/teacher/exams/{eid}"
+    assert client.post(path + "/publish", json={"version": version}).status_code == 200
+    assert client.get(path + "/addable-students?q=U13").json() == []
+    assert client.post(path + "/students", json={"student_id": 13}).status_code == 409
 
 
 def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_api):
@@ -214,7 +278,7 @@ def test_grade_homework_moves_only_the_transferred_student(publish_api):
         assert repo.lock_start_window(eid, 10).closes_at == early
         assert repo.lock_start_window(eid, 13).closes_at == late
         assert repo.lock_start_window(eid) is None
-    from app.modules.exams.domain.homework import refresh_lesson_deadlines
+    from app.modules.exams.homework import refresh_lesson_deadlines
     with factory.begin() as db:
         db.get(ClassSession, 1).starts_at = early + timedelta(minutes=30)
         refresh_lesson_deadlines(db, [1], now)
@@ -224,9 +288,14 @@ def test_grade_homework_moves_only_the_transferred_student(publish_api):
 
 @pytest.mark.parametrize("via", ["student", "teacher", "group", "reassign", "no_schedule", "submitted", "expired"])
 def test_homework_follows_new_enrollment(publish_api, via):
-    from app.modules.exams.domain.homework import attach_new_lessons, refresh_lesson_deadlines
+    from app.modules.exams.homework import (
+        attach_new_lessons,
+        refresh_lesson_deadlines,
+    )
     from app.modules.schedule.student.permanent_transfers.router import _move_group
-    from app.modules.schedule.student.permanent_transfers.schemas import ConfirmPermanentTransferRequest
+    from app.modules.schedule.student.permanent_transfers.schemas import (
+        ConfirmPermanentTransferRequest,
+    )
 
     client, factory = publish_api
     now = center_local_now().replace(microsecond=0)

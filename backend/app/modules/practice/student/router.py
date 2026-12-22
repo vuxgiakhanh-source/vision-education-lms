@@ -3,41 +3,47 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
-from app.core.realtime import read_for_user
-from app.core.responses import private_json
-from starlette.concurrency import run_in_threadpool
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
 from app.core.http_errors import mapped_error_route
+from app.core.realtime import read_for_user
+from app.core.responses import private_json
 from app.database.database import DbSession, get_session_factory
 from app.modules.exams.domain.errors import InvalidAnswers
 from app.modules.exams.source_files.responses import image_response, pdf_response
-
 from app.modules.exams.teacher.papers.router import PaperRoute, get_paper_service
-from app.modules.exams.teacher.papers.schemas import CreatePaperRequest, CreatePaperResponse
+from app.modules.exams.teacher.papers.schemas import (
+    CreatePaperRequest,
+    CreatePaperResponse,
+)
 from app.modules.exams.teacher.papers.service import PaperService
 
-from .exceptions import PracticeAttemptClosed, PracticeNotFound, PracticePaperClosed, PracticeVersionConflict
+from .exceptions import (
+    PracticeAttemptClosed,
+    PracticeNotFound,
+    PracticePaperClosed,
+    PracticeVersionConflict,
+)
 from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
     CollectionRequest,
-    QuestionAction,
-    QuestionSummary,
     PendingRandom,
-    RandomDraw,
     PracticeAttemptState,
     PracticeHistoryItem,
-    RandomReview,
     PracticeSaveRequest,
     PracticeSaveResponse,
     PracticeSubmitRequest,
+    QuestionAction,
+    QuestionSummary,
+    RandomDraw,
+    RandomReview,
     StandaloneQuestion,
     StudentPracticePapers,
 )
 from .service import StudentPracticeService
-
 
 router = APIRouter(prefix="/student/practice", route_class=mapped_error_route({
     PracticeNotFound: status.HTTP_404_NOT_FOUND,

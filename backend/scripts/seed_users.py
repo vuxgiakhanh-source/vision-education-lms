@@ -2,12 +2,11 @@ from secrets import token_urlsafe
 
 from sqlalchemy import select
 
-from app.database.database import SessionLocal
-from app.core.security import hash_password
 from app.core.enums.user_role import UserRole
+from app.core.security import hash_password
+from app.database.database import SessionLocal
 from app.models.student import Student
 from app.models.user import User
-
 
 DEMO_PHONE = "0833882007"
 DEMO_NAME = "Test User"

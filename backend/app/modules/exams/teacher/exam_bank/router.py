@@ -3,14 +3,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from app.core.dependencies import require_teacher_access
+from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
-from .repository import ExamBankRepository
-from app.core.http_errors import mapped_error_route
 from .exceptions import BankLabelConflict, BankPaperMissing
+from .repository import ExamBankRepository
 from .schemas import BankPaper, EditLabels, ExamPaperChoice
 from .service import ExamBankService
-
 
 exam_bank_router = APIRouter(prefix="/teacher/exam-bank", route_class=mapped_error_route({
     BankPaperMissing: 404, BankLabelConflict: 409,

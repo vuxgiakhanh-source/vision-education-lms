@@ -4,3 +4,7 @@ class FormConflict(Exception):
 
 class FormUnavailable(Exception):
     pass
+
+
+class FormForbidden(Exception):
+    pass

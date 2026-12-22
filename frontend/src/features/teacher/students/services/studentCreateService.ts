@@ -3,6 +3,7 @@ import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 const url = '/teacher/students'
 
 export type StudentCreateOptions = {
+    class_required: boolean
     schools: string[]
     classes: { id: number; name: string; grade: number; count: number; capacity: number }[]
 }

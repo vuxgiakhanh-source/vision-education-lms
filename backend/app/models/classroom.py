@@ -4,6 +4,8 @@ from sqlalchemy import Integer, Column, String, DateTime, ForeignKey
 class Class(Base):
     __tablename__ = "classes"
     id = Column(Integer, primary_key=True)
+    assigned_at = Column(DateTime)
+    assistant_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String(255), nullable=False)
     grade = Column(Integer, nullable=False)
     default_capacity = Column(Integer, nullable=False, default=85)

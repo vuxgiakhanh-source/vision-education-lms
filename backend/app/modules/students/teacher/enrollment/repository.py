@@ -4,10 +4,14 @@ from sqlalchemy.orm import Session
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession
 from app.models.student import Student
-from app.modules.classes.repository import class_ends_at
-from app.modules.schedule.student.permanent_transfers.repository import PermanentTransferRepository
+from app.modules.classes.repository import assigned_students, class_ends_at, class_open_at
+from app.modules.schedule.student.permanent_transfers.repository import (
+    PermanentTransferRepository,
+)
 from app.modules.schedule.student.repository import ScheduleRepository
-from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
+from app.modules.schedule.student.temporary_transfers.repository import (
+    TemporaryTransferRepository,
+)
 
 
 class EnrollmentRepository:
@@ -23,6 +27,14 @@ class EnrollmentRepository:
     def student(self, student_id, lock=False):
         query = select(Student).where(Student.user_id == student_id)
         return self.db.scalar(query.with_for_update() if lock else query)
+
+    def manages_student(self, assistant, student_id, now):
+        return self.db.scalar(assigned_students(assistant, now).where(ClassEnrollment.student_id == student_id)) is not None
+
+    def manages_class(self, assistant, class_id, now):
+        return self.db.scalar(select(Class.id).where(
+            Class.id == class_id, Class.assistant_id == assistant, Class.starts_at <= now, class_open_at(now),
+        ).with_for_update(read=True)) is not None
 
     def enrollments(self, student_id, now, *, lock):
         query = select(ClassEnrollment).where(

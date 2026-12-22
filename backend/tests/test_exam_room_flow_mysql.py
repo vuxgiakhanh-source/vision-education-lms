@@ -24,14 +24,19 @@ from app.database.database import SessionLocal, engine
 from app.main import app
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
+from app.models.exam_attempt import (
+    ExamAttempt,
+    ExamAttemptEvent,
+    ExamGradeHistory,
+    ExamLateSubmission,
+)
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
 from app.models.user import User
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
-from test_exam_readers import make_docx, p, run
+from exam_documents import make_docx, p, run
 
 pytestmark = pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
 
@@ -80,10 +85,11 @@ def room(monkeypatch, tmp_path):
         db.execute(delete(User).where(User.id.in_(list(ids.values()))))
 
 
+@pytest.mark.filterwarnings("error:SELECT statement has a cartesian product:sqlalchemy.exc.SAWarning")
 def test_bell_batch_limits_each_recipient_and_keeps_unread_outside_page(room):
+    from app.core.clock import center_local_now
     from app.models.notification import Notification
     from app.modules.notifications.router import _histories
-    from app.core.clock import center_local_now
 
     _, ids = room
     a, b, empty = ids["student"], ids["teacher"], ids["classmate"]
@@ -139,10 +145,28 @@ def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room)
         assert snapshot["charges"][0]["paid"] == 0
         assert snapshot["receipts"][0]["cancellation_reason"] == "Điều chỉnh"
         assert snapshot["receipts"][0]["student_id"] == ids["student"]
+        replay = client.post(path, headers=headers, json=winner)
+        after = client.get(ledger_url, headers=headers).json()
+        assert after == snapshot
+        assert len(after["receipts"]) == 1
+        assert after["charges"][0]["amount"] - after["charges"][0]["paid"] == 90_000
+        assert sum(r["amount"] for r in after["receipts"] if not r["cancelled_at"]) == 0
+        assert replay.status_code == 409
+        assert replay.json()["detail"]["code"] == "receipt_cancelled"
+        different = client.post(path, headers=headers, json={**winner, "amount": 10_000})
+        assert different.status_code == 409
+        assert different.json()["detail"] == "Mã phiếu đã dùng cho khoản thu khác."
         other_period = root + "?period=2025-11-01&received_period=" + date
         history = client.get(other_period, headers=headers).json()
         assert history["charges"] == []
         assert history["receipts"] == snapshot["receipts"]
+        replacement = {**winner, "client_key": str(uuid.uuid4())}
+        assert client.post(path, headers=headers, json=replacement).status_code == 204
+        assert client.post(path, headers=headers, json=winner).status_code == 409
+        current = client.get(ledger_url, headers=headers).json()
+        assert current["charges"][0]["paid"] == 70_000
+        assert len(current["receipts"]) == 2
+        assert sum(r["amount"] for r in current["receipts"] if not r["cancelled_at"]) == 70_000
         assert client.get(ledger_url, headers=login(ids["student"])).status_code == 403
     finally:
         with SessionLocal.begin() as db:
@@ -184,7 +208,8 @@ FULL = {"1.1": "B", "2.1": {"a": True, "b": False, "c": True, "d": False}, "3.1"
 
 
 @pytest.mark.skipif(os.getenv("EXAM_BROWSER_TEST") != "1", reason="cần Next local và Playwright")
-def test_mobile_pdf_lobby_browser(room, monkeypatch):
+@pytest.mark.parametrize("scenario", ["submit", "expiry"])
+def test_mobile_pdf_lobby_browser(room, monkeypatch, scenario):
     import subprocess
     import threading
     from pathlib import Path
@@ -198,14 +223,24 @@ def test_mobile_pdf_lobby_browser(room, monkeypatch):
     page.drawString(50, 720, "1 + 1 = ?    A. 1    B. 2    C. 3    D. 4")
     page.save()
     monkeypatch.setitem(globals(), "PDF", data.getvalue())
-    exam = publish_exam(client, ids, opens_offset=0.5)
+    if scenario == "submit":
+        from app.core.security import hash_password
+        digest = hash_password("exam-test-initial")
+        with SessionLocal.begin() as db:
+            db.get(User, ids["student"]).hashed_password = digest
+    exam = publish_exam(client, ids, opens_offset=0.5 if scenario == "submit" else -5)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=33921, access_log=False))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
         script = Path(__file__).resolve().parents[2] / "frontend/tests/examRoom.e2e.cjs"
-        subprocess.run(["node", str(script)], input=login(ids["student"])["Authorization"].split()[1],
+        subprocess.run(["node", str(script), scenario], input=login(ids["student"])["Authorization"].split()[1],
                        text=True, timeout=110, check=True)
+        if scenario == "expiry":
+            with SessionLocal() as db:
+                attempt = db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam)).one()
+                assert (attempt.answers, attempt.answers_version) == ({"1.1": "B"}, 1)
+            return
         monitor = client.get(f"/teacher/exams/{exam}/monitor", headers=login(ids["teacher"]))
         submitted = [s for s in monitor.json()["students"] if s["state"] == "submitted"]
         assert len(submitted) == 1 and submitted[0]["receipt_code"]
@@ -213,6 +248,44 @@ def test_mobile_pdf_lobby_browser(room, monkeypatch):
     finally:
         server.should_exit = True
         thread.join(5)
+
+
+def test_assistant_monitor_scopes_counts_and_revokes_on_reassignment(room):
+    from app.models.classroom import Class, ClassEnrollment
+
+    client, ids = room
+    exam_id = publish_exam(client, ids)
+    now = center_local_now()
+    with SessionLocal.begin() as db:
+        assistant = User(full_name="Trợ giảng", phone_number=uuid.uuid4().hex[:10], hashed_password="x",
+                         role=UserRole.TEACHING_ASSISTANT, must_change_password=False)
+        db.add(assistant)
+        db.flush()
+        uid = assistant.id
+        group = Class(name="12A", grade=12, starts_at=now - timedelta(days=2), assistant_id=uid)
+        db.add(group)
+        db.flush()
+        cid = group.id
+        db.add(ClassEnrollment(class_id=cid, student_id=ids["student"], starts_at=now - timedelta(days=1)))
+    try:
+        path = f"/teacher/exams/{exam_id}"
+        headers = login(uid)
+        data = client.get(path + "/monitor", headers=headers).json()
+        assert data["exam"]["read_only"] and data["totals"]["total"] == 1
+        assert [s["student_id"] for s in data["students"]] == [ids["student"]]
+        item, = client.get("/teacher/exams/published", headers=headers).json()
+        assert item["participants"] == 1
+        assert client.get(path + "/results", headers=headers).status_code == 404
+        assert client.get(path + "/monitor", headers=login(ids["teacher"])).json()["totals"]["total"] == 2
+        with SessionLocal.begin() as db:
+            db.get(Class, cid).assistant_id = None
+        assert client.get(path + "/monitor", headers=headers).status_code == 404
+        assert client.get("/teacher/exams/published", headers=headers).json() == []
+    finally:
+        with SessionLocal.begin() as db:
+            db.execute(delete(ClassEnrollment).where(ClassEnrollment.class_id == cid))
+            db.execute(delete(Class).where(Class.id == cid))
+            db.execute(delete(User).where(User.id == uid))
 
 
 def start_attempt(client, ids, exam_id, role):
@@ -266,6 +339,7 @@ def test_changing_answers_after_publish_regrades_submitted_work_and_keeps_histor
 
 def test_live_scores_are_private_and_follow_regrading(room, monkeypatch):
     import json
+
     from app.core import changes
     from app.modules.exams.student.room.router import _read_scores
 
@@ -448,6 +522,7 @@ def test_monitor_receives_live_counters_without_saving_answers(room):
 
 def test_lobby_stream_and_snapshot_are_private_and_do_not_start_attempts(room, monkeypatch):
     import json
+
     from app.modules.exams.student.room import router
 
     monkeypatch.setattr(router, "LOBBY_TICKS", 1)
@@ -470,9 +545,88 @@ def test_lobby_stream_and_snapshot_are_private_and_do_not_start_attempts(room, m
         assert db.scalar(select(ExamAttempt.id).where(ExamAttempt.exam_id == exam_id)) is None
 
 
-def test_first_entry_group_excludes_outsiders_existing_attempts_and_early_requests(room):
-    from app.modules.exams.student.room.router import get_room_service
+@pytest.mark.parametrize("scenario", ["normal", "stale", "collision", "duplicate"])
+def test_simultaneous_receipts(room, monkeypatch, scenario):
+    from app.modules.exams.attempts import service
     from app.modules.exams.attempts.token import verify_attempt_token
+    from app.modules.exams.domain.errors import EpochMismatch
+    from app.modules.exams.student.room.router import _submissions
+    from app.modules.exams.student.room.schemas import SubmitRequest
+
+    client, ids = room
+    eid = publish_exam(client, ids)
+    first, second = [start_attempt(client, ids, eid, role) for role in ("student", "classmate")]
+    now = center_local_now()
+    def item(attempt, answers, epoch_delta=0):
+        return (verify_attempt_token(attempt["attempt_token"]),
+                SubmitRequest(epoch=attempt["write_epoch"] + epoch_delta, request_id="same-key", answers=answers), now)
+
+    items = [item(second, {}, int(scenario == "stale")), item(first, FULL)]
+    if scenario == "duplicate":
+        items[0] = items[1]
+    if scenario == "collision":
+        new = service.new_receipt_code
+        code = new()
+        codes = iter([code, code])
+        monkeypatch.setattr(service, "new_receipt_code", lambda: next(codes, new()))
+    if scenario == "normal":
+        # Exercise the fast path directly so a silent fallback cannot mask invalid MySQL.
+        from app.modules.exams.student.room.router import get_room_service
+        with SessionLocal.begin() as db:
+            other, result = get_room_service(db).attempts.submit_group(items)
+    else:
+        other, result = _submissions(SessionLocal, items)
+    assert result.attempt_id == first["attempt_id"]
+    assert submit_attempt(client, first, "same-key").json()["receipt_code"] == result.receipt_code
+    if scenario == "stale":
+        assert isinstance(other, EpochMismatch)
+    elif scenario == "duplicate":
+        assert other.receipt_code == result.receipt_code
+    else:
+        assert other.attempt_id == second["attempt_id"]
+        assert other.receipt_code != result.receipt_code and other.score < result.score
+    with SessionLocal() as db:
+        for attempt in [first, second]:
+            aid = attempt["attempt_id"]
+            history = list(db.scalars(select(ExamGradeHistory).where(ExamGradeHistory.attempt_id == aid)))
+            expected = attempt is first or scenario in ("normal", "collision")
+            assert len(history) == int(expected)
+            assert db.get(ExamAttempt, aid).answers == (FULL if attempt is first else {})
+
+
+@pytest.mark.parametrize("forced", [False, True])
+def test_batch_finalization_does_not_wait_for_unrelated_attempt(room, forced):
+    from app.modules.exams.attempts.token import verify_attempt_token
+    from app.modules.exams.student.room.schemas import SubmitRequest
+    from app.modules.exams.teacher.monitor.service import TeacherControlService
+
+    client, ids = room
+    eid = publish_exam(client, ids)
+    first = start_attempt(client, ids, eid, "student")
+    second = start_attempt(client, ids, eid, "classmate")
+    aid = second["attempt_id"]
+
+    def finish():
+        with SessionLocal() as db:
+            attempts = AttemptService(AttemptRepository(db))
+            if forced:
+                return TeacherControlService(attempts).force_submit_group(eid, ids["teacher"], {aid: "Chốt bài"})[aid]
+            request = SubmitRequest(epoch=second["write_epoch"], request_id="group-v08", answers=FULL)
+            with db.begin():
+                return attempts.submit_group([(verify_attempt_token(second["attempt_token"]), request, center_local_now())])[0]
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with SessionLocal.begin() as other:
+            held = other.get(ExamAttempt, first["attempt_id"], with_for_update=True)
+            assert pool.submit(finish).result(timeout=5).attempt_id == aid
+            assert held.status == "in_progress"
+    with SessionLocal() as db:
+        assert db.get(ExamAttempt, aid).status == ("auto_submitted" if forced else "submitted")
+
+
+def test_first_entry_group_excludes_outsiders_existing_attempts_and_early_requests(room):
+    from app.modules.exams.attempts.token import verify_attempt_token
+    from app.modules.exams.student.room.router import get_room_service
 
     client, ids = room
     exam_id = publish_exam(client, ids, opens_offset=5)
@@ -493,7 +647,7 @@ def test_first_entry_group_excludes_outsiders_existing_attempts_and_early_reques
 
 
 def test_individual_homework_windows_and_transfer_during_attempt(room):
-    from app.modules.exams.domain.homework import move_homework
+    from app.modules.exams.homework import move_homework
 
     client, ids = room
     eid = publish_exam(client, ids, minutes_open=120, duration=90)
@@ -662,6 +816,7 @@ def test_extra_attempt_checks_previous_attempt_even_after_replacement_has_finish
     assert set(files) == {(ids["student"], first)}
     assert files[ids["student"], first].read_bytes() == PDF
     from base64 import b64decode
+
     from app.modules.dashboard.student import live_reads
 
     def grouped(headers, attempt):
@@ -1033,6 +1188,7 @@ def test_second_device_and_teacher_extension_renew_the_token(room):
 
 def test_timing_stream_is_private_and_recovers_after_individual_extension(room, monkeypatch):
     import json
+
     from app.modules.exams.student.room import router
 
     monkeypatch.setattr(router, "TIMING_TICKS", 1)
@@ -1065,8 +1221,149 @@ def test_timing_stream_is_private_and_recovers_after_individual_extension(room, 
     assert snapshot(other)["deadline_at"] == other["deadline_at"]
 
 
+@pytest.mark.parametrize("student_first", [True, False])
+@pytest.mark.parametrize("grouped", [False, True])
+def test_room_extension_and_first_entry_share_one_deadline(room, monkeypatch, student_first, grouped):
+    from threading import Event
+
+    from sqlalchemy import event
+
+    from app.modules.exams.teacher.monitor.repository import MonitorRepository
+
+    client, ids = room
+    eid = publish_exam(client, ids, minutes_open=90, duration=90, opens_offset=-15)
+    with SessionLocal() as db:
+        old_close = db.get(Exam, eid).closes_at
+    first_locked, other_started = Event(), Event()
+    lock_window = AttemptRepository.lock_start_window
+    extend_close = MonitorRepository.extend_exam_close
+
+    def enter(repo, *args, **kwargs):
+        if not student_first:
+            other_started.set()
+        window = lock_window(repo, *args, **kwargs)
+        if student_first:
+            first_locked.set()
+            assert other_started.wait(5)
+        return window
+
+    def extend(repo, *args, **kwargs):
+        if not student_first:
+            first_locked.set()
+            assert other_started.wait(5)
+        return extend_close(repo, *args, **kwargs)
+
+    def before_sql(conn, cursor, sql, params, context, many):
+        # Release the student precisely when the teacher requests the exclusive exam lock.
+        if student_first and (sql.startswith("UPDATE exams ") or ("FROM exams " in sql and "FOR UPDATE" in sql)):
+            other_started.set()
+
+    monkeypatch.setattr(AttemptRepository, "lock_start_window", enter)
+    monkeypatch.setattr(MonitorRepository, "extend_exam_close", extend)
+    event.listen(engine, "before_cursor_execute", before_sql)
+    try:
+        def start():
+            if grouped:
+                with SessionLocal() as db:
+                    return AttemptService(AttemptRepository(db)).start_first_group(
+                        eid, {ids["student"]: "device-a", ids["classmate"]: "device-b"},
+                    )
+            return client.post(f"/student/exams/{eid}/start", headers=login(ids["student"]), json={"device_id": "device-a"})
+
+        def add_time():
+            return client.post(f"/teacher/exams/{eid}/extend", headers=login(ids["teacher"]),
+                               json={"minutes": 5, "reason": "Gia hạn phòng"})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(start if student_first else add_time)
+            assert first_locked.wait(5)
+            other = pool.submit(add_time if student_first else start)
+            entry, extension = (first, other) if student_first else (other, first)
+            entry, extension = entry.result(timeout=10), extension.result(timeout=10)
+    finally:
+        event.remove(engine, "before_cursor_execute", before_sql)
+
+    if grouped:
+        assert set(entry) == {ids["student"], ids["classmate"]}
+    else:
+        assert entry.status_code == 200
+    assert extension.status_code == 200, extension.text
+    count = 2 if grouped else 1
+    assert extension.json()["extended_attempts"] == (count if student_first else 0)
+    with SessionLocal() as db:
+        attempts = db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == eid)).all()
+        assert len(attempts) == count
+        assert db.get(Exam, eid).closes_at == old_close + timedelta(minutes=5)
+        for attempt in attempts:
+            assert attempt.deadline_at == old_close + timedelta(minutes=5)
+            logs = db.scalars(select(ExamAttemptEvent).where(
+                ExamAttemptEvent.attempt_id == attempt.id, ExamAttemptEvent.type == "teacher_extend_exam",
+            )).all()
+            assert len(logs) == int(student_first)
+
+
+def test_room_extension_busy_then_retry_does_not_double_apply(room):
+    client, ids = room
+    eid = publish_exam(client, ids)
+    aid = start_attempt(client, ids, eid, "student")["attempt_id"]
+
+    def extend():
+        return client.post(f"/teacher/exams/{eid}/extend", headers=login(ids["teacher"]),
+                           json={"minutes": 5, "reason": "Gia hạn phòng"})
+
+    with SessionLocal.begin() as holder:
+        old_deadline = holder.get(ExamAttempt, aid, with_for_update=True).deadline_at
+        old_close = holder.get(Exam, eid).closes_at
+        response = extend()
+        assert response.status_code == 503
+        assert response.json()["detail"]["code"] == "exam_extension_busy"
+        assert holder.get(Exam, eid, with_for_update=True).closes_at == old_close
+    assert extend().status_code == 200
+    with SessionLocal() as db:
+        assert db.get(Exam, eid).closes_at == old_close + timedelta(minutes=5)
+        assert db.get(ExamAttempt, aid).deadline_at == old_deadline + timedelta(minutes=5)
+
+
+def test_room_extension_rolls_back_deadlock_before_retry(room, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    from app.models.notification import Notification
+    from app.modules.exams.teacher.monitor.service import TeacherControlService
+
+    client, ids = room
+    eid = publish_exam(client, ids)
+    aid = start_attempt(client, ids, eid, "student")["attempt_id"]
+    with SessionLocal() as db:
+        old_deadline = db.get(ExamAttempt, aid).deadline_at
+        old_close = db.get(Exam, eid).closes_at
+    calls = []
+    log = TeacherControlService._log
+
+    def fail_once(service, *args, **kwargs):
+        log(service, *args, **kwargs)
+        service.db.flush()
+        calls.append(1)
+        if len(calls) == 1:
+            raise OperationalError("insert", {}, Exception(1213, "simulated deadlock"))
+
+    monkeypatch.setattr(TeacherControlService, "_log", fail_once)
+    response = client.post(f"/teacher/exams/{eid}/extend", headers=login(ids["teacher"]),
+                           json={"minutes": 5, "reason": "Gia hạn phòng"})
+    assert response.status_code == 200 and len(calls) == 2
+    with SessionLocal() as db:
+        assert db.get(Exam, eid).closes_at == old_close + timedelta(minutes=5)
+        assert db.get(ExamAttempt, aid).deadline_at == old_deadline + timedelta(minutes=5)
+        assert db.scalars(select(ExamAttemptEvent).where(
+            ExamAttemptEvent.attempt_id == aid, ExamAttemptEvent.type == "teacher_extend_exam",
+        )).one()
+        assert db.scalars(select(Notification).where(
+            Notification.user_id == ids["student"], Notification.title == "Gia hạn phòng thi",
+        )).one()
+
+
 def test_teacher_control_snapshot_on_reconnect_and_fallback(room, monkeypatch):
     import json
+
     from app.modules.exams.student.room import router
 
     monkeypatch.setattr(router, "TIMING_TICKS", 1)
@@ -1138,8 +1435,9 @@ def test_idle_attempt_can_read_individual_and_room_extensions_without_writing_an
 
 
 def test_sweeper_closes_abandoned_attempts_and_a_late_submit_is_kept_aside(room, monkeypatch, tmp_path):
-    from app.core import changes
     from scripts import sweep_attempts
+
+    from app.core import changes
 
     client, ids = room
     monkeypatch.setattr(changes, "_directory", lambda: tmp_path)
@@ -1255,9 +1553,9 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
     grade_csv = client.get(f"/teacher/exams/{exam_id}/results.csv?submitted_only=true", headers=teacher)
     assert grade_csv.status_code == 200 and len(grade_csv.content.decode("utf-8-sig").splitlines()) == 2
 
-    # Điểm ẩn cho tới khi cô công bố.
+    # Điểm cá nhân vẫn có sau chấm, nhưng không thể công bố chung khi phòng còn mở.
     assert client.put(f"/teacher/exams/{exam_id}/results-visibility", headers=teacher,
-                      json={"visible_at": (center_local_now() - timedelta(minutes=1)).isoformat()}).status_code == 200
+                      json={"visible_at": (center_local_now() - timedelta(minutes=1)).isoformat()}).status_code == 409
     replay = client.post(f"/student/exams/attempts/{attempt_id}/submit", headers=bearer(token),
                          json={"epoch": 1, "request_id": "late-0002", "answers": FULL})
     assert replay.status_code == 200 and replay.json()["score"] is not None
@@ -1271,6 +1569,58 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
                          json={"epoch": 1, "base_version": 0, "answers": {"1.1": "A"}})
     assert blocked.status_code == 403
     assert client.post(f"/teacher/exams/{exam_id}/cancel", headers=teacher, json={"reason": "Lộ đề"}).status_code == 409
+
+
+def test_legacy_results_visibility_obeys_room_and_attempt_boundaries(room):
+    from app.models.notification import Notification
+
+    client, ids = room
+    eid = publish_exam(client, ids, show_correct_answers=True)
+    path = f"/teacher/exams/{eid}"
+    teacher = login(ids["teacher"])
+    past = center_local_now().replace(microsecond=0) - timedelta(hours=1)
+    due = past + timedelta(hours=5)
+
+    def visibility(at):
+        return client.put(path + "/results-visibility", headers=teacher, json={"visible_at": at.isoformat()})
+
+    def notices(db):
+        return list(db.scalars(select(Notification.id).where(
+            Notification.user_id.in_([ids["student"], ids["classmate"]]),
+            Notification.title == "Đã công bố kết quả",
+        )))
+
+    assert visibility(due).status_code == 200
+    assert visibility(past).status_code == 409  # still open, even with no attempts
+    first = start_attempt(client, ids, eid, "student")
+    second = start_attempt(client, ids, eid, "classmate")
+    assert submit_attempt(client, first, "personal-score-01").json()["score"] is not None
+    with SessionLocal.begin() as db:
+        exam = db.get(Exam, eid)
+        exam.closes_at = center_local_now() - timedelta(seconds=2)
+        version = exam.version
+    assert visibility(past).status_code == 409
+    assert client.post(path + "/release-results", headers=teacher).status_code == 409
+    assert client.post(path + "/extend", headers=teacher, json={"minutes": 5, "reason": "Thêm giờ"}).status_code == 409
+    with SessionLocal() as db:
+        exam = db.get(Exam, eid)
+        assert exam.results_visible_at is None and exam.results_scheduled_at == due
+        assert exam.version == version and not notices(db)
+    assert submit_attempt(client, second, "personal-score-02").status_code == 200
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        legacy = pool.submit(visibility, past)
+        current = pool.submit(client.post, path + "/release-results", headers=teacher)
+        assert [response.result(timeout=10).status_code for response in (legacy, current)] == [200, 200]
+    assert visibility(past).status_code == 200
+    with SessionLocal() as db:
+        exam = db.get(Exam, eid)
+        assert exam.closes_at <= exam.results_visible_at <= center_local_now()
+        assert exam.version == version + 1 and exam.results_scheduled_at is None
+        assert len(notices(db)) == 2
+    assert client.put(path + "/results-visibility", headers=teacher, json={"visible_at": None}).status_code == 200
+    with SessionLocal() as db:
+        assert db.get(Exam, eid).results_visible_at is None
+        assert len(notices(db)) == 2
 
 
 def test_published_exam_counts_students_with_a_submission_once(room):
@@ -1311,8 +1661,19 @@ def test_exam_assignment_reminder_is_private_and_idempotent(room):
         assert related == ([] if role == "outsider" else ["Sắp đến giờ thi", "Kỳ thi mới"])
 
 
+def test_live_materials_follow_library_permissions(room):
+    client, ids = room
+    student = login(ids["student"])
+    path = "/student/live-reads?part=materials&part=exams"
+    grouped = client.get(path, headers=student)
+    assert grouped.status_code == 200
+    assert grouped.json()["materials"] == client.get("/student/materials", headers=student).json()
+    assert client.get(path, headers=login(ids["teacher"])).status_code == 403
+
+
 def test_concurrent_material_groups_remain_unique_and_fresh(room):
     from threading import Barrier
+
     from app.modules.notifications.repository import NotificationRepository
     from app.modules.notifications.router import _histories
 
@@ -1341,7 +1702,9 @@ def test_concurrent_material_groups_remain_unique_and_fresh(room):
 def test_lobby_pdf_requires_matching_live_attempt(room):
     import gzip
     from base64 import b64decode
+
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     from app.modules.exams.student.room.router import _release_keys
 
     client, ids = room

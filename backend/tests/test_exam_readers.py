@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import io
 import zipfile
-from xml.sax.saxutils import escape
 
 import pytest
 
+from app.modules.exams.student.room.schemas import StudentQuestionContent
 from app.modules.exams.teacher.imports.readers import (
     UnsafeFileError,
     UnsupportedFormatError,
@@ -21,75 +21,7 @@ from app.modules.exams.teacher.imports.readers.docx_reader import read_docx
 from app.modules.exams.teacher.imports.readers.model import plain
 from app.modules.exams.teacher.imports.schemas import DocxReviewResponse
 from app.modules.exams.teacher.papers.schemas import PaperQuestionContent
-from app.modules.exams.student.room.schemas import StudentQuestionContent
-
-NS = (
-    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
-    'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" '
-    'xmlns:v="urn:schemas-microsoft-com:vml" '
-    'xmlns:o="urn:schemas-microsoft-com:office:office" '
-    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
-)
-RELS = (
-    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    '<Relationship Id="rId1" Type="x" Target="media/image1.wmf"/>'
-    '<Relationship Id="rId2" Type="x" Target="media/image2.png"/>'
-    "</Relationships>"
-)
-
-
-# ----- dựng tệp Word thử -----
-def run(text: str, mark: str = "", bold: bool = False) -> str:
-    rpr = ""
-    if bold:
-        rpr += "<w:b/>"
-    if "H" in mark:
-        rpr += '<w:highlight w:val="yellow"/>'
-    if "U" in mark:
-        rpr += '<w:u w:val="single"/>'
-    rpr = f"<w:rPr>{rpr}</w:rPr>" if rpr else ""
-    return f'<w:r>{rpr}<w:t xml:space="preserve">{escape(text)}</w:t></w:r>'
-
-
-def tab() -> str:
-    return "<w:r><w:tab/></w:r>"
-
-
-def eq(mark: str = "", rid: str = "rId1") -> str:
-    rpr = '<w:rPr><w:highlight w:val="yellow"/></w:rPr>' if "H" in mark else ""
-    return (
-        f"<w:r>{rpr}<w:object><v:shape><v:imagedata r:id=\"{rid}\"/></v:shape>"
-        '<o:OLEObject ProgID="Equation.DSMT4"/></w:object></w:r>'
-    )
-
-
-def p(*runs: str) -> str:
-    return f"<w:p>{''.join(runs)}</w:p>"
-
-
-def table() -> str:
-    return "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
-
-
-def make_docx(*body: str, extra_files: dict[str, bytes] | None = None, document_xml: str | None = None) -> bytes:
-    xml = document_xml or f'<?xml version="1.0" encoding="UTF-8"?><w:document {NS}><w:body>{"".join(body)}</w:body></w:document>'
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", "<Types/>")
-        zf.writestr("word/document.xml", xml)
-        zf.writestr("word/_rels/document.xml.rels", RELS)
-        for name, content in (extra_files or {}).items():
-            zf.writestr(name, content)
-    return buf.getvalue()
-
-
-def opts(a: str = "", b: str = "", c: str = "", d: str = "") -> str:
-    """Một dòng 4 phương án, mỗi tham số là mark của phương án đó."""
-    return p(
-        tab(), run("A. "), run("một", a), tab(), run("B. "), run("hai", b),
-        tab(), run("C. "), run("ba", c), tab(), run("D. "), run("bốn", d),
-    )
+from exam_documents import NS, eq, make_docx, make_pdf, opts, p, run, tab, table
 
 
 def read(*body: str) -> object:
@@ -614,45 +546,18 @@ def test_xlsx_is_reported_as_unsupported_for_now():
 
 
 # ----- PDF -----
-def make_pdf(pages: list[list[str]]) -> bytes:
-    """PDF tối thiểu, mỗi dòng ở một chỗ riêng cách nhau 30 điểm (chữ Helvetica, chỉ dùng ASCII/Latin-1)."""
-    objects: list[bytes] = []
 
-    def add(body: bytes) -> int:
-        objects.append(body)
-        return len(objects)
 
-    catalog = add(b"")
-    pages_obj = add(b"")
-    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
-    page_ids = []
-    for lines in pages:
-        ops = ["BT", "/F1 12 Tf"]
-        y = 780
-        for line in lines:
-            safe = line.encode("cp1252").replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
-            ops.append(f"1 0 0 1 72 {y} Tm".encode())
-            ops.append(b"(" + safe + b") Tj")
-            y -= 30
-        ops.append("ET")
-        stream = b"\n".join(o if isinstance(o, bytes) else o.encode() for o in ops)
-        content = add(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
-        page_ids.append(add(f"<< /Type /Page /Parent {pages_obj} 0 R /MediaBox [0 0 595 842] /Contents {content} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>".encode()))
-    objects[catalog - 1] = f"<< /Type /Catalog /Pages {pages_obj} 0 R >>".encode()
-    kids = " ".join(f"{i} 0 R" for i in page_ids)
-    objects[pages_obj - 1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>".encode()
+def test_pdf_answer_heading_without_section(monkeypatch):
+    from app.modules.exams.teacher.imports.readers import pdf_reader
 
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for i, body in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
-    xref = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
-    for off in offsets:
-        out += f"{off:010d} 00000 n \n".encode()
-    out += f"trailer\n<< /Size {len(objects) + 1} /Root {catalog} 0 R >>\nstartxref\n{xref}\n%%EOF".encode()
-    return bytes(out)
+    normalize = pdf_reader._norm
+    monkeypatch.setattr(pdf_reader, "_norm", lambda s: normalize(s).replace("DAP AN", "ĐÁP ÁN"))
+    for answer, expected in [("Cau 1. B", "B"), ("Cau 2. C", None)]:
+        pdf = make_pdf([["PHAN I. Trac nghiem", "Cau 1. 2+2?", "A. 3 B. 4 C. 5 D. 6", "DAP AN", answer]])
+        doc = read_exam(pdf, "de.pdf")
+        question, = doc.questions
+        assert question.answer.value == expected
 
 
 def test_pdf_locates_questions_pages_and_positions():
@@ -858,14 +763,20 @@ def test_short_answer_value_normalization(raw, value, flag):
 
 def test_mid_line_short_answer_in_pdf_solution_is_found():
     """PDF Đô Lương: "... = . Đáp số: 67." nằm cuối dòng tính toán, không ở đầu dòng."""
-    from app.modules.exams.teacher.imports.readers.answer_text import RE_SHORT_ANSWER_ANYWHERE
+    from app.modules.exams.teacher.imports.readers.answer_text import (
+        RE_SHORT_ANSWER_ANYWHERE,
+    )
 
     assert RE_SHORT_ANSWER_ANYWHERE.search("2CO giảm được lớn nhất là 42,5 tấn. Đáp số: 42,5. ").group(1).strip() == "42,5."
 
 
 # ----- PDF: nhận dấu tô màu và gạch chân của cô (hàm gán vị trí, dữ liệu tổng hợp) -----
 def _pdf_doc_with_questions(*kinds):
-    from app.modules.exams.teacher.imports.readers.model import ParsedDocument, Question, Section
+    from app.modules.exams.teacher.imports.readers.model import (
+        ParsedDocument,
+        Question,
+        Section,
+    )
 
     doc = ParsedDocument(source_name="x.pdf", format="pdf")
     section = Section(title="PHẦN", kind=kinds[0])
@@ -882,7 +793,10 @@ def _row(labels_x, top, page_height=800.0):
 
 def test_pdf_highlight_on_option_content_marks_that_option():
     """Mã đề 101: cô tô phần nội dung phương án (vùng màu nằm bên phải nhãn), không tô chữ cái nhãn."""
-    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import (
+        _assign_marks,
+        _decide_marked,
+    )
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
@@ -894,7 +808,10 @@ def test_pdf_highlight_on_option_content_marks_that_option():
 
 def test_pdf_colored_underline_below_the_label_marks_that_option():
     """Đề 1-2: nhãn đáp án được gạch chân màu xanh (hình chữ nhật cao ~2pt ngay dưới chữ)."""
-    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import (
+        _assign_marks,
+        _decide_marked,
+    )
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
@@ -906,7 +823,10 @@ def test_pdf_colored_underline_below_the_label_marks_that_option():
 
 def test_pdf_true_false_from_highlight_requires_teacher_review():
     """Mã đề 101 câu 2: dấu trên ảnh công thức không hiện ra trên PDF, nên "không tô" chưa chắc là Sai."""
-    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import (
+        _assign_marks,
+        _decide_marked,
+    )
 
     doc = _pdf_doc_with_questions("true_false")
     labels = _row([("a", 70), ("b", 200), ("c", 330), ("d", 460)], top=110)
@@ -919,7 +839,10 @@ def test_pdf_true_false_from_highlight_requires_teacher_review():
 
 
 def test_pdf_two_highlighted_options_is_a_conflict_not_a_guess():
-    from app.modules.exams.teacher.imports.readers.pdf_reader import _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import (
+        _assign_marks,
+        _decide_marked,
+    )
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
@@ -1111,7 +1034,11 @@ def test_pdf_numbering_restart_without_heading_starts_a_new_section():
 # ----- PDF đúng/sai: dấu tô chỉ được tin khi lời giải độc lập xác nhận đủ từng ý -----
 def _tf_from_highlight_then_solution(statements: dict[str, bool]):
     from app.modules.exams.teacher.imports.readers.model import Question, Section
-    from app.modules.exams.teacher.imports.readers.pdf_reader import _apply_solution_answers, _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import (
+        _apply_solution_answers,
+        _assign_marks,
+        _decide_marked,
+    )
 
     doc = _pdf_doc_with_questions("true_false")
     labels = _row([("a", 70), ("b", 200), ("c", 330), ("d", 460)], top=110)
@@ -1145,7 +1072,11 @@ def test_pdf_true_false_incomplete_solution_does_not_confirm_the_highlight():
 def test_pdf_conflicting_highlight_is_not_overwritten_by_the_solution():
     """Hai phương án cùng được tô là xung đột: lời giải không được lặng lẽ thay bằng một gợi ý."""
     from app.modules.exams.teacher.imports.readers.model import Question
-    from app.modules.exams.teacher.imports.readers.pdf_reader import _apply_inline, _assign_marks, _decide_marked
+    from app.modules.exams.teacher.imports.readers.pdf_reader import (
+        _apply_inline,
+        _assign_marks,
+        _decide_marked,
+    )
 
     doc = _pdf_doc_with_questions("multiple_choice")
     labels = _row([("A", 70), ("B", 200), ("C", 330), ("D", 460)], top=110)
@@ -1191,7 +1122,9 @@ def test_docx_bai_heading_and_numbered_steps_are_distinct():
 
 def test_verify_vector_conflicts_only_when_unique():
     from app.modules.exams.teacher.imports.readers.model import Block, Question
-    from app.modules.exams.teacher.imports.readers.vector_check import verified_vector_choice
+    from app.modules.exams.teacher.imports.readers.vector_check import (
+        verified_vector_choice,
+    )
 
     def formula(value):
         import re

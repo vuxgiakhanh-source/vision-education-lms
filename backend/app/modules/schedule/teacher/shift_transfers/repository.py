@@ -1,0 +1,114 @@
+from datetime import timedelta
+
+from sqlalchemy import case, func, or_, select
+
+from app.core.enums.user_role import TEACHING_STAFF, UserRole
+from app.models.assistant_shift import AssistantShift as Shift, ShiftRequest
+from app.models.classroom import Class
+from app.models.schedule import ClassSession as Lesson
+from app.models.user import User
+from app.modules.notifications.repository import NotificationRepository
+
+
+def duty_owner(shift_assistant=Shift.assistant_id):
+    return func.coalesce(shift_assistant, case(
+        (or_(Class.assigned_at.is_(None), Lesson.starts_at >= Class.assigned_at), Class.assistant_id)
+    ))
+
+
+class ShiftRepository:
+    def __init__(self, db):
+        self.db = db
+
+    def transaction(self):
+        return self.db.begin()
+
+    def lock_staff(self):
+        # Match the order used for class creation and schedule changes.
+        rows = self.db.scalars(select(User).where(User.role.in_(TEACHING_STAFF))
+                               .order_by(User.id).with_for_update())
+        return {u.id for u in rows if u.role == UserRole.TEACHING_ASSISTANT and u.is_active}
+
+    def roster(self):
+        return dict(self.db.execute(select(User.id, User.full_name).where(
+            User.role == UserRole.TEACHING_ASSISTANT, User.is_active.is_(True)
+        ).order_by(User.full_name, User.id)).all())
+
+    def classroom(self, class_id, lock=False):
+        return self.db.get(Class, class_id, with_for_update=lock)
+
+    def sessions(self, *conditions):
+        query = (select(Lesson.id, Lesson.class_id, Class.name, Lesson.starts_at, Lesson.ends_at,
+                        duty_owner().label("owner"), Shift.kind)
+                 .select_from(Lesson).join(Class, Class.id == Lesson.class_id)
+                 .outerjoin(Shift, Shift.session_id == Lesson.id)
+                 .where(Lesson.status == "scheduled", *conditions)
+                 .order_by(Lesson.starts_at, Lesson.id))
+        return self.db.execute(query).all()
+
+    def period(self, start, end, owner=None):
+        conditions = [Lesson.starts_at >= start, Lesson.starts_at < end]
+        if owner is not None:
+            conditions.append(duty_owner() == owner)
+        return self.sessions(*conditions)
+
+    def by_id(self, ids):
+        return {s.id: s for s in self.sessions(Lesson.id.in_(ids))}
+
+    def overlaps(self, uid, lesson, excluded):
+        return bool(self.sessions(duty_owner() == uid, Lesson.id.not_in(excluded),
+                                  Lesson.starts_at < lesson.ends_at, Lesson.ends_at > lesson.starts_at))
+
+    def assign(self, group, uid, now):
+        # Snapshot previous responsibility only for lessons that have already begun.
+        if group.assistant_id:
+            for s in self.sessions(Lesson.class_id == group.id, Lesson.starts_at <= now,
+                                   Shift.session_id.is_(None), duty_owner().is_not(None)):
+                self.set_owner(s.id, s.owner, "primary")
+        group.assistant_id = uid
+        # MySQL stores lesson starts and assignment cutoffs to whole seconds.
+        # Use the first eligible second so a late assignment cannot round back into a lesson.
+        group.assigned_at = now + timedelta(microseconds=1_000_000 - now.microsecond) if now.microsecond else now
+
+    def set_owner(self, session_id, uid, kind):
+        self.db.merge(Shift(session_id=session_id, assistant_id=uid, kind=kind))
+
+    def pending(self, now):
+        return self.db.scalars(select(ShiftRequest).where(
+            ShiftRequest.status.in_(("pending", "reconfirm")), ShiftRequest.starts_at > now,
+            or_(ShiftRequest.exchange_at.is_(None), ShiftRequest.exchange_at > now)
+        ).order_by(ShiftRequest.id.desc())).all()
+
+    def reset_moved(self, ids, now):
+        # Schedule adjustments and shift decisions both hold the teacher row.
+        previous = {}
+        affected = select(ShiftRequest).where(
+            ShiftRequest.status.in_(("pending", "reconfirm")),
+            or_(ShiftRequest.session_id.in_(ids), ShiftRequest.exchange_id.in_(ids)),
+        ).order_by(ShiftRequest.id).with_for_update()
+        for request in self.db.scalars(affected):
+            if request.status == "reconfirm" and request.session_id in ids:
+                previous[request.session_id] = request.recipient_id
+            request.status, request.resolved_at = "cancelled", now
+            self.notify([request.sender_id, request.recipient_id], "Lịch dạy đã đổi",
+                        "Yêu cầu theo giờ cũ đã hủy. Hãy kiểm tra lại lịch.", now)
+        for shift in self.db.scalars(select(Shift).where(Shift.session_id.in_(ids),
+                                                        Shift.kind.in_(("cover", "swap"))).with_for_update()):
+            previous[shift.session_id] = shift.assistant_id
+            self.db.delete(shift)
+        self.db.flush()
+        return previous
+
+    def add(self, request):
+        self.db.add(request)
+
+    def notify(self, recipients, title, body, now, include_teachers=False):
+        ids = set(recipients)
+        if include_teachers:
+            ids.update(self.db.scalars(select(User.id).where(User.role == UserRole.TEACHER, User.is_active.is_(True))))
+        NotificationRepository(self.db).teacher_messages(
+            [(uid, "schedule", title, body, "/teacher-schedule", None) for uid in ids], now
+        )
+
+    def request(self, request_id):
+        return self.db.get(ShiftRequest, request_id, with_for_update=True)

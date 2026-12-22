@@ -14,6 +14,12 @@ from starlette.background import BackgroundTask
 from app.core.logger import logger
 from app.core.security import InvalidPasswordError
 from app.database.database import get_session_factory
+from app.modules.auth.session.router import (
+    SessionStarter,
+    clear_refresh_cookie,
+    get_session_starter,
+    set_refresh_cookie,
+)
 
 from .exceptions import (
     EmptyPasswordException,
@@ -23,12 +29,9 @@ from .exceptions import (
     UserNotFoundException,
     WrongPasswordException,
 )
-from app.modules.auth.session.router import SessionStarter, clear_refresh_cookie, get_session_starter, set_refresh_cookie
-
 from .repository import LoginRepository
 from .schemas import LoginRequest, LoginResponse
 from .service import LoginService
-
 
 login_router = APIRouter()
 MAX_CONCURRENT_LOGINS = 4
@@ -39,8 +42,11 @@ MAX_CONCURRENT_LOGINS = 4
 _SLOT_DIR = os.getenv("LMS_LOGIN_SLOT_DIR")
 # Phân phối socket có thể lệch về một worker. Cho phép cả lớp 100 em
 # chờ trong trường hợp đó, nhưng vẫn áp hạn chờ cho từng request.
-MAX_QUEUED_LOGINS = 100 - MAX_CONCURRENT_LOGINS if _SLOT_DIR else 16
+MAX_QUEUED_LOGINS = 100 - MAX_CONCURRENT_LOGINS if _SLOT_DIR else 32
 _QUEUE_TIMEOUT = 11  # Chừa thời gian trả kết quả trước timeout HTTP 15 giây.
+# New clients allow 30s for login only. Keep headroom for the hash and session write.
+_LONG_WAIT = 24
+_LONG_QUEUE = 72
 _login_limiter = RunVar[CapacityLimiter]("login_limiter")
 _login_thread_limiter = RunVar[CapacityLimiter]("login_thread_limiter")
 
@@ -68,22 +74,26 @@ async def get_auth_service(
 
 
 def _busy() -> HTTPException:
-    # Ngẫu nhiên để 500 em không cùng gửi lại vào một giây.
+    # Khi hàng chờ đã đầy, để worker giải phóng đủ chỗ trước
+    # đợt thử lại. Client cộng thêm 0–2 giây để tránh gửi đồng loạt.
     return HTTPException(
         status_code=503,
         detail="Hệ thống đang đông, vui lòng thử lại sau vài giây.",
-        headers={"Retry-After": str(random.randint(2, 8))},
+        headers={"Retry-After": str(random.randint(2 if _SLOT_DIR else 5, 8))},
     )
 
 
 @asynccontextmanager
 async def _login_slot(request: Request):
     # Giới hạn cả thời gian đợi limiter trong worker và đợi suất chung liên tiến trình.
-    deadline = current_time() + _QUEUE_TIMEOUT
+    long_wait = request.headers.get("Prefer") == "wait=24" and not _SLOT_DIR
+    timeout = _LONG_WAIT if long_wait else _QUEUE_TIMEOUT
+    capacity = _LONG_QUEUE if long_wait else MAX_QUEUED_LOGINS
+    deadline = current_time() + timeout
     limiter = get_login_limiter()
-    if limiter.statistics().tasks_waiting >= MAX_QUEUED_LOGINS:
+    if limiter.statistics().tasks_waiting >= capacity:
         raise _busy()
-    with move_on_after(_QUEUE_TIMEOUT) as wait:
+    with move_on_after(timeout) as wait:
         await limiter.acquire()
     if wait.cancelled_caught:
         raise _busy()

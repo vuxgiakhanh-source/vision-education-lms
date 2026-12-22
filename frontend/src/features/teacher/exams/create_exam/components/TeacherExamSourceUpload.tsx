@@ -36,7 +36,7 @@ export function TeacherExamSourceUpload({
     const previewButton = useRef<HTMLButtonElement>(null)
     const selectedPaper = attachedPaper?.sourceFileId === sourceFileId ? attachedPaper : null
     const {
-        source, loadFailed, uploading, uploadingName, opening, busy, errorMessage,
+        limit, source, loadFailed, uploading, uploadingName, opening, busy, errorMessage,
         uploadFiles, removeFile, openReview, retrySource,
     } = useTeacherExamSource({ sourceFileId, onReview, onSourceChange })
 
@@ -75,7 +75,7 @@ export function TeacherExamSourceUpload({
                 <CloudUpload aria-hidden="true" />
                 <div>
                     <strong>Kéo thả tệp đề thi</strong>
-                    <p id="exam-event-file-hint">PDF, DOCX · Tối đa 50 MB</p>
+                    <p id="exam-event-file-hint">PDF, DOCX · Tối đa {limit} MB</p>
                 </div>
                 <button
                     ref={chooseButton}

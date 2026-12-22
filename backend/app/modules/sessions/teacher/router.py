@@ -2,21 +2,32 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 
-from app.core.dependencies import require_teacher_access
+from app.core.dependencies import assigned_assistant, require_class_teacher, require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
 from .exceptions import (
-    InvalidScheduleChangeError, ScheduleChangeConflictError, SessionNotFoundError, SessionTimeChangedError,
+    InvalidScheduleChangeError,
+    ScheduleChangeConflictError,
+    SessionNotFoundError,
+    SessionTimeChangedError,
     SessionTopicChangedError,
 )
 from .repository import ScheduleAdjustmentRepository, TeachingSessionRepository
 from .schemas import (
-    CancelledSessionResponse, CancelSessionRequest, CancelSessionResponse, ChangeFixedSlotRequest, ChangeFixedSlotResponse,
-    MakeupSessionRequest, MakeupSessionResponse, MoveSessionRequest, SwapSessionsRequest, TeachingSessionDetailResponse, UpdateSessionTopicRequest,
+    CancelledSessionResponse,
+    CancelSessionRequest,
+    CancelSessionResponse,
+    ChangeFixedSlotRequest,
+    ChangeFixedSlotResponse,
+    MakeupSessionRequest,
+    MakeupSessionResponse,
+    MoveSessionRequest,
+    SwapSessionsRequest,
+    TeachingSessionDetailResponse,
+    UpdateSessionTopicRequest,
 )
 from .service import SessionAdjustmentService, TeachingSessionService
-
 
 SessionRoute = mapped_error_route({
     InvalidScheduleChangeError: status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -33,11 +44,11 @@ teaching_session_router = APIRouter(
 )
 
 
-def get_teaching_session_service(db: DbSession) -> TeachingSessionService:
-    return TeachingSessionService(TeachingSessionRepository(db))
+def get_teaching_session_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)]) -> TeachingSessionService:
+    return TeachingSessionService(TeachingSessionRepository(db, assistant))
 
 
-def get_adjustment_service(db: DbSession) -> SessionAdjustmentService:
+def get_adjustment_service(db: DbSession, teacher: Annotated[int, Depends(require_class_teacher)]) -> SessionAdjustmentService:
     return SessionAdjustmentService(ScheduleAdjustmentRepository(db))
 
 
@@ -60,7 +71,7 @@ def get_session(session_id: SessionId, service: Sessions, response: Response) ->
 
 
 @teaching_session_router.put("/{session_id}/topic", status_code=status.HTTP_204_NO_CONTENT)
-def update_session_topic(session_id: SessionId, request: UpdateSessionTopicRequest, service: Sessions) -> None:
+def update_session_topic(teacher: Annotated[int, Depends(require_class_teacher)], session_id: SessionId, request: UpdateSessionTopicRequest, service: Sessions) -> None:
     service.update_topic(session_id, request)
 
 

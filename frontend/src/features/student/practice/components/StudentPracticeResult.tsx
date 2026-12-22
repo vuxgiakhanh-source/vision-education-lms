@@ -38,6 +38,7 @@ export function StudentPracticeResult({ state, retrying, retryError, onRetry }: 
     onRetry: () => void
 }) {
     const { result, paper, attempt_id: attemptId } = state
+    const checked = Object.keys(result.questions).length
     const id = useId()
     const heading = useRef<HTMLHeadingElement>(null)
     const [current, setCurrent] = useState<number>()
@@ -73,7 +74,9 @@ export function StudentPracticeResult({ state, retrying, retryError, onRetry }: 
                 <div className={practiceStyles.summary}>
                     <p className={styles.reviewPaperTitle}>{state.paper_title}</p>
                     {state.late && <span className={practiceStyles.status} data-status="partial">Nộp muộn</span>}
-                    <p className={styles.reviewScore}><span>Câu đúng</span><strong>{result.correct_count}/{result.question_count}</strong></p>
+                    <p className={styles.reviewScore}>{checked ? <>
+                        <span>Câu đúng / câu có đáp án</span><strong>{result.correct_count}/{checked}</strong>
+                    </> : <strong>Chưa có đáp án đối chiếu</strong>}</p>
                     {result.statement_total > 0 && <p className={styles.reviewScore}>
                         <span>Ý đúng/sai</span><strong>{result.statement_right}/{result.statement_total}</strong>
                     </p>}

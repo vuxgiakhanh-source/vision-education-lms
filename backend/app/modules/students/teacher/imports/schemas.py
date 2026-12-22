@@ -2,7 +2,6 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-
 RequiredName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^0[0-9]{9}$")]
 
@@ -29,6 +28,7 @@ class StudentClassOption(BaseModel):
 
 
 class StudentCreateOptions(BaseModel):
+    class_required: bool
     schools: list[str]
     classes: list[StudentClassOption]
 

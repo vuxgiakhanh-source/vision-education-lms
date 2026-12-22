@@ -3,11 +3,33 @@ const assert = require('node:assert/strict')
 const ts = require('typescript')
 const fs = require('node:fs')
 const path = require('node:path')
-const source = fs.readFileSync(path.join(__dirname, '../src/features/teacher/materials/components/questionMatrix.ts'), 'utf8')
-const api = {}
-new Function('exports', ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-} }).outputText)(api)
+function loadRules(name) {
+    const source = fs.readFileSync(path.join(__dirname, '../src/features/teacher/materials/components', name), 'utf8')
+    const exports = {}
+    new Function('exports', ts.transpileModule(source, { compilerOptions: {
+        module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+    } }).outputText)(exports)
+    return exports
+}
+const api = loadRules('questionMatrix.ts')
+const { answerIssue, randomQuestions } = loadRules('questionSelection.ts')
+
+test('both manual and matrix selection reject incomplete answers and count Unicode characters', () => {
+    assert.ok(answerIssue({ answer: '   ' }))
+    assert.ok(answerIssue({ answer: 'T-F-', options: { a: 'A' } }))
+    assert.equal(answerIssue({ answer: 'A', options: { A: 'One' } }), '')
+    assert.equal(answerIssue({ answer: '𝑥'.repeat(50) }), '')
+    assert.ok(answerIssue({ answer: '𝑥'.repeat(51) }))
+})
+
+test('random selection preserves versions and leaves the bank in its original order', () => {
+    const questions = Array.from({ length: 100 }, (_, version) => ({ id: String(version), version }))
+    const original = structuredClone(questions)
+    const selected = randomQuestions(questions, 100)
+    assert.equal(new Set(selected.map(q => q.id)).size, 100)
+    for (const q of selected) assert.deepEqual(q, original[Number(q.id)])
+    assert.deepEqual(questions, original)
+})
 
 test('reserve scarce questions even when the broad chapter comes first', () => {
     const { result } = api.matchMatrix([{ count: 2, ids: ['a', 'b', 'c'] }, { count: 1, ids: ['a'] }])

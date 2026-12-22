@@ -7,7 +7,12 @@ from app.modules.schedule.student.repository import ScheduleRepository
 
 from .exceptions import StudentCheckInConflict
 from .repository import StudentAttendanceRepository
-from .schemas import AttendanceState, StudentAttendanceLesson, StudentAttendanceResponse, StudentAttendanceTotals
+from .schemas import (
+    AttendanceState,
+    StudentAttendanceLesson,
+    StudentAttendanceResponse,
+    StudentAttendanceTotals,
+)
 
 
 class StudentAttendanceService:

@@ -1,3 +1,4 @@
+import { readStudentLive } from '../../studentLiveReads'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
 export type StudentMaterial = {
@@ -21,8 +22,8 @@ export type StudentMaterialLibrary = {
 const url = '/student/materials'
 
 export async function getStudentMaterials(signal: AbortSignal) {
-    const { data } = await authenticatedApi.get<StudentMaterialLibrary>(url, { signal })
-    return data
+    return readStudentLive('materials', () =>
+        authenticatedApi.get<StudentMaterialLibrary>(url, { signal }).then(({ data }) => data), signal)
 }
 
 export async function downloadStudentMaterial(material: StudentMaterial) {

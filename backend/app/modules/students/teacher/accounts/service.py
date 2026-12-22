@@ -3,7 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.security import hash_password
 
 from .. import INITIAL_STUDENT_PASSWORD
-from .exceptions import LoginPhoneChanged, LoginPhoneTaken, StudentAccountNotFound
+from .exceptions import AccountAccessChanged, LoginPhoneChanged, LoginPhoneTaken, StudentAccountNotFound
 from .repository import StudentAccountRepository
 from .schemas import StudentAccount
 
@@ -13,6 +13,8 @@ class StudentAccountService:
         self.repository = repository
 
     def _account(self, student_id: int, *, lock: bool = False):
+        if lock and not self.repository.lock_management_access():
+            raise AccountAccessChanged("Quyền hỗ trợ tài khoản đã thay đổi. Vui lòng tải lại.")
         account = self.repository.find(student_id, lock=lock)
         if account is None:
             raise StudentAccountNotFound("Không tìm thấy tài khoản học sinh.")

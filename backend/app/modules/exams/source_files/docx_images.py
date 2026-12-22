@@ -27,9 +27,14 @@ from .exceptions import (
     SourceFileNotFoundError,
     SourceFileReadError,
 )
-from .libreoffice import BUSY_WAIT_SECONDS, exclusive_file_lock, find_soffice, run_soffice, source_digest
+from .libreoffice import (
+    BUSY_WAIT_SECONDS,
+    exclusive_file_lock,
+    find_soffice,
+    run_soffice,
+    source_digest,
+)
 from .safety import MAX_COMPRESSION_RATIO
-
 
 _MAX_IMAGE_BYTES = 8 * 1024 * 1024
 _IMAGE_TYPES = {

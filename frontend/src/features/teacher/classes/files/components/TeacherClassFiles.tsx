@@ -1,3 +1,4 @@
+import { useUploadLimits } from '../../../../../components/ActivityPulse'
 import { MaterialFolders, type FileLibraryNavigation } from '../../../../../components/materials/MaterialFolders'
 import { MaterialFilesTable } from '../../../../../components/materials/MaterialFilesTable'
 import '../../../../../components/materials/MaterialWorkspace.css'
@@ -32,6 +33,7 @@ export function TeacherClassFiles({ grade, active, source, library, assign, init
     initialQuery?: string
     status?: ReactNode
 }) {
+    const { material_mb: limit } = useUploadLimits()
     const { classes } = useTeacherClassPreview()
     const { gradeFiles, updateGradeFiles } = useTeacherMaterialPreview()
     const files = source?.files ?? gradeFiles[grade] ?? []
@@ -125,6 +127,10 @@ export function TeacherClassFiles({ grade, active, source, library, assign, init
         if (source) {
             const selected = data.getAll('files').filter((item): item is File => item instanceof File && Boolean(item.name))
             if (!selected.length || busy) return
+            if (selected.some(file => file.size > limit * 1_000_000)) {
+                setError(`Mỗi tài liệu tối đa ${limit} MB.`)
+                return
+            }
             void run(source.upload(selected, {
                 kind: String(data.get('kind')), description: String(data.get('description')).trim(),
                 week: String(data.get('week') ?? ''), topic: String(data.get('topic') ?? '').trim(), reference: data.has('reference'),
@@ -230,7 +236,7 @@ export function TeacherClassFiles({ grade, active, source, library, assign, init
                             <label className="files-reference-choice"><input key={folder} type="checkbox" name="reference" defaultChecked={library?.referenceOnly || folder === 'reference'} />Thêm vào Tham khảo</label>
                         </fieldset>
                         <label>Loại tài liệu<select name="kind">{Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-                        <label>Mô tả<textarea name="description" maxLength={250} rows={2} /></label><p>{source ? 'Mọi lớp cùng khối dùng chung. Mỗi tệp tối đa 50 MB. Học sinh trong khối xem được ngay.' : `Tệp dùng chung cho Khối ${grade} trong phiên xem thử này.`}</p>
+                        <label>Mô tả<textarea name="description" maxLength={250} rows={2} /></label><p>{source ? `Mọi lớp cùng khối dùng chung. Mỗi tệp tối đa ${limit} MB. Học sinh trong khối xem được ngay.` : `Tệp dùng chung cho Khối ${grade} trong phiên xem thử này.`}</p>
                         {error && <p role="alert" className="files-error">{error}</p>}
                     </div></div>
                     <footer className="dialog-footer"><button type="button" className="class-button" disabled={busy} onClick={() => add.current?.close()}>Hủy</button><button type="submit" className="class-button class-primary" disabled={busy}>{busy ? 'Đang tải lên…' : 'Thêm vào kho khối'}</button></footer>

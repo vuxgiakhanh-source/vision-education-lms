@@ -58,7 +58,9 @@ class RequestLog:
             return message
 
         async def respond(message):
-            nonlocal status, finished, stream
+            nonlocal status, finished, stream, body_bytes
+            if message["type"] == "http.response.body":
+                body_bytes += len(message.get("body", b""))
             if message["type"] == "http.response.start":
                 status = message["status"]
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"]
@@ -68,6 +70,7 @@ class RequestLog:
             if message["type"] == "http.response.body" and not message.get("more_body"):
                 finished = True
 
+        body_bytes = 0
         failed = False
         try:
             await self.app(scope, read, respond)
@@ -85,13 +88,13 @@ class RequestLog:
                 result = ("error" if failed else "disconnect" if disconnected and (stream or not finished)
                           else "complete" if finished else "incomplete")
                 # Frequent successes are counted in ApiMetrics. Always keep failures and slow calls.
-                hot = route in {"/health", "/health/ready", "/admin/pulse", "/client-errors"} or (
+                hot = route in {"/health", "/health/ready", "/activity/pulse", "/client-errors"} or (
                     route.startswith("/student/") and route.endswith(("/heartbeat", "/answers", "/events", "/sync", "/progress"))
                 )
                 if not hot or status >= 400 or elapsed >= 1000 or result != "complete":
                     level = "ERROR" if failed or status >= 500 else "WARNING" if status >= 400 else "INFO"
-                    logger.log(level, "http method={} route={} status={} result={} ms={} actor={} role={} sse={}",
+                    logger.log(level, "http method={} route={} status={} result={} ms={} actor={} role={} sse={} app_bytes={}",
                                scope["method"], route, status, result, elapsed, state.get("audit_id", state.get("login_id", "-")),
-                               state.get("login_role", "-"), stream)
+                               state.get("login_role", "-"), stream, body_bytes)
             finally:
                 trace_id.reset(token)

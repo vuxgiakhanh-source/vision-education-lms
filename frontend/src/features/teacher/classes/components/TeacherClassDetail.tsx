@@ -1,6 +1,7 @@
 'use client'
 
 import { CalendarDays, ChartNoAxesColumn, FileChartColumn, ClipboardCheck, Folder, Users } from 'lucide-react'
+import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { useState } from 'react'
 import { TeacherClassAttendance } from '../attendance/components/TeacherClassAttendance'
 import { TeacherClassAttendanceSchedule } from '../attendance/components/TeacherClassAttendanceSchedule'
@@ -14,6 +15,7 @@ import { formatCenterDateTime } from '../../../../lib/date'
 import { TeacherClassFiles } from '../files/components/TeacherClassFiles'
 import { TeacherGradeFiles } from '../files/components/TeacherGradeFiles'
 import { TeacherClassGrades } from '../grades/components/TeacherClassGrades'
+import { TeacherScoreForm } from '../grades/components/TeacherScoreForm'
 import { TeacherClassReport } from '../reports/components/TeacherClassReport'
 import { TeacherClassStudents } from '../students/components/TeacherClassStudents'
 import { TeacherOfficialRoster } from '../students/components/TeacherOfficialRoster'
@@ -25,7 +27,7 @@ import { useTeacherStudentPreview } from '../../students/components/TeacherStude
 import styles from './TeacherClassesPage.module.css'
 import './TeacherClassPanels.css'
 
-const tabs = [
+const classTabs = [
     { id: 'sessions', label: 'Buổi học', icon: CalendarDays },
     { id: 'students', label: 'Học sinh', icon: Users },
     { id: 'attendance', label: 'Điểm danh', icon: ClipboardCheck },
@@ -33,6 +35,24 @@ const tabs = [
     { id: 'grades', label: 'Điểm số', icon: ChartNoAxesColumn },
     { id: 'reports', label: 'Báo cáo', icon: FileChartColumn },
 ] as const
+
+const dutyTabs = [
+    { id: 'attendance', label: 'Điểm danh', icon: ClipboardCheck },
+    { id: 'grades', label: 'Phiếu nhập điểm', icon: ChartNoAxesColumn },
+] as const
+
+function TeacherSessionScoreForm({ session }: { session: TeacherSessionRecord }) {
+    const [actions, setActions] = useState<HTMLSpanElement | null>(null)
+    const [revision, setRevision] = useState(0)
+    return <>
+        <div className="class-card-head">
+            <h2>{formatLessonDate(session.date)} · {session.timeRange}</h2>
+            <span ref={setActions} />
+        </div>
+        <TeacherScoreForm sid={session.id} actions={actions} revision={revision}
+            changed={() => setRevision(value => value + 1)} />
+    </>
+}
 
 type Props = {
     classId: string
@@ -54,10 +74,52 @@ type Props = {
 }
 
 export function TeacherClassDetail({ classId, title, grade, total, capacity, added, createdSessions, classSchedule, initialAttendance, attendanceClassId, liveOnly = false, ended = false, attendanceCandidates, available, onAdd, onRosterChange }: Props) {
+    const assistantShortcut = useAuthProfile()?.role === 'teaching_assistant' && liveOnly && initialAttendance
+    const dutySession = assistantShortcut && (assistantShortcut.duty === 'cover' || assistantShortcut.duty === 'swap')
+        ? assistantShortcut : undefined
+    const tabs = dutySession ? dutyTabs : classTabs
     const liveAttendanceClassId = attendanceClassId ?? (liveOnly ? initialAttendance?.classId : undefined)
     const [active, setActive] = useState<typeof tabs[number]['id']>(initialAttendance || attendanceClassId ? 'attendance' : 'sessions')
     const [attendanceOpening, setAttendanceOpening] = useState<{ at: number }>()
     const { newStudents } = useTeacherStudentPreview()
+    function selectTab(tab: typeof tabs[number]['id'], selectedAt: number) {
+        if (tab === 'attendance' && !liveOnly) setAttendanceOpening({ at: selectedAt })
+        setActive(tab)
+    }
+
+    const tabList = (
+        <div className={styles.tabs} role="tablist" aria-label={dutySession ? 'Nội dung buổi học' : 'Nội dung lớp'} onKeyDown={event => {
+            const index = tabs.findIndex(tab => tab.id === active)
+            let next: number
+            switch (event.key) {
+                case 'Home': next = 0; break
+                case 'End': next = tabs.length - 1; break
+                case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
+                case 'ArrowRight': next = (index + 1) % tabs.length; break
+                default: return
+            }
+            event.preventDefault()
+            selectTab(tabs[next].id, Date.now())
+            event.currentTarget.querySelectorAll('button')[next]?.focus()
+        }}>
+            {tabs.map(({ id, label, icon: Icon }) => (
+                <button key={id} type="button" id={`class-tab-${id}`} role="tab"
+                    aria-controls={`class-panel-${id}`} aria-selected={active === id} tabIndex={active === id ? 0 : -1} onClick={() => selectTab(id, Date.now())}>
+                    <Icon size={16} aria-hidden="true" />{label}
+                </button>
+            ))}
+        </div>
+    )
+    if (dutySession) return <>
+        {tabList}
+        <section id="class-panel-attendance" role="tabpanel" aria-labelledby="class-tab-attendance" hidden={active !== 'attendance'}>
+            <TeacherLiveClassAttendance session={dutySession} active={active === 'attendance'} />
+        </section>
+        <section id="class-panel-grades" role="tabpanel" aria-labelledby="class-tab-grades" hidden={active !== 'grades'} className="class-card">
+            {active === 'grades' && <TeacherSessionScoreForm key={dutySession.id} session={dutySession} />}
+        </section>
+    </>
+
     const students = classStudentPreview[classId] ?? []
     const addedProfiles: StudentPreview[] = added.map(name => ({
         name, present: 'Chưa có dữ liệu', percent: 0, score: '—', meta: `Lớp ${title}`, alert: false, other: '0 buổi', guardian: 'Chưa cập nhật', note: 'Chưa có nhận xét.', records: [],
@@ -94,33 +156,9 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
         state: now < initialAttendance.startsAt ? 'upcoming' : now < initialAttendance.endsAt ? 'live' : 'past',
     } : undefined
 
-    function selectTab(tab: typeof tabs[number]['id'], selectedAt: number) {
-        if (tab === 'attendance' && !liveOnly) setAttendanceOpening({ at: selectedAt })
-        setActive(tab)
-    }
-
     return (
         <>
-            <div className={styles.tabs} role="tablist" aria-label="Nội dung lớp" onKeyDown={event => {
-                const index = tabs.findIndex(tab => tab.id === active)
-                let next: number
-                switch (event.key) {
-                    case 'Home': next = 0; break
-                    case 'End': next = tabs.length - 1; break
-                    case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
-                    case 'ArrowRight': next = (index + 1) % tabs.length; break
-                    default: return
-                }
-                event.preventDefault()
-                selectTab(tabs[next].id, Date.now())
-                event.currentTarget.querySelectorAll('button')[next]?.focus()
-            }}>
-                {tabs.map(({ id, label, icon: Icon }) => (
-                    <button key={id} type="button" id={`class-tab-${id}`} role="tab" aria-selected={active === id} tabIndex={active === id ? 0 : -1} onClick={() => selectTab(id, Date.now())}>
-                        <Icon size={16} aria-hidden="true" />{label}
-                    </button>
-                ))}
-            </div>
+            {tabList}
             <section id="class-panel-sessions" role="tabpanel" aria-labelledby="class-tab-sessions" hidden={active !== 'sessions'}>
                 {liveAttendanceClassId ? active === 'sessions' && <TeacherScheduledSessions id={liveAttendanceClassId} className={title} ended={ended} onChange={onRosterChange} /> :
                     <TeacherClassSessions classId={classId} readOnly={liveOnly}
@@ -133,7 +171,7 @@ export function TeacherClassDetail({ classId, title, grade, total, capacity, add
                         students={roster} available={available.map(name => ({ key: name, label: name }))} onAdd={onAdd} />}
             </section>
             <section id="class-panel-attendance" role="tabpanel" aria-labelledby="class-tab-attendance" hidden={active !== 'attendance'}>
-                {liveAttendanceClassId !== undefined ?
+                {assistantShortcut ? <TeacherLiveClassAttendance session={assistantShortcut} active={active === 'attendance'} /> : liveAttendanceClassId !== undefined ?
                     <TeacherClassAttendanceSchedule classId={liveAttendanceClassId} initialSession={initialAttendance} active={active === 'attendance'} /> :
                     liveOnly && initialAttendance ? <TeacherLiveClassAttendance session={initialAttendance} active={active === 'attendance'} /> :
                         <TeacherClassAttendance classId={classId} added={added} candidates={attendanceCandidates} previewSource={attendance}

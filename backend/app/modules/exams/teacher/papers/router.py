@@ -29,7 +29,6 @@ from .schemas import (
 )
 from .service import PaperService
 
-
 PaperRoute = mapped_error_route({
     PaperNotFoundError: status.HTTP_404_NOT_FOUND,
     PaperConflictError: status.HTTP_409_CONFLICT,

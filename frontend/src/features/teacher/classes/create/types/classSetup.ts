@@ -9,6 +9,7 @@ export type ClassSetup = {
     title: string
     grade: ClassGrade
     capacity: number
+    assistantId?: number
     weeklySlots: { weekday: number; shift: TeachingShift }[]
     firstDate: string
     lastDate: string

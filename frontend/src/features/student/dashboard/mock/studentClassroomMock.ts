@@ -22,7 +22,7 @@ export const homework = [
 
 export const documents = [
   { sessionId: 'tuan-16', title: 'Tóm tắt Chương 1 – Hàm số.pdf', type: 'PDF', meta: '2.4 MB · Cập nhật 20/11', note: 'Ôn lại tập xác định, tính đơn điệu và cách đọc đồ thị hàm số.' },
-  { sessionId: 'tuan-15', title: 'Bài tập rèn luyện – Đạo hàm.docx', type: 'DOCX', meta: '1.8 MB · Cập nhật 18/11', note: 'Tính đạo hàm, viết phương trình tiếp tuyến rồi khảo sát tính đơn điệu.', practiceHref: '/student-practice/dao-ham' },
+  { sessionId: 'tuan-15', title: 'Bài tập rèn luyện – Đạo hàm.docx', type: 'DOCX', meta: '1.8 MB · Cập nhật 18/11', note: 'Tính đạo hàm, viết phương trình tiếp tuyến rồi khảo sát tính đơn điệu.', practiceHref: '/student-practice' },
   { sessionId: 'tuan-17', title: 'Ứng dụng đạo hàm.pptx', type: 'PPTX', meta: '3.1 MB · Cập nhật 17/11', note: 'Dùng dấu của đạo hàm để lập bảng biến thiên và tìm cực trị.' },
 ] as const
 

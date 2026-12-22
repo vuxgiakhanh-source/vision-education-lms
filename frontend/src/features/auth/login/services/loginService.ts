@@ -8,7 +8,7 @@ export const authService = {
             phone_number: data.phoneNumber,
             password: data.password,
             remember: true,
-        }, { withCredentials: true })
+        }, { withCredentials: true, timeout: 30_000, headers: { Prefer: 'wait=24' } })
         return res.data
     }
 }

@@ -3,10 +3,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, NaiveDatetime, PositiveInt
 
+
 class TeachingSessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    duty: Literal['cover', 'swap', 'primary'] | None = Field(default=None, exclude_if=lambda v: v is None)
     class_name: str
     grade: int
     teaching_week: int | None

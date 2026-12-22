@@ -1,8 +1,8 @@
-from sqlalchemy import delete, insert, select, true, update
+from sqlalchemy import String, cast, delete, insert, literal, or_, select, true, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from app.core.enums.user_role import UserRole
+from app.core.enums.user_role import TEACHING_STAFF, UserRole
 from app.models.notification import Notification
 from app.models.user import User
 
@@ -11,16 +11,16 @@ class NotificationRepository:
     def __init__(self, db):
         self.db = db
 
-    def teachers(self):
-        return list(self.db.scalars(select(User.id).where(
-            User.role == UserRole.TEACHER, User.is_active.is_(True),
-        ).order_by(User.id)))
+    def staff(self):
+        return dict(self.db.execute(select(User.id, User.role).where(
+            User.role.in_(TEACHING_STAFF), User.is_active.is_(True),
+        ).order_by(User.id)).all())
 
     def teacher_messages(self, messages, now):
         """Batch per scan. Keys are scoped to each teacher, just like student notices."""
         if not messages:
             return
-        teachers = set(self.teachers())
+        teachers = self.staff()
         pending = {}
         unkeyed = []
         for uid, topic, title, body, href, key in messages:
@@ -71,10 +71,37 @@ class NotificationRepository:
         if replaced:
             self.db.execute(delete(n).where(n.id.in_(replaced)))
 
+    @staticmethod
+    def _visible():
+        # Historical notices must follow the same scope as their destination, before pagination.
+        from app.core import clock
+        from app.models.assistant_shift import AssistantShift
+        from app.models.classroom import Class, ClassEnrollment
+        from app.models.schedule import ClassSession
+        from app.modules.classes.repository import assigned_students
+        from app.modules.schedule.teacher.shift_transfers.repository import duty_owner
+
+        n = Notification
+        teacher = select(User.id).where(User.id == n.user_id, User.role == UserRole.TEACHER).correlate(n).exists()
+        profile = literal("/teacher-students?q=HS") + cast(ClassEnrollment.student_id, String)
+        student = assigned_students(n.user_id, clock.center_local_now()).where(
+            or_(n.href == profile, n.href == profile + "&attention=1"),
+        ).correlate(n).exists()
+        link = literal("/teacher-schedule?session=") + cast(ClassSession.id, String) + "&"
+        # session_id is the shift primary key. A missing row falls back to the class assignment.
+        shift = (select(AssistantShift.assistant_id)
+                 .where(AssistantShift.session_id == ClassSession.id)
+                 .correlate(ClassSession).scalar_subquery())
+        lesson = (select(ClassSession.id).join(Class, Class.id == ClassSession.class_id)
+                  .where(duty_owner(shift) == n.user_id, n.href.startswith(link)).correlate(n).exists())
+        return or_(n.href.is_(None), teacher,
+                   (~n.href.startswith("/teacher-students?q=HS") & ~n.href.startswith("/teacher-schedule?session=")),
+                   student, lesson)
+
     def history(self, uids, before, limit, unread_only=False):
         # Limit each user's index scan, even when other recipients have a long history.
         n = Notification
-        page = select(n.user_id, n.id, n.topic, n.title, n.body, n.href, n.created_at, n.is_read).order_by(n.id.desc()).limit(limit)
+        page = select(n.user_id, n.id, n.topic, n.title, n.body, n.href, n.created_at, n.is_read).where(self._visible()).order_by(n.id.desc()).limit(limit)
         if unread_only:
             page = page.where(n.is_read.is_(False))
         if before is not None:
@@ -91,7 +118,7 @@ class NotificationRepository:
 
     def unread_users(self, uids):
         unread = select(Notification.id).where(
-            Notification.user_id == User.id, Notification.is_read.is_(False),
+            Notification.user_id == User.id, Notification.is_read.is_(False), self._visible(),
         ).exists()
         return set(self.db.scalars(select(User.id).where(User.id.in_(uids), unread)))
 

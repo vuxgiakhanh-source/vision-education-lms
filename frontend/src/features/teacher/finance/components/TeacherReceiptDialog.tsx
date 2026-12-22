@@ -13,6 +13,7 @@ export function TeacherReceiptDialog({
     onClose,
     onSave,
     busy = false,
+    receiptCancelled = false,
     error = '',
 }: {
     selection: Selection
@@ -21,6 +22,7 @@ export function TeacherReceiptDialog({
     onClose: () => void
     onSave: (entry: Receipt) => void
     busy?: boolean
+    receiptCancelled?: boolean
     error?: string
 }) {
     const ref = useRef<HTMLDialogElement>(null)
@@ -39,7 +41,7 @@ export function TeacherReceiptDialog({
             <form
                 onSubmit={(e) => {
                     e.preventDefault()
-                    if (busy) return
+                    if (busy || receiptCancelled) return
                     const data = new FormData(e.currentTarget)
                     const note = String(data.get('note') ?? '').trim()
                     if (receipt) {
@@ -61,7 +63,7 @@ export function TeacherReceiptDialog({
             >
                 <header>
                     <h2 id="receipt-title">
-                        {receipt
+                        {receiptCancelled ? 'Phiếu thu đã hủy' : receipt
                             ? (cancelling ? 'Hủy phiếu thu #' : 'Phiếu thu #') + receipt.id
                             : 'Xác nhận thu học phí'}
                     </h2>
@@ -75,7 +77,14 @@ export function TeacherReceiptDialog({
                         {student.id} · Lớp {student.group} · Học phí tháng {period(month)}
                     </p>
                 </div>
-                {receipt && !cancelling ? (
+                {receiptCancelled ? (
+                    <>
+                        <p role="alert">{error}</p>
+                        <footer>
+                            <button type="button" className={s.primary} onClick={onClose}>Quay lại</button>
+                        </footer>
+                    </>
+                ) : receipt && !cancelling ? (
                     <>
                         <div className={s.details}>
                             <strong>{money(receipt.amount)}</strong>

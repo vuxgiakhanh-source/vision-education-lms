@@ -1,11 +1,10 @@
 import signal
 import sys
+from contextlib import nullcontext
 from threading import Event
 
 import pytest
-
 from scripts import sweep_attempts
-from contextlib import nullcontext
 
 
 def test_sweeper_accepts_subsecond_interval(monkeypatch):

@@ -1,17 +1,16 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from starlette.concurrency import run_in_threadpool
 
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
 from app.core.realtime import read_for_user
 from app.database.database import DbSession, get_session_factory
-from starlette.concurrency import run_in_threadpool
 
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
 from .schemas import UpcomingSessionResponse
 from .service import StudentUpcomingSessionService
-
 
 student_upcoming_router = APIRouter()
 

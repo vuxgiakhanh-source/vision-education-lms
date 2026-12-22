@@ -4,9 +4,9 @@ from sqlalchemy import Row, select
 from sqlalchemy.orm import Session
 
 from app.models.exam import Exam
+from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.practice import PracticeAttempt
-from app.models.exam_paper import ExamPaper
 
 
 class ExamBankRepository:

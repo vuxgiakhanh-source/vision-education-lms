@@ -2,6 +2,7 @@
 
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useRef, useState } from 'react'
+import { TeacherStudentAccount } from '../components/TeacherStudentAccount'
 import { TeacherImportDialog } from '../components/TeacherImportDialog'
 import { rosterIdentities } from '../../../../components/TeacherRosterIdentity'
 import { directory } from '../services/studentDirectoryService'
@@ -13,6 +14,7 @@ import {
     CircleCheck,
     Ellipsis,
     Eye,
+    KeyRound,
     MessageSquareMore,
     Plus,
     Search,
@@ -51,6 +53,8 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
     const [attention, setAttention] = useState(initialAttention)
     const [reason, setReason] = useState('')
     const [query, setQuery] = useState(initialQuery)
+    const support = useRef<HTMLDialogElement>(null)
+    const [accountId, setAccountId] = useState<number>()
     const scroll = useRef<HTMLDivElement>(null)
     const [visibleRows, setVisibleRows] = useState(ROW_BATCH)
     const [action, setAction] = useState<Action>('Xem hồ sơ')
@@ -80,7 +84,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
             setSaved(data)
             setLoadFailed(false)
             setProfile(previous => previous?.studentId
-                ? data.find(row => row.profile?.studentId === previous.studentId)?.profile ?? previous
+                ? data.find(row => row.profile?.studentId === previous.studentId)?.profile
                 : previous)
         }).catch(() => {
             if (!controller.signal.aborted) setLoadFailed(true)
@@ -181,6 +185,28 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
     }
     return (
         <main className={`teacher-reference-main ${s.page}`}>
+            <dialog className={s.modal} ref={support} aria-labelledby="account-support-title"
+                onClose={() => {
+                    setAccountId(undefined)
+                    support.current?.querySelector('form')?.reset()
+                }}>
+                <header>
+                    <h2 id="account-support-title">Hỗ trợ tài khoản học sinh</h2>
+                    <button aria-label="Đóng" onClick={() => support.current?.close()}><X /></button>
+                </header>
+                <form onSubmit={event => {
+                    event.preventDefault()
+                    const value = String(new FormData(event.currentTarget).get('code'))
+                    setAccountId(Number(value.replace(/^HS/i, '')))
+                }}>
+                    <label>Mã học sinh
+                        <input name="code" required pattern="([Hh][Ss])?0*[1-9][0-9]{0,8}" maxLength={14}
+                            placeholder="Ví dụ HS123" onChange={() => setAccountId(undefined)} />
+                    </label>
+                    <button type="submit">Tra cứu</button>
+                </form>
+                {accountId && <TeacherStudentAccount key={accountId} studentId={accountId} />}
+            </dialog>
             <header className={s.banner}>
                 <Users size={36} className="rounded-xl bg-white/15 p-1.5" />
                 <h1>Học sinh</h1>
@@ -218,6 +244,10 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                         </button>
                     </div>
                     <div className={s.buttons}>
+                        <button onClick={() => support.current?.showModal()}>
+                            <KeyRound />
+                            Hỗ trợ tài khoản
+                        </button>
                         <button onClick={() => setImporting(true)}>
                             <Upload />
                             Nhập danh sách

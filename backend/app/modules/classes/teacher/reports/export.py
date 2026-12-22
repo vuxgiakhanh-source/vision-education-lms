@@ -65,7 +65,7 @@ def pdf(title, tables):
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, LongTable, Spacer
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer
 
     font = 'ReportVietnamese'
     if font not in pdfmetrics.getRegisteredFontNames():

@@ -6,4 +6,5 @@ export type ChangePasswordFormData = {
 
 export type ChangePasswordResponse = {
     message: string
+    access_token: string
 }

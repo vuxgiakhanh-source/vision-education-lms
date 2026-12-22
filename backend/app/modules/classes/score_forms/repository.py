@@ -1,11 +1,14 @@
-from sqlalchemy import and_, case, delete, func, inspect, select, update
+from sqlalchemy import and_, case, delete, func, inspect, or_, select, update
 from sqlalchemy.orm import aliased
 
-from app.core.enums.user_role import UserRole
-from app.models.user import User
+from app.core.enums.user_role import TEACHING_STAFF, UserRole
 from app.models.classroom import Class
-from app.models.schedule import ClassSession as Lesson, SessionAbsence, SessionAttendance as Present, SessionsTransfer as Transfer
+from app.models.schedule import ClassSession as Lesson
+from app.models.schedule import SessionAbsence
+from app.models.schedule import SessionAttendance as Present
+from app.models.schedule import SessionsTransfer as Transfer
 from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
+from app.models.user import User
 
 
 def forms_ready(db):
@@ -16,7 +19,7 @@ def forms_ready(db):
     return db.info["score_forms_ready"]
 
 
-def posted_scores(teacher_id):
+def posted_scores(viewer_id: int):
     # Negative IDs keep classroom assignments distinct from online exams in existing grade matrices.
     # Only confirmed attendance counts. Corrections to attendance therefore also correct the average.
     # Em đổi ca tạm làm bài ở lớp khác: điểm thuộc buổi gốc, nên vẫn nằm trong bảng điểm và báo cáo của lớp em.
@@ -25,6 +28,13 @@ def posted_scores(teacher_id):
         Transfer.superseded_at.is_(None), Transfer.requires_confirmation.is_(False),
     ).correlate(Present, Lesson).scalar_subquery()
     home = aliased(Lesson)
+    home_class = aliased(Class)
+    viewer = aliased(User)
+    # Quyền tổng hợp theo lớp gốc. Nhận thay một buổi chỉ cấp quyền thao tác phiếu.
+    can_read = or_(
+        viewer.role == UserRole.TEACHER,
+        and_(viewer.role == UserRole.TEACHING_ASSISTANT, home_class.assistant_id == viewer.id),
+    )
     title = case((home.class_id != Lesson.class_id, ScoreItem.title.concat(" · ").concat(Class.name)),
                  else_=ScoreItem.title)
     return select(
@@ -35,9 +45,11 @@ def posted_scores(teacher_id):
         ScoreItem, ScoreItem.session_id == Lesson.id
     ).join(Class, Class.id == Lesson.class_id).join(Present, Present.session_id == Lesson.id).join(
         home, home.id == func.coalesce(origin, Lesson.id)
+    ).join(home_class, home_class.id == home.class_id).join(
+        viewer, viewer.id == viewer_id
     ).outerjoin(ScoreMark, and_(
         ScoreMark.item_id == ScoreItem.id, ScoreMark.student_id == Present.student_id
-    )).where(ScoreForm.closed_at.is_not(None), ScoreForm.teacher_id == teacher_id, Lesson.status == "scheduled")
+    )).where(ScoreForm.closed_at.is_not(None), Lesson.status == "scheduled", viewer.is_active.is_(True), can_read)
 
 
 class ScoreFormRepository:
@@ -47,12 +59,20 @@ class ScoreFormRepository:
     def transaction(self):
         return self.db.begin()
 
+    def lock_creator(self, uid, role):
+        # Shift handovers lock staff before changing duty. Take the creator FK's
+        # shared lock first, before get_session locks the lesson and shift.
+        return self.db.scalar(select(User.id).where(
+            User.id == uid, User.role == role, User.is_active.is_(True),
+            User.must_change_password.is_(False),
+        ).with_for_update(read=True))
+
     def ready(self):
         return forms_ready(self.db)
 
     def teacher_active(self, uid, version):
         return self.db.scalar(select(User.id).where(
-            User.id == uid, User.role == UserRole.TEACHER, User.access_version == version,
+            User.id == uid, User.role.in_(TEACHING_STAFF), User.access_version == version,
             User.is_active.is_(True), User.must_change_password.is_(False),
         )) is not None
 

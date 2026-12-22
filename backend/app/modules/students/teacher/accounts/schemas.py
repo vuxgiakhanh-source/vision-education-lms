@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 class StudentAccount(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    can_manage: bool = True
+    full_name: str
     phone_number: str
     is_active: bool
     must_change_password: bool

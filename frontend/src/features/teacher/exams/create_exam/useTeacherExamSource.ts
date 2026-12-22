@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../imports/services/sourceFileService'
 
-const MAX_SOURCE_BYTES = 50_000_000
-const fileTooLargeMessage = 'Tệp đề vượt quá giới hạn 50 MB.'
+import { useUploadLimits } from '../../../../components/ActivityPulse'
 
 type SourceOptions = {
     sourceFileId: number | null
@@ -12,6 +11,8 @@ type SourceOptions = {
 }
 
 export function useTeacherExamSource({ sourceFileId, onReview, onSourceChange }: SourceOptions) {
+    const { exam_mb: limit } = useUploadLimits()
+    const fileTooLargeMessage = `Tệp đề vượt quá giới hạn ${limit} MB.`
     const upload = useRef<AbortController | null>(null)
     const [currentFile, setCurrentFile] = useState<{ file: File; source: ExamSourceInfo } | null>(null)
     const [restored, setRestored] = useState<{ id: number; source: ExamSourceInfo | 'failed' } | null>(null)
@@ -45,7 +46,7 @@ export function useTeacherExamSource({ sourceFileId, onReview, onSourceChange }:
         }
 
         const file = files[0]
-        if (file.size > MAX_SOURCE_BYTES) {
+        if (file.size > limit * 1_000_000) {
             setErrorMessage(fileTooLargeMessage)
             return
         }
@@ -66,8 +67,8 @@ export function useTeacherExamSource({ sourceFileId, onReview, onSourceChange }:
             if (controller.signal.aborted) return
             const response = isAxiosError<{ detail?: unknown }>(error) ? error.response : undefined
             const detail = response?.data?.detail
-            if (response?.status === 413) setErrorMessage(fileTooLargeMessage)
-            else if (typeof detail === 'string') setErrorMessage(detail)
+            if (typeof detail === 'string') setErrorMessage(detail)
+            else if (response?.status === 413) setErrorMessage(fileTooLargeMessage)
             else setErrorMessage('Chưa tải được tệp đề. Hãy thử lại.')
         } finally {
             upload.current = null
@@ -113,7 +114,7 @@ export function useTeacherExamSource({ sourceFileId, onReview, onSourceChange }:
     }
 
     return {
-        source, loadFailed: loaded === 'failed' && !source, uploading, uploadingName, opening, busy,
+        limit, source, loadFailed: loaded === 'failed' && !source, uploading, uploadingName, opening, busy,
         errorMessage, uploadFiles, removeFile, openReview, retrySource,
     }
 }

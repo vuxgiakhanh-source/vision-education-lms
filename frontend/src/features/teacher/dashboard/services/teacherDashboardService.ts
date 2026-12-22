@@ -25,7 +25,7 @@ export async function remindStudent(id: number, version: string) {
 type TeacherTasks = {
     materials: { session_id: number; grade: number; week: number; date: string }[]
     period: string
-    unpaid: number
+    unpaid: number | null
 }
 
 export async function loadTasks(_today: string, signal: AbortSignal) {

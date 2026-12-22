@@ -33,9 +33,13 @@ class SessionRepository:
             select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update()
         ).first()
 
-    def get_account(self, user_id: int) -> SessionAccount | None:
+    def lock_account_for_token(self, token_hash: str) -> SessionAccount | None:
+        # Lock the user first, as in password changes and admin revocations. Inserting
+        # a replacement refresh token also needs a foreign-key lock on that user.
+        owner = select(RefreshToken.user_id).where(RefreshToken.token_hash == token_hash).scalar_subquery()
         row = self.db.execute(
-            select(User.id, User.role, User.is_active, User.must_change_password, User.access_version).where(User.id == user_id)
+            select(User.id, User.role, User.is_active, User.must_change_password, User.access_version)
+            .where(User.id == owner).with_for_update()
         ).mappings().one_or_none()
         return SessionAccount(**row) if row is not None else None
 
@@ -46,17 +50,19 @@ class SessionRepository:
             .values(revoked_at=func.coalesce(RefreshToken.revoked_at, now), replaced_by_id=None)
         )
 
-    def revoke_user(self, user_id: int, now: datetime, keep_family: str | None = None) -> None:
+    def revoke_user(self, user_id: int, now: datetime) -> None:
         statement = update(RefreshToken).where(RefreshToken.user_id == user_id, self._refreshable())
-        if keep_family is not None:
-            statement = statement.where(RefreshToken.family != keep_family)
         self.db.execute(statement.values(revoked_at=func.coalesce(RefreshToken.revoked_at, now), replaced_by_id=None))
 
     @staticmethod
     def _refreshable():
         return or_(RefreshToken.revoked_at.is_(None), RefreshToken.replaced_by_id.is_not(None))
 
-    def family_of(self, token_hash: str, user_id: int) -> str | None:
+    def active_expiry(self, token_hash: str, user_id: int, version: int, now: datetime) -> datetime | None:
         return self.db.scalar(
-            select(RefreshToken.family).where(RefreshToken.token_hash == token_hash, RefreshToken.user_id == user_id)
+            select(RefreshToken.expires_at).where(
+                RefreshToken.token_hash == token_hash, RefreshToken.user_id == user_id,
+                RefreshToken.access_version == version, RefreshToken.revoked_at.is_(None),
+                RefreshToken.expires_at > now,
+            ).with_for_update()
         )

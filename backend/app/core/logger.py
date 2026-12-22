@@ -4,6 +4,7 @@ import sys
 from contextvars import ContextVar
 from pathlib import Path
 from traceback import walk_tb
+
 from loguru import logger
 
 # Thư mục log cố định theo vị trí code (backend/logs), không theo thư mục đang chạy lệnh.
@@ -24,7 +25,7 @@ logger.add(
 )
 # Production ghi stdout để systemd hoặc container thu log của mọi worker.
 # Dev giữ tệp log cục bộ để dễ đọc khi chạy một worker.
-if os.getenv("ENVIRONMENT", "development").lower() != "production":
+if os.getenv("ENVIRONMENT", "development").lower() != "production" and os.getenv("VISION_STDOUT_ONLY") != "1":
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     logger.add(
         LOG_DIR / "app.log",

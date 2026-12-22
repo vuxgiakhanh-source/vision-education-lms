@@ -2,12 +2,19 @@ from datetime import date, datetime, time
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
-from app.modules.exams.domain.kind import ExamKind
 from app.core.clock import to_center_iso
 from app.modules.exams.domain.deadline import normalize_exam_time
-
+from app.modules.exams.domain.kind import ExamKind
 
 MAX_SIGNED_INT = 2_147_483_647
 AudienceId = Annotated[int, Field(gt=0, le=MAX_SIGNED_INT, strict=True)]

@@ -6,6 +6,8 @@ import { ArrowRight, BookOpen, FileText, GraduationCap, Plus, Settings, Users } 
 import { isAxiosError } from 'axios'
 import { useTeacherClassList } from '../useTeacherClassList'
 import { createTeacherClass, type EndClassResult } from '../services/teacherClassesService'
+import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
+import { TeacherAssistantAssignment } from '../../../schedule/shift_transfers/TeacherAssistantAssignment'
 import { TeacherClassDetail } from '../../components/TeacherClassDetail'
 import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
 import { useTeacherStudentPreview } from '../../../students/components/TeacherStudentPreviewProvider'
@@ -46,11 +48,13 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const { newStudents } = useTeacherStudentPreview()
     const newCount = (id: string) => newStudents.filter(student => student.classId === id).length
     const classes = storedClasses.map(entry => ({ ...entry, students: entry.students + newCount(entry.id) }))
+    const canManage = useAuthProfile()?.role === 'teacher'
     const createDialog = useRef<HTMLDialogElement>(null)
     const classHash = useSyncExternalStore(subscribeToClassHash, () => window.location.hash, () => '')
     const [endedNotice, setEndedNotice] = useState<{ classId: number; result: EndClassResult }>()
     const [promoting, setPromoting] = useState(false)
     const [promotedNotice, setPromotedNotice] = useState('')
+    const allowSamples = process.env.NODE_ENV === 'development'
     const [showSamples, setShowSamples] = useState(false)
     const skipClassList = Boolean(attendanceTarget)
 
@@ -60,7 +64,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const realClass = !targetSession ? realClasses.find(entry => classHash === `#lop-hoc/db-${entry.id}`) : undefined
     const realClassLink = !targetSession && classHash.startsWith('#lop-hoc/db-')
     const sampleClassId = attendanceTarget?.preview ? targetSession?.className.replace(/^Toán\s+/i, '').trim().toLowerCase() : undefined
-    const storedClass = classes.find(entry => targetSession ? entry.id === sampleClassId : classHash === `#lop-hoc/${entry.id}`)
+    const storedClass = !allowSamples ? undefined : classes.find(entry => targetSession ? entry.id === sampleClassId : classHash === `#lop-hoc/${entry.id}`)
     const selectedClass: (Omit<ClassPreview, 'grade'> & { grade?: number }) | undefined = (realClass && {
         id: `db-${realClass.id}`,
         title: realClass.name,
@@ -126,7 +130,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                             {selectedClass.live && <span className={styles.sessionStatus} data-state="live">Đang diễn ra</span>}
                             {realClass?.status === 'ended' && <span className={styles.sessionStatus} data-state="past">Đã kết thúc</span>}
                         </div>
-                        {realClass ? <TeacherClassSettingsDialog key={realClass.id} classroom={realClass}
+                        {!canManage ? null : realClass ? <TeacherClassSettingsDialog key={realClass.id} classroom={realClass}
                             onSaved={refreshClasses}
                             onEnded={result => { setEndedNotice({ classId: realClass.id, result }); refreshClasses() }} /> :
                         <button type="button" className={styles.button} disabled>
@@ -139,14 +143,14 @@ export function TeacherClassesPage({ attendanceTarget }: {
                             <span className={styles.pageIcon}><BookOpen size={18} aria-hidden="true" /></span>
                             <h1>Lớp học</h1>
                         </div>
-                        <div className={overview.headerActions}>
+                        {canManage && <div className={overview.headerActions}>
                             <button className={styles.button} type="button" onClick={() => { setPromotedNotice(''); setPromoting(true) }}>
                                 <GraduationCap size={16} aria-hidden="true" />Chuyển khối
                             </button>
                             <button className={`${styles.button} ${overview.create}`} type="button" onClick={() => createDialog.current?.showModal()}>
                                 <Plus size={16} aria-hidden="true" />Tạo lớp học
                             </button>
-                        </div>
+                        </div>}
                     </>
                 )}
             </header>
@@ -162,6 +166,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                     {endedNotice.result.returned_transfers > 0 && `, trả ${endedNotice.result.returned_transfers} lượt đổi buổi của lớp khác về buổi gốc`}.
                 </p>
             )}
+            {canManage && realClass && realClass.status !== 'ended' && <TeacherAssistantAssignment key={realClass.id} classId={realClass.id} />}
             {selectedClass ? (
                 <TeacherClassDetail key={`${selectedClass.id}:${targetSession?.id ?? ''}:${realClass?.status === 'ended'}`} classId={selectedClass.id} title={selectedClass.title} grade={selectedClass.grade}
                     onRosterChange={refreshClasses}
@@ -187,14 +192,14 @@ export function TeacherClassesPage({ attendanceTarget }: {
                     {realClassLink && Array.isArray(attendanceClasses) && <p className="class-card class-empty" role="alert">Không tìm thấy lớp học.</p>}
                     {!realClassLink && grades.map(grade => {
                         const realEntries = realClasses.filter(entry => entry.grade === grade)
-                        const entries = (showSamples ? classes : [])
+                        const entries = (allowSamples && showSamples ? classes : [])
                             .filter(entry => entry.grade === grade)
                             .sort((first, second) => Number(Boolean(second.live)) - Number(Boolean(first.live)))
                         // Luôn chia đủ 3 khối 12, 11, 10 như bản mẫu, kể cả khi khối chưa có lớp.
                         const loaded = Array.isArray(attendanceClasses)
                         return (
                             <TeacherClassGroup key={grade} grade={grade} count={realEntries.length + entries.length}
-                                action={grade === grades[0] ? (
+                                action={allowSamples && grade === grades[0] ? (
                                     <button type="button" className={overview.sampleSwitch}
                                         aria-pressed={showSamples} onClick={() => setShowSamples(value => !value)}>
                                         {showSamples ? 'Ẩn lớp mẫu' : 'Hiện lớp mẫu'}
@@ -236,7 +241,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                                         </a>
                                     </li>
                                 ))}
-                                {loaded && !realEntries.length && !entries.length && (
+                                {canManage && loaded && !realEntries.length && !entries.length && (
                                     <li>
                                         <button type="button" className={`${overview.tile} ${overview.emptyTile}`} onClick={() => {
                                             const select = createDialog.current?.querySelector<HTMLSelectElement>('select[name="grade"]')
@@ -255,7 +260,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                 </>
             )}
             {promoting && <TeacherPromotionDialog onClose={() => setPromoting(false)} onPromoted={setPromotedNotice} />}
-            <TeacherCreateClassDialog dialog={createDialog} onCreate={createClass} />
+            {canManage && <TeacherCreateClassDialog dialog={createDialog} onCreate={createClass} />}
         </main>
     )
 }

@@ -48,7 +48,7 @@ const areas = [
 ]
 
 export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
-    const revision = useLiveRevision(true, root ? 'admin_journal' : 'journal')
+    const revision = useLiveRevision(true, root ? 'admin_journal' : 'journal', 'admin_access')
     const params = useSearchParams()
     const [filters, set] = useState(() => ({ ...initial(), actor: params.get('actor') || '' }))
     const [page, go] = useState(1)
@@ -61,7 +61,8 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
         go(1)
         choose(undefined)
     }
-    const url = '/admin/journal?' + new URLSearchParams(Object.entries(filters).filter(([, v]) => !!v))
+    const endpoint = root ? '/admin/journal' : '/teacher/journal'
+    const url = endpoint + '?' + new URLSearchParams(Object.entries(filters).filter(([, v]) => !!v))
     const valid = filters.start && filters.end && filters.start <= filters.end
     const { data, error } = useRead<Log>(valid ? url + '&page=' + page + '&size=' + size : null, refresh + revision)
     const row = data?.items.find((x) => x.id === selected) ?? data?.items[0]
@@ -108,7 +109,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                 )
                 .join('\r\n')
             const params = { start: filters.start, end: filters.end, rows: rows.length }
-            await adminApi.post('/admin/journal/export', null, { params })
+            await adminApi.post(endpoint + '/export', null, { params })
             const a = document.createElement('a')
             a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }))
             a.download = 'nhat-ky-' + filters.end + '.csv'
@@ -133,7 +134,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                     ['Cập nhật', Pencil],
                     ['Khóa', Lock],
                     ['Cập nhật cấu hình', Settings],
-                ].map(([label, icon], i) => (
+                ].slice(0, root ? 4 : 3).map(([label, icon], i) => (
                     <Stat
                         key={i}
                         title={i === 3 ? 'Cấu hình hệ thống' : i === 2 ? 'Khóa tài khoản' : String(label)}

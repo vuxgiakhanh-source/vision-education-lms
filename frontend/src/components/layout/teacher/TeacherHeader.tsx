@@ -24,6 +24,7 @@ const teacherNotices = {
 
 export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onOpenMenu: () => void }) {
     const profile = useAuthProfile()
+    const title = profile?.role === 'teaching_assistant' ? 'TG.' : 'GV.'
     const history = useNotificationHistory(profile?.id, teacherNotices)
     const router = useRouter()
     const pathname = usePathname()
@@ -80,12 +81,12 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
             </button>
             <button type="button" popoverTarget="teacher-profile" aria-label={`Tài khoản ${teacherName}`} className="flex items-center gap-3.5">
                 <span aria-hidden="true" className="grid size-[48px] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[20px] font-extrabold tracking-[-.08em] text-[#153568] max-[480px]:size-[37px] max-[480px]:text-base">{initials}</span>
-                <strong className="hidden whitespace-nowrap text-[16px] font-extrabold tracking-[-.045em] sm:inline">GV. {teacherName}</strong>
+                <strong className="hidden whitespace-nowrap text-[16px] font-extrabold tracking-[-.045em] sm:inline">{title} {teacherName}</strong>
                 <ChevronDown size={13} className="hidden sm:block" aria-hidden="true" />
             </button>
             <NotificationPopover id="teacher-notifications" history={history} teacher />
             <div id="teacher-profile" popover="auto" className={popoverClass}>
-                <h2 className="font-bold">GV. {teacherName}</h2>
+                <h2 className="font-bold">{title} {teacherName}</h2>
                 <p className="mt-1 text-sm text-[#536b8d]">Giáo viên</p>
                 <button type="button" onClick={logout} className="mt-3 rounded-md px-2 py-1 text-sm font-semibold text-[#941a35] hover:bg-[#f9e2ec]">Đăng xuất</button>
             </div>

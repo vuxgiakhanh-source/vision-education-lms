@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core import clock
 from app.core.dependencies import LoginIdentity, get_login_identity, live_identity
 from app.core.enums.user_role import UserRole
 from app.database.database import get_session_factory
@@ -12,8 +13,6 @@ from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfer
 from app.models.student import Student
 from app.models.user import User
-from app.core import clock
-
 
 OPTIONS_URL = "/schedule/temporary-transfers/options"
 ORIGINAL_START = datetime(2026, 11, 23, 14)

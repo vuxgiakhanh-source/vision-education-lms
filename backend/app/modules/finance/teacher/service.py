@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core import clock
 from app.models.tuition import TuitionCharge, TuitionReceipt
 
-from .exceptions import InvalidTuition, TuitionConflict, TuitionNotFound
+from .exceptions import InvalidTuition, ReceiptCancelled, TuitionConflict, TuitionNotFound
 from .repository import TuitionRepository
 from .schemas import Charge, Ledger, Receipt
 
@@ -25,9 +25,13 @@ class TuitionService:
         received_period = self._period(received_period)
         month = received_period.month
         end = date(received_period.year + (month == 12), month % 12 + 1, 1)
+        # Both reads use one snapshot. Release the connection before validating large reports.
+        with self.repo.db.begin():
+            charges = self.repo.charges(teacher, period)
+            receipts = self.repo.receipts(teacher, received_period, end)
         return Ledger(
-            charges=[Charge.model_validate(row) for row in self.repo.charges(teacher, period)],
-            receipts=[Receipt.model_validate(row) for row in self.repo.receipts(teacher, received_period, end)],
+            charges=[Charge.model_validate(row) for row in charges],
+            receipts=[Receipt.model_validate(row) for row in receipts],
         )
 
     def create_charge(self, teacher, period, request):
@@ -70,6 +74,8 @@ class TuitionService:
                     if (existing.charge_id, existing.amount, existing.received_on, existing.method) == (
                         charge.id, request.amount, request.received_on, request.method
                     ):
+                        if existing.cancelled_at is not None:
+                            raise ReceiptCancelled()
                         return
                     raise TuitionConflict("Mã phiếu đã dùng cho khoản thu khác.")
                 if request.amount > charge.amount - self.repo.paid(charge_id):

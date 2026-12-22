@@ -17,6 +17,7 @@ import { StudentExamEnded } from './StudentExamEnded'
 import { StudentExamQuestionList } from '../../../../../components/exams/StudentExamQuestionList'
 import { StudentExamTimer } from '../../../../../components/exams/StudentExamTimer'
 import { isAnswerComplete, studentExamQuestions } from '../../../../../components/exams/studentExamQuestions'
+import { deferLoginDuringAttempt } from '../../../../auth/session/authenticatedApi'
 import { useStudentAttempt } from './useStudentAttempt'
 import { formatExamScore } from '../../../../../lib/score'
 import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
@@ -45,6 +46,9 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
 }) {
     const attempt = useStudentAttempt({ started, examId, draftKey, restoredDraft })
     const { answers, attemptEnded, canWrite, deadlineReached, inputLocked, locked, retrySubmit, status, working } = attempt
+    useEffect(() => {
+        if (started.status === 'in_progress' && canWrite) return deferLoginDuringAttempt()
+    }, [started.status, canWrite])
     const questionEntries = studentExamQuestions(started.paper)
     const questions = questionEntries.map(item => item.question)
     // Đồng bộ đáp án có thể xóa bản nháp, nên lưu vị trí đọc riêng trong tab này.

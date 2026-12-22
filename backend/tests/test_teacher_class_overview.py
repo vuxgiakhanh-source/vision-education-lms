@@ -17,7 +17,7 @@ from app.models.user import User
 
 URL = "/teacher/classes"
 NOW = datetime(2027, 1, 1, 12)
-SETUP = dict(title="[TEST] Toán 12A", grade=12, capacity=32, first_date="2027-01-04",
+SETUP = dict(assistant_id=99, title="[TEST] Toán 12A", grade=12, capacity=32, first_date="2027-01-04",
              last_date="2027-01-14", weekly_slots=[dict(weekday=4, shift="evening"),
                                                   dict(weekday=1, shift="morning")])
 
@@ -30,7 +30,7 @@ def auth(uid):
 def api(sqlite_engine, monkeypatch):
     factory = sessionmaker(bind=sqlite_engine)
     with factory.begin() as db:
-        for uid, role in [(1, UserRole.TEACHER), (2, UserRole.STUDENT)]:
+        for uid, role in [(1, UserRole.TEACHER), (2, UserRole.STUDENT), (99, UserRole.TEACHING_ASSISTANT)]:
             db.add(User(id=uid, full_name="[TEST]", role=role, phone_number=str(uid),
                         hashed_password="unused", must_change_password=False))
         db.flush()
@@ -271,7 +271,9 @@ def test_end_class_rejects_upcoming_session_with_attendance(api):
 
 def test_sweep_releases_students_of_expired_class(api, monkeypatch):
     client, factory = api
-    from scripts import sweep_attempts  # Script chạy riêng nên phải có test để bắt import hỏng.
+    from scripts import (
+        sweep_attempts,  # Script chạy riêng nên phải có test để bắt import hỏng.
+    )
 
     monkeypatch.setattr(sweep_attempts, "get_session_factory", lambda: factory)
     revisions = []

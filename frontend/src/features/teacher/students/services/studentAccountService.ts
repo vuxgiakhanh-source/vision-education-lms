@@ -1,6 +1,8 @@
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
 export type StudentAccount = {
+    can_manage: boolean
+    full_name: string
     phone_number: string
     is_active: boolean
     must_change_password: boolean

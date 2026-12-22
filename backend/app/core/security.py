@@ -1,8 +1,9 @@
-from bcrypt import gensalt, hashpw, checkpw
-from jose import JWTError, jwt
-from datetime import timedelta, datetime, timezone
-from .config import settings
+from datetime import datetime, timedelta, timezone
 
+from bcrypt import checkpw, gensalt, hashpw
+from jose import JWTError, jwt
+
+from .config import settings
 
 ALGORITHM = "HS256"
 MAX_PASSWORD_BYTES = 72

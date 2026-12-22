@@ -1,0 +1,18 @@
+.transferButton {
+    display: flex;
+    width: 100%;
+    min-height: calc(3.25 * var(--student-unit, 1rem));
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .5rem var(--student-unit, 1rem);
+    border-radius: calc(1 * var(--student-unit, 1rem));
+    background: var(--dashboard-action-fill);
+    color: #fff;
+    box-shadow: 0 4px 12px #15468027;
+    cursor: pointer;
+    text-align: start;
+    font-size: calc(.90625 * var(--student-unit, 1rem));
+    font-weight: 600;
+}
+.transferButton:hover { background: #174f91; }

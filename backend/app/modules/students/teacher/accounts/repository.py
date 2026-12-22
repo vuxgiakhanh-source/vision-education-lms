@@ -2,13 +2,31 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.enums.user_role import UserRole
+from app.models.admin import AdminSettings
+from app.modules.admin.schemas import Options
 from app.models.student import Student
 from app.models.user import User
 
 
 class StudentAccountRepository:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, actor_id: int, role: UserRole, version: int):
         self.db = db
+        self.actor_id = actor_id
+        self.role = role
+        self.version = version
+
+    def lock_management_access(self) -> bool:
+        # Same order as admin writes. Shared locks allow concurrent support requests.
+        row = self.db.get(AdminSettings, 1, with_for_update={"read": True}, populate_existing=True)
+        config = Options.model_validate(row.data) if row else Options()
+        rights = {UserRole.TEACHER: config.teacher_rights,
+                  UserRole.TEACHING_ASSISTANT: config.assistant_rights}.get(self.role)
+        if not rights or not rights.accounts or not rights.manage:
+            return False
+        return self.db.scalar(select(User.id).where(
+            User.id == self.actor_id, User.role == self.role, User.access_version == self.version,
+            User.is_active.is_(True), User.must_change_password.is_(False),
+        ).with_for_update(read=True)) is not None
 
     def transaction(self):
         return self.db.begin()

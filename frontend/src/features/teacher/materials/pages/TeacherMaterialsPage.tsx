@@ -1,6 +1,5 @@
 'use client'
 
-import { TeacherPracticeCalendar } from '../components/TeacherPracticeCalendar'
 import Link from 'next/link'
 import { Bookmark, BookOpen, ClipboardList, FileText, Layers } from 'lucide-react'
 import { TeacherClassificationPrompt } from '../components/TeacherClassificationPrompt'
@@ -24,7 +23,6 @@ export function TeacherMaterialsPage({ tab, initialQuery = '' }: { tab: (typeof 
                 <FileText aria-hidden="true" />
                 <h1>Tài liệu</h1>
                 <div className={s.bannerAction}>
-                    <TeacherPracticeCalendar />
                     <TeacherClassificationPrompt />
                 </div>
             </header>

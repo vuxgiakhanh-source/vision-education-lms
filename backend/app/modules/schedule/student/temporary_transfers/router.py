@@ -1,16 +1,16 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from starlette.concurrency import run_in_threadpool
 from pydantic import PositiveInt
+from starlette.concurrency import run_in_threadpool
 
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
-from app.database.database import DbSession, get_session_factory
 from app.core.realtime import read_for_user
-from ..transfer_batch import try_group
+from app.database.database import DbSession, get_session_factory
 
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
+from ..transfer_batch import try_group
 from .repository import TemporaryTransferRepository
 from .schemas import (
     ConfirmChangedTransferRequest,
@@ -20,7 +20,6 @@ from .schemas import (
     TemporaryTransferOptionsResponse,
 )
 from .service import TemporaryTransferConflict, TemporaryTransferService
-
 
 temporary_transfer_router = APIRouter()
 

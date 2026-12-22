@@ -124,7 +124,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                 : 'Nộp trước buổi học tiếp theo của từng em')
         : exam && formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
 
-    if (editAnswers && exam) {
+    if (editAnswers && exam && !exam.read_only) {
         return <TeacherPublishedExamReview key={exam.paper_id} examId={examId} paperId={exam.paper_id} />
     }
 
@@ -162,7 +162,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
             {!data && !error && <p className={styles.notice} role="status">Đang tải kỳ thi…</p>}
             {exam && <>
                 {exam.kind !== 'practice' && <nav className={styles.tabs} aria-label="Các mục của kỳ thi">
-                    {views.map(({ id, label, icon: Icon }) => (
+                    {views.filter(({ id }) => !exam.read_only || id === 'students' || id === 'overview').map(({ id, label, icon: Icon }) => (
                         <Link key={id} href={id === 'students' ? `/teacher-exams/${examId}` : `/teacher-exams/${examId}?tab=${id}`}
                             aria-current={view === id ? 'page' : undefined} scroll={false}>
                             <Icon aria-hidden="true" />{label}
@@ -172,14 +172,14 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                 {exam.kind === 'practice' ? (
                     <TeacherExamSettings examId={examId} exam={exam} students={students}
                         serverNow={data?.server_now ?? ''} onRefresh={() => setRevision(value => value + 1)} />
-                ) : view === 'students' ? (
+                ) : view === 'students' || (exam.read_only && view !== 'overview') ? (
                     <TeacherExamParticipants key={studentFilter} examId={examId} students={students} initialFilter={studentFilter}
-                        serverNow={data?.server_now ?? ''} canExtend={exam.state !== 'cancelled'}
+                        serverNow={data?.server_now ?? ''} readOnly={exam.read_only} canExtend={!exam.read_only && exam.state !== 'cancelled'}
                         onRefresh={() => setRevision(value => value + 1)} />
                 ) : view === 'results' ? (
                     <TeacherExamResults key={examId} examId={examId} exam={exam} students={students} onRefresh={() => setRevision(value => value + 1)} />
                 ) : view === 'overview' ? (
-                    <TeacherExamProgress examId={examId} students={students} description={exam.description} />
+                    <TeacherExamProgress readOnly={exam.read_only} examId={examId} students={students} description={exam.description} />
                 ) : (
                     <TeacherExamSettings key={settingsStudent ?? 'settings'} examId={examId} exam={exam} students={students}
                         serverNow={data?.server_now ?? ''} initialStudent={settingsStudent} onRefresh={() => setRevision(value => value + 1)} />

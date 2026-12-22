@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import {
   Activity, ArrowLeftRight, ArrowRight, Bell, Calculator, CalendarDays,
-  ChartNoAxesColumnIncreasing, ChevronDown, ClipboardList, Clock, Download,
+  ChartNoAxesColumnIncreasing, ClipboardList, Clock, Download,
   Ellipsis, FileText, Folder, House, PencilLine, Users, X,
 } from 'lucide-react'
 import { StudentDashboardLayout } from '../../../../components/layout/student/StudentDashboardLayout'
@@ -41,10 +41,7 @@ const activity = [
   { icon: Bell, title: 'Nhắc nhở', text: 'Hạn làm Bài tập Chương 1 vào 24/11', time: '19/11, 08:30', detail: homeworkDetails[0], warning: true },
 ]
 
-const terms = [
-  { present: 23, excused: 1, absent: 1 },
-  { present: 16, excused: 1, absent: 1 },
-]
+const previewAttendance = { present: 23, excused: 1, absent: 1 }
 
 const lessonWeekday = new Intl.DateTimeFormat('vi-VN', { weekday: 'short', timeZone: CENTER_TIME_ZONE })
 const shiftLabels = { morning: 'Ca sáng', afternoon: 'Ca chiều', evening: 'Ca tối' }
@@ -81,7 +78,6 @@ export function StudentDashboardPreview() {
 
 export function StudentDashboardPage({ preview = false }: { preview?: boolean }) {
   const [tab, setTab] = useState<Tab>('overview')
-  const [term, setTerm] = useState(0)
   const [detail, setDetail] = useState<Detail>()
   const [openResources, setOpenResources] = useState(() => new Set<string>())
   const dialog = useRef<HTMLDialogElement>(null)
@@ -94,8 +90,8 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
   const [roster, setRoster] = useState<StudentClassRoster | null>()
   const teacherName = preview ? classroom.teacher : roster?.teacher_name
   const studentCount = preview ? classroom.studentCount : roster?.names.length
-  const attendance = preview ? terms[term] : attendanceTotals
-  const recorded = attendance && attendance !== 'failed' ? attendance.present + attendance.absent + (preview ? terms[term].excused : 0) : 0
+  const attendance = preview ? previewAttendance : attendanceTotals
+  const recorded = attendance && attendance !== 'failed' ? attendance.present + attendance.absent + (preview ? previewAttendance.excused : 0) : 0
   const percentage = attendance && attendance !== 'failed' && recorded ? Math.round(100 * attendance.present / recorded) : 0
   const lesson = current?.lesson
   const ongoing = lesson && current && parseCenterDateTime(lesson.starts_at) <= parseCenterDateTime(current.server_now)
@@ -330,12 +326,6 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
 
               <article className={styles.card + ' ' + styles.attendanceCard}>
                 <CardHeading title="Chuyên cần" icon={ChartNoAxesColumnIncreasing}>
-                  {preview && <label className={styles.selectWrap}>
-                    <select aria-label="Chọn học kỳ" value={term} onChange={event => setTerm(Number(event.target.value))}>
-                      <option value={0}>Học kỳ 1</option><option value={1}>Học kỳ 2</option>
-                    </select>
-                    <ChevronDown className={styles.icon} aria-hidden="true" />
-                  </label>}
                 </CardHeading>
                 {!attendance ? <p role="status">Đang tải chuyên cần…</p>
                   : attendance === 'failed' ? <p role="status">Không tải được chuyên cần.</p>
@@ -345,7 +335,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                   </div>
                   <ul className={styles.legend}>
                     <li><i className={styles.marker + ' ' + styles.present} />Có mặt: <span>{attendance.present} buổi</span></li>
-                    {preview && <li><i className={styles.marker + ' ' + styles.excused} />Xin phép: <span>{terms[term].excused} buổi</span></li>}
+                    {preview && <li><i className={styles.marker + ' ' + styles.excused} />Xin phép: <span>{previewAttendance.excused} buổi</span></li>}
                     <li><i className={styles.marker + ' ' + styles.absent} />Vắng: <span>{attendance.absent} buổi</span></li>
                   </ul>
                 </div>}

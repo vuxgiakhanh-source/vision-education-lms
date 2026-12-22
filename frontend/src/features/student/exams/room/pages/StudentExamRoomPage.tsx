@@ -11,13 +11,14 @@ import { StudentExamLobby } from '../components/StudentExamLobby'
 import { StudentExamReview } from '../components/StudentExamReview'
 import { exitFullscreen, isFullscreen, isFullscreenSupported, requestFullscreen } from '../integrity/fullscreen'
 import { watchStudentExams } from '../services/watchStudentExams'
-import { startStudentExam } from '../services/studentExamRoomService'
+import { ExamIdUnavailable, startStudentExam } from '../services/studentExamRoomService'
 import { readStudentAttemptDraft, writeStudentAttemptDraft, type StudentAttemptDraft } from '../services/studentAttemptDraft'
 import type { StartedExam, StudentExam } from '../types/studentExamRoomTypes'
 
 type ExamList = StudentExam[] | 'loading' | 'failed'
 
 function startErrorMessage(error: unknown): string {
+    if (error instanceof ExamIdUnavailable) return error.message
     if (isAxiosError(error)) {
         const detail: unknown = error.response?.data?.detail
         if (typeof detail === 'string') return detail

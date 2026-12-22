@@ -1,7 +1,7 @@
 import { api } from '../../../lib/axios'
 
 // Access token nằm trong localStorage như trước. Refresh token ("Ghi nhớ đăng nhập") nằm trong cookie httpOnly do
-// backend đặt: JavaScript không đọc được, chỉ gửi kèm khi gọi /auth/refresh và /auth/logout (withCredentials).
+// backend đặt: JavaScript không đọc được, gửi kèm khi làm mới phiên, đăng xuất và đổi mật khẩu.
 const KEY = 'access_token'
 const LOGGED_OUT = 'lms-explicit-logout'
 const CHANGED = 'lms-access-token-changed'

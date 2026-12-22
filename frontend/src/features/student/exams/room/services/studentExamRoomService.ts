@@ -1,4 +1,5 @@
 import { api } from '../../../../../lib/axios'
+import { prioritizeRequest } from '../../../../../lib/liveConnection'
 import type { IntegrityCounters } from '../integrity/integrityTracker'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 import { getAccessToken, subscribeAccessToken } from '../../../../auth/session/accessToken'
@@ -13,18 +14,38 @@ const pdfTimeoutMs = 60_000
 const deviceStorageKey = 'lms-exam-device-id'
 let temporaryDeviceId: string | undefined
 
+export class ExamIdUnavailable extends Error {
+    constructor() {
+        super('Trình duyệt không tạo được mã cho lượt thi. Hãy báo giám thị và giữ thẻ này mở.')
+    }
+}
+
+// Both API fields accept opaque strings of 8–64 characters.
+export function createExamClientId(): string {
+    const source = globalThis.crypto
+    try {
+        if (typeof source?.randomUUID === 'function') return source.randomUUID()
+        const bytes = source.getRandomValues(new Uint8Array(16))
+        return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+    } catch {
+        throw new ExamIdUnavailable()
+    }
+}
+
 function getDeviceId(): string {
     try {
         const saved = localStorage.getItem(deviceStorageKey)
         if (saved && saved.length >= 8 && saved.length <= 64) return saved
-        temporaryDeviceId ??= crypto.randomUUID()
-        localStorage.setItem(deviceStorageKey, temporaryDeviceId)
-        return temporaryDeviceId
     } catch {
-        // Nếu trình duyệt chặn storage, giữ cùng ID trong phiên trang hiện tại.
-        temporaryDeviceId ??= crypto.randomUUID()
-        return temporaryDeviceId
+        // Storage can be blocked even when Web Crypto is available.
     }
+    temporaryDeviceId ??= createExamClientId()
+    try {
+        localStorage.setItem(deviceStorageKey, temporaryDeviceId)
+    } catch {
+        // Keep the same device ID in memory for this page.
+    }
+    return temporaryDeviceId
 }
 
 export async function listStudentExams(signal: AbortSignal): Promise<StudentExam[]> {
@@ -96,9 +117,9 @@ export async function loadStudentReviewImage(examId: number, attemptId: number, 
 export async function startStudentExam(examId: number, signal: AbortSignal): Promise<StartedExam> {
     const token = getAccessToken()
     const entry = lobbyPdf?.examId === examId && lobbyPdf.token === token ? lobbyPdf : undefined
-    const { data } = await authenticatedApi.post<StartedExam & { lobby_pdf_key?: string }>(
+    const { data } = await prioritizeRequest(authenticatedApi.post<StartedExam & { lobby_pdf_key?: string }>(
         `${studentExams}/${examId}/start`, { device_id: getDeviceId(), has_lobby_pdf: !!entry?.bytes }, { signal },
-    )
+    ))
     if (signal.aborted || !sameSession(token)) throw new CanceledError()
     // Keep the key out of React state and the draft in sessionStorage.
     const { lobby_pdf_key: key, ...attempt } = data
@@ -249,12 +270,18 @@ export async function loadStudentAttemptTiming(attemptId: number, token: string,
 
 export async function saveStudentAnswers(
     attemptId: number, token: string, epoch: number, version: number, answers: StudentAnswers,
-    progress: IntegrityCounters,
+    progress: IntegrityCounters, leaving = false, previous?: StudentAnswers,
 ) {
+    const body = { epoch, base_version: version, answers, progress, previous_answers: previous }
+    // Leave room in the browser's shared keepalive budget for integrity events.
+    const keepalive = leaving && typeof fetch === 'function' && new Blob([JSON.stringify(body)]).size <= 60 * 1024
     return (await api.put<AttemptTiming & { answers_version: number }>(
         `${studentExams}/attempts/${attemptId}/answers`,
-        { epoch, base_version: version, answers, progress },
-        { headers: { Authorization: `Bearer ${token}` } },
+        body,
+        {
+            headers: { Authorization: `Bearer ${token}` },
+            ...(keepalive ? { adapter: 'fetch', fetchOptions: { keepalive: true } } : {}),
+        },
     )).data
 }
 

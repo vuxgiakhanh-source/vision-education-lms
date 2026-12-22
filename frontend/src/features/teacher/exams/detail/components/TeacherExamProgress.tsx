@@ -7,7 +7,8 @@ import styles from '../TeacherExamDetails.module.css'
 
 type Counts = Record<ExamProgressGroup, number>
 
-export function TeacherExamProgress({ examId, students, description }: {
+export function TeacherExamProgress({ examId, students, description, readOnly }: {
+    readOnly?: boolean
     examId: number
     students: ExamMonitorStudent[]
     description: string | null
@@ -105,7 +106,7 @@ export function TeacherExamProgress({ examId, students, description }: {
             <section className={styles.panel} aria-labelledby="teacher-exam-quick-results">
                 <header className={styles.progressHeading}>
                     <h2 id="teacher-exam-quick-results"><ChartNoAxesCombined aria-hidden="true" />Kết quả nhanh</h2>
-                    <Link className={styles.resultsLink} href={resultLink}>Mở bảng điểm <ArrowRight size={17} aria-hidden="true" /></Link>
+                    {!readOnly && <Link className={styles.resultsLink} href={resultLink}>Mở bảng điểm <ArrowRight size={17} aria-hidden="true" /></Link>}
                 </header>
                 {values.length > 0 ? (
                     <>

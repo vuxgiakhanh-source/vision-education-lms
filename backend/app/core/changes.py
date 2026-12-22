@@ -1,6 +1,7 @@
 """Cross-worker refresh hints for one API container. Data always comes from the authorized GET."""
 import asyncio
 import json
+import os
 from collections import Counter
 from typing import Annotated
 
@@ -12,9 +13,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.dependencies import LoginIdentity, live_identity
-from app.core.enums.user_role import UserRole
+from app.core.enums.user_role import TEACHING_STAFF, UserRole
 from app.core.realtime import event_stream, read_for_user, shared_tick
-
 
 router = APIRouter()
 INTERVAL = 0.2
@@ -60,6 +60,9 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
                 return ("directory", "roster", f"profile-{student}")
             return ("directory",)
         return ("directory",)
+    # The nested teacher router can expose its local route template without /teacher.
+    if path.startswith(("/teacher/schedule/shifts", "/schedule/shifts")):
+        return ("schedule", "classes")
     if path.startswith("/teacher/classes"):
         if path in ("/teacher/classes", "/teacher/classes/{class_id}", "/teacher/classes/promotion"):
             return ("classes", "class_catalog", "schedule", "directory", "reports")
@@ -184,11 +187,11 @@ class ChangeNotifications:
 
 
 def _versions(topics):
-    root = _directory()
+    root = os.fspath(_directory())
     result = {}
     for topic in topics:
         try:
-            result[topic] = str((root / topic).stat().st_mtime_ns)
+            result[topic] = str(os.stat(os.path.join(root, topic)).st_mtime_ns)
         except FileNotFoundError:
             result[topic] = "0"
     return result
@@ -208,14 +211,13 @@ async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
     topics["notices"] = f"notices-{identity.user_id}"
     if identity.role == UserRole.ADMIN:
         topics = {key: key for key in ("admin_access", "directory", "admin_sessions", "admin_operations", "admin_journal")}
-    elif identity.role == UserRole.TEACHING_ASSISTANT:
-        topics = {"admin_access": "admin_access"}
-    elif identity.role == UserRole.TEACHER:
+    elif identity.role in TEACHING_STAFF:
         topics["admin_access"] = "admin_access"
         topics.update({key: key for key in _TEACHER})
         topics["questions"] = f"questions-{identity.user_id}"
         topics["papers"] = f"papers-{identity.user_id}"
-        topics["finance"] = f"finance-{identity.user_id}"
+        if identity.role == UserRole.TEACHER:
+            topics["finance"] = f"finance-{identity.user_id}"
     else:
         topics.update(account=f"account-{identity.user_id}", profile=f"profile-{identity.user_id}",
                       personal=f"personal-{identity.user_id}", practice=f"practice-{identity.user_id}",
@@ -229,7 +231,7 @@ async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
         # One filesystem read per active key per tick per worker. Keep only
         # subscription counts while idle, never a DB connection or a request.
         loop = asyncio.get_running_loop()
-        teacher = identity.role == UserRole.TEACHER
+        teacher = identity.role in TEACHING_STAFF
         # Teachers watch a small fixed set. Never rescan all personal files at their faster cadence.
         group = loop, teacher
         active = _subscribers.setdefault(group, Counter())
@@ -237,7 +239,8 @@ async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
         try:
             previous = None
             cadence = INTERVAL / 3 if teacher else INTERVAL
-            for step in range(CHECKS * (3 if teacher else 1)):
+            checks = CHECKS - identity.user_id % max(1, CHECKS // 10)
+            for step in range(checks * (3 if teacher else 1)):
                 interval = cadence if step else 0.025
                 snapshot = await shared_tick(("changes", _directory(), teacher, interval),
                                              lambda: _versions(active.copy()), interval)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { GraduationCap, Info, Layers, Phone, Plus, School, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { classGrades } from '../../classes/create/types/classSetup'
 import { createStudent, getStudentCreateOptions, type StudentCreateOptions } from '../services/studentCreateService'
 import s from './TeacherAddStudentDialog.module.css'
@@ -14,6 +15,7 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
     const [lookupRevision, setLookupRevision] = useState(0)
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
+    const live = useLiveRevision(true, 'classes', 'directory')
     const options = lookups && lookups !== 'failed' ? lookups : null
     useEffect(() => {
         dialog.current?.showModal()
@@ -21,16 +23,18 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
     useEffect(() => {
         const controller = new AbortController()
         getStudentCreateOptions(controller.signal).then(data => {
-            if (!controller.signal.aborted) setLookups(data)
+            if (controller.signal.aborted) return
+            setLookups(data)
+            setClassId(id => !id || data.classes.some(c => c.id === Number(id) && c.count < c.capacity) ? id : '')
         }).catch(() => {
             if (!controller.signal.aborted) setLookups('failed')
         })
         return () => controller.abort()
-    }, [lookupRevision])
+    }, [lookupRevision, live])
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (savingRequest.current) return
+        if (savingRequest.current || !options || (options.class_required !== false && !classId)) return
         const field = event.currentTarget.querySelector<HTMLInputElement | HTMLSelectElement>('input:invalid, select:invalid')
         if (field) {
             const messages: Record<string, string> = {
@@ -62,6 +66,9 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
             onAdded()
             dialog.current?.close()
         } catch (err) {
+            if (isAxiosError(err) && [403, 404, 409].includes(err.response?.status ?? 0)) {
+                setLookupRevision(value => value + 1)
+            }
             const detail = isAxiosError<{ detail?: unknown }>(err) ? err.response?.data?.detail : undefined
             setError(typeof detail === 'string' ? detail : 'Không lưu được học sinh. Vui lòng kiểm tra thông tin và thử lại.')
         } finally {
@@ -192,10 +199,11 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                                     <Users />
                                     <select
                                         disabled={!grade || !options}
+                                        required={options?.class_required !== false}
                                         value={classId}
                                         onChange={(e) => setClassId(e.target.value)}
                                     >
-                                        <option value="">Chọn lớp (không bắt buộc)</option>
+                                        <option value="">{options?.class_required === false ? 'Chọn lớp (không bắt buộc)' : 'Chọn lớp phụ trách'}</option>
                                         {options?.classes.filter(c => c.grade === Number(grade)).map(c => (
                                             <option key={c.id} value={c.id} disabled={c.count >= c.capacity}>
                                                 {c.name} ({c.count}/{c.capacity}){c.count >= c.capacity ? ' · Đã đầy' : ''}
@@ -216,10 +224,9 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                     </fieldset>
                     <aside>
                         <Info />
-                        <p>
-                            Nếu chưa xếp lớp, học sinh sẽ được lưu ở trạng thái <strong>Chưa xếp lớp</strong> và có thể
-                            xếp lớp sau.
-                        </p>
+                        {options?.class_required === false
+                            ? <p>Có thể lưu học sinh ở trạng thái <strong>Chưa xếp lớp</strong> và xếp lớp sau.</p>
+                            : <p>Chọn một lớp bạn phụ trách còn chỗ trong khối đã chọn.</p>}
                     </aside>
                 </div>
                 <footer>
@@ -227,7 +234,7 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                     <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>
                         Hủy
                     </button>
-                    <button type="submit" disabled={saving}>
+                    <button type="submit" disabled={saving || !options || (options.class_required !== false && !classId)}>
                         <Plus />
                         {saving ? 'Đang lưu…' : 'Thêm học sinh'}
                     </button>

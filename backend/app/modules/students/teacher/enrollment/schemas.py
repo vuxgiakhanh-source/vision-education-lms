@@ -2,11 +2,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
-from app.modules.schedule.student.permanent_transfers.schemas import PermanentTransferOptionsResponse
-from app.modules.schedule.student.temporary_transfers.schemas import TemporaryTransferOptionsResponse
+from app.modules.schedule.student.permanent_transfers.schemas import (
+    PermanentTransferOptionsResponse,
+)
+from app.modules.schedule.student.temporary_transfers.schemas import (
+    TemporaryTransferOptionsResponse,
+)
 
 
 class EnrollmentOptions(BaseModel):
+    actions: list[Literal["assign", "withdraw", "resume", "leave", "correct_grade", "permanent", "temporary"]]
     withdrawn: bool
     finished: bool
     version: int

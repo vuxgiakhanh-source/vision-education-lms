@@ -12,13 +12,18 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import exists, func, insert, select, text, update
+from sqlalchemy import exists, func, insert, or_, select, text, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHistory, ExamLateSubmission
+from app.models.exam_attempt import (
+    ExamAttempt,
+    ExamAttemptEvent,
+    ExamGradeHistory,
+    ExamLateSubmission,
+)
 from app.models.exam_paper import ExamAnswerKey
 from app.models.user import User
 from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
@@ -126,6 +131,15 @@ class AttemptRepository:
             select(ExamAttempt).where(ExamAttempt.id == attempt_id).execution_options(populate_existing=True)
         ).first()
 
+    def deadline(self, attempt_id, student_id):
+        return self.db.scalar(select(ExamAttempt.deadline_at).where(
+            ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id))
+
+    def submission_contexts(self, exam_id, student_ids):
+        return {row.id: row for row in self.db.execute(
+            select(User.id, User.is_active.label("active"), Exam.status, Exam.paper_id)
+            .select_from(User).join(Exam, Exam.id == exam_id).where(User.id.in_(student_ids)))}
+
     def submission_context(self, exam_id: int, student_id: int):
         # Read after locking the attempt. Keep the shared answer key lock separate.
         active = select(User.is_active).where(User.id == student_id).scalar_subquery()
@@ -136,9 +150,24 @@ class AttemptRepository:
     def get_exam_status(self, exam_id: int) -> str | None:
         return self.db.scalar(select(Exam.status).where(Exam.id == exam_id))
 
+    def was_swept(self, attempt_id: int) -> bool:
+        # Regrading the answer key does not change who closed the attempt.
+        return self.db.scalar(select(ExamGradeHistory.reason).where(
+            ExamGradeHistory.attempt_id == attempt_id, ExamGradeHistory.reason != "answer_key_changed",
+        ).order_by(ExamGradeHistory.id.desc()).limit(1)) == "auto_submit"
+
+    def retire_pending_copies(self, attempt_id: int, reason: str) -> int:
+        # Caller holds the attempt lock, just like a teacher deciding a late copy.
+        return self.db.execute(update(ExamLateSubmission).where(
+            ExamLateSubmission.attempt_id == attempt_id, ExamLateSubmission.decision == "pending",
+        ).values(decision="rejected", reason=reason)).rowcount
+
     def late_submission_answers(self, attempt_id: int) -> list[dict[str, Any]]:
         return list(
-            self.db.scalars(select(ExamLateSubmission.answers).where(ExamLateSubmission.attempt_id == attempt_id))
+            self.db.scalars(select(ExamLateSubmission.answers).where(
+                ExamLateSubmission.attempt_id == attempt_id,
+                or_(ExamLateSubmission.reason.is_(None), ExamLateSubmission.reason != "superseded_by_reopen"),
+            ))
         )
 
     def is_student_active(self, student_id: int) -> bool:
@@ -268,6 +297,38 @@ class AttemptRepository:
             .order_by(ExamAttempt.id).with_for_update().execution_options(populate_existing=True)
         ))
 
+    def finalize_submissions(self, results, items, version):
+        # Drive both batch updates from the supplied IDs. A status-index scan can
+        # lock unrelated in-progress attempts even when only one ID is submitted.
+        # JSON_EXTRACT preserves nested booleans and text. Never interpolate answer keys in SQL.
+        payload = json.dumps([
+            dict(id=r.attempt_id, code=r.receipt_code, digest=r.content_digest, score=str(r.score),
+                 maximum=str(r.max_score), received=r.submitted_at.isoformat(sep=" "),
+                 request=req.request_id, answers=req.answers)
+            for r, (_, req, _) in zip(results, items, strict=True)
+        ], ensure_ascii=False)
+        changed = self.db.execute(text("""
+            UPDATE JSON_TABLE(:payload, '$[*]' COLUMNS (
+                pos FOR ORDINALITY, id INT PATH '$.id', code VARCHAR(16) PATH '$.code',
+                digest CHAR(64) PATH '$.digest', score DECIMAL(6,2) PATH '$.score',
+                maximum DECIMAL(6,2) PATH '$.maximum', received DATETIME(6) PATH '$.received',
+                rid VARCHAR(64) PATH '$.request'
+            )) AS batch
+            STRAIGHT_JOIN exam_attempts AS a FORCE INDEX (PRIMARY) ON batch.id = a.id
+            SET a.status = 'submitted', a.answers_version = a.answers_version + 1,
+                a.answers = JSON_EXTRACT(:payload, CONCAT('$[', batch.pos - 1, '].answers')),
+                a.submitted_at = batch.received, a.submit_request_id = batch.rid,
+                a.receipt_code = batch.code, a.content_digest = batch.digest,
+                a.score = batch.score, a.max_score = batch.maximum
+            WHERE a.status = 'in_progress'
+        """), {"payload": payload})
+        if changed.rowcount != len(results):
+            raise RuntimeError("Số bài nộp không khớp.")
+        self.db.execute(insert(ExamGradeHistory), [
+            dict(attempt_id=r.attempt_id, answer_key_version=version, score=r.score,
+                 graded_at=r.submitted_at, reason="submit") for r in results
+        ])
+
     def finalize_saved_batch(self, results, key_version: int, teacher_id: int, reasons: dict[int, str]):
         self._write_saved_batch(results, key_version, "teacher_force")
         self.db.execute(insert(ExamAttemptEvent), [
@@ -284,13 +345,13 @@ class AttemptRepository:
         now = results[0].submitted_at
         payload = json.dumps([dict(id=r.attempt_id, code=r.receipt_code, digest=r.content_digest,
                                    score=str(r.score), maximum=str(r.max_score)) for r in results])
-        # MySQL 8: one indexed join instead of four CASE lists with thousands of binds.
+        # Same batch-first lock order as finalize_submissions.
         changed = self.db.execute(text("""
-            UPDATE exam_attempts AS a
-            JOIN JSON_TABLE(:payload, '$[*]' COLUMNS (
+            UPDATE JSON_TABLE(:payload, '$[*]' COLUMNS (
                 id INT PATH '$.id', code VARCHAR(16) PATH '$.code', digest CHAR(64) PATH '$.digest',
                 score DECIMAL(6,2) PATH '$.score', maximum DECIMAL(6,2) PATH '$.maximum'
-            )) AS batch ON batch.id = a.id
+            )) AS batch
+            STRAIGHT_JOIN exam_attempts AS a FORCE INDEX (PRIMARY) ON batch.id = a.id
             SET a.status = 'auto_submitted', a.answers_version = a.answers_version + 1,
                 a.submitted_at = :now, a.submit_request_id = NULL, a.receipt_code = batch.code,
                 a.content_digest = batch.digest, a.score = batch.score, a.max_score = batch.maximum

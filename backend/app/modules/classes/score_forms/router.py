@@ -7,13 +7,21 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
-from app.core.dependencies import LoginIdentity, get_login_identity, live_identity, require_student_access, require_teacher_access
+from app.core.dependencies import (
+    LoginIdentity,
+    assigned_assistant,
+    get_login_identity,
+    live_identity,
+    require_student_access,
+    require_teacher_access,
+)
+from app.core.enums.user_role import UserRole
 from app.core.http_errors import mapped_error_route
 from app.core.realtime import change_stream, event_stream, read_for_user
 from app.database.database import DbSession, get_session_factory
 from app.modules.classes.teacher.attendance.router import get_teacher_attendance_service
 
-from .exceptions import FormConflict, FormUnavailable
+from .exceptions import FormConflict, FormForbidden, FormUnavailable
 from .repository import ScoreFormRepository
 from .schemas import Close, DeleteForm, Items, Submission
 from .service import ScoreFormService
@@ -24,19 +32,24 @@ def no_cache(response: Response):
 
 
 router = APIRouter(dependencies=[Depends(no_cache)], route_class=mapped_error_route({
-    FormConflict: 409, FormUnavailable: 404,
+    FormConflict: 409, FormUnavailable: 404, FormForbidden: 403,
 }))
 Teacher = Annotated[int, Depends(require_teacher_access)]
+Assistant = Annotated[int | None, Depends(assigned_assistant)]
 Student = Annotated[int, Depends(require_student_access)]
 
 
-def service(db: DbSession):
-    return ScoreFormService(ScoreFormRepository(db), get_teacher_attendance_service(db))
+def service(db: DbSession, assistant: Assistant):
+    role = UserRole.TEACHER if assistant is None else UserRole.TEACHING_ASSISTANT
+    return ScoreFormService(ScoreFormRepository(db), get_teacher_attendance_service(db, assistant), role=role)
 
 
-Service = Annotated[ScoreFormService, Depends(service)]
+def student_service(db: DbSession):
+    # Student reads and writes are scoped by student ID and attendance, not staff duty.
+    return ScoreFormService(ScoreFormRepository(db), get_teacher_attendance_service(db, None), role=UserRole.STUDENT)
 
 
+TeacherService = Annotated[ScoreFormService, Depends(service)]
 Factory = Annotated[sessionmaker[Session], Depends(get_session_factory)]
 
 
@@ -48,7 +61,7 @@ STREAM_SECONDS = 30
 
 def _read_batch(factory, watchers):
     with factory() as db:
-        return service(db).updates(watchers)
+        return student_service(db).updates(watchers)
 
 
 async def _flush(key):
@@ -99,14 +112,14 @@ async def student_stream(factory: Factory, identity: Annotated[LoginIdentity, De
 
 
 @router.get("/teacher/score-forms/{sid}/stream")
-def teacher_stream(sid: int, teacher: Teacher, factory: Factory,
+def teacher_stream(sid: int, teacher: Teacher, assistant: Assistant, factory: Factory,
                    identity: Annotated[LoginIdentity, Depends(get_login_identity)]):
     version = identity.access_version
 
     def read(previous=...):
         with factory() as db:
-            forms = service(db)
-            state = forms.teacher_state(sid, teacher)
+            forms = service(db, assistant)
+            state = forms.teacher_state(sid)
             if state == previous:
                 return state, None
             sheet = forms.view(sid, teacher=teacher, access_version=version)
@@ -116,39 +129,39 @@ def teacher_stream(sid: int, teacher: Teacher, factory: Factory,
 
 
 @router.get("/teacher/score-forms/{sid}")
-def view(sid: int, teacher: Teacher, forms: Service):
+def view(sid: int, teacher: Teacher, forms: TeacherService):
     return forms.view(sid, teacher=teacher)
 
 
 @router.delete("/teacher/score-forms/{sid}", status_code=204)
-def remove(sid: int, teacher: Teacher, data: DeleteForm, forms: Service):
-    forms.remove(sid, teacher, data)
+def remove(sid: int, data: DeleteForm, forms: TeacherService):
+    forms.remove(sid, data)
 
 
 @router.post("/teacher/score-forms/{sid}/items", status_code=204)
-def add(sid: int, teacher: Teacher, data: Items, forms: Service):
+def add(sid: int, teacher: Teacher, data: Items, forms: TeacherService):
     forms.add(sid, teacher, data)
 
 
 @router.put("/teacher/score-forms/{sid}/students/{uid}", status_code=204)
-def correct(sid: int, uid: int, teacher: Teacher, data: Submission, forms: Service):
-    forms.submit(sid, uid, data, teacher)
+def correct(sid: int, uid: int, data: Submission, forms: TeacherService):
+    forms.submit(sid, uid, data)
 
 
 @router.post("/teacher/score-forms/{sid}/close", status_code=204)
-def close(sid: int, teacher: Teacher, data: Close, forms: Service):
-    forms.close(sid, teacher, data)
+def close(sid: int, data: Close, forms: TeacherService):
+    forms.close(sid, data)
 
 
 @router.get("/student/score-forms")
-def available(student: Student, forms: Service):
+def available(student: Student, forms: Annotated[ScoreFormService, Depends(student_service)]):
     return forms.available(student)
 
 
 def _read_sheets(factory, viewers, sid):
     with factory() as db:
         try:
-            return service(db).student_sheets(sid, viewers)
+            return student_service(db).student_sheets(sid, viewers)
         except FormUnavailable:
             return {}
 
@@ -191,7 +204,7 @@ _writes = {}
 
 def _save_scores(factory, sid, submissions):
     with factory() as db:
-        return service(db).submit_batch(sid, submissions)
+        return student_service(db).submit_batch(sid, submissions)
 
 
 async def _collect_scores(key, submissions):

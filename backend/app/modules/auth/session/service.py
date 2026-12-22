@@ -12,14 +12,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.clock import center_local_now
 from app.core.enums.user_role import UserRole
 from app.models.auth_session import RefreshToken
-from app.modules.admin.repository import options
 from app.models.user import User
-from sqlalchemy import select
+from app.modules.admin.repository import options
 
 from .exceptions import SessionAccountLockedError, SessionInvalidError
 from .repository import SessionAccount, SessionRepository
@@ -80,13 +80,16 @@ class SessionService:
         return issued
 
     def refresh(self, raw_token: str | None) -> RefreshResult:
-        now = self.now_fn()
-        token = self.repository.lock_by_hash(hash_token(raw_token)) if raw_token and raw_token.isascii() else None
+        if not raw_token or not raw_token.isascii():
+            raise SessionInvalidError("Phiên đăng nhập đã hết hạn.")
+        digest = hash_token(raw_token)
         try:
-            if token is None or token.expires_at <= now:
+            account = self.repository.lock_account_for_token(digest)
+            token = self.repository.lock_by_hash(digest) if account else None
+            now = self.now_fn()
+            if account is None or token is None or token.user_id != account.id or token.expires_at <= now:
                 raise SessionInvalidError("Phiên đăng nhập đã hết hạn.")
-            account = self.repository.get_account(token.user_id)
-            if account is None or not account.is_active:
+            if not account.is_active:
                 self.repository.revoke_user(token.user_id, now)
                 self.db.commit()
                 raise SessionAccountLockedError("Tài khoản đã bị khóa.")
@@ -114,21 +117,30 @@ class SessionService:
         """Đăng xuất: thu hồi cả họ phiên của token này (mọi token đã đổi từ cùng một lần đăng nhập)."""
         if not raw_token or not raw_token.isascii():
             return
-        token = self.repository.lock_by_hash(hash_token(raw_token))
-        owner = token.user_id if token is not None else None
-        if token is not None:
+        digest = hash_token(raw_token)
+        with self.db.begin():
+            account = self.repository.lock_account_for_token(digest)
+            if account is None:
+                return None
+            token = self.repository.lock_by_hash(digest)
+            if token is None or token.user_id != account.id:
+                return None
             self.repository.revoke_family(token.family, self.now_fn())
-        self.db.commit()
-        return owner
+            return account.id
 
-    def revoke_user(self, user_id: int, keep_raw_token: str | None = None) -> None:
-        """Đổi hoặc đặt lại mật khẩu: các máy khác đang ghi nhớ phải đăng nhập lại. Người gọi tự commit.
-
-        Giữ phiên của chính máy đang đổi (`keep_raw_token`): em đăng nhập lần đầu có tick "Ghi nhớ" bị bắt đổi mật
-        khẩu ngay, không được mất luôn phiên vừa chọn.
-        """
-        keep = self.repository.family_of(hash_token(keep_raw_token), user_id) if keep_raw_token and keep_raw_token.isascii() else None
-        self.repository.revoke_user(user_id, self.now_fn(), keep_family=keep)
+    def replace_after_password_change(
+        self, user_id: int, previous_version: int, raw_token: str | None,
+    ) -> IssuedSession | None:
+        """Caller holds the account lock and commits both changes together."""
+        now = self.now_fn()
+        expiry = None
+        if raw_token and raw_token.isascii():
+            expiry = self.repository.active_expiry(hash_token(raw_token), user_id, previous_version, now)
+        self.repository.revoke_user(user_id, now)
+        if expiry is None:
+            return None
+        issued, _ = self._issue(user_id, previous_version + 1, str(uuid.uuid4()), now, expiry)
+        return issued
 
     def _issue(self, user_id: int, access_version: int, family: str, now: datetime, expires_at: datetime) -> tuple[IssuedSession, int]:
         raw = secrets.token_urlsafe(32)

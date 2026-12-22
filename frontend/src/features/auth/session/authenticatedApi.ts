@@ -7,6 +7,27 @@ export const authenticatedApi = api.create()
 // Lần gửi lại đi qua authenticatedApi.request nên vẫn chạy interceptor gắn token mới nhất.
 retryOnServiceUnavailable(authenticatedApi)
 
+// A live attempt authenticates its saves and submission separately. A background
+// 401 must not navigate away before the student can finish and read the receipt.
+let attempt: { userId: number; expiredToken?: string } | undefined
+
+function returnToLogin() {
+    clearAccessToken(true)
+    if (window.location.pathname !== '/login') window.location.href = '/login'
+}
+
+export function deferLoginDuringAttempt() {
+    const userId = tokenUserId(getAccessToken())
+    if (userId === null) return
+    const current: NonNullable<typeof attempt> = { userId }
+    attempt = current
+    return () => {
+        if (attempt !== current) return
+        attempt = undefined
+        if (current.expiredToken && current.expiredToken === getAccessToken()) returnToLogin()
+    }
+}
+
 type SessionRequest = InternalAxiosRequestConfig & {
     sessionToken?: string | null
     retriedAfterRefresh?: boolean
@@ -57,8 +78,11 @@ authenticatedApi.interceptors.response.use(undefined, async (error: unknown) => 
 
     const currentToken = getAccessToken()
     if (currentToken && sentToken === currentToken) {
-        clearAccessToken(true)
-        if (window.location.pathname !== '/login') window.location.href = '/login'
+        if (!accountLocked && attempt && attempt.userId === tokenUserId(currentToken)) {
+            attempt.expiredToken = currentToken
+        } else {
+            returnToLogin()
+        }
     }
 
     return Promise.reject(error)

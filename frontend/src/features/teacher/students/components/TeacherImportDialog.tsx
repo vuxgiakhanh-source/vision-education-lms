@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { CheckCircle2, Download, FileSpreadsheet, UploadCloud, X } from 'lucide-react'
+import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { useAuthProfile } from '../../../auth/guards/AuthGuard'
+import { getStudentCreateOptions } from '../services/studentCreateService'
 import { downloadAccounts, downloadTemplate, uploadStudents, type ImportResult } from '../services/studentImportService'
 import s from './TeacherImportDialog.module.css'
 
@@ -11,11 +14,31 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
     const [result, setResult] = useState<ImportResult>()
     const [error, setError] = useState('')
     const [busy, setBusy] = useState('')
+    const assistant = useAuthProfile()?.role === 'teaching_assistant'
+    const live = useLiveRevision(assistant, 'classes')
     const done = Boolean(result?.passwords)
     const invalid = result?.rows.filter(r => r.errors.length) ?? []
     const preview = result?.rows ?? []
     const unassigned = preview.filter(r => !r.classroom).length
     useEffect(() => { dialog.current?.showModal() }, [])
+
+    useEffect(() => {
+        if (!assistant || !result || invalid.length || busy) return
+        const controller = new AbortController()
+        getStudentCreateOptions(controller.signal).then(options => {
+            const ids = new Set(options.classes.map(c => c.id))
+            if (!controller.signal.aborted && result.rows.some(row => !row.class_id || !ids.has(row.class_id))) {
+                setResult(undefined)
+                setError('Phân công lớp đã thay đổi. Hãy kiểm tra lại danh sách.')
+            }
+        }).catch(() => {
+            if (!controller.signal.aborted) {
+                setResult(undefined)
+                setError('Không kiểm tra được quyền phụ trách. Hãy tải lại file.')
+            }
+        })
+        return () => controller.abort()
+    }, [assistant, result, invalid.length, live, busy])
 
     function close() {
         if (busy) return
@@ -29,6 +52,7 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
         try {
             await task()
         } catch (e) {
+            if (isAxiosError(e) && [403, 404, 409].includes(e.response?.status ?? 0)) setResult(undefined)
             const detail = isAxiosError(e) && e.response?.data?.detail
             setError(typeof detail === 'string' ? detail : 'Không nhận được kết quả. Kiểm tra kết nối rồi thử lại.')
         } finally {
@@ -71,7 +95,8 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
             {!done && <>
                 <div className={s.template}>
                     <div><strong>1. Điền biểu mẫu Excel</strong>
-                        <p>Chọn khối trước khi chọn lớp. Có thể để trống lớp và SĐT phụ huynh.</p></div>
+                        <p>{assistant ? 'Mỗi dòng cần chọn một lớp bạn phụ trách. Có thể để trống SĐT phụ huynh.'
+                            : 'Chọn khối trước khi chọn lớp. Có thể để trống lớp và SĐT phụ huynh.'}</p></div>
                     <button disabled={!!busy} onClick={() => run('Đang tải mẫu…', downloadTemplate)}><Download />Tải biểu mẫu</button>
                 </div>
                 <strong>2. Tải danh sách lên</strong>
@@ -106,7 +131,16 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
         <footer>
             <button onClick={close} disabled={!!busy}>{done ? 'Đóng' : 'Hủy'}</button>
             {done && result ? <button className={s.primary} disabled={!!busy}
-                onClick={() => run('Đang tải…', () => downloadAccounts(result))}>
+                onClick={() => run('Đang tải…', async () => {
+                    // A fresh preview only reads the receipt, never creates accounts.
+                    const checked = assistant && file ? await uploadStudents(file) : result
+                    if (!checked.passwords) {
+                        setResult(undefined)
+                        setError('Không còn kết quả nhập. Hãy kiểm tra lại danh sách.')
+                        return
+                    }
+                    await downloadAccounts(checked)
+                })}>
                 <Download />Tải tài khoản</button> :
                 <button className={s.primary} disabled={!result || !!busy || !!invalid.length} onClick={submit}>
                     {result && !invalid.length ? 'Tạo ' + preview.length + ' tài khoản' : 'Xác nhận tạo học sinh'}</button>}

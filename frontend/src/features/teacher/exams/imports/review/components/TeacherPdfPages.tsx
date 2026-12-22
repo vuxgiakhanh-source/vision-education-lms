@@ -5,8 +5,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs
 
 // pdfUrl null: chưa có tệp để mở (ví dụ bản PDF máy chủ đang tạo), chưa tải gì.
 export function usePdfDocument(pdfUrl: string | null) {
-    const [pdf, setPdf] = useState<PDFDocumentProxy>()
-    const [failed, setFailed] = useState(false)
+    const [loadedFile, setFile] = useState<{ url: string; pdf?: PDFDocumentProxy }>()
 
     useEffect(() => {
         let active = true
@@ -20,17 +19,18 @@ export function usePdfDocument(pdfUrl: string | null) {
             GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href
             task = getDocument({ url: pdfUrl })
             const loaded = await task.promise
-            if (active) setPdf(loaded)
+            if (active) setFile({ url: pdfUrl, pdf: loaded })
         }
 
-        void open().catch(() => { if (active) setFailed(true) })
+        void open().catch(() => { if (active) setFile({ url: pdfUrl }) })
         return () => {
             active = false
             void task?.destroy().catch(() => {})
         }
     }, [pdfUrl])
 
-    return { pdf, failed }
+    const current = loadedFile?.url === pdfUrl ? loadedFile : undefined
+    return { pdf: current?.pdf, failed: !!current && !current.pdf }
 }
 
 // onFirstPage: trang 1 đã vẽ xong (hoặc lỗi), để nơi gọi giữ bản xem tạm tới lúc đó thay vì để khung trắng.
@@ -239,6 +239,7 @@ function PdfPage({ pdf, number, onShown }: { pdf: PDFDocumentProxy; number: numb
             active = false
             task?.cancel()
             canvas.remove()
+            canvas.width = canvas.height = 0
         }
     }, [number, pdf, visible])
 

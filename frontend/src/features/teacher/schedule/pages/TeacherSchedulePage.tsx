@@ -1,5 +1,7 @@
 'use client'
 
+import { useAuthProfile } from '../../../auth/guards/AuthGuard'
+import { AssistantShiftDialog } from '../shift_transfers/AssistantShiftDialog'
 import { useTeacherScheduleData } from '../services/useTeacherScheduleData'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { isAxiosError } from 'axios'
@@ -49,6 +51,7 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     const detailRevision = useLiveRevision(!preview && selectedId !== null, 'schedule', 'classes')
     const [scheduleRevision, setScheduleRevision] = useState(0)
     const [savedNotice, setSavedNotice] = useState('')
+    const assistant = useAuthProfile()?.role === 'teaching_assistant'
     const scheduleMain = useRef<HTMLElement>(null)
 
     const weekly = useTeacherScheduleData(!!preview, weekStart, getTeacherWeeklySchedule, scheduleRevision)
@@ -135,7 +138,7 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     return (
         <main ref={scheduleMain} tabIndex={-1} aria-labelledby="teacher-schedule-title" className={styles.page}>
             <TeacherWeeklyGrid
-                modeSwitch={process.env.NODE_ENV === 'development' && (
+                modeSwitch={!assistant && process.env.NODE_ENV === 'development' && (
                     <Link href={preview ? '/teacher-schedule' : '/teacher-schedule?preview=1'}
                         className="text-xs font-semibold underline underline-offset-2">
                         {preview ? 'Xem lịch thật' : 'Xem lịch mẫu'}
@@ -150,9 +153,17 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
                     if (session.id !== selectedId) selectSession(session.id)
                 }}
             />
-            <TeacherUpcomingSessionCard session={preview ? preview.upcoming : upcoming.data} loadError={upcoming.failed} onRetry={upcoming.retry} />
-            {selected && (preview ? (
-                <TeacherSessionDialog session={selected} onClose={() => selectSession(null)} />
+            <div className={styles.rail}>
+                <TeacherUpcomingSessionCard session={preview ? preview.upcoming : upcoming.data} loadError={upcoming.failed} onRetry={upcoming.retry} />
+                {assistant && <AssistantShiftDialog />}
+            </div>
+            {selected && (preview || assistant ? (
+                <TeacherSessionDialog session={selected} onClose={() => selectSession(null)}
+                    showClassDetails={!assistant}
+                    actions={assistant && <Link href={'/teacher-classes?attendance=' + selected.id}
+                        className="inline-block rounded-xl bg-blue-600 px-4 py-2 font-semibold text-white">
+                        {selected.duty === 'cover' || selected.duty === 'swap' ? 'Điểm danh và nhập điểm' : 'Điểm danh buổi học'}
+                    </Link>} />
             ) : (
                 <TeacherSessionAdjustmentDialog
                     key={selected.id + ':' + selected.startsAt + ':' + selected.timeRange}

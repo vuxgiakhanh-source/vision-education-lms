@@ -1,5 +1,5 @@
-from app.modules.exams.domain.homework import reassign_homework
 from app.core import clock
+from app.modules.exams.homework import reassign_homework
 
 from .exceptions import ClassNotFound, PlacementConflict
 from .repository import ClassStudentsRepository
@@ -7,7 +7,8 @@ from .schemas import AddStudents
 
 
 class ClassStudentsService:
-    def __init__(self, repository: ClassStudentsRepository):
+    def __init__(self, repository: ClassStudentsRepository, assistant: int | None):
+        self.assistant = assistant
         self.repo = repository
 
     @staticmethod
@@ -16,7 +17,7 @@ class ClassStudentsService:
 
     def roster(self, class_id: int):
         group = self.repo.classroom(class_id)
-        if group is None:
+        if group is None or (self.assistant is not None and group.assistant_id != self.assistant):
             raise ClassNotFound("Không tìm thấy lớp học.")
         now = clock.center_local_now()
         members = self.repo.members(group, now)
@@ -33,7 +34,7 @@ class ClassStudentsService:
             # Follow single placement's lock order. Read occupancy only after the class lock.
             students = self.repo.lock_students(list(versions))
             group = self.repo.classroom(class_id, lock=True)
-            if group is None:
+            if group is None or (self.assistant is not None and group.assistant_id != self.assistant):
                 raise ClassNotFound("Không tìm thấy lớp học.")
             now = clock.center_local_now()
             if not self._open(group, now):

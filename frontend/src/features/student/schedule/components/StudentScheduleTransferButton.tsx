@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeftRight, ChevronRight } from 'lucide-react'
+import { ScheduleTransferButton } from '../../../../components/ScheduleTransferButton'
 import { StudentTemporaryTransferPicker } from '../temporary_transfers/StudentTemporaryTransferPicker'
 import styles from '../StudentSchedule.module.css'
 
@@ -20,22 +20,11 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
 
     return (
         <div className={styles.transfer}>
-            <button
-                type="button"
-                aria-haspopup="dialog"
-                onClick={event => {
-                    setTransferComplete(false)
-                    event.currentTarget.focus()
-                    dialog.current?.showModal()
-                }}
-                className={styles.transferButton}
-            >
-                <span className="flex items-center gap-2.5">
-                    <ArrowLeftRight aria-hidden="true" className="size-[18px] shrink-0" strokeWidth={2.2} />
-                    <span>Đổi lịch</span>
-                </span>
-                <ChevronRight aria-hidden="true" className="size-[18px] shrink-0" strokeWidth={2.2} />
-            </button>
+            <ScheduleTransferButton label="Đổi lịch" onClick={event => {
+                setTransferComplete(false)
+                event.currentTarget.focus()
+                dialog.current?.showModal()
+            }} />
 
             <p role="status" className={transferComplete ? 'mt-2 text-sm font-medium text-green-700' : 'sr-only'}>
                 {transferComplete ? 'Đổi ca thành công.' : ''}

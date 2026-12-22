@@ -1,0 +1,252 @@
+.admin .scroll {
+    overflow: auto;
+}
+.admin table {
+    width: 100%;
+    font-size: 13px;
+    text-align: left;
+    white-space: nowrap;
+}
+.admin th {
+    background: #eff4fc;
+    color: #364d70;
+    font-weight: 650;
+}
+.admin td,
+.admin th {
+    padding: 6px 9px;
+    border-bottom: 1px solid #e4ebf6;
+}
+.admin td:nth-child(2) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 100px;
+}
+.admin tr[aria-selected] {
+    cursor: pointer;
+}
+.admin tr[aria-selected]:hover,
+.admin tr[aria-selected='true'] {
+    background: #e9f2ff;
+}
+.admin .person {
+    text-align: left;
+    font-weight: 700;
+    gap: 8px;
+    max-width: 235px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.admin .person .avatar {
+    height: 34px;
+    width: 34px;
+}
+.admin .person small {
+    white-space: nowrap;
+}
+.admin .tabs {
+    display: flex;
+    gap: 16px;
+    overflow: auto;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 16px;
+}
+.admin .tabs button {
+    white-space: nowrap;
+    padding: 8px 4px 13px;
+    font-weight: 700;
+    border-bottom: 3px solid transparent;
+}
+.admin .tabs button[aria-pressed='true'] {
+    color: #095cdd;
+    border-color: #095cdd;
+}
+.admin .tools,
+.admin .pager {
+    gap: 9px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+}
+.admin .tools + .scroll {
+    margin-top: 14px;
+}
+.admin input,
+.admin textarea,
+.admin select {
+    display: block;
+    background: #fafdff;
+    border: 1px solid #cbd9ed;
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 13px;
+    color: #183253;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    min-height: 40px;
+}
+.admin label {
+    display: grid;
+    font-size: 13px;
+    font-weight: 650;
+    gap: 5px;
+}
+.admin .tools label,
+.admin .tools > input {
+    flex: 1 1 134px;
+}
+.admin .tools > select,
+.admin .pager select {
+    width: auto;
+    max-width: 180px;
+}
+.admin .tools button,
+.admin .pager button,
+.admin .actions button,
+.admin .btn,
+.admin .feedback button,
+.admin button.primary,
+.admin .modal button[type='submit'] {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 13px;
+    min-height: 40px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+}
+.admin :is(.tools, .pager, .actions, .feedback) button:not(.primary),
+.admin .btn {
+    border: 1px solid #bdd5fe;
+    background: #f5faff;
+    color: #1255cc;
+}
+.admin .pager {
+    justify-content: flex-end;
+    align-items: center;
+    margin-top: 18px;
+}
+.admin .pager span {
+    margin-right: auto;
+}
+.admin .identity {
+    margin: 20px 0;
+    overflow-wrap: anywhere;
+}
+.admin .identity .avatar {
+    width: 56px;
+    height: 56px;
+    color: white;
+    background: linear-gradient(135deg, #71c3ff, #1668f5);
+    font-size: 22px;
+}
+.admin .actions,
+.admin .fields {
+    display: grid;
+    gap: 13px;
+    margin-top: 17px;
+}
+.admin .actions button.danger {
+    background: #fff4f6;
+    color: #ba1538;
+    border-color: #fac9d5;
+}
+.admin .modal {
+    margin: auto;
+    width: min(430px, 94vw);
+    max-height: 90dvh;
+    color: var(--ink);
+}
+.admin .modal::backdrop,
+.admin .veil {
+    background: #0e24476b;
+}
+.admin .secret {
+    background: #edf4ff;
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 16px;
+    border-radius: 10px;
+}
+.admin .secret code {
+    font-size: 18px;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+.admin .feedback {
+    position: sticky;
+    top: 8px;
+    z-index: 3;
+    background: #e1eeff;
+    padding: 12px;
+    border-radius: 10px;
+}
+.admin .diff {
+    align-items: stretch;
+}
+.admin .diff > div:first-child {
+    background: #fff1f3;
+    color: #a91831;
+}
+.admin .diff > div:last-child {
+    background: #e3fbef;
+    color: #096241;
+}
+.admin .config {
+    grid-template-columns: 200px minmax(0, 1fr) minmax(230px, 22%);
+    align-items: start;
+}
+.admin .settingsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+}
+.admin .config nav {
+    padding: 8px;
+}
+.admin .config nav a {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    font-weight:600;
+    border-radius:12px;
+    color:#20395b;
+    margin:4px 0;
+    padding: 11px 7px;
+    font-size: 13px;
+}
+.admin .config section {
+    scroll-margin-top: 60px;
+}
+.admin .config section:target {
+    border-color: #438dfa;
+}
+.admin label.toggle {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 9px 0;
+}
+.admin input[type='checkbox'] {
+    appearance: auto;
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    accent-color: #1866eb;
+    flex: none;
+}
+.admin .fields:not(:has(select[name='role'] option[value='student']:checked)) .grade {
+    display: none;
+}
+.admin .mobile,
+.admin .closeDetail {
+    display: none;
+}
+.admin button:hover:not(:disabled) {
+    filter: brightness(0.96);
+}

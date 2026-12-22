@@ -42,6 +42,7 @@ export type ExamMonitorStudent = {
 }
 
 export type ExamMonitorInfo = Pick<PublishedExam, 'homework_week' | 'homework_mode' | 'kind' | 'title' | 'state' | 'opens_at' | 'closes_at' | 'class_names'> & {
+    read_only?: boolean
     paper_id: number
     version: number
     duration_minutes: number

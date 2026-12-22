@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+
 class UpdateMaterial(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

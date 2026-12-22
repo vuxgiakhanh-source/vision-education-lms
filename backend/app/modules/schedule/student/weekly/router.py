@@ -17,7 +17,6 @@ from .repository import WeeklyScheduleRepository
 from .schemas import ScheduleOverview, WeeklyScheduleResponse
 from .service import WeeklyScheduleService
 
-
 weekly_schedule_router = APIRouter()
 
 

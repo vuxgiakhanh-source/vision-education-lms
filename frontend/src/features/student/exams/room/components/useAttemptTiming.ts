@@ -78,7 +78,7 @@ export function useAttemptTiming({ started, active, getToken, setToken }: {
                         window.clearTimeout(timer)
                         timer = window.setTimeout(refreshTiming, interval)
                     }
-                    retry = window.setTimeout(connect, received ? 200 : 15_000)
+                    retry = window.setTimeout(connect, received ? 150 + Math.random() * 100 : 4_000 + Math.random() * 1_500)
                 }
             }
         }

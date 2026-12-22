@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { beforeLiveConnection } from './liveConnection'
 import { authenticatedApi } from '../features/auth/session/authenticatedApi'
 
 export type Topic = 'admin_access' | 'admin_operations' | 'admin_sessions' | 'admin_journal' | 'journal' | 'notices' | 'materials' | 'schedule' | 'classes' | 'class_catalog' | 'exams' | 'directory' | 'monitor' | 'reports' | 'personal' | 'practice' | 'draft' | 'integrity' | 'scores' | 'attendance' | 'roster' | 'profile' | 'account' | 'questions' | 'papers' | 'finance'
 type Listener = {
     topics: readonly Topic[]
-    refresh: (ownScoreChanged?: boolean, personalChanged?: boolean, examDelay?: number) => void
+    refresh: (ownScoreChanged?: boolean, personalChanged?: boolean, examDelay?: number, monitorOnly?: boolean) => void
 }
 const listeners = new Set<Listener>()
 let stop: (() => void) | undefined
@@ -15,6 +16,7 @@ function connect() {
     let request: AbortController | undefined
     let retry: number | undefined
     let previous: Partial<Record<Topic, string>> | undefined
+    let failures = 0
     let fallback: number | undefined
 
     function disconnect() {
@@ -29,8 +31,11 @@ function connect() {
         disconnect()
         if (document.hidden || !navigator.onLine || !listeners.size) return
         const controller = new AbortController()
-        const started = performance.now()
         request = controller
+        const pending = beforeLiveConnection()
+        if (pending) await pending
+        if (controller.signal.aborted || request !== controller) return
+        const started = performance.now()
         let watchdog = window.setTimeout(() => controller.abort(), 12_000)
         let received = false
         try {
@@ -56,6 +61,7 @@ function connect() {
                         if (!frame.startsWith('data: ')) continue
                         const next = JSON.parse(frame.slice(6)) as Record<Topic, string>
                         received = true
+                        failures = 0
                         // Spread tabs, not widgets within a tab. Each frame gets one
                         // delay so the bell, practice and exam reads can share a GET.
                         const examDelay = Math.floor(Math.random() * 25)
@@ -69,6 +75,8 @@ function connect() {
                                     listener.topics.some(key => (key === 'personal' || key === 'draft' || key === 'practice')
                                         && next[key] !== previous?.[key]),
                                     examDelay,
+                                    listener.topics.includes('monitor') && listener.topics.every(key =>
+                                        key === 'monitor' || key === 'integrity' || next[key] === previous?.[key]),
                                 )
                             }
                         }
@@ -84,10 +92,10 @@ function connect() {
                 // The server normally rotates this stream after a minute.
                 // Reconnect promptly on rotation, keep backoff for short failures.
                 const rotation = received && performance.now() - started >= 50_000
-                const delay = rotation ? 0 : received ? 400 : 15_000
+                const delay = rotation ? 0 : received ? 400 : Math.min(15_000, 1500 * 2 ** Math.min(failures++, 4))
                 if (!received) {
                     const refresh = () => listeners.forEach(item => item.refresh())
-                    refresh()
+                    if (failures === 1 || delay >= 10_000) refresh()
                     fallback = window.setInterval(refresh, 10_000)
                 }
                 retry = window.setTimeout(start, delay + Math.random() * (rotation ? 50 : 800))
@@ -115,7 +123,19 @@ export function useLiveRevision(enabled: boolean, ...topics: Topic[]) {
         let reportStart: number | undefined
         const listener: Listener = {
             topics: key.split(',') as Topic[],
-            refresh(ownScoreChanged, personalChanged, examDelay) {
+            refresh(ownScoreChanged, personalChanged, examDelay, monitorOnly) {
+                // Coalesce student activity without postponing the refresh during a long burst.
+                if (monitorOnly) {
+                    timer ??= window.setTimeout(() => {
+                        timer = undefined
+                        setRevision(value => value + 1)
+                    }, 1000)
+                    return
+                }
+                if (listener.topics.includes('monitor')) {
+                    window.clearTimeout(timer)
+                    timer = undefined
+                }
                 // A personal submission only wakes this student's views. Spread shared announcements.
                 if (ownScoreChanged) {
                     window.clearTimeout(timer)

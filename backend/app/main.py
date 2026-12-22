@@ -27,7 +27,6 @@ from app.modules.health.router import health_router
 from app.modules.materials.student.router import router as student_materials_router
 from app.modules.materials.teacher.questions.router import router as teacher_questions_router
 from app.modules.materials.teacher.router import router as teacher_materials_router
-from app.modules.practice.calendar.router import router as practice_calendar_router
 from app.modules.practice.student.router import router as student_practice_router
 from app.modules.schedule.student.permanent_transfers.router import permanent_transfer_router
 from app.modules.schedule.student.upcoming.router import student_upcoming_router
@@ -45,7 +44,7 @@ from app.core.config import settings
 from app.core.admin_audit import AuditRequests
 from app.core.request_log import RequestLog, client_router
 from app.core.admin_metrics import ApiMetrics, metrics_lifespan
-from app.modules.admin.router import router as admin_router
+from app.modules.admin.router import activity_router, router as admin_router
 from app.core.error_middleware import UnhandledErrorMiddleware
 from app.core.changes import ChangeNotifications, router as changes_router
 from app.database.database import get_session_factory
@@ -61,11 +60,14 @@ async def notification_context(request: Request, factory=Depends(get_session_fac
 # Production không công khai tài liệu API (/docs, /redoc, /openapi.json).
 docs_urls = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.is_production else {}
 app = FastAPI(**docs_urls, dependencies=[Depends(notification_context)], lifespan=metrics_lifespan)
+# Keep burst traffic ahead of unrelated routers during simultaneous exam starts.
+app.include_router(student_room_router)
+app.include_router(changes_router)
 app.include_router(admin_router)
+app.include_router(activity_router)
 app.include_router(client_router)
 
 app.include_router(health_router)
-app.include_router(changes_router)
 app.include_router(notification_router)
 app.include_router(student_live_reads_router)
 app.include_router(student_directory_router)
@@ -95,7 +97,6 @@ app.include_router(teacher_promotion_router)
 app.include_router(teacher_questions_router)
 app.include_router(teacher_materials_router)
 app.include_router(student_materials_router)
-app.include_router(practice_calendar_router)
 app.include_router(student_practice_router)
 app.include_router(practice_import_router)
 app.include_router(student_class_router)
@@ -108,7 +109,6 @@ app.include_router(exam_import_router)
 app.include_router(exam_papers_router)
 app.include_router(student_leaderboard_router)
 app.include_router(teacher_finance_router)
-app.include_router(student_room_router)
 
 
 # Thứ tự: middleware thêm SAU nằm ở NGOÀI. CORS phải ngoài cùng để phản hồi 500 vẫn có header CORS.

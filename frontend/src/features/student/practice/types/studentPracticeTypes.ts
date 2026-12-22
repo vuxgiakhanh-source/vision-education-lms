@@ -23,6 +23,7 @@ export type PracticeHistoryItem = {
     seconds: number
     correct: number
     checked: number
+    gradable: number
     practiced: number
     question_count: number
 }

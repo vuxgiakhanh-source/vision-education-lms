@@ -5,20 +5,21 @@ const test = require('node:test')
 const ts = require('typescript')
 const axios = require('axios')
 
-function services(get, post = assert.fail) {
+function services(get, post = assert.fail, crypto = globalThis.crypto) {
     let token = '1'
     const listeners = new Set()
     const timers = []
     const window = { setTimeout: fn => timers.push(fn), clearTimeout: () => {} }
-    let live
+    let live, connection
     function load(file) {
         const source = fs.readFileSync(path.join(__dirname, '../src/features/student', file), 'utf8')
         const code = ts.transpileModule(source, {
             compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
         }).outputText
         const exports = {}
-        new Function('exports', 'require', 'window', code)(exports, key => {
+        new Function('exports', 'require', 'window', 'globalThis', code)(exports, key => {
             if (key === 'axios') return axios
+            if (key.endsWith('/liveConnection')) return connection
             if (key.endsWith('/studentLiveReads')) return live
             if (key.endsWith('/accessToken')) return {
                 getAccessToken: () => token, tokenUserId: Number, subscribeAccessToken: fn => {
@@ -28,19 +29,43 @@ function services(get, post = assert.fail) {
             }
             if (key.endsWith('/lib/axios')) return { api: { get } }
             return { authenticatedApi: { get, post } }
-        }, window)
+        }, window, { crypto })
         return exports
     }
+    connection = load('../../lib/liveConnection.ts')
     live = load('studentLiveReads.ts')
     return {
         ...live, ...load('exams/room/services/studentExamRoomService.ts'),
+        beforeLiveConnection: connection.beforeLiveConnection,
         flush: () => timers.splice(0).forEach(fn => fn()),
         switchUser: () => { token = '2'; listeners.forEach(fn => fn()) },
     }
 }
 
+test('exam IDs work without randomUUID and reuse the device when storage is blocked', async () => {
+    const devices = []
+    let next = 0
+    const api = services(assert.fail, async (_, body) => {
+        devices.push(body.device_id)
+        return { data: {} }
+    }, { getRandomValues: bytes => bytes.fill(++next) })
+    const { signal } = new AbortController()
+    await api.startStudentExam(1, signal)
+    await api.startStudentExam(1, signal)
+    assert.deepEqual(devices, ['01'.repeat(16), '01'.repeat(16)])
+    assert.equal(api.createExamClientId(), '02'.repeat(16))
+    assert.equal(api.createExamClientId(), '03'.repeat(16))
+})
+
+test('exam IDs use native UUIDs when present and report unavailable randomness', () => {
+    const native = services(assert.fail, assert.fail, { randomUUID: () => 'native-id' })
+    assert.equal(native.createExamClientId(), 'native-id')
+    const blocked = services(assert.fail, assert.fail, {})
+    assert.throws(blocked.createExamClientId, blocked.ExamIdUnavailable)
+})
+
 test('one request keeps review, practice and ranking IDs independent', async () => {
-    const parts = ['exams', 'leaderboard', 'statistics', 'papers', 'practice_attempt', 'history', 'notifications']
+    const parts = ['exams', 'leaderboard', 'statistics', 'papers', 'practice_attempt', 'history', 'notifications', 'materials']
     let calls = 0
     const api = services(async (url, { params }) => {
         calls++
@@ -177,7 +202,10 @@ test('lobby PDF opens only with the attempt key and falls back on a stale revisi
         assert.equal(prepared, ['late', 'failed'].includes(scenario) ? 0 : 1)
         if (scenario === 'logout') api.switchUser()
         const { signal } = new AbortController()
-        const attempt = await api.startStudentExam(7, signal)
+        const starting = api.startStudentExam(7, signal)
+        assert.ok(api.beforeLiveConnection() instanceof Promise)
+        const attempt = await starting
+        assert.equal(api.beforeLiveConnection(), undefined)
         assert.equal('lobby_pdf_key' in attempt, false)
         const file = await api.loadStudentExamPdf(scenario === 'different-attempt' ? 10 : 9, 'attempt', signal, 7)
         assert.equal(await file.text(), scenario === 'valid' ? '%PDF-before' : '%PDF-current')
@@ -193,6 +221,7 @@ test('switching accounts during start or file download cancels delivery', async 
     let api = services(change, change)
     const { signal } = new AbortController()
     await assert.rejects(api.startStudentExam(7, signal), axios.isCancel)
+    assert.equal(api.beforeLiveConnection(), undefined)
     api = services(change)
     await assert.rejects(api.loadStudentExamPdf(9, 'attempt', signal, 7), axios.isCancel)
 })

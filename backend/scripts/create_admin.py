@@ -1,11 +1,12 @@
 """Create the single owner account. Run manually against the intended database after migration."""
-from getpass import getpass
 import re
+from getpass import getpass
+
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.core.security import hash_password, validate_new_password_length
 from app.core.enums.user_role import UserRole
+from app.core.security import hash_password, validate_new_password_length
 from app.database.database import SessionLocal
 from app.models.admin import AdminSettings
 from app.models.user import User

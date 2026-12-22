@@ -1,21 +1,5 @@
 import type { QuestionSummary } from './types/studentPracticeTypes'
 
-// Dates are calendar days at the centre. Use UTC to subtract whole dates.
-export function studyTerms(today: string, boundaries = ['09-01', '12-31', '01-01', '05-31']) {
-  const now = Date.parse(today)
-  const start = Number(today.slice(0, 4)) - Number(today.slice(5) < boundaries[0])
-  const dates = boundaries.map(md => Date.parse(`${start + Number(md < boundaries[0])}-${md}`))
-  const short = (stamp: number) => new Date(stamp).toISOString().slice(5, 10).split('-').reverse().join('/')
-  return [0, 2].map(i => {
-    const from = dates[i], end = dates[i + 1]
-    return {
-      label: `HK ${i ? 'II' : 'I'} · ${short(from)}–${short(end)}/${new Date(end).getUTCFullYear()}`,
-      days: (now - from) / 86400000 + 1,
-      exclude: Math.max(0, (now - end) / 86400000),
-    }
-  })
-}
-
 const accuracy = (correct: number, checked: number) => checked ? Math.round(100 * correct / checked) : 0
 
 export type Totals = { correct: number; wrong: number }

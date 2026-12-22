@@ -1,7 +1,7 @@
-import { BarChart3, ChevronDown, Target, Trophy } from 'lucide-react'
+import { BarChart3, Target, Trophy } from 'lucide-react'
 import { useId, type CSSProperties } from 'react'
 import { EmptyState } from '../../../../../components/EmptyState'
-import { useTermScores } from './useTermScores'
+import { useExamScores } from './useExamScores'
 import styles from './StudentExamOverview.module.css'
 
 export type StudentScoreSummary = {
@@ -13,13 +13,8 @@ export type StudentScoreSummary = {
 
 const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export function StudentExamScores({ firstTerm, term, onTermChange }: {
-    firstTerm?: StudentScoreSummary
-    term: string
-    onTermChange: (term: string) => void
-}) {
-    const { rows, graded, average, best, retry } = useTermScores(term, firstTerm ? [] : undefined)
-    const preview = term === '1' ? firstTerm : undefined
+export function StudentExamScores({ preview }: { preview?: StudentScoreSummary }) {
+    const { rows, graded, average, best, retry } = useExamScores(preview ? [] : undefined)
     const mean = preview?.average ?? average
     const trend = preview?.trend ?? graded.slice(-5).map(item => item.value)
 
@@ -27,13 +22,6 @@ export function StudentExamScores({ firstTerm, term, onTermChange }: {
         <aside className={styles.panel} aria-labelledby="student-exam-score-title">
             <div className={styles.panelHeader}>
                 <h2 id="student-exam-score-title" className={`${styles.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`}><BarChart3 aria-hidden="true" />Thống kê điểm thi</h2>
-                <span className={styles.selectWrap}>
-                    <select aria-label="Học kỳ thống kê" value={term} onChange={event => onTermChange(event.target.value)}>
-                        <option value="1">Học kỳ 1</option>
-                        <option value="2">Học kỳ 2</option>
-                    </select>
-                    <ChevronDown aria-hidden="true" />
-                </span>
             </div>
             {rows === null ? <p role="status" className="py-4">Đang tải điểm thi…</p> : rows === 'failed' ? (
                 <div role="alert" className="py-4">
@@ -61,7 +49,7 @@ export function StudentExamScores({ firstTerm, term, onTermChange }: {
                     {trend.length > 0 && <ScoreChart scores={trend} offset={Math.max(0, graded.length - trend.length)} />}
                 </>
             ) : (
-                <EmptyState icon={BarChart3} title="Chưa có điểm thi trong học kỳ này." className={styles.scoreEmpty}>
+                <EmptyState icon={BarChart3} title="Chưa có điểm thi." className={styles.scoreEmpty}>
                     Điểm sẽ hiện sau khi em nộp bài và bài được chấm.
                 </EmptyState>
             )}

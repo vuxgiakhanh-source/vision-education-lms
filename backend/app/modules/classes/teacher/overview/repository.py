@@ -1,12 +1,15 @@
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.enums.user_role import UserRole
+from app.core.enums.user_role import TEACHING_STAFF, UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession
 from app.models.student import Student
 from app.models.user import User
-from app.modules.schedule.student.permanent_transfers.repository import PermanentTransferRepository
+from app.modules.notifications.repository import NotificationRepository
+from app.modules.schedule.student.permanent_transfers.repository import (
+    PermanentTransferRepository,
+)
 from app.modules.sessions.teacher.repository import ScheduleAdjustmentRepository
 
 
@@ -23,12 +26,16 @@ class ClassOverviewRepository:
         # Finish this read before opening the write transaction. A nested SELECT
         # inside FOR UPDATE can establish a stale MySQL snapshot before the wait.
         with self.db.begin():
-            return self.db.scalars(select(User.id).where(User.role == UserRole.TEACHER)).all()
+            return self.db.scalars(select(User.id).where(User.role.in_(TEACHING_STAFF))).all()
 
     def lock_schedule(self, teacher_ids):
         # Lock the same rows as move/swap in a consistent order.
         query = select(User.id).where(User.id.in_(teacher_ids)).order_by(User.id).with_for_update()
         return self.db.scalars(query).all()
+
+    def active_assistants(self):
+        return self.db.scalars(select(User.id).where(User.role == UserRole.TEACHING_ASSISTANT,
+                                                     User.is_active.is_(True))).all()
 
     def classes(self):
         return self.db.scalars(select(Class).order_by(Class.grade.desc(), Class.name, Class.id)).all()
@@ -103,6 +110,10 @@ class ClassOverviewRepository:
         self.db.add(classroom)
         self.db.flush()
         self.add_sessions(classroom.id, times, 1)
+        NotificationRepository(self.db).teacher_messages([
+            (classroom.assistant_id, "schedule", "Bạn được phân công phụ trách lớp", classroom.name,
+             "/teacher-schedule", None)
+        ], classroom.assigned_at)
 
     def add_sessions(self, class_id, times, first_week):
         self.db.add_all(

@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.models.exam import Exam
 from app.models.exam_attempt import ExamAttempt
-from app.models.material import TeacherFolderTree
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
+from app.models.material import TeacherFolderTree
 
 
 class PaperRepository:

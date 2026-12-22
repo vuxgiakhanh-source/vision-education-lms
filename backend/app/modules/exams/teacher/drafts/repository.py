@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-
 from datetime import datetime
 
 from sqlalchemy import Row, func, or_, select
@@ -8,14 +7,17 @@ from sqlalchemy.orm import Session, SessionTransaction
 from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
-from app.models.exam_source import ExamSourceFile
 from app.models.exam_attempt import ExamAttempt
+from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
 from app.models.user import User
+from app.modules.classes.repository import assigned_students
+from app.core import clock
 
 
 class ExamDraftRepository:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, assistant: int | None = None) -> None:
+        self.assistant = assistant
         self.db = db
 
     def transaction(self) -> SessionTransaction:
@@ -80,7 +82,7 @@ class ExamDraftRepository:
 
     def class_members_at(self, class_ids: list[int], at: datetime) -> Sequence[Row[int, int]]:
         """(học sinh, lớp) của các đăng ký còn hiệu lực tại thời điểm `at`, chỉ tài khoản đang hoạt động."""
-        return self.db.execute(
+        statement = (
             select(ClassEnrollment.student_id, ClassEnrollment.class_id)
             .join(Class, Class.id == ClassEnrollment.class_id)
             .join(User, User.id == ClassEnrollment.student_id)
@@ -92,7 +94,13 @@ class ExamDraftRepository:
                 User.is_active.is_(True),
             )
             .order_by(ClassEnrollment.class_id, ClassEnrollment.student_id)
-        ).all()
+        )
+        if self.assistant is not None:
+            statement = statement.join(Student, Student.user_id == User.id).where(
+                Class.assistant_id == self.assistant, Class.starts_at <= at,
+                User.role == UserRole.STUDENT, Student.withdrawn_at.is_(None),
+            ).with_for_update(read=True)
+        return self.db.execute(statement).all()
 
     def add_participants(self, exam_id: int, rows: list[tuple[int, str, int | None]], deadlines=None) -> None:
         for student_id, added_via, class_id in rows:
@@ -114,6 +122,10 @@ class ExamDraftRepository:
         statement = select(Class.id, Class.name, Class.grade).where(
             Class.grade.in_((10, 11, 12)), or_(Class.ends_at.is_(None), Class.ends_at > at)
         )
+        if self.assistant is not None:
+            statement = statement.where(Class.assistant_id == self.assistant, Class.starts_at <= at)
+            if ids is not None:
+                statement = statement.with_for_update(read=True)
         if ids is not None:
             statement = statement.where(Class.id.in_(ids))
         return self.db.execute(statement.order_by(Class.grade.desc(), Class.name, Class.id)).all()
@@ -124,6 +136,12 @@ class ExamDraftRepository:
             .join(Student, Student.user_id == User.id)
             .where(User.role == UserRole.STUDENT, User.is_active.is_(True))
         )
+        if self.assistant is not None:
+            scope = assigned_students(self.assistant, clock.center_local_now())
+            if ids is not None:
+                scope = scope.where(ClassEnrollment.student_id.in_(ids)).with_for_update(read=True)
+                statement = statement.with_for_update(read=True)
+            statement = statement.where(User.id.in_(scope), Student.withdrawn_at.is_(None))
         if ids is not None:
             statement = statement.where(User.id.in_(ids))
         return self.db.execute(statement.order_by(User.full_name, User.id)).all()

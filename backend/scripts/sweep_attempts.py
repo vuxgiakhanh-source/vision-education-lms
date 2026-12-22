@@ -11,26 +11,37 @@ mỗi lượt chỉ một người quét khóa được (SELECT ... FOR UPDATE S
 
 import argparse
 import math
+import os
 import signal
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
-from app.core.logger import logger
-from app.core.clock import center_local_now
+from sqlalchemy import delete, select, update
+
+from app.models.admin import AuditEntry
+from app.models.auth_session import RefreshToken
+
 from app.core.changes import notice_source_versions, publish
+from app.core.clock import center_local_now
+from app.core.logger import logger
 from app.database.database import get_worker_session_factory as get_session_factory
-from app.modules.classes.teacher.attendance.repository import TeacherAttendanceRepository
+from app.modules.classes.teacher.attendance.repository import (
+    TeacherAttendanceRepository,
+)
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.classes.teacher.overview.repository import ClassOverviewRepository
 from app.modules.classes.teacher.overview.service import ClassOverviewService
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
 from app.modules.exams.teacher.monitor.repository import MonitorRepository
-from app.modules.notifications.teacher import automatic_results, due_teacher_notices
 from app.modules.notifications.student import due_notices, results_released
+from app.modules.notifications.teacher import automatic_results, due_teacher_notices
 from app.modules.practice.student.repository import StudentPracticeRepository
 from app.modules.practice.student.service import StudentPracticeService
-from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
+from app.modules.schedule.student.temporary_transfers.repository import (
+    TemporaryTransferRepository,
+)
 
 
 def sweep_once() -> int:
@@ -147,9 +158,32 @@ def main() -> int:
         signal.signal(signal.SIGTERM, previous)
 
 
+def cleanup_history(factory, now, audit_days=0, batch=500):
+    """Bound each transaction. Rotation preserves expiry and always points to a larger id."""
+    cutoff = now - timedelta(days=1)
+    with factory.begin() as db:
+        ids = list(db.scalars(select(RefreshToken.id).where(
+            RefreshToken.expires_at < cutoff,
+        ).order_by(RefreshToken.id).limit(batch)))
+        if ids:
+            # Break links within expired chains before deleting (MySQL checks FKs per row).
+            db.execute(update(RefreshToken).where(RefreshToken.id.in_(ids)).values(replaced_by_id=None))
+            db.execute(delete(RefreshToken).where(RefreshToken.id.in_(ids)))
+    audit_ids = []
+    if audit_days > 0:
+        with factory.begin() as db:
+            audit_ids = list(db.scalars(select(AuditEntry.id).where(
+                AuditEntry.at < now - timedelta(days=audit_days),
+            ).order_by(AuditEntry.at, AuditEntry.id).limit(batch)))
+            if audit_ids:
+                db.execute(delete(AuditEntry).where(AuditEntry.id.in_(audit_ids)))
+    return len(ids), len(audit_ids)
+
+
 def _run_loop(workers: ThreadPoolExecutor, interval: float, stopping) -> int:
     next_reminder = 0.0
     next_metrics = 0.0
+    next_cleanup = 0.0
     metrics_ok = True
     revisions = {}
     while not stopping():
@@ -195,6 +229,15 @@ def _run_loop(workers: ThreadPoolExecutor, interval: float, stopping) -> int:
             failed = True
         practice_succeeded = practice.result()
         metrics_ok = metrics_ok and not failed and practice_succeeded
+        if __name__ == "__main__" and time.monotonic() >= next_cleanup:
+            next_cleanup = time.monotonic() + 3600
+            try:
+                days = int(os.getenv("AUDIT_RETENTION_DAYS", "0"))
+                counts = cleanup_history(get_session_factory(), center_local_now(), days)
+                if max(counts) == 500:
+                    next_cleanup = time.monotonic() + 60
+            except Exception as exc:
+                logger.error("Không dọn được lịch sử. ({})", type(exc).__name__)
         if __name__ == "__main__" and time.monotonic() >= next_metrics:
             next_metrics = time.monotonic() + 30
             try:

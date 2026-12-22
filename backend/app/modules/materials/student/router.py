@@ -6,15 +6,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
-from app.core.realtime import read_for_user
 from app.core.http_errors import mapped_error_route
+from app.core.realtime import read_for_user
 from app.database.database import DbSession, get_session_factory
 
 from ..exceptions import MaterialNotFound
 from .repository import StudentMaterialRepository
 from .schemas import StudentMaterialLibrary
 from .service import StudentMaterialService
-
 
 router = APIRouter(prefix="/student/materials", route_class=mapped_error_route({MaterialNotFound: 404}))
 StudentId = Annotated[int, Depends(require_student_access)]

@@ -1,21 +1,24 @@
 from datetime import datetime
 
-from app.modules.schedule.student.repository import ScheduleRepository
 from pydantic import ValidationError
-
 from sqlalchemy.exc import IntegrityError
 
-from app.modules.notifications.student import exam_notice
 from app.core import clock
 from app.models.exam import Exam
+from app.modules.exams.domain.answer_key import missing_questions
+from app.modules.exams.domain.deadline import duration_fits
 from app.modules.exams.source_files.exceptions import (
-    OfficeConverterError, SourceFileNotFoundError, SourceFileReadError, SourceFileUnavailableError,
+    OfficeConverterError,
+    SourceFileNotFoundError,
+    SourceFileReadError,
+    SourceFileUnavailableError,
 )
 from app.modules.exams.teacher.imports.schemas import DocxReviewResponse
 from app.modules.exams.teacher.imports.service import ExamImportService
 from app.modules.exams.teacher.papers.repository import PaperRepository
-from app.modules.exams.domain.answer_key import missing_questions
-from app.modules.exams.domain.deadline import duration_fits
+from app.modules.notifications.student import exam_notice
+from app.modules.schedule.student.repository import ScheduleRepository
+
 from .exceptions import (
     DraftConflictError,
     DraftGoneError,
@@ -26,7 +29,6 @@ from .exceptions import (
     InvalidDraftFieldsError,
     PaperUnavailableError,
 )
-
 from .repository import ExamDraftRepository
 from .schemas import (
     CreateExamDraftRequest,
@@ -50,7 +52,12 @@ class ExamDraftService:
         self.papers = papers
         self.imports = imports
 
+    def _check_kind(self, kind):
+        if self.repository.assistant is not None and kind == "homework":
+            raise InvalidDraftFieldsError("Chỉ giáo viên được giao bài tập chung toàn khối.")
+
     def create_draft(self, teacher_id: int, request: CreateExamDraftRequest) -> int:
+        self._check_kind(request.kind)
         key = str(request.autosave_key) if request.autosave_key is not None else None
         try:
             with self.repository.transaction():
@@ -115,7 +122,11 @@ class ExamDraftService:
                         changes["paper_id"] = None
             if "paper_id" in changes:
                 self._require_usable_paper(teacher_id, changes["paper_id"])
-            if "audience" in changes and changes["audience"] != exam.audience:
+            self._check_kind(changes.get("kind", exam.kind))
+            if self.repository.assistant is not None:
+                audience = changes.get("audience", exam.audience)
+                self._validate_audience(ExamDraftAudience.model_validate(audience) if audience else None)
+            elif "audience" in changes and changes["audience"] != exam.audience:
                 self._validate_audience(request.audience)
             try:
                 ExamDraftFields.model_validate({
@@ -156,6 +167,10 @@ class ExamDraftService:
             exam = self.repository.get_owned_exam(teacher_id, exam_id, for_update=True)
             if exam is None or exam.discarded_at is not None:
                 raise DraftNotFoundError("Không tìm thấy kỳ thi.")
+            if self.repository.assistant is not None:
+                self._check_kind(exam.kind)
+                self._validate_audience(ExamDraftAudience.model_validate(exam.audience or {}))
+                now = clock.center_local_now()
             if exam.status == "published":
                 return PublishExamResponse(
                     exam_id=exam.id, participants=self.repository.count_participants(exam.id), skipped_student_ids=[]
@@ -234,6 +249,8 @@ class ExamDraftService:
                 grade = grades.pop()
                 exam.audience = {"class_ids": [row.id for row in classes if row.grade == grade], "student_ids": []}
             participants, skipped = self._resolve_participants(exam.audience or {}, now)
+            if self.repository.assistant is not None and skipped:
+                raise InvalidDraftAudienceError("Danh sách học sinh đã thay đổi. Hãy chọn lại.")
             if exam.kind == "practice" and participants and paper is not None:
                 overlap = self.repository.practice_overlap(paper.id, [uid for uid, _, _ in participants])
                 if overlap is not None:

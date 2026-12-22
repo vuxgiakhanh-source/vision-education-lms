@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
-from .service import MeService, get_me_service
-from .exceptions import UserLockedException, UserNotFoundException
+
 from app.core.dependencies import ACCOUNT_LOCKED_DETAIL, get_current_user_id
+
+from .exceptions import UserLockedException, UserNotFoundException
+from .service import MeService, get_me_service
 
 me_router = APIRouter()
 

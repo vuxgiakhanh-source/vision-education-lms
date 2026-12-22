@@ -1,10 +1,9 @@
 """Request metadata only. Never record request bodies, query strings or credentials."""
-from starlette.concurrency import run_in_threadpool
+from contextvars import copy_context
 
 from app.core.logger import logger
-
+from app.core.realtime import grouped_write
 from app.modules.admin.repository import record
-
 
 AREAS = {"reports": "Báo cáo", "notifications": "Thông báo",
          "students": "Học sinh", "classes": "Lớp học", "sessions": "Buổi học",
@@ -26,6 +25,24 @@ def write(factory, uid, role, area, action, target, status, ip):
         logger.error("Không ghi được nhật ký thao tác {}.", area)
 
 
+def write_group(factory, items):
+    with factory() as db:
+        try:
+            for context, args in items:
+                context.run(record, db, *args)
+            db.flush()
+        except Exception:
+            db.rollback()
+            for context, args in items:
+                context.run(write, factory, *args)
+        else:
+            try:
+                db.commit()
+            except Exception:
+                logger.error("Không xác định được kết quả ghi {} nhật ký.", len(items))
+    return [None] * len(items)
+
+
 class AuditRequests:
     def __init__(self, app):
         self.app = app
@@ -34,7 +51,7 @@ class AuditRequests:
         path = scope.get("path", "")
         method = scope.get("method")
         if (method not in METHODS or (method == "GET" and not path.endswith("/export")) or
-                path in ("/auth/refresh", "/admin/pulse", "/client-errors") or
+                path in ("/auth/refresh", "/activity/pulse", "/client-errors") or
                 (path.startswith("/student/") and path.endswith(("/heartbeat", "/answers", "/events", "/sync", "/progress")))):
             return await self.app(scope, receive, send)
         status = 500
@@ -54,7 +71,7 @@ class AuditRequests:
             state = scope.get("state", {})
             factory = state.get("notification_factory")
             route = getattr(scope.get("route"), "path", "")
-            if factory and route and not (route.startswith("/admin/") and status < 400):
+            if factory and route and not state.get("attendance_audited") and not ((route.startswith("/admin/") or route == "/teacher/journal/export") and status < 400):
                 parts = route.strip("/").split("/")
                 key = parts[1] if len(parts) > 1 and parts[0] in ("teacher", "student") else parts[0]
                 area = AREAS.get(key, "Quản trị" if key == "admin" else "Tài khoản" if key in
@@ -76,5 +93,9 @@ class AuditRequests:
                     if str(val).isdecimal():
                         target = target.replace("{" + name + "}", str(val))
                 actor = state.get("audit_id", state.get("login_id"))
-                await run_in_threadpool(write, factory, actor, state.get("login_role"), area, action, target[:255],
-                                        status, (scope.get("client") or (None,))[0])
+                args = (actor, state.get("login_role"), area, action, target[:255],
+                        status, (scope.get("client") or (None,))[0])
+                try:
+                    await grouped_write(factory, write_group, (copy_context(), args))
+                except Exception:
+                    logger.error("Không ghi được nhật ký thao tác {}.", area)

@@ -1,7 +1,7 @@
 import asyncio
+import os
 from contextlib import contextmanager
 from datetime import timedelta
-import os
 from secrets import randbelow
 from threading import Event
 
@@ -17,13 +17,18 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.enums.user_role import UserRole
 from app.core.logger import logger
 from app.core.security import create_access_token, hash_password
-from app.database.database import engine as local_engine, get_session_factory
+from app.database.database import engine as local_engine
+from app.database.database import get_session_factory
 from app.main import app
 from app.models.student import Student
 from app.models.user import User
 from app.modules.auth.login import service as login_service
-from app.modules.auth.login.router import MAX_CONCURRENT_LOGINS, get_auth_service, get_login_limiter, login_router
-
+from app.modules.auth.login.router import (
+    MAX_CONCURRENT_LOGINS,
+    get_auth_service,
+    get_login_limiter,
+    login_router,
+)
 
 PHONE = "0900000000"
 LEGACY_PASSWORD = "old123"
@@ -44,6 +49,32 @@ def auth_api(monkeypatch, sqlite_engine):
     token = create_access_token({"id": 1}, timedelta(minutes=5))
     with TestClient(app) as client:
         yield client, {"Authorization": f"Bearer {token}"}, engine
+
+
+def test_password_hash_releases_connection_and_loses_to_concurrent_reset(auth_api, monkeypatch):
+    from app.modules.auth.change_password import service
+    from app.modules.auth.change_password.exceptions import LoginVersionChanged
+
+    _, _, engine = auth_api
+    with Session(engine) as db:
+        def verify(*args):
+            assert not db.in_transaction()
+            return False
+
+        def concurrent_reset(password):
+            assert not db.in_transaction()
+            with Session(engine) as other, other.begin():
+                other.get(User, 1).hashed_password = "concurrent"
+            return "stale"
+
+        monkeypatch.setattr(service, "verify_password", verify)
+        monkeypatch.setattr(service, "hash_password", concurrent_reset)
+        with pytest.raises(LoginVersionChanged):
+            service.get_change_password_service(db).change_password(
+                service.ChangePasswordRequest(new_password="Password2026"), 1,
+            )
+        assert not db.in_transaction()
+        assert db.get(User, 1).hashed_password == "concurrent"
 
 
 def test_phone_is_a_database_constraint(auth_api):
@@ -124,7 +155,12 @@ def test_existing_short_password_and_new_password_bounds(auth_api):
     assert client.post("/login", json={"phone_number": PHONE, "password": password}).status_code == 200
 
 
-def test_saturated_login_admission_keeps_shared_worker_available():
+@pytest.mark.parametrize("prefer", ["", "wait=24", "wait=999"])
+def test_saturated_login_admission_keeps_shared_worker_available(monkeypatch, prefer):
+    monkeypatch.setattr("app.modules.auth.login.router._SLOT_DIR", None)
+    monkeypatch.setattr("app.modules.auth.login.router.MAX_QUEUED_LOGINS", 2)
+    monkeypatch.setattr("app.modules.auth.login.router._LONG_QUEUE", 3)
+    queued = 3 if prefer == "wait=24" else 2
     test_app = FastAPI()
     test_app.include_router(login_router)
     release = Event()
@@ -146,16 +182,22 @@ def test_saturated_login_admission_keeps_shared_worker_available():
     async def exercise():
         anyio.to_thread.current_default_thread_limiter().total_tokens = 1
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=test_app), base_url="http://test") as client:
+            if prefer:
+                client.headers["Prefer"] = prefer
             requests = [
                 asyncio.create_task(client.post("/login", json={"phone_number": PHONE, "password": LEGACY_PASSWORD}))
-                for _ in range(MAX_CONCURRENT_LOGINS + 2)
+                for _ in range(MAX_CONCURRENT_LOGINS + queued)
             ]
             try:
                 limiter = get_login_limiter()
                 with anyio.fail_after(5):
-                    while limiter.statistics().tasks_waiting < 2:
+                    while limiter.statistics().tasks_waiting < queued:
                         await anyio.sleep(0.01)
                     assert limiter.borrowed_tokens == MAX_CONCURRENT_LOGINS
+                    busy = await client.post("/login", json={"phone_number": PHONE, "password": LEGACY_PASSWORD})
+                    assert busy.status_code == 503
+                    assert 2 <= int(busy.headers["Retry-After"]) <= 8
+                    assert limiter.statistics().tasks_waiting == queued
                     assert (await client.get("/sync-probe")).json() == {"ok": True}
             finally:
                 release.set()
@@ -221,6 +263,62 @@ def test_mysql_login_returns_connection_before_bcrypt(monkeypatch):
                     conn.execute(delete(User).where(User.id == user_id))
         finally:
             engine.dispose()
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+def test_mysql_password_change_during_refresh(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.models.auth_session import RefreshToken
+    from app.modules.auth.change_password import service as change
+    from app.modules.auth.session.repository import SessionRepository
+
+    assert local_engine.dialect.name == "mysql"
+    assert "test" in local_engine.url.database.lower()
+    phone = f"09{randbelow(10**8):08d}"
+    with Session(local_engine) as db, db.begin():
+        user = User(full_name="Session fixture", phone_number=phone, role=UserRole.STUDENT,
+                    hashed_password=hash_password(LEGACY_PASSWORD), must_change_password=True)
+        db.add(user)
+        db.flush()
+        uid = user.id
+    locked, hashing_done = Event(), Event()
+    original = SessionRepository.lock_by_hash
+
+    def hold_refresh(repo, digest):
+        row = original(repo, digest)
+        locked.set()
+        assert hashing_done.wait(10)
+        # Give the concurrent request time to reach the account lock.
+        Event().wait(0.2)
+        return row
+
+    def hash_new(password):
+        digest = hash_password(password)
+        hashing_done.set()
+        return digest
+
+    try:
+        with TestClient(app) as client, TestClient(app) as other, ThreadPoolExecutor(max_workers=2) as pool:
+            login = client.post("/login", json=dict(phone_number=phone, password=LEGACY_PASSWORD, remember=True))
+            assert login.status_code == 200
+            old = {"Authorization": "Bearer " + login.json()["access_token"]}
+            other.cookies.update(client.cookies)
+            monkeypatch.setattr(SessionRepository, "lock_by_hash", hold_refresh)
+            monkeypatch.setattr(change, "hash_password", hash_new)
+            pending = pool.submit(other.post, "/auth/refresh")
+            assert locked.wait(5)
+            changed = client.put("/change-password", headers=old, json={"new_password": "changed-password"})
+            rotated = pending.result(timeout=10)
+            assert (rotated.status_code, changed.status_code) == (200, 200)
+            assert client.get("/me", headers=old).status_code == 401
+            assert other.get("/me", headers={"Authorization": "Bearer " + rotated.json()["access_token"]}).status_code == 401
+            assert client.get("/me", headers={"Authorization": "Bearer " + changed.json()["access_token"]}).status_code == 200
+            assert other.post("/auth/refresh").status_code == 401
+    finally:
+        with local_engine.begin() as conn:
+            conn.execute(delete(RefreshToken).where(RefreshToken.user_id == uid))
+            conn.execute(delete(User).where(User.id == uid))
 
 
 @contextmanager

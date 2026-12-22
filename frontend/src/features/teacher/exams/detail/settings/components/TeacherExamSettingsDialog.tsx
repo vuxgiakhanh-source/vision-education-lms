@@ -23,7 +23,8 @@ export function TeacherExamSettingsDialog({ action, examId, exam, doing, serverN
 }) {
     const dialog = useRef<HTMLDialogElement>(null)
     const [roomDeadline] = useState(exam.closes_at)
-    const [targets] = useState(() => doing.filter(student => action !== 'student' || Date.parse(student.deadline_at ?? '') > Date.parse(serverNow)))
+    const active = doing.filter(student => Date.parse(student.deadline_at ?? '') > Date.parse(serverNow))
+    const [targets] = useState(active)
     const [target, setTarget] = useState(() => targets.find(student => student.student_id === initialStudent)?.attempt_id ?? targets[0]?.attempt_id ?? null)
     const [minutes, setMinutes] = useState('5')
     const [reason, setReason] = useState('')
@@ -34,7 +35,7 @@ export function TeacherExamSettingsDialog({ action, examId, exam, doing, serverN
     }, [])
 
     const selected = targets.find(student => student.attempt_id === target)
-    const current = doing.find(student => student.attempt_id === target)
+    const current = active.find(student => student.attempt_id === target)
     const requiresMinutes = action !== 'cancel'
     const requiresStudent = action === 'student'
     const duration = Number(minutes)
@@ -85,7 +86,7 @@ export function TeacherExamSettingsDialog({ action, examId, exam, doing, serverN
             </label>}
             {newDeadline && requiresMinutes && <p className={styles.preview}>
                 {action === 'room' ? 'Giờ đóng mới' : 'Hạn nộp mới'} <strong>{formatDayMonthYear(newDeadline.slice(0, 10))} · {newDeadline.slice(11, 16)}</strong>
-                {action === 'room' && ` · ${doing.length} lượt đang làm`}
+                {action === 'room' && ` · ${active.length} lượt đang làm`}
             </p>}
             {action === 'cancel' && <p>Kỳ thi sẽ ngừng nhận bài. Các bài đã nộp vẫn được lưu.</p>}
             <label>Lý do<textarea rows={2} maxLength={200} required value={reason} onChange={event => setReason(event.target.value)} /></label>

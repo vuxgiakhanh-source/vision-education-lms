@@ -13,6 +13,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
+from scripts import sweep_attempts
 from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,13 +23,21 @@ from app.core.enums.user_role import UserRole
 from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
-from app.models.practice import PracticeAttempt, PracticeCollection, PracticeQuestionEvent, PracticeRandomSet
+from app.models.practice import (
+    PracticeAttempt,
+    PracticeCollection,
+    PracticeQuestionEvent,
+    PracticeRandomSet,
+)
 from app.models.student import Student
 from app.models.user import User
 from app.modules.practice.student.repository import StudentPracticeRepository
-from app.modules.practice.student.schemas import CollectionRequest, PracticeSubmitRequest, QuestionAction
+from app.modules.practice.student.schemas import (
+    CollectionRequest,
+    PracticeSubmitRequest,
+    QuestionAction,
+)
 from app.modules.practice.student.service import GRACE, StudentPracticeService
-from scripts import sweep_attempts
 
 pytestmark = pytest.mark.skipif(
     os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head"

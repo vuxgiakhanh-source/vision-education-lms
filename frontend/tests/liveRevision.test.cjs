@@ -4,6 +4,38 @@ const path = require('node:path')
 const test = require('node:test')
 const ts = require('typescript')
 
+test('new live connections resume after success, failure or the two-second limit', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../src/lib/liveConnection.ts'), 'utf8')
+    const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+    const api = {}
+    let timeout
+    new Function('exports', 'setTimeout', 'clearTimeout', code)(api, (fn, ms) => {
+        assert.equal(ms, 2000)
+        timeout = fn
+    }, () => {})
+    assert.equal(api.beforeLiveConnection(), undefined)
+    for (const result of ['success', 'failure', 'timeout']) {
+        let resolve, reject
+        const work = api.prioritizeRequest(new Promise((yes, no) => { resolve = yes; reject = no }))
+        const gate = api.beforeLiveConnection()
+        assert.ok(gate instanceof Promise)
+        if (result === 'failure') {
+            reject(Error('cancelled'))
+            await assert.rejects(work, /cancelled/)
+        } else {
+            if (result === 'timeout') {
+                timeout()
+                await gate
+                assert.equal(api.beforeLiveConnection(), undefined)
+            }
+            resolve(7)
+            assert.equal(await work, 7)
+        }
+        await gate
+        assert.equal(api.beforeLiveConnection(), undefined)
+    }
+})
+
 test('first SSE snapshot reconciles views without notifying, then reports genuine changes', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../src/lib/useLiveRevision.ts'), 'utf8')
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
@@ -59,7 +91,8 @@ test('first SSE snapshot reconciles views without notifying, then reports genuin
     const exports = {}
     let now = 0
     new Function('exports', 'require', 'window', 'document', 'navigator', 'performance', code)(
-        exports, key => key === 'react' ? react : { authenticatedApi: api }, window, document, { onLine: true },
+        exports, key => key === 'react' ? react : key.endsWith('liveConnection')
+            ? { beforeLiveConnection: () => undefined } : { authenticatedApi: api }, window, document, { onLine: true },
         { now: () => now },
     )
     const history = {}
@@ -128,6 +161,21 @@ test('first SSE snapshot reconciles views without notifying, then reports genuin
         assert.equal((await publish('12', '1', { classes: '1' }, 0)).revision, 3)
         assert.equal((await publish('12', '1', { classes: '2', personal: '1' }, 1)).revision, 4)
         assert.equal((await publish('12', '1', { classes: '3', personal: '1', class_catalog: '1' }, 1)).revision, 5)
+
+        // One scheduled refresh per burst, even with both monitor and integrity updates.
+        const monitorSlot = slot
+        exports.useLiveRevision(true, 'monitor', 'exams', 'integrity')
+        for (let i = 1; i <= 100; i++) {
+            stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({
+                exams: '12', notices: '1', personal: '1', class_catalog: '1', monitor: i, integrity: i,
+            }) + '\n\n'))
+        }
+        await new Promise(resolve => setImmediate(resolve))
+        const pending = [...timers.values()].filter(timer => timer.ms === 1000)
+        assert.equal(pending.length, 1)
+        assert.equal(state[monitorSlot], 0)
+        pending[0].callback()
+        assert.equal(state[monitorSlot], 1)
     } finally {
         for (const cleanup of effects) cleanup?.()
     }

@@ -2,13 +2,13 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core import config as config_module
 from app.core.base import Base
 from app.core.config import ConfigurationError, Settings
-from app.database.database import DbSession, engine, get_db, get_session_factory
+from app.database.database import DbSession, engine, get_session_factory
 from app.main import app
 
 
@@ -268,7 +268,11 @@ def test_scoped_token_is_never_accepted_as_a_login_token(client, sqlite_engine):
     """Token lượt thi có "id" như token đăng nhập: nếu get_current_user_id nhận nó thì lộ cả hệ thống."""
     from jose import JWTError
 
-    from app.core.security import create_access_token, create_scoped_token, decode_access_token
+    from app.core.security import (
+        create_access_token,
+        create_scoped_token,
+        decode_access_token,
+    )
 
     scoped = create_scoped_token({"id": 1}, "attempt", _utc(minutes=90))
     with pytest.raises(JWTError):

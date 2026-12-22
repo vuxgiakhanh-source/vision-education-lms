@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { isAxiosError } from 'axios'
@@ -15,6 +15,19 @@ import { AuthFormCard, authFormStyles } from '../../AuthFormCard'
 const subscribeToHydration = () => () => {}
 const clientReady = () => true
 const serverReady = () => false
+
+function LoginProgress() {
+    const [slow, setSlow] = useState(false)
+    useEffect(() => {
+        const timer = window.setTimeout(() => setSlow(true), 3000)
+        return () => window.clearTimeout(timer)
+    }, [])
+    return slow ? (
+        <p role="status" className="text-center text-sm text-slate-700">
+            Đang chờ phản hồi. Bạn cứ giữ trang này mở, không cần bấm đăng nhập lại.
+        </p>
+    ) : null
+}
 
 export function LoginForm() {
     const [showPassword, setShowPassword] = useState(false)
@@ -62,7 +75,7 @@ export function LoginForm() {
             </p>
 
             {/* Form */}
-            <form method="post" className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
+            <form method="post" noValidate className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
                 {/* Input Số điện thoại */}
                 <div className="space-y-1.5">
                     <label htmlFor="login-phone" className={authFormStyles.label}>
@@ -156,6 +169,7 @@ export function LoginForm() {
                 >
                     {isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}
                 </button>
+                {isSubmitting && <LoginProgress />}
             </form>
 
             <div className="mt-5 flex w-full items-start gap-3 rounded-[16px] border border-[#d2e1f3] bg-[#e8f1fc] p-3.5">

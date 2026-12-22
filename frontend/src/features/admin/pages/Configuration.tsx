@@ -9,7 +9,7 @@ import type { Settings, Options, Rights } from '../types/admin'
 const groups = {
     center: ['Thông tin trung tâm', Building2, ['name']],
     sessions: ['Phiên đăng nhập', Clock, ['student_days', 'staff_hours', 'sessions']],
-    roles: ['Quyền quản trị phụ', ShieldCheck, ['teacher_rights', 'assistant_rights']],
+    roles: ['Quyền hỗ trợ học sinh', ShieldCheck, ['teacher_rights', 'assistant_rights']],
     notice: ['Thông báo bảo trì', Bell, ['maintenance', 'notice', 'start', 'end']],
     files: ['Giới hạn tải tệp', FolderUp, ['material_mb', 'exam_mb']],
     alerts: ['Ngưỡng cảnh báo', SlidersHorizontal, ['cpu', 'memory', 'disk', 'latency', 'errors', 'sweeper']],
@@ -86,7 +86,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         if (
             busy ||
             !(await confirmAction(
-                'Thay bản nháp bằng mặc định hệ thống? Cần bấm Lưu thay đổi để áp dụng.',
+                'Khôi phục mặc định và giữ nguyên phân quyền hiện tại? Cần bấm Lưu thay đổi để áp dụng.',
                 'Khôi phục'
             ))
         )
@@ -94,9 +94,9 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         setBusy(true)
         try {
             const { data } = await adminApi.get<Options>('/admin/settings/defaults')
-            const { teacher, address, contact } = draft
+            const { teacher, address, contact, teacher_rights, assistant_rights } = draft
             setInvalidKey(undefined)
-            setDraft({ ...data, teacher, address, contact })
+            setDraft({ ...data, teacher, address, contact, teacher_rights, assistant_rights })
             setNote('Đã nạp mặc định vào bản nháp.')
         } catch (e) {
             setNote(message(e))
@@ -235,7 +235,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                             {
                                                 [
                                                     'Xem tài khoản học sinh',
-                                                    'Khóa, đặt lại mật khẩu, thu hồi phiên',
+                                                    'Đổi số đăng nhập, khóa, mở khóa và đặt lại mật khẩu',
                                                     'Xem nhật ký của mình',
                                                 ][i]
                                             }
@@ -243,7 +243,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                     ))}
                                 </div>
                             ))}
-                            <small>Chỉ điều chỉnh quyền ở khu vực quản trị. Trợ giảng không có quyền Tài chính.</small>
+                            <small>Áp dụng cho từng vai trò trong mục Học sinh và Nhật ký của tôi. Chỉ quản trị viên được vào Quản trị.</small>
                         </>
                     )}
                     {group(

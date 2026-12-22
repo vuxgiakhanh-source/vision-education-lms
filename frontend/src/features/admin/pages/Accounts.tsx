@@ -1,10 +1,12 @@
 import { useLiveRevision } from '../../../lib/useLiveRevision'
-import { useRef, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
     CalendarDays,
     Clock,
+    Copy,
+    Check,
     Monitor,
     GraduationCap,
     KeyRound,
@@ -29,6 +31,38 @@ const normalize = (s: string) =>
         .replace(/[\u0300-\u036f]/g, '')
         .replaceAll('đ', 'd')
 type Result = { id: number; temporary_password?: string }
+function TemporaryPassword({ password }: { password: string }) {
+    const [state, setState] = useState<'ready' | 'copied' | 'manual'>('ready')
+    const code = useRef<HTMLElement>(null)
+
+    async function copy() {
+        try {
+            await navigator.clipboard.writeText(password)
+            setState('copied')
+        } catch {
+            if (!code.current) return
+            window.getSelection()?.selectAllChildren(code.current)
+            setState('manual')
+        }
+    }
+
+    return (
+        <>
+            <div className="secret">
+                <code ref={code}>{password}</code>
+                <button type="button" onClick={copy} aria-label="Sao chép mật khẩu tạm">
+                    {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                    {state === 'copied' ? 'Đã chép' : 'Sao chép'}
+                </button>
+            </div>
+            <span role="status" className={state === 'manual' ? undefined : 'sr-only'}>
+                {state === 'manual' && 'Trình duyệt không cho chép tự động. Hãy chọn mật khẩu và nhấn Sao chép hoặc Ctrl+C.'}
+                {state === 'copied' && 'Đã sao chép mật khẩu tạm.'}
+            </span>
+        </>
+    )
+}
+
 export function Accounts({ access, refresh }: { access: Access; refresh: number }) {
     const initial = useSearchParams().get('q') || ''
     return <Directory key={initial} initial={initial} access={access} refresh={refresh} />
@@ -50,21 +84,50 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
     const [busy, wait] = useState(false)
     const saving = useRef(false)
     const { confirmAction, inputDialog } = useInputDialog()
+    const directory = useMemo(() => {
+        const terms = new Map<number, string>()
+        const counts = new Map<string, number>()
+        const trends = new Map<string, number[]>()
+        const classes = new Set<string>()
+        const today = Math.floor(((time?.getTime() ?? 0) + 7 * 3600000) / 86400000)
+        let locked = 0
+        let online = 0
+        for (const u of rows ?? []) {
+            terms.set(u.id, normalize([u.name, u.phone, u.classroom, '#' + u.id].join(' ')))
+            counts.set(u.role, (counts.get(u.role) ?? 0) + 1)
+            if (u.classroom) classes.add(u.classroom)
+            if (!u.active) locked++
+            if (u.online) online++
+            if (!u.created) continue
+            const age = today - Math.floor((Date.parse(u.created) + 7 * 3600000) / 86400000)
+            if (!(age >= 0)) continue
+            for (const key of ['', u.role]) {
+                const days = trends.get(key) ?? Array<number>(8).fill(0)
+                days[Math.max(0, 7 - age)]++
+                trends.set(key, days)
+            }
+        }
+        for (const days of trends.values()) {
+            for (let i = 1; i < days.length; i++) days[i] += days[i - 1]
+        }
+        return { terms, counts, trends, classes: Array.from(classes), locked, online }
+    }, [rows, time])
     if (!rows) return <Load error={error} />
+    const createdTrend = (role = '') => directory.trends.get(role) ?? Array<number>(8).fill(0)
+    const term = normalize(query.trim())
+    const byId = /^#\d+$/.test(term)
     const found = rows.filter(
         (u) =>
             (!role || role === u.role) &&
             (!active || (active === 'yes' ? u.active : !u.active)) &&
             (!group || u.classroom === group) &&
-            (/^#\d+$/.test(query.trim())
-                ? '#' + u.id === query.trim()
-                : normalize([u.name, u.phone, u.classroom, '#' + u.id].join(' ')).includes(normalize(query.trim())))
+            (byId ? '#' + u.id === term : directory.terms.get(u.id)?.includes(term))
     )
     const current = Math.min(page, Math.max(1, Math.ceil(found.length / size)))
     const shown = found.slice((current - 1) * size, current * size)
     const chosen = shown.find((x) => x.id === selected) ?? shown[0]
-    const count = (type: string) => rows.filter((r) => r.role === type).length
-    const locked = rows.filter((x) => !x.active).length
+    const count = (type: string) => directory.counts.get(type) ?? 0
+    const locked = directory.locked
     const currentTab = active === 'no' && !role ? 'locked' : role
     function selectTab(key: string) {
         setRole(key === 'locked' ? '' : key)
@@ -107,22 +170,14 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                 ? 'Phiên này sẽ không thể làm mới. Phiên truy cập hiện tại còn hiệu lực đến khi hết hạn.'
                 : action === 'unlock'
                   ? 'Người dùng có thể đăng nhập lại.'
-                  : 'Các phiên đăng nhập cũ sẽ mất hiệu lực. Kiểm tra xem người dùng có đang thi hay không.'
+                  : 'Các phiên đăng nhập cũ sẽ mất hiệu lực.' +
+                    (action === 'reset' ? ' Người dùng phải đổi mật khẩu tạm khi đăng nhập lại.' : '') +
+                    (u.role === 'student' ? ' Hãy kiểm tra xem học sinh có đang thi không.' : '')
         if (await confirmAction(label + ' cho ' + u.name + ' (#' + u.id + ')? ' + note, label, true))
             await save('/admin/accounts/' + u.id, { action, version: u.version, session_id: id })
     }
     // Count current profiles created by the end of each Vietnam calendar day.
-    function createdTrend(role?: string) {
-        const days = Array<number>(8).fill(0)
-        const today = Math.floor(((time?.getTime() ?? 0) + 7 * 3600000) / 86400000)
-        for (const row of rows || []) {
-            if ((role && row.role !== role) || !row.created) continue
-            const age = today - Math.floor((Date.parse(row.created) + 7 * 3600000) / 86400000)
-            if (age >= 0) days[Math.max(0, 7 - age)]++
-        }
-        for (let i = 1; i < days.length; i++) days[i] += days[i - 1]
-        return days
-    }
+
     function submit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault()
         if (!edit) return
@@ -153,7 +208,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                     title={access.root ? 'Tổng tài khoản' : 'Học sinh'}
                     value={rows.length}
                     trend={createdTrend()}
-                    note={rows.filter((r) => r.online).length + ' đang online'}
+                    note={directory.online + ' đang online'}
                 />
                 {access.root && (
                     <>
@@ -274,8 +329,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             }}
                         >
                             <option value="">Tất cả lớp</option>
-                            {Array.from(new Set(rows.map((r) => r.classroom)))
-                                .filter(Boolean)
+                            {directory.classes
                                 .map((c) => (
                                     <option key={c}>{c}</option>
                                 ))}
@@ -585,10 +639,10 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                     </form>
                 </Modal>
             )}
-            {result && (
+            {result?.temporary_password && (
                 <Modal title={'Mật khẩu tạm · #' + result.id} close={() => done(undefined)}>
                     <p>Chỉ hiển thị một lần. Người dùng phải đổi mật khẩu khi đăng nhập.</p>
-                    <code className="secret">{result.temporary_password}</code>
+                    <TemporaryPassword password={result.temporary_password} />
                 </Modal>
             )}
         </>

@@ -2,6 +2,7 @@ import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
 type Session = { session_id: number; starts_at: string; ends_at: string }
 export type Enrollment = {
+    actions: Action[]
     version: number
     grade: number
     withdrawn: boolean

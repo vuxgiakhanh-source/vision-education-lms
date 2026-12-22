@@ -37,14 +37,6 @@
   scrollbar-width: thin;
   gap: .25rem;
 }
-.termFilter { flex: none; margin-inline: auto .55rem; }
-
-@container student-exams (width < 36rem) {
-  .tabHeader:has(.termFilter) { flex-wrap: wrap; }
-  .tabHeader:has(.termFilter) .tabs { flex-basis: 100%; }
-  .termFilter { margin-block-end: .38rem; }
-}
-
 .tabs button {
   display: inline-flex;
   align-items: center;

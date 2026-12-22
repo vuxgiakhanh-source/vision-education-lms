@@ -1,24 +1,45 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
-
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Path, Query, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.dependencies import LoginIdentity, get_login_identity, require_teacher_access
-from app.core.realtime import event_stream, shared_tick
+from app.core.dependencies import (
+    LoginIdentity,
+    assigned_assistant,
+    get_login_identity,
+    require_teacher_access,
+)
 from app.core.http_errors import mapped_error_route
+from app.core.realtime import event_stream, shared_tick
 from app.database.database import DbSession, get_session_factory
-from app.modules.schedule.student.temporary_transfers.repository import TemporaryTransferRepository
+from app.modules.schedule.student.temporary_transfers.repository import (
+    TemporaryTransferRepository,
+)
 
+from .exceptions import (
+    AttendanceClassNotFoundError,
+    AttendanceBusyError,
+    AttendanceConflictError,
+    AttendanceSessionNotFoundError,
+    AttendanceStudentNotFoundError,
+)
 from .export import build_month_workbook
-from .exceptions import AttendanceClassNotFoundError, AttendanceConflictError, AttendanceSessionNotFoundError, AttendanceStudentNotFoundError
 from .repository import TeacherAttendanceRepository
 from .schemas import (
-    AttendanceAdditionCandidate, AttendanceAdditionRequest, AttendanceClass, AttendanceTransferOptions, AttendanceTransferRequest, ClassAttendanceSchedule,
-    AttendanceClassTotals, AttendanceNoteRequest, AttendanceStatusRequest, SessionAttendanceResponse, StudentAttendanceHistory,
+    AttendanceAdditionCandidate,
+    AttendanceAdditionRequest,
+    AttendanceClass,
+    AttendanceClassTotals,
+    AttendanceNoteRequest,
+    AttendanceStatusRequest,
+    AttendanceTransferOptions,
+    AttendanceTransferRequest,
+    ClassAttendanceSchedule,
+    SessionAttendanceResponse,
+    StudentAttendanceHistory,
 )
 from .service import TeacherAttendanceService
 
@@ -38,12 +59,13 @@ teacher_attendance_router = APIRouter(
         AttendanceClassNotFoundError: status.HTTP_404_NOT_FOUND,
         AttendanceStudentNotFoundError: status.HTTP_404_NOT_FOUND,
         AttendanceConflictError: status.HTTP_409_CONFLICT,
+        AttendanceBusyError: status.HTTP_503_SERVICE_UNAVAILABLE,
     }),
 )
 
 
-def get_teacher_attendance_service(db: DbSession) -> TeacherAttendanceService:
-    return TeacherAttendanceService(TeacherAttendanceRepository(db), TemporaryTransferRepository(db))
+def get_teacher_attendance_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)] = None) -> TeacherAttendanceService:
+    return TeacherAttendanceService(TeacherAttendanceRepository(db, assistant), TemporaryTransferRepository(db))
 
 
 @teacher_attendance_router.get("/students/{student_id}/attendance")
@@ -133,7 +155,7 @@ async def stream_attendance(
         # Each read gets a fresh transaction, even when the last write used another worker.
         with session_factory() as db:
             viewer = (identity.user_id, identity.access_version)
-            return get_teacher_attendance_service(db).get_attendance(session_id, viewer=viewer).model_dump_json()
+            return get_teacher_attendance_service(db, assigned_assistant(identity)).get_attendance(session_id, viewer=viewer).model_dump_json()
 
     # Keep the first read separate so a newly opened tab cannot join a poll
     # started before its latest edit. Identical tabs then follow the same ticks.
@@ -200,9 +222,16 @@ def set_attendance_status(
     session_id: Annotated[int, Path(gt=0)],
     student_id: Annotated[int, Path(gt=0)],
     request: AttendanceStatusRequest,
+    http: Request,
+    identity: Annotated[LoginIdentity, Depends(get_login_identity)],
     service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
 ) -> None:
-    service.set_status(session_id, student_id, request.status)
+    recorded = service.set_status(
+        session_id, student_id, request.status,
+        actor=(identity.user_id, identity.role.value, http.client.host if http.client else None),
+    )
+    if recorded:
+        http.state.attendance_audited = True
 
 
 @teacher_attendance_router.delete("/sessions/{session_id}/attendance/{student_id}/present", status_code=204)

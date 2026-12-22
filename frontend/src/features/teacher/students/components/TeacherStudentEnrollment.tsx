@@ -17,7 +17,7 @@ type Form = { data?: Enrollment; action?: Action; target: number; notice?: strin
 function refreshForm(form: Form, data: Enrollment): Form {
     const { data: previous, action, target } = form
     if (!previous || !action) return { ...form, data }
-    if (previous.version !== data.version || previous.grade !== data.grade ||
+    if (!data.actions?.includes(action) || previous.version !== data.version || previous.grade !== data.grade ||
         previous.withdrawn !== data.withdrawn || previous.finished !== data.finished ||
         previous.permanent.current_enrollment_id !== data.permanent.current_enrollment_id) {
         return { data, target: 0, notice: 'Thông tin xếp lớp đã thay đổi. Hãy chọn lại thao tác.' }
@@ -60,8 +60,9 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
         const controller = new AbortController()
         enrollmentOptions(studentId, controller.signal).then(result => {
             if (!controller.signal.aborted) setForm(form => refreshForm(form, result))
-        }).catch(() => {
-            if (!controller.signal.aborted) setError('Không tải được thông tin lớp.')
+        }).catch(err => {
+            if (!controller.signal.aborted) setError(isAxiosError(err) && err.response?.status === 404
+                ? 'Học sinh không còn thuộc lớp bạn phụ trách.' : 'Không tải được thông tin lớp.')
         })
         return () => controller.abort()
     }, [studentId, revision, live, busy, error])
@@ -74,7 +75,7 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
     }
 
     async function save() {
-        if (!data || !action || saving.current) return
+        if (!data || !action || !data.actions?.includes(action) || saving.current) return
         saving.current = true
         setBusy(true)
         try {
@@ -92,8 +93,7 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
     if (error) return <p className="profile-panel-copy" role="alert">{error} <button className="underline" onClick={reload}>Tải lại</button></p>
     if (!data) return <p className="profile-panel-copy">Đang tải thông tin lớp…</p>
     const current = data.permanent.current_class
-    const actions: Action[] = data.withdrawn ? ['resume'] : current
-        ? ['permanent', 'temporary', 'leave', 'withdraw'] : ['assign', 'correct_grade', 'withdraw']
+    const actions = data.actions ?? []
     const first = data.permanent.options.find(c => c.class_id === target)?.first_session
     const source = data.temporary?.source
     const choose = action === 'assign' || action === 'permanent' || action === 'temporary' || action === 'correct_grade'
@@ -103,7 +103,7 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
             <p>Buổi đã đổi · {source.topic} · {time(source.starts_at)}</p>}
         {success && <p role="status">{success}</p>}
         {notice && <p role="status">{notice}</p>}
-        {!action && current && <p>Cần sửa khối? Cho học sinh rời lớp trước.</p>}
+        {!action && current && actions.includes('withdraw') && <p>Cần sửa khối? Cho học sinh rời lớp trước.</p>}
         {!action ? <div className="profile-account-actions">
             {actions.map(a => <button key={a} onClick={() => { setForm({ data, action: a, target: 0 }); setSuccess('') }}>{labels[a]}</button>)}
         </div> : <>

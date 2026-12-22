@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from app.core.work_metrics import run_group
 
 TICKS = 30
 
@@ -21,6 +22,43 @@ _pending: dict[tuple, _PendingRead] = {}
 _reads: dict[tuple, tuple[set[int | tuple[int, ...]], asyncio.Task]] = {}
 
 
+_writes = {}
+
+
+async def grouped_write(factory, write: Callable, item):
+    """Keep every request, including duplicates. The writer returns results in input order."""
+    loop = asyncio.get_running_loop()
+    key = loop, factory, write
+
+    async def flush():
+        try:
+            await asyncio.sleep(0.018)
+        finally:
+            if _writes.get(key) is group:
+                del _writes[key]
+        results = await run_group(len(items), write, factory, items)
+        if len(results) != len(items):
+            raise RuntimeError("Missing write result")
+        return results
+
+    group = _writes.get(key)
+    if group is None:
+        items = []
+        task = loop.create_task(flush())
+        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+        group = _writes[key] = items, task
+    else:
+        items, task = group
+    index = len(items)
+    items.append(item)
+    if len(items) == 32:
+        del _writes[key]
+    result = (await asyncio.shield(task))[index]
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
 async def read_for_user(factory, read: Callable, user_id: int | tuple[int, ...], *params):
     """Batch simultaneous GETs. No cached result, shared session or cross-user return value."""
     loop = asyncio.get_running_loop()
@@ -32,7 +70,7 @@ async def read_for_user(factory, read: Callable, user_id: int | tuple[int, ...],
         finally:
             # A request arriving during SQL execution needs a new snapshot.
             _reads.pop(key, None)
-        return await run_in_threadpool(read, factory, ids, *params)
+        return await run_group(len(ids), read, factory, ids, *params)
 
     group = _reads.get(key)
     if group is None:

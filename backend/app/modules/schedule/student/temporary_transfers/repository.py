@@ -7,7 +7,12 @@ from sqlalchemy import Select, exists, or_, select
 from sqlalchemy.orm import Session, SessionTransaction, aliased
 
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionsTransfer
+from app.models.schedule import (
+    ClassSession,
+    SessionAbsence,
+    SessionAttendance,
+    SessionsTransfer,
+)
 from app.models.student import Student
 
 from ..repository import ScheduleWeekProgress
@@ -25,6 +30,12 @@ class TemporaryTransferRepository:
                                  SessionsTransfer.requires_confirmation.is_(True),
                                  SessionsTransfer.superseded_at.is_(None))
         return self.db.scalars(select(Student.user_id).where(Student.user_id.in_(ids), ~pending)).all()
+
+    def managed_sessions(self, ids, assistant, *, lock=False):
+        query = (select(ClassSession.id).join(Class, Class.id == ClassSession.class_id)
+                 .where(ClassSession.id.in_(ids), Class.assistant_id == assistant)
+                 .order_by(ClassSession.id))
+        return set(self.db.scalars(query.with_for_update(read=True) if lock else query))
 
     def lock_sessions(self, session_ids: Sequence[int], *, shared: bool = False) -> None:
         statement = (

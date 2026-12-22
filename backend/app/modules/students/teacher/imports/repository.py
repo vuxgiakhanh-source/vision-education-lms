@@ -5,7 +5,10 @@ from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.student import Student, StudentImportReceipt
 from app.models.user import User
-from app.modules.schedule.student.permanent_transfers.repository import PermanentTransferRepository
+from app.modules.schedule.student.permanent_transfers.repository import (
+    PermanentTransferRepository,
+)
+
 from .schemas import StudentLine
 
 
@@ -26,10 +29,27 @@ class ImportRepository:
         self.db.add(StudentImportReceipt(teacher_id=teacher_id, input_digest=input_digest, fingerprint=fingerprint,
                                          class_ids=[row.class_id for row in rows]))
 
-    def classes(self, now, lock=False):
+    def lock_destinations(self, rows):
+        ids = {row.class_id for row in rows if row.class_id is not None}
+        if ids:
+            self.db.scalars(select(Class.id).where(Class.id.in_(ids))
+                            .order_by(Class.id).with_for_update()).all()
+
+    def classes(self, now, *, assistant=None):
         query = select(Class).where(Class.starts_at <= now, or_(Class.ends_at.is_(None), Class.ends_at > now))
+        if assistant is not None:
+            query = query.where(Class.assistant_id == assistant)
         query = query.order_by(Class.id)
-        return list(self.db.scalars(query.with_for_update() if lock else query))
+        return list(self.db.scalars(query))
+
+    def manages_import(self, assistant, class_ids):
+        ids = set(class_ids)
+        if None in ids:
+            return False
+        rows = self.db.scalars(select(Class.id).where(
+            Class.id.in_(ids), Class.assistant_id == assistant,
+        ).order_by(Class.id).with_for_update(read=True))
+        return set(rows) == ids
 
     def counts(self, ids, now):
         return PermanentTransferRepository(self.db).get_enrollment_counts(ids, now)

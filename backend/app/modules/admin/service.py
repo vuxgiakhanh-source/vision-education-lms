@@ -12,6 +12,7 @@ from app.models.auth_session import RefreshToken
 from app.models.student import Student
 from app.models.user import User
 from app.modules.auth.session.repository import SessionRepository
+
 from .exceptions import Conflict, Denied
 from .repository import AdminRepository, online, record
 from .schemas import Options, Rights
@@ -98,7 +99,6 @@ class AdminService:
                         raise Conflict("Cần chọn khối học sinh.")
                     user = User(role=UserRole(person.role), hashed_password=digest, is_active=True,
                                 access_version=0, must_change_password=True)
-                    self.db.add(user)
                 else:
                     user = self.repo.user(uid)
                     if not user or user.role == UserRole.ADMIN or (
@@ -119,6 +119,9 @@ class AdminService:
                                "Vai trò": [None if create else user.role.value, role.value],
                                "Điện thoại": [user.phone_number, person.phone]}
                     user.full_name, user.phone_number, user.role = person.name, person.phone, role
+                    # access(write=True) holds the singleton settings lock across the role check and insert.
+                    if create:
+                        self.db.add(user)
                     self.db.flush()
                     if create and role == UserRole.STUDENT:
                         self.db.add(Student(user_id=user.id, grade=person.grade))
@@ -151,4 +154,10 @@ class AdminService:
                          201 if create else 200)
                 return {"id": user.id, "temporary_password": secret}
         except IntegrityError as error:
-            raise Conflict("Không lưu được. Kiểm tra số điện thoại trùng.") from error
+            if action in ("create", "edit"):
+                with self.db.begin():
+                    if self.db.scalar(select(User.id).where(
+                        User.phone_number == person.phone, User.id != (uid or -1)
+                    )):
+                        raise Conflict("Số điện thoại đã tồn tại.") from error
+            raise

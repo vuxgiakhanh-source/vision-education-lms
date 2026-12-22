@@ -1,33 +1,35 @@
-from app.modules.notifications.student import grade_notice
 from app.core.clock import center_local_now
+from app.core.enums.user_role import UserRole
+from app.modules.notifications.student import grade_notice
 
-from .exceptions import FormConflict, FormUnavailable
+from .exceptions import FormConflict, FormForbidden, FormUnavailable
+
+MAX_ITEMS = 50
 
 
 class ScoreFormService:
-    def __init__(self, repository, attendance):
+    def __init__(self, repository, attendance, *, role: UserRole):
         self.repo = repository
         self.attendance = attendance
+        self.role = role
 
-    def _load(self, sid, teacher=None, *, lock=False):
+    def _load(self, sid, *, lock=False):
+        # Staff access follows the duty assignment. teacher_id records the original creator.
         lesson = self.attendance.repository.get_session(sid, lock=lock)
         if lesson is None:
             raise FormUnavailable("Không tìm thấy buổi học.")
         if not self.repo.ready():
             raise FormUnavailable("Cần cập nhật cơ sở dữ liệu để dùng phiếu nhập điểm.")
-        form = self.repo.form(sid)
-        if form and teacher is not None and form.teacher_id != teacher:
-            raise FormUnavailable("Phiếu do giáo viên khác quản lý.")
-        return form
+        return self.repo.form(sid)
 
     @staticmethod
     def _values(items, marks, uid, closed):
         return [float(mark.score) if (mark := marks.get((uid, item.id))) else 0 if closed else None
                 for item in items]
 
-    def teacher_state(self, sid, teacher):
+    def teacher_state(self, sid):
         with self.repo.transaction():
-            form = self._load(sid, teacher)
+            form = self._load(sid)
             if not form:
                 return None
             return form.version, self.repo.first_item_id(sid), self.repo.attendance_state(sid)
@@ -87,7 +89,7 @@ class ScoreFormService:
         with self.repo.transaction():
             if access_version is not None and not self.repo.teacher_active(teacher, access_version):
                 raise FormUnavailable("Phiên đăng nhập không còn hiệu lực.")
-            form = self._load(sid, teacher)
+            form = self._load(sid)
             if student is not None and (not form or not self.repo.present(sid, student)):
                 raise FormUnavailable("Phiếu chỉ dành cho học sinh có mặt.")
             items = self.repo.items(sid)
@@ -102,7 +104,15 @@ class ScoreFormService:
                     continue
                 rows.append(dict(id=row.student_id, name=row.full_name, present=row.present, absent=row.absent,
                                  scores=self._values(items, marks, row.student_id, closed) if row.present else []))
-            return dict(**data, version=form.version if form else 0, rows=rows,
+            # Attendance and the submitted version are checked again when closing.
+            is_teacher = self.role == UserRole.TEACHER
+            permissions = dict(
+                can_add_items=not closed and len(items) < MAX_ITEMS,
+                can_edit_scores=bool(items) and (not closed or is_teacher),
+                can_close=bool(items) and not closed,
+                can_delete=is_teacher and bool(items) and not closed,
+            )
+            return dict(**data, version=form.version if form else 0, rows=rows, permissions=permissions,
                         marked_students=len({uid for uid, _ in marks}))
 
     def _check_version(self, sid, form, data):
@@ -113,9 +123,11 @@ class ScoreFormService:
             raise FormConflict("Phiếu đã thay đổi. Hãy tải lại.")
         return items
 
-    def remove(self, sid, teacher, data):
+    def remove(self, sid, data):
         with self.repo.transaction():
-            form = self._load(sid, teacher, lock=True)
+            form = self._load(sid, lock=True)
+            if self.role != UserRole.TEACHER:
+                raise FormForbidden("Chỉ giáo viên được xóa phiếu nhập điểm.")
             if not form or form.closed_at:
                 raise FormConflict("Phiếu đã chốt hoặc không còn tồn tại.")
             self._check_version(sid, form, data)
@@ -125,31 +137,36 @@ class ScoreFormService:
 
     def add(self, sid, teacher, data):
         with self.repo.transaction():
-            form = self._load(sid, teacher, lock=True)
+            if data.version == 0 and self.repo.lock_creator(teacher, self.role) is None:
+                raise FormUnavailable("Tài khoản không còn quyền tạo phiếu.")
+            form = self._load(sid, lock=True)
             if form and form.closed_at:
                 raise FormConflict("Phiếu đã thay đổi. Hãy tải lại.")
             titles = [item.title for item in self._check_version(sid, form, data)] + data.titles
-            if len(titles) > 50 or len({title.casefold() for title in titles}) != len(titles):
-                raise FormConflict("Mỗi phiếu tối đa 50 bài và tên bài không được trùng.")
+            if len(titles) > MAX_ITEMS or len({title.casefold() for title in titles}) != len(titles):
+                raise FormConflict(f"Mỗi phiếu tối đa {MAX_ITEMS} bài và tên bài không được trùng.")
             self.repo.add_items(sid, teacher, data.titles, form)
 
-    def submit(self, sid, uid, data, teacher=None):
-        errors = self.submit_batch(sid, {uid: data}, teacher)
+    def submit(self, sid, uid, data):
+        errors = self.submit_batch(sid, {uid: data})
         if uid in errors:
             raise errors[uid]
 
-    def submit_batch(self, sid, submissions, teacher=None):
+    def submit_batch(self, sid, submissions):
         with self.repo.transaction():
             present = self.repo.lock_submissions(sid, sorted(submissions))
             errors = {uid: FormUnavailable("Chỉ nhập điểm khi đã được điểm danh có mặt.")
                       for uid in submissions if uid not in present}
             if not present:
                 return errors
-            form = self._load(sid, teacher)
+            form = self._load(sid)
             if not form:
                 raise FormUnavailable("Chỉ nhập điểm khi đã được điểm danh có mặt.")
-            if form.closed_at and teacher is None:
-                raise FormConflict("Cô đã chốt phiếu. Em hãy liên hệ cô để sửa điểm.")
+            if form.closed_at:
+                if self.role == UserRole.STUDENT:
+                    raise FormConflict("Cô đã chốt phiếu. Em hãy liên hệ cô để sửa điểm.")
+                if self.role != UserRole.TEACHER:
+                    raise FormForbidden("Chỉ giáo viên được sửa điểm sau khi chốt phiếu.")
             items = self.repo.items(sid)
             marks = self.repo.marks(sid, present)
             ids = [item.id for item in items]
@@ -166,7 +183,7 @@ class ScoreFormService:
                 ):
                     errors[uid] = FormConflict("Nhập điểm cho bài đã làm. Không làm bài thì nhập 0.")
                     continue
-                if form.closed_at and teacher is not None and old != data.scores:
+                if form.closed_at and old != data.scores:
                     edited.append(uid)
                 for item, before, value in zip(items, old, data.scores):
                     if value != before:
@@ -178,9 +195,9 @@ class ScoreFormService:
                 self.repo.advance_version(sid, accepted)
             return errors
 
-    def close(self, sid, teacher, data):
+    def close(self, sid, data):
         with self.repo.transaction():
-            form = self._load(sid, teacher, lock=True)
+            form = self._load(sid, lock=True)
             self._check_version(sid, form, data)
             if not form or form.closed_at:
                 raise FormConflict("Phiếu đã thay đổi. Hãy tải lại trước khi chốt.")

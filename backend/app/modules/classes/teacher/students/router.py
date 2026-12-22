@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import PositiveInt
 
 from app.core import clock
-from app.core.dependencies import require_teacher_access
-from app.core.responses import private_json
+from app.core.dependencies import assigned_assistant, require_teacher_access
 from app.core.http_errors import mapped_error_route
+from app.core.responses import private_json
 from app.database.database import DbSession
+from app.modules.classes.teacher.access import require_class
 from app.modules.classes.teacher.attendance.router import get_teacher_attendance_service
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 from app.modules.students.teacher.results.repository import StudentResultsRepository
@@ -18,16 +19,15 @@ from .repository import ClassStudentsRepository
 from .schemas import AddStudents
 from .service import ClassStudentsService
 
-
 router = APIRouter(
     prefix="/teacher/classes/{class_id}/students",
-    dependencies=[Depends(require_teacher_access)],
+    dependencies=[Depends(require_teacher_access), Depends(require_class)],
     route_class=mapped_error_route({ClassNotFound: 404, PlacementConflict: 409}),
 )
 
 
-def get_service(db: DbSession) -> ClassStudentsService:
-    return ClassStudentsService(ClassStudentsRepository(db))
+def get_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)]) -> ClassStudentsService:
+    return ClassStudentsService(ClassStudentsRepository(db), assistant)
 
 
 Service = Annotated[ClassStudentsService, Depends(get_service)]

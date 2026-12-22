@@ -12,6 +12,7 @@ export function teacherClassLabel(name: string, grade?: number) {
 export function toTeacherSessionRecord(session: TeachingSessionResponse): TeacherSessionRecord {
     return {
         id: session.id,
+        duty: session.duty,
         className: session.class_name,
         grade: session.grade,
         topic: session.topic.trim() || 'Buổi học',

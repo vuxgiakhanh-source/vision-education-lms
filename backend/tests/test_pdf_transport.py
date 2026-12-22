@@ -1,7 +1,7 @@
-from compression import zstd
 from random import Random
 
 import pytest
+from compression import zstd
 from fastapi import Request
 
 from app.core.config import settings

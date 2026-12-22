@@ -72,6 +72,7 @@ class PracticeHistoryItem(_CenterTime):
     seconds: int
     correct: int
     checked: int
+    gradable: int
     practiced: int
     question_count: int
 

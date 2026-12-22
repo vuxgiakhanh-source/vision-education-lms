@@ -15,25 +15,36 @@ from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.concurrency import run_in_threadpool
 
+from app.core.clock import center_local_now
 from app.core.config import settings
 from app.core.dependencies import LoginIdentity, live_identity, require_student_access
-from app.core.clock import center_local_now
-from app.core.realtime import event_stream, read_for_user, shared_tick
+from app.core.logger import logger
+from app.core.realtime import event_stream, grouped_write, read_for_user, shared_tick
 from app.core.responses import private_json
+from app.core.work_metrics import run_group
 from app.database.database import DbSession, get_session_factory
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
-from app.modules.exams.attempts.token import AttemptClaims, renewed_token, verify_attempt_token
+from app.modules.exams.attempts.token import (
+    AttemptClaims,
+    renewed_token,
+    verify_attempt_token,
+)
 from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.http_errors import ExamDomainRoute
-from app.modules.exams.source_files.responses import accepts_zstd, compressed_pdf, image_response, pdf_response
+from app.modules.exams.source_files.responses import (
+    accepts_zstd,
+    compressed_pdf,
+    image_response,
+    pdf_response,
+)
 
 from .lobby_pdf import paper_key
 from .repository import StudentRoomRepository
 from .schemas import (
+    AttemptControl,
     AttemptState,
     AttemptTiming,
-    AttemptControl,
     EventsRequest,
     EventsResponse,
     Receipt,
@@ -53,14 +64,16 @@ from .service import StudentRoomService
 
 student_room_router = APIRouter(prefix="/student/exams", route_class=ExamDomainRoute)
 _attempt_bearer = HTTPBearer()
-TIMING_TICKS = 240
+# One fallback read per room per second. Keep stream rotation and heartbeats
+# within the existing browser timeouts. Forced submissions also wake waiting readers.
+TIMING_TICKS = 72
 
 
 def get_room_service(db: DbSession) -> StudentRoomService:
     return StudentRoomService(StudentRoomRepository(db), AttemptService(AttemptRepository(db)), settings.exam_source_storage_root)
 
 
-def attempt_claims(
+async def attempt_claims(
     request: Request,
     attempt_id: Annotated[int, Path(gt=0)],
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(_attempt_bearer)],
@@ -305,7 +318,7 @@ async def _first_entry(factory, exam_id, student_id, device_id):
                     del _entrants[key]
             if len(devices) == 1:
                 return {}
-            return await run_in_threadpool(start)
+            return await run_group(len(devices), start)
 
         task = asyncio.create_task(collect())
         task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
@@ -366,13 +379,24 @@ def get_attempt_timing(
     return service.timing(claims)
 
 
+def _initial_timings(factory, pairs):
+    with factory() as db:
+        return StudentRoomRepository(db).initial_timings(pairs)
+
+
 @student_room_router.get("/attempts/{attempt_id}/timing/stream")
-def stream_attempt_timing(
+async def stream_attempt_timing(
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
-    service: Annotated[StudentRoomService, Depends(get_room_service)],
     factory=Depends(get_session_factory),
 ):
-    exam_id, initial = service.room_timing(claims)
+    row = await read_for_user(factory, _initial_timings, (claims.attempt_id, claims.student_id))
+    if row is None:
+        raise NotAllowedToEnter("Lượt thi không còn mở.")
+    exam_id = row.exam_id
+    initial = StudentRoomService.control(row) or AttemptTiming(
+        deadline_at=row.deadline_at, server_now=center_local_now(),
+        attempt_token=renewed_token(claims, row.deadline_at),
+    )
 
     def read():
         with factory() as db:
@@ -384,8 +408,9 @@ def stream_attempt_timing(
             return
         previous = initial.deadline_at
         topic = ("exam-timing", factory, exam_id)
-        for tick in range(1, TIMING_TICKS + 1):
-            rows = await shared_tick(topic, read, 0.3, topic=topic)
+        ticks = TIMING_TICKS - claims.attempt_id % max(1, TIMING_TICKS // 8)
+        for tick in range(1, ticks + 1):
+            rows = await shared_tick(topic, read, 1.0, topic=topic)
             if claims.expires_at and datetime.now(timezone.utc) >= claims.expires_at:
                 return
             row = rows.get((claims.attempt_id, claims.student_id))
@@ -401,7 +426,7 @@ def stream_attempt_timing(
                 timing = AttemptTiming(deadline_at=deadline, server_now=center_local_now(),
                                        attempt_token=renewed_token(claims, deadline))
                 yield f"data: {timing.model_dump_json()}\n\n"
-            elif tick % 26 == 0:
+            elif tick % 7 == 0:
                 yield ": keepalive\n\n"
 
     return event_stream(events())
@@ -418,16 +443,40 @@ def save_answers(
         return get_room_service(db).save(claims, request)
 
 
+def _submissions(factory, items):
+    if len(items) > 1:
+        with factory() as db:
+            try:
+                batch = get_room_service(db).attempts.submit_group(items)
+            except Exception as exc:
+                logger.warning("Retrying {} submissions separately after {}", len(items), type(exc).__name__)
+                # Only retry before commit. A commit error can have an unknown outcome.
+                db.rollback()
+            else:
+                if batch is not None:
+                    receipts = [StudentRoomService.receipt(result) for result in batch]
+                    db.commit()
+                    return receipts
+    results = []
+    for claims, request, received in items:
+        try:
+            with factory() as db:
+                service = get_room_service(db)
+                service.attempts.now_fn = lambda at=received: at
+                results.append(service.submit(claims, request))
+        except Exception as exc:
+            results.append(exc)
+    return results
+
+
 @student_room_router.post("/attempts/{attempt_id}/submit")
-def submit_attempt(
+async def submit_attempt(
     request: SubmitRequest,
     http_request: Request,
     claims: Annotated[AttemptClaims, Depends(attempt_claims)],
     factory=Depends(get_session_factory),
 ) -> Receipt:
-    # Release the session in the same worker before notifying report subscribers.
-    with factory() as db:
-        result = get_room_service(db).submit(claims, request)
+    result = await grouped_write(factory, _submissions, (claims, request, center_local_now()))
     http_request.state.login_id = claims.student_id
     return result
 

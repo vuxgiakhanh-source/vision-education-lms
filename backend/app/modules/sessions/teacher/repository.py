@@ -4,17 +4,20 @@ from datetime import date, datetime, time
 from sqlalchemy import Row, exists, select, update
 from sqlalchemy.orm import Session, SessionTransaction, aliased
 
+from app.models.assistant_shift import AssistantShift
 from app.models.classroom import Class
+from app.modules.schedule.teacher.shift_transfers.repository import duty_owner
 from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfer
 from app.models.user import User
 
 
 class TeachingSessionRepository:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, assistant=None):
         self.db = db
+        self.assistant = assistant
 
     def _scheduled_sessions(self):
-        return (
+        query = (
             select(
                 ClassSession.id,
                 Class.name.label("class_name"),
@@ -27,6 +30,11 @@ class TeachingSessionRepository:
             .join(Class, ClassSession.class_id == Class.id)
             .where(ClassSession.status == "scheduled")
         )
+
+        if self.assistant is not None:
+            query = query.outerjoin(AssistantShift, AssistantShift.session_id == ClassSession.id).where(
+                duty_owner() == self.assistant).add_columns(AssistantShift.kind.label('duty'))
+        return query
 
     def get_sessions_in_range(self, starts_from: datetime, starts_before: datetime) -> Sequence[Row]:
         statement = (

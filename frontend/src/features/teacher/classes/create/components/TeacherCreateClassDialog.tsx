@@ -1,3 +1,4 @@
+import { TeacherAssistantAssignment } from '../../../schedule/shift_transfers/TeacherAssistantAssignment'
 import { BookOpen } from 'lucide-react'
 import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { formatCenterDate } from '../../../../../lib/date'
@@ -23,6 +24,7 @@ export function TeacherCreateClassDialog({ dialog, onCreate }: {
         const field = event.currentTarget.querySelector<HTMLInputElement | HTMLSelectElement>('input:invalid, select:invalid')
         if (field) {
             const messages: Record<string, string> = {
+                assistant: 'Chọn trợ giảng phụ trách lớp.',
                 title: 'Nhập tên lớp.',
                 grade: 'Chọn khối.',
                 capacity: 'Sĩ số tối đa phải là số nguyên từ 1 đến 2.147.483.647.',
@@ -52,7 +54,7 @@ export function TeacherCreateClassDialog({ dialog, onCreate }: {
         saving.current = true
         setBusy(true)
         try {
-            const failure = await onCreate({ title, grade, capacity, ...schedule })
+            const failure = await onCreate({ title, grade, capacity, assistantId: Number(data.get('assistant')), ...schedule })
             if (failure) setError(failure)
             else dialog.current?.close()
         } finally {
@@ -83,6 +85,7 @@ export function TeacherCreateClassDialog({ dialog, onCreate }: {
                             <label>Khối<select name="grade" required>{classGrades.map(grade => <option key={grade}>{grade}</option>)}</select></label>
                             <label>Sĩ số tối đa<input name="capacity" type="number" required min={1} max={2147483647} defaultValue={85} /></label>
                         </div>
+                        <TeacherAssistantAssignment />
                     </fieldset>
                     <TeacherWeeklyScheduleFields key={formKey} minDate={formatCenterDate(new Date())} onEdit={() => setError('')} />
                     {error && <p className={`${styles.error} sticky bottom-0 z-10 rounded-lg bg-rose-50 p-2`} role="alert">{error}</p>}

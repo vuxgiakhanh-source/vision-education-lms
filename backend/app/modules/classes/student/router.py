@@ -11,7 +11,6 @@ from app.database.database import get_session_factory
 from .repository import StudentClassRepository
 from .schemas import StudentClassMembers
 
-
 router = APIRouter(prefix="/student/class")
 
 

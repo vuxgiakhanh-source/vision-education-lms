@@ -9,8 +9,8 @@ export function TeacherStudentAccount({ studentId, onPhoneChanged }: { studentId
     const [draft, setDraft] = useState<{ base: string; value: string }>()
     const phone = draft?.value ?? account?.phone_number ?? ''
     const conflict = !!draft && draft.base !== account?.phone_number
-    const live = useLiveRevision(true, 'account')
-    const [loadFailed, setLoadFailed] = useState(false)
+    const live = useLiveRevision(true, 'account', 'admin_access')
+    const [loadFailed, setLoadFailed] = useState('')
     const [retry, setRetry] = useState(0)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
@@ -23,9 +23,11 @@ export function TeacherStudentAccount({ studentId, onPhoneChanged }: { studentId
         getStudentAccount(studentId, controller.signal).then(data => {
             if (controller.signal.aborted || saving.current) return
             setAccount(data)
-            setLoadFailed(false)
-        }).catch(() => {
-            if (!controller.signal.aborted) setLoadFailed(true)
+            setLoadFailed('')
+        }).catch(error => {
+            if (controller.signal.aborted) return
+            const detail = isAxiosError(error) ? error.response?.data?.detail : undefined
+            setLoadFailed(typeof detail === 'string' ? detail : 'Không tải được tài khoản.')
         })
         return () => controller.abort()
     }, [studentId, retry, live, busy])
@@ -51,12 +53,19 @@ export function TeacherStudentAccount({ studentId, onPhoneChanged }: { studentId
         }
     }
 
-    if (loadFailed) return <p className="profile-panel-copy" role="alert">Không tải được tài khoản.{' '}
-        <button className="underline" onClick={() => { setLoadFailed(false); setRetry(value => value + 1) }}>Thử lại</button>
+    if (loadFailed) return <p className="profile-panel-copy" role="alert">{loadFailed}{' '}
+        <button className="underline" onClick={() => { setLoadFailed(''); setRetry(value => value + 1) }}>Thử lại</button>
     </p>
     if (!account) return <p className="profile-panel-copy" role="status">Đang tải tài khoản…</p>
 
+    if (!account.can_manage) return <div className="profile-account">
+        <p><strong>{account.full_name}</strong> · HS{studentId}</p>
+        <p>Số đăng nhập {account.phone_number} · {account.is_active ? 'Đang hoạt động' : 'Đã khóa'}</p>
+        <p>Bạn chỉ có quyền xem tài khoản.</p>
+    </div>
+
     return <div className="profile-account">
+        <p><strong>{account.full_name}</strong> · HS{studentId}</p>
         <p><strong>Trạng thái</strong> {account.is_active ? 'Đang hoạt động' : 'Đã khóa'}
             {account.must_change_password && ' · Cần đổi mật khẩu khi đăng nhập'}</p>
         <form onSubmit={async event => {
