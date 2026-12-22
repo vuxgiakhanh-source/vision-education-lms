@@ -84,6 +84,9 @@ type Sample = {
     errors: number | null
     cpu: number | null
     memory: number | null
+    memory_total?: number
+    memory_used?: number
+    vcpus?: number | null
     disk: number
     sweeper: boolean
     workers: number

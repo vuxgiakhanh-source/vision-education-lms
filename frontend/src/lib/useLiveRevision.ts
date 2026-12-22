@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../features/auth/session/authenticatedApi'
 
-export type Topic = 'admin_access' | 'admin_operations' | 'admin_sessions' | 'admin_journal' | 'notices' | 'materials' | 'schedule' | 'classes' | 'class_catalog' | 'exams' | 'directory' | 'monitor' | 'reports' | 'personal' | 'practice' | 'draft' | 'integrity' | 'scores' | 'attendance' | 'roster' | 'profile' | 'account' | 'questions' | 'papers' | 'finance'
+export type Topic = 'admin_access' | 'admin_operations' | 'admin_sessions' | 'admin_journal' | 'journal' | 'notices' | 'materials' | 'schedule' | 'classes' | 'class_catalog' | 'exams' | 'directory' | 'monitor' | 'reports' | 'personal' | 'practice' | 'draft' | 'integrity' | 'scores' | 'attendance' | 'roster' | 'profile' | 'account' | 'questions' | 'papers' | 'finance'
 type Listener = {
     topics: readonly Topic[]
     refresh: (ownScoreChanged?: boolean, personalChanged?: boolean, examDelay?: number) => void

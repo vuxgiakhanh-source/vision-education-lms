@@ -48,7 +48,7 @@ const areas = [
 ]
 
 export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
-    const revision = useLiveRevision(root, 'admin_journal')
+    const revision = useLiveRevision(true, root ? 'admin_journal' : 'journal')
     const params = useSearchParams()
     const [filters, set] = useState(() => ({ ...initial(), actor: params.get('actor') || '' }))
     const [page, go] = useState(1)

@@ -1,10 +1,14 @@
 import { createContext, useContext } from 'react'
-import type { Access } from '../types/admin'
+import type { Access, Settings } from '../types/admin'
 
 export const AdminContext = createContext<{ access: Access; refresh: number } | null>(null)
 
 // Each authenticated workspace owns its snapshots. Never persist them in browser storage.
 export class ScreenCache {
+    settingsDraft?: { base: Settings; data: Settings['data'] }
+    keepDraft(draft?: ScreenCache['settingsDraft']) {
+        this.settingsDraft = draft
+    }
     private entries = new Map<string, { at: number; data: unknown }>()
     read<T>(key: string) {
         const entry = this.entries.get(key)

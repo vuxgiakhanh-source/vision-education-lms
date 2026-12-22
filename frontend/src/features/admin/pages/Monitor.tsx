@@ -43,6 +43,10 @@ export function Monitor({ refresh }: { refresh: number }) {
     if (!stream?.data) return <Load error={stream?.error} />
     const result = stream.data
     const d = result.data
+    const gib = (n: number) => num(Math.round(n / 2 ** 30 * 10) / 10)
+    const memory = d.memory_total && d.memory_used != null
+        ? `${gib(d.memory_used)} / ${gib(d.memory_total)} GiB`
+        : 'Chưa có dung lượng'
     const metric = detail ?? (requests ? 'requests' : 'latency')
     const [label, unit, explanation] = metrics[metric]
     const action = (key: Metric) => ({
@@ -50,9 +54,13 @@ export function Monitor({ refresh }: { refresh: number }) {
         select: () => setDetail(detail === key ? null : key),
     })
     const points: [string, number][] = []
+    const times: number[] = []
     for (const s of result.samples) {
         const n = s[metric]
-        if (n !== null) points.push([s.at.slice(11, 19), n])
+        if (n != null && Number.isFinite(Date.parse(s.at))) {
+            points.push([s.at.slice(11, 19), n])
+            times.push(Date.parse(s.at))
+        }
     }
     const trend = (key: Metric) =>
         (stream.recent.length > 1 ? stream.recent : result.samples)
@@ -87,7 +95,7 @@ export function Monitor({ refresh }: { refresh: number }) {
                     icon={Cpu}
                     title="CPU"
                     value={value(d.cpu, '%')}
-                    note="Máy chủ Linux"
+                    note={d.vcpus ? d.vcpus + ' vCPU' : 'Chưa rõ số vCPU'}
                 />
                 <Stat
                     action={action('memory')}
@@ -95,7 +103,7 @@ export function Monitor({ refresh }: { refresh: number }) {
                     icon={MemoryStick}
                     title="RAM"
                     value={value(d.memory, '%')}
-                    note="Máy chủ Linux"
+                    note={memory}
                     color="purple"
                 />
                 <Stat
@@ -152,7 +160,13 @@ export function Monitor({ refresh }: { refresh: number }) {
                                     <X size={18} />
                                 </button>
                             </div>
-                            <p>{explanation}</p>
+                            <p>
+                                {metric === 'cpu' && d.vcpus ? <b>Máy chủ có {d.vcpus} vCPU. </b> : null}
+                                {metric === 'memory' && d.memory_total && d.memory_used != null
+                                    ? <b>Đã dùng {memory} · Khả dụng {gib(d.memory_total - d.memory_used)} GiB. </b>
+                                    : null}
+                                {explanation}
+                            </p>
                             <small>
                                 Mẫu hệ thống lúc {d.at ? d.at.slice(11, 19) + ' · ' + date(d.at).slice(-10) : '—'} ·
                                 {stream.live ? 'Trực tiếp · khoảng 1 giây/mẫu' : 'Đang chờ dữ liệu trực tiếp'}
@@ -165,7 +179,7 @@ export function Monitor({ refresh }: { refresh: number }) {
                             values={{ l: 'P95 (ms)', r: 'Yêu cầu/giây' }}
                         />
                     )}
-                    <Chart key={metric} points={points} unit={unit.trim()} />
+                    <Chart key={metric + stream.minutes} times={times} points={points} unit={unit.trim()} />
                 </section>
                 <section className="box">
                     <Title icon={Server}>Dịch vụ</Title>

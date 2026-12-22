@@ -247,7 +247,37 @@ export function Ring({
         </div>
     )
 }
-export function Chart({ points, unit, zoom = false }: { points: [string, number][]; unit: string; zoom?: boolean }) {
+const clock = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+function TimeAxis({ start, end }: { start: number; end: number }) {
+    const axis = useRef<HTMLDivElement>(null)
+    const [width, resize] = useState(280)
+    useEffect(() => {
+        const observer = new ResizeObserver(([entry]) => resize(entry.contentRect.width))
+        observer.observe(axis.current!)
+        return () => observer.disconnect()
+    }, [])
+    const span = end - start
+    const intervals = Math.max(2, Math.min(7, Math.floor(width / 62)))
+    const step = ([1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 240, 360, 720]
+        .find(minutes => minutes * 60000 * intervals >= span) ?? 1440) * 60000
+    const ticks = []
+    // Anchor to whole minutes in the centre's UTC+7 time zone.
+    const offset = 7 * 3600000
+    for (let at = Math.ceil((start + offset) / step) * step - offset; at <= end; at += step) {
+        ticks.push(at)
+    }
+    if (!ticks.length) ticks.push(end)
+    return (
+        <div className="timeAxis" ref={axis} aria-hidden="true">
+            {ticks.map(at => (
+                <span key={at} style={{ left: span ? (at - start) / span * 100 + '%' : 0 }}>{clock.format(at)}</span>
+            ))}
+        </div>
+    )
+}
+
+export function Chart({ points, unit, zoom = false, times }: { points: [string, number][]; unit: string; zoom?: boolean; times?: number[] }) {
     const [index, setIndex] = useState<number>()
     const id = unit.replace(/[^a-z]/gi, '') || 'metric'
     if (!points.length) return <div className="empty">Chưa có mẫu trong khoảng này</div>
@@ -256,7 +286,10 @@ export function Chart({ points, unit, zoom = false }: { points: [string, number]
     const max = zoom
         ? Math.ceil((Math.max(...values) - low) * 10) / 10
         : Math.max(4, Math.ceil(Math.max(...values) / 4) * 4)
-    const x = (i: number) => 50 + (i * 620) / Math.max(points.length - 1, 1)
+    const span = times ? times[times.length - 1] - times[0] : 0
+    const x = (i: number) => 50 + 620 * (times && span > 0
+        ? (times[i] - times[0]) / span
+        : i / Math.max(points.length - 1, 1))
     const y = (v: number) => 171 - ((v - low) / max) * 146
     const line = points
         .map((p, i) => {
@@ -281,17 +314,15 @@ export function Chart({ points, unit, zoom = false }: { points: [string, number]
             onPointerLeave={() => setIndex(undefined)}
             onPointerMove={(e) => {
                 const r = e.currentTarget.getBoundingClientRect()
-                setIndex(
-                    Math.max(
-                        0,
-                        Math.min(
-                            points.length - 1,
-                            Math.round(((((e.clientX - r.left) / r.width) * 690 - 50) / 620) * (points.length - 1))
-                        )
-                    )
-                )
+                const cursor = (e.clientX - r.left) / r.width * 690
+                let nearest = 0
+                for (let i = 1; i < points.length; i++) {
+                    if (Math.abs(cursor - x(i)) < Math.abs(cursor - x(nearest))) nearest = i
+                }
+                setIndex(nearest)
             }}
         >
+            {times && <TimeAxis start={times[0]} end={times[times.length - 1]} />}
             <output>
                 {points[current][0]} · {num(points[current][1])} {unit}
             </output>
@@ -323,9 +354,9 @@ export function Chart({ points, unit, zoom = false }: { points: [string, number]
                     ([t, v], i) =>
                         i % Math.ceil(points.length / 7) === 0 && (
                             <g key={i}>
-                                <text x={x(i)} y={195} textAnchor={i === points.length - 1 ? 'end' : 'middle'}>
+                                {!times && <text x={x(i)} y={195} textAnchor={i === points.length - 1 ? 'end' : 'middle'}>
                                     {t}
-                                </text>
+                                </text>}
                                 <circle cx={x(i)} cy={y(v)} r={3.5} fill="#1769fa" stroke="white" />
                             </g>
                         )

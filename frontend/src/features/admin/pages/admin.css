@@ -1347,6 +1347,15 @@
 .admin .config .fields small {
     grid-column: 1/-1;
 }
+.admin .config input[aria-invalid='true'] {
+    border-color: #c42539;
+}
+.admin .config #setting-error {
+    grid-column: 1 / -1;
+    color: #b91c35;
+    font-size: 13px;
+    font-weight: 600;
+}
 .admin .config label {
     font-weight: 500;
     font-size: 13px;
@@ -1742,6 +1751,30 @@
 }
 .admin .connections .line b {
     font-size: 18px;
+}
+.admin .timeAxis {
+    position: absolute;
+    inset: 83.42% 2.9% 0 7.25%;
+    pointer-events: none;
+    color: #344e77;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+}
+.admin .timeAxis span {
+    position: absolute;
+    transform: translateX(-50%);
+    padding-top: 6px;
+}
+.admin .timeAxis span::before {
+    content: '';
+    display: block;
+    position: absolute;
+    inset: 0 50% auto;
+    height: 4px;
+    width: 1px;
+    background: #9fb9db;
 }
 .admin .chart output {
     z-index: 1;

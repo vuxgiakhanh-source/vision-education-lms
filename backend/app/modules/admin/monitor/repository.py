@@ -50,8 +50,16 @@ def host():
                 memory=None, cpu=None)
     try:
         mem = {line.split(":")[0]: int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()}
-        data["memory"] = round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1)
-        cpu = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
+        if mem["MemTotal"] > 0 and 0 <= mem["MemAvailable"] <= mem["MemTotal"]:
+            data["memory_total"] = mem["MemTotal"] * 1024
+            data["memory_used"] = (mem["MemTotal"] - mem["MemAvailable"]) * 1024
+            data["memory"] = round(100 * data["memory_used"] / data["memory_total"], 1)
+    except (OSError, ValueError, IndexError, KeyError):
+        pass
+    try:
+        lines = Path("/proc/stat").read_text().splitlines()
+        data["vcpus"] = sum(line.startswith("cpu") and line[3:4].isdigit() for line in lines) or None
+        cpu = list(map(int, lines[0].split()[1:9]))
         data["ticks"] = [sum(cpu), cpu[3] + cpu[4]]
     except (OSError, ValueError, IndexError, KeyError):
         pass

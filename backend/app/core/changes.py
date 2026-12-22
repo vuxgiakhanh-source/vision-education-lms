@@ -120,8 +120,9 @@ def publish(topics: tuple[str, ...]):
 @event.listens_for(Session, "after_commit")
 def signal_bell_notices(session):
     if not session.in_nested_transaction():
-        if session.info.pop("admin_journal", False):
-            publish(("admin_journal",))
+        audit = session.info.pop("admin_journal", None)
+        if audit:
+            publish(tuple(sorted(audit)))
         ids = session.info.pop("bell_notices", None)
         if ids:
             publish(tuple(f"notices-{uid}" for uid in sorted(ids)))
@@ -220,6 +221,9 @@ async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
                       personal=f"personal-{identity.user_id}", practice=f"practice-{identity.user_id}",
                       draft=f"draft-{identity.user_id}",
                       scores=f"scores-{identity.user_id}", attendance=f"attendance-{identity.user_id}")
+
+    if identity.role in (UserRole.TEACHER, UserRole.TEACHING_ASSISTANT):
+        topics["journal"] = f"journal-{identity.user_id}"
 
     async def events():
         # One filesystem read per active key per tick per worker. Keep only

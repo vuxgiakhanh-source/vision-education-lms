@@ -50,11 +50,33 @@ def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):
     assert set(before) == {"admin_access", "directory", "admin_sessions", "admin_operations", "admin_journal"}
     for uid in (2, 3, 4):
         assert {k for k in snapshot(uid) if k.startswith("admin_")} == ({"admin_access"} if uid != 4 else set())
+    from app.modules.admin.repository import record
+    _, factory = admin
+    with factory.begin() as db:
+        record(db, 2, "teacher", "Lớp học", "Sửa", "Lớp", 200, None)
+    assert snapshot(2)["journal"] != "0"
+    assert snapshot(3)["journal"] == "0"
+    assert "journal" not in snapshot(4)
+    before = snapshot(1)
     body = client.get("/admin/settings").json()
     assert client.put("/admin/settings", json=body).status_code == 200
     after = snapshot(1)
     assert after["admin_access"] != before["admin_access"]
     assert after["admin_journal"] != before["admin_journal"]
+
+
+def test_linux_server_capacity(monkeypatch):
+    from pathlib import Path
+    from app.modules.admin.monitor.repository import host
+
+    files = {"meminfo": "MemTotal: 8192 kB\nMemAvailable: 2048 kB",
+             "stat": "cpu 1 2 3 4 5 6 7 8\ncpu0 1\ncpu1 2\nintr 4"}
+    monkeypatch.setattr(Path, "read_text", lambda path: files[path.name])
+    data = host()
+    assert (data["vcpus"], data["memory_total"], data["memory_used"], data["memory"]) == (
+        2, 8192 * 1024, 6144 * 1024, 75)
+    files["meminfo"] = ""
+    assert host()["vcpus"] == 2 and host()["memory"] is None
 
 
 def test_live_admin_only_and_gaps(admin, tmp_path, monkeypatch):

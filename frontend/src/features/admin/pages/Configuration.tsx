@@ -1,5 +1,5 @@
 import { useScreenCache } from '../services/workspace'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Save, RotateCcw, Bell, Building2, Clock, FolderUp, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useInputDialog } from '../../../components/useInputDialog'
 import { Load, Title } from '../components/Widgets'
@@ -33,13 +33,20 @@ export function Configuration() {
 }
 function Editor({ initial, reload }: { initial: Settings; reload: () => void }) {
     const cache = useScreenCache()
-    const [saved, setSaved] = useState(initial)
-    const [draft, setDraft] = useState(initial.data)
+    const [saved, setSaved] = useState(cache?.settingsDraft?.base ?? initial)
+    const [draft, setDraft] = useState(cache?.settingsDraft?.data ?? initial.data)
+    const [invalidKey, setInvalidKey] = useState<string>()
+    const dirty = keys.some(changed)
+    const conflict = saved.version < initial.version
+    useEffect(() => {
+        cache?.keepDraft(dirty ? { base: saved, data: draft } : undefined)
+    }, [cache, dirty, draft, saved])
     const [busy, setBusy] = useState(false)
     const [note, setNote] = useState('')
     const fields = useRef<HTMLDivElement>(null)
     const { inputDialog, confirmAction } = useInputDialog()
     function change(key: keyof Options, val: string | number | boolean | Rights | null) {
+        setInvalidKey(undefined)
         setDraft({ ...draft, [key]: val })
         setNote('')
     }
@@ -48,6 +55,9 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
             <label>
                 {label}
                 <input
+                    name={key}
+                    aria-invalid={invalidKey === key}
+                    aria-describedby={invalidKey === key ? 'setting-error' : undefined}
                     value={String(draft[key] ?? '').slice(0, time ? 16 : 300)}
                     type={time ? 'datetime-local' : range ? 'number' : 'text'}
                     maxLength={key === 'name' ? 80 : undefined}
@@ -61,6 +71,11 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                         change(key, range && value !== '' ? Number(value) : time ? value || null : value)
                     }}
                 />
+                {invalidKey === key && (
+                    <span role="alert" id="setting-error">
+                        {range ? `Nhập số nguyên từ ${range[0]} đến ${range[1]}.` : time ? 'Kiểm tra lại thời gian.' : 'Nhập tên trung tâm.'}
+                    </span>
+                )}
             </label>
         )
     }
@@ -80,6 +95,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         try {
             const { data } = await adminApi.get<Options>('/admin/settings/defaults')
             const { teacher, address, contact } = draft
+            setInvalidKey(undefined)
             setDraft({ ...data, teacher, address, contact })
             setNote('Đã nạp mặc định vào bản nháp.')
         } catch (e) {
@@ -93,12 +109,13 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         const invalid = fields.current?.querySelector<HTMLInputElement>('input:invalid')
         if (invalid) {
             invalid.focus()
-            invalid.reportValidity()
+            setInvalidKey(invalid.name)
             return
         }
         const data = { ...draft, name: draft.name.trim() }
         if ((data.start && data.end && data.end <= data.start) ||
             (data.maintenance && (!data.start || !data.end || !data.notice.trim()))) {
+            fields.current?.querySelector<HTMLElement>(!data.notice.trim() ? 'textarea' : !data.start ? '[name=start]' : '[name=end]')?.focus()
             setNote('Điền thông báo, giờ bắt đầu và giờ kết thúc hợp lệ.')
             return
         }
@@ -118,6 +135,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         try {
             const { data: result } = await adminApi.put<Settings>('/admin/settings', { version: saved.version, data })
             cache?.remember('/admin/settings', { url: '/admin/settings', data: result, time: new Date() })
+            cache?.keepDraft()
             setSaved(result)
             setDraft(result.data)
             setNote('Đã lưu thay đổi.')
@@ -143,20 +161,23 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
     return (
         <>
             {inputDialog}
-            {note && (
+            {(dirty || note || conflict) && (
                 <div className="feedback" role="status">
-                    {note}
-                    <button
-                        onClick={async () => {
-                            if (!keys.some(changed) || (await confirmAction('Bỏ các thay đổi chưa lưu?', 'Tải lại')))
-                                reload()
-                        }}
-                    >
-                        Tải lại
-                    </button>
+                    {note || (conflict
+                        ? 'Cấu hình đã thay đổi ở phiên khác. Bản nháp cũ chưa được áp dụng.'
+                        : 'Chưa lưu. Bản nháp được giữ khi chuyển mục trong Admin.')}
+                    <button disabled={busy} onClick={async () => {
+                        if (dirty && !(await confirmAction('Bỏ bản nháp và tải cấu hình đang áp dụng?', 'Bỏ bản nháp'))) return
+                        cache?.keepDraft()
+                        setInvalidKey(undefined)
+                        if (conflict) setSaved(initial)
+                        setDraft(conflict ? initial.data : saved.data)
+                        setNote('')
+                        reload()
+                    }}>{dirty ? 'Bỏ bản nháp' : 'Tải lại'}</button>
                 </div>
             )}
-            <div className="config" ref={fields}>
+            <div className="config" inert={busy} ref={fields}>
                 <nav className="box">
                     {keys.map((k) => {
                         const [label, Icon] = groups[k]
@@ -317,7 +338,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                     <RotateCcw size={18} />
                     Khôi phục mặc định
                 </button>
-                <button className="primary" disabled={busy || !keys.some(changed)} onClick={save}>
+                <button className="primary" disabled={busy || conflict || !dirty} onClick={save}>
                     <Save size={18} />
                     Lưu thay đổi
                 </button>

@@ -17,24 +17,10 @@
 }
 .admin[data-screen='operations'] .opStats .stat:not(:first-child) strong {
     margin-top: 11px;
-    font-size: clamp(21px, 1.65vw, 28px);
 }
 .admin[data-screen='operations'] .opStats .stat:first-child strong {
     font-size: 18px;
     margin: 1px 0;
-}
-.admin[data-screen='operations'] .opStats .symbol {
-    border-radius: 50%;
-    width: 42px;
-    height: 42px;
-}
-.admin[data-screen='operations'] .opStats .symbol svg {
-    width: 24px;
-    height: 24px;
-}
-.admin[data-screen='operations'] .opStats .stat {
-    background: linear-gradient(125deg, #fff, color-mix(in srgb, var(--tint) 78%, white));
-    border: 1px solid white;
 }
 .admin[data-screen='operations'] .opGrid .head {
     flex-wrap: wrap;
@@ -347,11 +333,6 @@
     }
 }
 @media (max-width: 1450px) {
-    .admin[data-screen='operations'] .opStats .symbol {
-        width: 26px;
-        height: 26px;
-        padding: 2px;
-    }
     .admin .diskGrid {
         grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
     }
@@ -505,7 +486,7 @@
     white-space: normal;
 }
 .admin .opStats .stat strong {
-    font-size: clamp(19px, 1.5vw, 27px);
+    font-size: clamp(19px, 1.6vw, 26px);
 }
 .admin .opLine,
 .admin .opList > div {
