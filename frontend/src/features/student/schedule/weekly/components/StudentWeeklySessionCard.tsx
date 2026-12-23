@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef } from 'react'
 import { ArrowLeftRight, BookOpen, Check, RotateCcw, Sigma, Triangle } from 'lucide-react'
 import type { WeeklySession } from '../types/weeklyScheduleTypes'
 
@@ -50,65 +49,33 @@ function SessionTopicIndicators({ flags }: { flags: NonNullable<WeeklySession['t
     )
 }
 
-export function StudentWeeklySessionCard({ session }: { session: WeeklySession }) {
+export function StudentWeeklySessionCard({ session, stacked }: { session: WeeklySession; stacked: boolean }) {
     const { label, className, topic, topicFlags, status } = session
     const colors = SESSION_COLORS[status ?? 'other']
     const statusLabel = status === 'transferred' ? 'Đã chuyển ca' : 'Ca của bạn'
     const StatusIcon = status === 'transferred' ? ArrowLeftRight : Check
-    const viewportRef = useRef<HTMLDivElement>(null)
-    const textRef = useRef<HTMLDivElement>(null)
-
-    useLayoutEffect(() => {
-        const viewport = viewportRef.current
-        const text = textRef.current
-        if (!viewport || !text) return
-
-        const fitText = () => {
-            text.style.removeProperty('font-size')
-            let overflows = text.scrollHeight > viewport.clientHeight
-            if (overflows) {
-                const normalSize = parseFloat(getComputedStyle(text).fontSize)
-                const minSize = normalSize * 0.85
-                let size = normalSize
-                while (overflows && size > minSize) {
-                    size = Math.max(minSize, size - 0.5)
-                    text.style.fontSize = `${size}px`
-                    overflows = text.scrollHeight > viewport.clientHeight
-                }
-            }
-            if (overflows) viewport.tabIndex = 0
-            else viewport.removeAttribute('tabindex')
-        }
-
-        fitText()
-        const observer = new ResizeObserver(fitText)
-        observer.observe(viewport, { box: 'border-box' })
-        document.fonts.addEventListener('loadingdone', fitText)
-        return () => {
-            observer.disconnect()
-            document.fonts.removeEventListener('loadingdone', fitText)
-        }
-    }, [className, label, session.time, status, topic, topicFlags])
+    const compact = stacked || (topic?.length ?? 0) > 28
+    const textSize = compact
+        ? 'text-[clamp(0.6875rem,10cqi,0.75rem)]'
+        : 'text-[clamp(0.6875rem,11cqi,0.875rem)]'
 
     return (
-        <article className={`@container flex min-w-0 flex-[1_0_7.25rem] flex-col overflow-hidden rounded-[15px] border border-l-4 px-1.5 py-2 text-left sm:px-2.5 ${colors.card}`}>
-            <div ref={viewportRef} role="group" aria-label="Nội dung buổi học" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-                <div ref={textRef} className="flex min-w-0 shrink-0 flex-col items-start gap-[0.45em] text-xs leading-tight supports-[font-size:1cqi]:text-[clamp(0.75rem,10cqi,0.875rem)]">
-                    <header className="flex max-w-full items-center gap-[0.4em]">
-                        <span className={`grid size-[1.65em] shrink-0 place-items-center rounded-md ${colors.icon}`}>
-                            <BookOpen aria-hidden="true" className="size-[1.05em]" />
-                        </span>
-                        {label && <p className="text-[0.85em] font-semibold text-slate-700">{label}</p>}
-                    </header>
-                    {className && <h2 className="max-w-full text-[1.12em] leading-snug font-extrabold wrap-anywhere text-[#091831]">{className}</h2>}
-                    {session.time && <time className="text-[.9em] font-semibold tabular-nums text-[#30537d]">{session.time}</time>}
-                    {topic && (
-                        <p className="max-w-full leading-[1.4] font-medium wrap-anywhere text-[#385574]">
-                            {topic}
-                        </p>
-                    )}
-                    {topicFlags && <SessionTopicIndicators flags={topicFlags} />}
-                </div>
+        <article className={`@container flex min-w-0 flex-auto flex-col rounded-[15px] border border-l-4 px-1.5 py-1.5 text-left ${colors.card}`}>
+            <div role="group" aria-label="Nội dung buổi học" className={`flex min-w-0 grow flex-col items-start gap-[0.3em] leading-tight ${textSize}`}>
+                <header className="flex max-w-full items-center gap-[0.4em]">
+                    <span className={`grid size-[1.65em] shrink-0 place-items-center rounded-md ${colors.icon}`}>
+                        <BookOpen aria-hidden="true" className="size-[1.05em]" />
+                    </span>
+                    {label && <p className="text-[0.85em] font-semibold text-slate-700">{label}</p>}
+                </header>
+                {className && <h2 className="max-w-full text-[1.12em] leading-snug font-extrabold wrap-anywhere text-[#091831]">{className}</h2>}
+                {session.time && <time className="max-w-full wrap-anywhere text-[.9em] font-semibold tabular-nums text-[#30537d]">{session.time}</time>}
+                {topic && (
+                    <p className="max-w-full leading-[1.3] font-medium wrap-anywhere text-[#385574]">
+                        {topic}
+                    </p>
+                )}
+                {topicFlags && <SessionTopicIndicators flags={topicFlags} />}
             </div>
             {status && (
                 <footer className="mt-1.5 shrink-0">

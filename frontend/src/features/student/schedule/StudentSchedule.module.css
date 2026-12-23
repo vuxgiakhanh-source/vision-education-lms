@@ -105,9 +105,9 @@
 
 .weekGrid {
     display: grid;
-    flex: 1;
+    flex: 1 0 auto;
     grid-template-columns: 68px repeat(7, minmax(6.6rem, 1fr));
-    grid-template-rows: 48px repeat(3, minmax(10rem, 1fr));
+    grid-template-rows: 48px repeat(3, minmax(10rem, auto));
     gap: calc(.375 * var(--student-unit));
     margin: 0 calc(.25 * var(--student-unit)) calc(.25 * var(--student-unit));
     padding: calc(.5 * var(--student-unit));
@@ -200,7 +200,7 @@
 @container weekly (min-width: 38rem) {
     .weekGrid {
         grid-template-columns: minmax(calc(6 * var(--student-unit)), 1fr) repeat(7, minmax(0, 1fr));
-        grid-template-rows: calc(3 * var(--student-unit)) repeat(3, minmax(calc(6.75 * var(--student-unit)), 1fr));
+        grid-template-rows: calc(3 * var(--student-unit)) repeat(3, minmax(calc(6.75 * var(--student-unit)), auto));
     }
     .scrollHint { display: none; }
 }

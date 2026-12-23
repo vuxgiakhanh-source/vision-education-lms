@@ -144,12 +144,11 @@ export function StudentWeeklyGrid({ week, today, onWeekChange, loadError }: Prop
                                     key={label}
                                     role={sessions.length > 1 ? 'group' : undefined}
                                     aria-label={sessions.length > 1 ? `${label}, ${shift.label}` : undefined}
-                                    tabIndex={sessions.length > 1 ? 0 : undefined}
                                     data-today={date === today || undefined}
-                                    className={`${styles.slot} ${sessions.length ? 'flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto overscroll-y-contain p-0.5 [contain:size]' : ''}`}
+                                    className={`${styles.slot} ${sessions.length ? 'flex flex-col gap-1.5 p-0.5' : ''}`}
                                 >
                                     {sessions.map(session => (
-                                        <StudentWeeklySessionCard key={session.id} session={session} />
+                                        <StudentWeeklySessionCard key={session.id} session={session} stacked={sessions.length > 1} />
                                     ))}
                                 </div>
                             )
