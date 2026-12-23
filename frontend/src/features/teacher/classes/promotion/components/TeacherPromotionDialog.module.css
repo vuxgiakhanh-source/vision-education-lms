@@ -1,9 +1,12 @@
 .list { display: grid; max-block-size: 22rem; overflow: auto; border: 1px solid #e0eafb; border-radius: .8rem; background: #fff; }
 .list > li { padding: .5rem .75rem; }
 .list > li + li { border-block-start: 1px solid #eef2fa; }
-label.row { display: flex; align-items: center; gap: .65rem; font-weight: 600; }
+label.row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; font-weight: 600; }
 .selectAll { padding-inline: .75rem; }
 .row input { inline-size: 1.1rem; block-size: 1.1rem; padding: 0; flex: none; accent-color: #155cb0; }
-.row > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.row > span { flex: 1 1 9rem; min-inline-size: 0; overflow-wrap: anywhere; }
 .row > span small { display: block; }
 .row small { color: #526885; font-weight: 500; }
+.undo { flex: none; border: 1px solid #c9d8f0; border-radius: .6rem; padding: .3rem .65rem; background: #f4f8ff; color: #155cb0; font-weight: 600; font-size: .85rem; }
+.undo:hover:not(:disabled) { background: #e6effd; }
+.undo:disabled { opacity: .6; }

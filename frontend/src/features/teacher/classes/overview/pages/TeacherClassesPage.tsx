@@ -2,10 +2,10 @@
 
 import Link from 'next/link'
 import { useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowRight, BookOpen, FileText, GraduationCap, Plus, Settings, Users } from 'lucide-react'
+import { ArrowRight, BookOpen, FileText, GraduationCap, Plus, Settings, Users, RotateCcw } from 'lucide-react'
 import { isAxiosError } from 'axios'
 import { useTeacherClassList } from '../useTeacherClassList'
-import { createTeacherClass, type EndClassResult } from '../services/teacherClassesService'
+import { createTeacherClass, type EndClassResult, restoreTeacherClass } from '../services/teacherClassesService'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import { TeacherClassDetail } from '../../components/TeacherClassDetail'
 import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
@@ -47,10 +47,14 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const { newStudents } = useTeacherStudentPreview()
     const newCount = (id: string) => newStudents.filter(student => student.classId === id).length
     const classes = storedClasses.map(entry => ({ ...entry, students: entry.students + newCount(entry.id) }))
-    const canManage = useAuthProfile()?.role === 'teacher'
+    const role = useAuthProfile()?.role
+    const canManage = role === 'teacher'
+    // Trợ giảng sửa lớp mình phụ trách (người dùng chốt 23/12), trừ tạo lớp, chuyển khối và đổi trợ giảng.
+    const canEditClass = canManage || role === 'teaching_assistant'
     const createDialog = useRef<HTMLDialogElement>(null)
     const classHash = useSyncExternalStore(subscribeToClassHash, () => window.location.hash, () => '')
     const [endedNotice, setEndedNotice] = useState<{ classId: number; result: EndClassResult }>()
+    const [restoreState, setRestoreState] = useState<{ classId: number; busy?: boolean; text?: string; failed?: boolean }>()
     const [promoting, setPromoting] = useState(false)
     const [promotedNotice, setPromotedNotice] = useState('')
     const allowSamples = process.env.NODE_ENV === 'development'
@@ -129,7 +133,22 @@ export function TeacherClassesPage({ attendanceTarget }: {
                             {selectedClass.live && <span className={styles.sessionStatus} data-state="live">Đang diễn ra</span>}
                             {realClass?.status === 'ended' && <span className={styles.sessionStatus} data-state="past">Đã kết thúc</span>}
                         </div>
-                        {!canManage ? null : realClass ? <TeacherClassSettingsDialog key={realClass.id} classroom={realClass}
+                        {canEditClass && realClass?.status === 'ended' ? <button type="button" className={styles.button}
+                            disabled={restoreState?.classId === realClass.id && restoreState.busy} onClick={async () => {
+                                if (!window.confirm('Mở lại lớp ' + realClass.name + '? Học sinh của lớp lúc kết thúc được đưa về lớp và các buổi chưa diễn ra được xếp lại. Lượt đổi buổi đã hủy khi kết thúc lớp không tự khôi phục.')) return
+                                setRestoreState({ classId: realClass.id, busy: true })
+                                try {
+                                    const result = await restoreTeacherClass(realClass.id)
+                                    setEndedNotice(undefined)
+                                    setRestoreState({ classId: realClass.id, text: 'Đã mở lại lớp. Xếp lại ' + result.restored_sessions + ' buổi chưa học và đưa ' + result.returned_students + ' học sinh về lớp' + (result.skipped_sessions ? '. ' + result.skipped_sessions + ' buổi đã qua giờ học không xếp lại' : '') + '.' })
+                                    refreshClasses()
+                                } catch (failure) {
+                                    const detail = isAxiosError(failure) ? failure.response?.data?.detail : null
+                                    setRestoreState({ classId: realClass.id, failed: true, text: typeof detail === 'string' ? detail : 'Chưa mở lại được lớp. Kiểm tra kết nối rồi thử lại.' })
+                                }
+                            }}>
+                            <RotateCcw size={16} aria-hidden="true" />Khôi phục lớp
+                        </button> : !canEditClass ? null : realClass ? <TeacherClassSettingsDialog key={realClass.id} classroom={realClass} canAssign={canManage}
                             onSaved={refreshClasses}
                             onEnded={result => { setEndedNotice({ classId: realClass.id, result }); refreshClasses() }} /> :
                         <button type="button" className={styles.button} disabled>
@@ -158,6 +177,9 @@ export function TeacherClassesPage({ attendanceTarget }: {
                     Chưa cập nhật được danh sách lớp. Đang hiển thị dữ liệu lần tải trước.{' '}
                     <button type="button" className="underline" onClick={refreshClasses}>Thử lại</button>
                 </p>
+            )}
+            {realClass && restoreState?.classId === realClass.id && restoreState.text && (
+                <p className="class-card" role={restoreState.failed ? 'alert' : 'status'}>{restoreState.text}</p>
             )}
             {realClass && endedNotice?.classId === realClass.id && (
                 <p className="class-card" role="status">
@@ -189,7 +211,8 @@ export function TeacherClassesPage({ attendanceTarget }: {
                     )}
                     {realClassLink && Array.isArray(attendanceClasses) && <p className="class-card class-empty" role="alert">Không tìm thấy lớp học.</p>}
                     {!realClassLink && grades.map(grade => {
-                        const realEntries = realClasses.filter(entry => entry.grade === grade)
+                        // Chỉ hiện lớp đang hoạt động (người dùng chốt 24/12); lớp đã kết thúc vẫn mở được qua đường dẫn.
+                        const realEntries = realClasses.filter(entry => entry.grade === grade && entry.status !== 'ended')
                         const entries = (allowSamples && showSamples ? classes : [])
                             .filter(entry => entry.grade === grade)
                             .sort((first, second) => Number(Boolean(second.live)) - Number(Boolean(first.live)))

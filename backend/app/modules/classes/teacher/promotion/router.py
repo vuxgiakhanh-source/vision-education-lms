@@ -30,6 +30,15 @@ def preview_promotion(service: Service, response: Response) -> PromotionPreview:
     return service.preview()
 
 
+Teacher = Annotated[int, Depends(require_class_teacher)]
+
+
 @router.post("")
-def promote_students(request: PromoteStudents, service: Service) -> PromotionResult:
-    return service.promote(request)
+def promote_students(request: PromoteStudents, service: Service, teacher: Teacher) -> PromotionResult:
+    return service.promote(request, teacher)
+
+
+@router.post("/undo")
+def undo_promotion(request: PromoteStudents, service: Service, teacher: Teacher) -> PromotionResult:
+    """Hoàn tác lần chuyển khối nhầm của các em chưa được xếp lớp hay làm bài ở khối mới."""
+    return service.undo(request, teacher)

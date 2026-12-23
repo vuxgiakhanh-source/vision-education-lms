@@ -63,6 +63,9 @@ class UpdateClass(BaseModel):
     previous_assistant_id: int | None = Field(default=None, gt=0, strict=True)
     previous_title: str = Field(max_length=60)
     previous_capacity: int = Field(ge=0, le=2147483647, strict=True)
+    # Lát 4.2: đính chính khối khi tạo nhầm. Bỏ trống thì giữ khối cũ.
+    grade: Literal[10, 11, 12] | None = None
+    previous_grade: Literal[10, 11, 12] | None = None
 
 
 class EndDecision(BaseModel):
@@ -85,6 +88,12 @@ class EndClassResult(BaseModel):
     cancelled_sessions: int
     released_students: int
     returned_transfers: int
+
+
+class RestoreClassResult(BaseModel):
+    restored_sessions: int
+    skipped_sessions: int
+    returned_students: int
 
 
 class ClassOverview(BaseModel):

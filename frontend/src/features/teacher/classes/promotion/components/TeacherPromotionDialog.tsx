@@ -5,12 +5,12 @@ import { formatDayMonthYear } from '../../../../../lib/date'
 import { searchText } from '../../../../../lib/text'
 import buttons from '../../components/TeacherClassesPage.module.css'
 import styles from '../../create/components/TeacherCreateClassDialog.module.css'
-import { getPromotionStudents, promoteStudents, type PromotionStudent } from '../services/promotionService'
+import { getPromotionStudents, promoteStudents, undoPromotion, type PromotionStudent } from '../services/promotionService'
 import layout from './TeacherPromotionDialog.module.css'
 
 function statusText(student: PromotionStudent) {
     if (student.status === 'in_class') return 'Còn trong lớp'
-    if (student.status === 'promoted') return `Đã chuyển ${formatDayMonthYear((student.promoted_at ?? '').slice(0, 10))}`
+    if (student.status === 'promoted') return `Đã lên Khối ${student.grade} ngày ${formatDayMonthYear((student.promoted_at ?? '').slice(0, 10))}`
     return 'Có thể chuyển'
 }
 
@@ -38,11 +38,13 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
         return () => controller.abort()
     }, [revision])
 
-    const inGrade = (students ?? []).filter(student => student.grade === grade)
+    // Em vừa chuyển hiện ở danh sách khối cũ, để cô thấy và hoàn tác ngay chỗ vừa bấm nhầm.
+    const inGrade = (students ?? []).filter(student => (student.status === 'promoted' ? student.grade - 1 : student.grade) === grade)
     const visible = inGrade.filter(student => searchText(`${student.full_name} ${student.phone_number}`).includes(searchText(query)))
     const ready = visible.filter(student => student.status === 'ready')
     const chosen = inGrade.filter(student => selected.has(student.student_id))
     const inClass = inGrade.filter(student => student.status === 'in_class').length
+    const undoable = visible.filter(student => student.can_undo)
     const allChosen = ready.length > 0 && ready.every(student => selected.has(student.student_id))
 
     function toggle(ids: number[], on: boolean) {
@@ -88,6 +90,26 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
         }
     }
 
+    async function undo(list: PromotionStudent[]) {
+        if (saving.current || !list.length) return
+        const who = list.length === 1 ? list[0].full_name : `${list.length} học sinh`
+        if (!window.confirm(`Đưa ${who} về lại Khối ${grade}? Dùng khi vừa chuyển khối nhầm.`)) return
+        saving.current = true
+        setBusy(true)
+        setError('')
+        try {
+            const count = await undoPromotion(list)
+            reload()
+            onPromoted(`Đã đưa ${count} học sinh về lại Khối ${grade}.`)
+        } catch (failure) {
+            const detail = isAxiosError(failure) ? failure.response?.data?.detail : null
+            setError(typeof detail === 'string' ? detail : 'Chưa xác nhận được kết quả. Tải lại danh sách để kiểm tra.')
+        } finally {
+            saving.current = false
+            setBusy(false)
+        }
+    }
+
     return (
         <dialog ref={dialog} className={styles.dialog} aria-labelledby="teacher-promotion-title" onClose={onClose}
             onCancel={event => { if (saving.current) event.preventDefault() }}>
@@ -119,6 +141,8 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
                             <input type="checkbox" checked={allChosen} disabled={!ready.length}
                                 onChange={event => toggle(ready.map(student => student.student_id), event.target.checked)} />
                             <span>Chọn tất cả em có thể chuyển ({ready.length})</span>
+                            {undoable.length > 1 && <button type="button" className={layout.undo} disabled={busy}
+                                onClick={event => { event.preventDefault(); void undo(undoable) }}>Hoàn tác {undoable.length} em vừa chuyển</button>}
                         </label>
                         <ul className={layout.list} aria-label={`Học sinh Khối ${grade}`}>
                             {visible.map(student => (
@@ -128,6 +152,9 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
                                             onChange={event => toggle([student.student_id], event.target.checked)} />
                                         <span>{student.full_name}<small>{student.phone_number}</small></span>
                                         <small>{statusText(student)}</small>
+                                        {student.can_undo && <button type="button" className={layout.undo} disabled={busy}
+                                            aria-label={`Hoàn tác chuyển khối của ${student.full_name}`}
+                                            onClick={event => { event.preventDefault(); void undo([student]) }}>Hoàn tác</button>}
                                     </label>
                                 </li>
                             ))}

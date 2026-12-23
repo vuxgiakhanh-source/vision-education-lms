@@ -13,6 +13,7 @@ from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
 from app.database.database import get_session_factory
 from app.main import app
+from app.models.admin import AuditEntry
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
@@ -441,7 +442,7 @@ def test_promotion_moves_one_grade_once_per_round(api, monkeypatch):
     # Tải lại trang rồi bấm lần nữa vẫn không lên hai khối trong cùng một đợt.
     monkeypatch.setattr(clock, "center_local_now", lambda: datetime(2027, 9, 5))
     assert {s["student_id"]: s["status"] for s in client.get(PROMOTION).json()["students"]} == {
-        2: "promoted", 5: "in_class",
+        2: "promoted", 3: "promoted", 5: "in_class",
     }
     assert client.post(PROMOTION, json=selection(2, version=1)).status_code == 409
     with factory() as db:
@@ -450,6 +451,45 @@ def test_promotion_moves_one_grade_once_per_round(api, monkeypatch):
     # Năm sau cô chuyển sớm hơn năm trước vẫn được: không có mốc tháng cố định.
     monkeypatch.setattr(clock, "center_local_now", lambda: datetime(2028, 4, 20))
     assert client.post(PROMOTION, json=selection(2, version=1)).json() == {"promoted": 1}
+
+
+def test_undo_mistaken_promotion_restores_grade_and_previous_year(api, monkeypatch):
+    client, factory = api
+    earlier = NOW - timedelta(days=300)
+    with factory.begin() as db:
+        db.get(Student, 3).promoted_at = earlier
+    assert client.post(PROMOTION, json=selection(2, 3)).json() == {"promoted": 2}
+    preview = {s["student_id"]: s for s in client.get(PROMOTION).json()["students"]}
+    assert (preview[3]["grade"], preview[3]["status"], preview[3]["can_undo"]) == (12, "promoted", True)
+    # Chỉ giáo viên hoàn tác; em chưa chuyển hoặc gửi trùng thì không đổi em nào.
+    assert client.post(PROMOTION + "/undo", headers=auth(99), json=selection(2, version=1)).status_code == 403
+    for invalid in (selection(2, 5, version=1), selection(2, 2, version=1), selection(2, version=0)):
+        assert client.post(PROMOTION + "/undo", json=invalid).status_code == 409
+    # Em đã làm bài ở khối mới thì giữ khối, cô sửa khối trong hồ sơ nếu cần.
+    with factory.begin() as db:
+        db.add(Exam(id=1, title="Đề 12", created_by=1, status="draft", created_at=NOW, opens_at=NOW,
+                    closes_at=NOW + timedelta(days=1), duration_minutes=60))
+        db.flush()
+        db.add(ExamAttempt(exam_id=1, student_id=3, attempt_no=1, started_at=NOW + timedelta(minutes=1),
+                           deadline_at=NOW + timedelta(hours=1), answers={}, status="in_progress"))
+    monkeypatch.setattr(clock, "center_local_now", lambda: NOW + timedelta(hours=2))
+    assert not {s["student_id"]: s for s in client.get(PROMOTION).json()["students"]}[3]["can_undo"]
+    blocked = client.post(PROMOTION + "/undo", json=selection(2, 3, version=1))
+    assert blocked.status_code == 409 and "1 học sinh" in blocked.json()["detail"]
+    assert client.post(PROMOTION + "/undo", json=selection(2, version=1)).json() == {"promoted": 1}
+    assert client.post(PROMOTION + "/undo", json=selection(2, version=2)).status_code == 409
+    with factory() as db:
+        assert (db.get(Student, 2).grade, db.get(Student, 2).promoted_at) == (10, None)
+        assert (db.get(Student, 3).grade, db.get(Student, 3).promoted_at, db.get(Student, 3).previous_promoted_at) == (12, NOW, earlier)
+        history = [(e.action, e.target, e.changes["Khối"]) for e in db.scalars(select(AuditEntry).where(AuditEntry.area == "Chuyển khối").order_by(AuditEntry.id))]
+    assert history == [("Chuyển khối", "Học sinh #2", [10, 11]), ("Chuyển khối", "Học sinh #3", [11, 12]),
+                       ("Hoàn tác chuyển khối", "Học sinh #2", [11, 10])]
+    # Hoàn tác xong cô chuyển lại đúng đợt được ngay.
+    assert client.post(PROMOTION, json=selection(2, version=2)).json() == {"promoted": 1}
+    # Em bị khóa tài khoản không hiện trong danh sách chuyển khối.
+    with factory.begin() as db:
+        db.get(User, 2).is_active = False
+    assert 2 not in {s["student_id"] for s in client.get(PROMOTION).json()["students"]}
 
 
 def close_class(client, class_id, outcome="unplaced"):

@@ -1,5 +1,7 @@
 from collections import defaultdict
 from hashlib import sha256
+import json
+import unicodedata
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 
@@ -14,6 +16,16 @@ from app.modules.sessions.teacher.service import HORIZON_MESSAGE, TEACHING_HOURS
 
 from .exceptions import ClassConflict, ClassNotFound, InvalidSchedule
 from .repository import ClassOverviewRepository
+
+
+def clean_title(text: str) -> str:
+    """Tên lớp dán từ Zalo hay Excel có thể kèm ký tự ẩn (zero-width, BOM, đổi chiều chữ).
+
+    Bỏ các ký tự đó, chuẩn hóa dấu tiếng Việt về NFC và gộp khoảng trắng, để hai tên nhìn giống nhau là một tên.
+    """
+    text = unicodedata.normalize("NFC", text)
+    visible = "".join(char for char in text if char.isspace() or unicodedata.category(char) not in ("Cc", "Cf"))
+    return " ".join(visible.split())
 from .schemas import (
     AddSessions,
     AddSessionsResult,
@@ -23,6 +35,7 @@ from .schemas import (
     CreateClass,
     EndClassRequest,
     EndClassResult,
+    RestoreClassResult,
     UpdateClass,
     WeeklySchedule,
 )
@@ -129,8 +142,8 @@ class ClassOverviewService:
 
     @staticmethod
     def _name_taken(classes, grade, title, now, exclude_id=None):
-        key = " ".join(title.split()).casefold()
-        return any(group.id != exclude_id and group.grade == grade and " ".join(group.name.split()).casefold() == key
+        key = clean_title(title).casefold()
+        return any(group.id != exclude_id and group.grade == grade and clean_title(group.name).casefold() == key
                    and (group.ends_at is None or group.ends_at > now) for group in classes)
 
     def update(self, class_id: int, data: UpdateClass):
@@ -146,15 +159,22 @@ class ClassOverviewService:
             now = clock.center_local_now()
             if classroom.ends_at is not None and classroom.ends_at <= now:
                 raise ClassConflict("Lớp đã kết thúc, không sửa được.")
-            title = " ".join(data.title.split())
+            title = clean_title(data.title)
+            if not title:
+                raise InvalidSchedule("Nhập tên lớp.")
             stored = " ".join(classroom.name.split())
             reassign = data.assistant_id is not None and data.assistant_id != classroom.assistant_id
-            if stored == title and classroom.default_capacity == data.capacity and not reassign:
+            regrade = data.grade is not None and data.grade != classroom.grade
+            if stored == title and classroom.default_capacity == data.capacity and not reassign and not regrade:
                 return  # Gửi lại đúng thay đổi đã lưu.
-            if stored != " ".join(data.previous_title.split()) or classroom.default_capacity != data.previous_capacity:
+            if (stored != " ".join(data.previous_title.split()) or classroom.default_capacity != data.previous_capacity
+                    or regrade and data.previous_grade != classroom.grade):
                 raise ClassConflict("Lớp vừa được sửa ở nơi khác. Tải lại trang để xem bản mới trước khi sửa tiếp.")
-            if self._name_taken(self.repo.classes(), classroom.grade, title, now, exclude_id=classroom.id):
+            grade = data.grade if regrade else classroom.grade
+            if self._name_taken(self.repo.classes(), grade, title, now, exclude_id=classroom.id):
                 raise ClassConflict("Tên lớp này đã có trong khối.")
+            if regrade:
+                self._regrade(classroom, grade, now)
             current = self.repo.active_count(classroom.id, now)
             if data.capacity < current:
                 raise ClassConflict(f"Lớp đang có {current} học sinh; sĩ số tối đa không được nhỏ hơn số này.")
@@ -257,6 +277,12 @@ class ClassOverviewService:
                 row.status = "cancelled"
             returned = self.repo.adjustments.release_transfers_into([row.id for row in upcoming], now)
             self.repo.transfers.supersede_group(sorted(student_ids), now)
+            classroom.end_snapshot = json.dumps(dict(
+                ends_at=classroom.ends_at.isoformat() if classroom.ends_at else None,
+                ended_at=effective_at.isoformat(), sessions=[row.id for row in upcoming],
+                students={str(s.user_id): dict(exit=outcomes.get(s.user_id),
+                                               target=next((cid for cid, m in groups.items() if s.user_id in m), None))
+                          for s in students}))
             classroom.ends_at = effective_at
             if request:
                 classroom.end_reason = request.reason
@@ -271,6 +297,96 @@ class ClassOverviewService:
                 self.repo.notify_end(classroom, classrooms, request.decisions, now)
             return EndClassResult(cancelled_sessions=len(upcoming), released_students=len(students),
                                   returned_transfers=returned)
+
+    def _regrade(self, classroom, grade, now):
+        """Lát 4.2: chỉ đổi khối khi lớp chưa từng có học sinh, chưa có buổi bắt đầu và chưa ghi dữ liệu gì.
+        Lớp đã có học sinh thì điểm, lịch sử và hồ sơ các em gắn với khối cũ: tạo lớp mới thay vì đổi khối."""
+        sessions = self.repo.lock_scheduled_sessions(classroom.id)
+        ids = [row.id for row in sessions]
+        if (self.repo.ever_enrolled(classroom.id) or any(row.starts_at <= now for row in sessions)
+                or self.repo.recorded_lessons(ids) or self.repo.has_transfers(ids)):
+            raise ClassConflict("Chỉ đổi khối được khi lớp chưa có học sinh và chưa học buổi nào. Hãy tạo lớp mới đúng khối.")
+        numbered = [row for row in sessions if row.teaching_week is not None]
+        content = grade_content(self.repo, grade, sorted({row.teaching_week for row in numbered}), now)
+        apply_content(numbered, content)
+        classroom.grade = grade
+
+    def restore(self, class_id: int) -> RestoreClassResult:
+        """Lát 4.3: mở lại lớp kết thúc nhầm. Chỉ khôi phục khi không làm mất dữ liệu phát sinh sau đó."""
+        teachers = self.repo.teacher_ids()
+        with self.repo.transaction():
+            peek = self.repo.db.get(Class, class_id)
+            snapshot = json.loads(peek.end_snapshot) if peek and peek.end_snapshot else None
+        if peek is None:
+            raise ClassNotFound("Không tìm thấy lớp học.")
+        none = RestoreClassResult(restored_sessions=0, skipped_sessions=0, returned_students=0)
+        student_ids = sorted(int(uid) for uid in (snapshot or {}).get("students", {}))
+        targets = {v["target"] for v in (snapshot or {}).get("students", {}).values() if v["target"]}
+        with self.repo.transaction():
+            if not self.repo.lock_schedule(teachers):
+                raise ClassConflict("Không xác định được giáo viên phụ trách lịch.")
+            students = {s.user_id: s for s in self.repo.lock_students(student_ids)}
+            classrooms = {cid: self.repo.lock_class(cid) for cid in sorted({class_id} | targets)}
+            classroom = classrooms[class_id]
+            now = clock.center_local_now()
+            if classroom.ends_at is None or classroom.ends_at > now:
+                return none  # Đã mở lại (gửi lại yêu cầu) hoặc lớp chưa kết thúc.
+            if not classroom.end_snapshot:
+                raise ClassConflict("Lớp này kết thúc trước khi có chức năng khôi phục hoặc tự hết hạn theo ngày. Hãy tạo lớp mới.")
+            snapshot = json.loads(classroom.end_snapshot)
+            ended_at = datetime.fromisoformat(snapshot["ended_at"])
+            planned = datetime.fromisoformat(snapshot["ends_at"]) if snapshot["ends_at"] else None
+            plan = {int(uid): v for uid, v in snapshot["students"].items()}
+            if set(plan) != set(students):
+                raise ClassConflict("Không tìm thấy đủ học sinh của lớp. Hãy kiểm tra danh sách học sinh.")
+            # Học sinh: chưa vào lớp nào khác, trừ lớp được chuyển sang lúc kết thúc mà chưa học buổi nào.
+            problems, drop = [], []
+            for row in self.repo.open_enrollments_of(list(plan), now):
+                moved = plan[row.student_id]["target"]
+                if (row.class_id == moved and row.starts_at == ended_at
+                        and not self.repo.attended_in(row.student_id, moved, ended_at)):
+                    drop.append(row)
+                else:
+                    problems.append(row.student_id)
+            for uid, student in students.items():
+                if student.withdrawn_at is not None or student.grade != classroom.grade:
+                    problems.append(uid)
+            problems += self.repo.inactive_ids(list(students))
+            if problems:
+                names = self.repo.student_names(sorted(set(problems)))
+                raise ClassConflict("Không khôi phục được vì đã có thay đổi sau khi kết thúc lớp: "
+                                    + ", ".join(names) + " đã vào lớp khác, nghỉ học, bị khóa tài khoản hoặc đổi khối.")
+            sessions = [r for r in self.repo.lock_sessions(snapshot["sessions"])
+                        if r.class_id == class_id and r.status == "cancelled"]
+            upcoming = sorted((r for r in sessions if r.starts_at > now), key=lambda r: (r.starts_at, r.id))
+            if upcoming:
+                self._require_free([(r.starts_at, r.ends_at) for r in upcoming])
+            if planned is None or planned > now:
+                new_end = planned
+            elif upcoming:
+                new_end = max(r.ends_at for r in upcoming)
+            else:
+                raise ClassConflict("Lớp đã qua ngày kết thúc dự kiến và không còn buổi nào để học. Hãy tạo lớp mới.")
+            enrollments = self.repo.closed_enrollments(class_id, list(plan), ended_at)
+            if {row.student_id for row in enrollments} != set(plan):
+                raise ClassConflict("Danh sách lớp đã thay đổi sau khi kết thúc. Hãy kiểm tra danh sách học sinh.")
+            for row in drop:
+                self.repo.db.delete(row)
+            for row in enrollments:
+                row.ends_at, row.exit_kind = None, None
+            for student in students.values():
+                student.enrollment_version += 1
+            for row in upcoming:
+                row.status = "scheduled"
+            classroom.ends_at, classroom.end_reason = new_end, None
+            classroom.end_signature, classroom.end_snapshot = None, None
+            self.repo.db.flush()
+            reassign_homework(self.repo.db, sorted(plan), classroom.grade, now)
+            refresh_lesson_deadlines(self.repo.db, [row.id for row in upcoming], now)
+            if plan:
+                self.repo.notify_restore(classroom, plan, now)
+            return RestoreClassResult(restored_sessions=len(upcoming), skipped_sessions=len(sessions) - len(upcoming),
+                                      returned_students=len(plan))
 
     def _release(self, class_id, students, ended_at, now, outcomes=None) -> bool:
         enrollments = self.repo.lock_open_enrollments(class_id, now)
@@ -455,7 +571,9 @@ class ClassOverviewService:
                 raise InvalidSchedule("Buổi đầu tiên phải bắt đầu sau thời điểm hiện tại.")
             if beyond_horizon(times[-1][0].date(), now):
                 raise InvalidSchedule(HORIZON_MESSAGE)
-            title = " ".join(data.title.split())
+            title = clean_title(data.title)
+            if not title:
+                raise InvalidSchedule("Nhập tên lớp.")
             if self._name_taken(self.repo.classes(), data.grade, title, now):
                 raise ClassConflict("Tên lớp này đã có trong khối.")
             self._require_free(times)

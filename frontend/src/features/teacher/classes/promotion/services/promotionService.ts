@@ -9,6 +9,7 @@ export type PromotionStudent = {
     version: number
     status: 'ready' | 'in_class' | 'promoted'
     promoted_at: string | null
+    can_undo: boolean
 }
 
 const url = '/teacher/classes/promotion'
@@ -17,9 +18,14 @@ export async function getPromotionStudents(signal: AbortSignal) {
     return (await authenticatedApi.get<{ students: PromotionStudent[] }>(url, { signal })).data.students
 }
 
+function selection(students: PromotionStudent[]) {
+    return { students: students.map(({ student_id, version }) => ({ student_id, version })) }
+}
+
 export async function promoteStudents(students: PromotionStudent[]) {
-    const { data } = await authenticatedApi.post<{ promoted: number }>(url, {
-        students: students.map(({ student_id, version }) => ({ student_id, version })),
-    })
-    return data.promoted
+    return (await authenticatedApi.post<{ promoted: number }>(url, selection(students))).data.promoted
+}
+
+export async function undoPromotion(students: PromotionStudent[]) {
+    return (await authenticatedApi.post<{ promoted: number }>(`${url}/undo`, selection(students))).data.promoted
 }

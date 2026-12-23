@@ -1,5 +1,5 @@
 from app.core.base import Base
-from sqlalchemy import Integer, Column, String, DateTime, ForeignKey
+from sqlalchemy import Integer, Column, String, DateTime, ForeignKey, Text
 
 class Class(Base):
     __tablename__ = "classes"
@@ -13,6 +13,11 @@ class Class(Base):
     default_capacity = Column(Integer, nullable=False, default=85)
     starts_at = Column(DateTime, nullable=False)
     ends_at = Column(DateTime, nullable=True)
+    # Lần lưu Lịch học hằng tuần gần nhất: gửi lại cùng mã thì trả kết quả này thay vì báo lịch đã đổi.
+    weekly_request_id = Column(String(36), nullable=True)
+    weekly_result = Column(Text, nullable=True)
+    # Kết thúc lớp ghi lại buổi đã hủy và kết quả từng em để khôi phục khi kết thúc nhầm (lát 4.3).
+    end_snapshot = Column(Text, nullable=True)
 
 class ClassEnrollment(Base):
     __tablename__ = "class_enrollments"

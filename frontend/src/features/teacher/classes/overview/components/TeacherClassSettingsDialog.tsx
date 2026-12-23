@@ -10,8 +10,10 @@ import styles from '../../create/components/TeacherCreateClassDialog.module.css'
 import { TeacherEndClass } from './TeacherEndClass'
 import { updateTeacherClass, type ClassOverview, type EndClassResult } from '../services/teacherClassesService'
 
-export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
+export function TeacherClassSettingsDialog({ classroom, canAssign, onSaved, onEnded }: {
     classroom: ClassOverview
+    /** Chỉ giáo viên đổi trợ giảng phụ trách; trợ giảng không tải danh sách phân công. */
+    canAssign: boolean
     onSaved: () => void
     onEnded: (result: EndClassResult) => void
 }) {
@@ -22,13 +24,14 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
     const [previous, setPrevious] = useState<{ title: string; capacity: number }>()
     const [titleDraft, setTitleDraft] = useState('')
     const [capacityDraft, setCapacityDraft] = useState('')
+    const [gradeDraft, setGradeDraft] = useState('')
     const dialog = useRef<HTMLDialogElement>(null)
     const saving = useRef(false)
     const opened = previous !== undefined
     const [assignment, setAssignment] = useState<Awaited<ReturnType<typeof loadAssignment>> | null>()
     const [assistant, setAssistant] = useState('')
     useEffect(() => {
-        if (!opened) return
+        if (!opened || !canAssign) return
         const controller = new AbortController()
         loadAssignment(String(classroom.id), controller.signal).then(data => {
             if (!controller.signal.aborted) {
@@ -37,7 +40,7 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
             }
         }).catch(() => { if (!controller.signal.aborted) setAssignment(null) })
         return () => controller.abort()
-    }, [opened, classroom.id])
+    }, [opened, canAssign, classroom.id])
     const changed = previous && (previous.title !== classroom.name || previous.capacity !== classroom.capacity)
 
     useEffect(() => {
@@ -50,6 +53,7 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
         setAssistant('')
         setTitleDraft(classroom.name)
         setCapacityDraft(String(classroom.capacity))
+        setGradeDraft(String(classroom.grade))
         setPrevious({ title: classroom.name, capacity: classroom.capacity })
     }
 
@@ -67,7 +71,9 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
         try {
             const change = assignment && assistant && Number(assistant) !== assignment.current
                 ? { assistant_id: Number(assistant), previous_assistant_id: assignment.current } : {}
-            await updateTeacherClass(classroom.id, { title, capacity, ...change }, previous)
+            // Lát 4.2: đổi khối chỉ gửi khi cô chọn khối khác; máy chủ chặn nếu lớp đã có học sinh.
+            const regrade = Number(gradeDraft) !== classroom.grade ? { grade: Number(gradeDraft), previous_grade: classroom.grade } : {}
+            await updateTeacherClass(classroom.id, { title, capacity, ...change, ...regrade }, previous)
             dialog.current?.close()
             onSaved()
         } catch (failure) {
@@ -112,12 +118,20 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
                             <label>Sĩ số tối đa<input name="capacity" type="number" required min={Math.max(1, classroom.students)}
                                 max={2147483647} value={capacityDraft}
                                 onChange={event => setCapacityDraft(event.target.value)} /></label>
-                            <label style={{ gridColumn: '1 / -1' }}>Trợ giảng phụ trách
+                            <label style={{ gridColumn: '1 / -1' }}>Khối
+                                <select value={gradeDraft} disabled={classroom.students > 0} onChange={event => setGradeDraft(event.target.value)}>
+                                    {[10, 11, 12].map(grade => <option key={grade} value={grade}>Khối {grade}</option>)}
+                                </select>
+                                <small className="font-medium text-slate-600">{classroom.students > 0
+                                    ? 'Lớp đã có học sinh nên không đổi khối. Tạo nhầm khối thì tạo lớp mới đúng khối.'
+                                    : 'Chỉ đổi khi tạo nhầm khối. Lớp chưa có học sinh và chưa học buổi nào mới đổi được.'}</small>
+                            </label>
+                            {canAssign && <label style={{ gridColumn: '1 / -1' }}>Trợ giảng phụ trách
                                 <TeacherAssistantSelect value={assistant} disabled={!assignment} onChange={event => setAssistant(event.target.value)}
                                     staff={Object.entries(assignment?.staff ?? {})}
                                     placeholder={assignment === undefined ? 'Đang tải…' : assignment === null ? 'Không tải được phân công' : 'Chưa phân công'} />
                                 <small className="font-medium text-slate-600">Áp dụng cho các buổi sắp tới chưa có phân công riêng.</small>
-                            </label>
+                            </label>}
                         </div>
                     </fieldset>
                     {changed && <p className={styles.error} role="status">Tên lớp hoặc sĩ số đã được cập nhật ở phiên khác. Bản nháp vẫn ở đây. Mở lại Cài đặt lớp để lấy dữ liệu mới nhất.</p>}

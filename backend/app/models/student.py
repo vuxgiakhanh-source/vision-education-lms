@@ -20,6 +20,8 @@ class Student(Base):
     withdrawn_at = Column(DateTime, nullable=True)
     # Lúc cô chuyển khối gần nhất; năm học mới của em bắt đầu từ đây.
     promoted_at = Column(DateTime, nullable=True)
+    # Mốc chuyển khối trước đó, để hoàn tác một lần chuyển nhầm mà không mất mốc năm học cũ.
+    previous_promoted_at = Column(DateTime, nullable=True)
     enrollment_version = Column(Integer, nullable=False, default=0, server_default="0")
 
 

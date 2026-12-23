@@ -14,6 +14,8 @@ class PromotionStudent(BaseModel):
     # in_class: còn thuộc lớp cũ, phải kết thúc lớp hoặc cho rời lớp trước. promoted: vừa chuyển khối gần đây.
     status: Literal["ready", "in_class", "promoted"]
     promoted_at: datetime | None
+    # Em vừa chuyển nhầm, chưa được xếp lớp hay làm bài ở khối mới: cô hoàn tác được.
+    can_undo: bool = False
 
 
 class PromotionPreview(BaseModel):

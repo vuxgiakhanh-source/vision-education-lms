@@ -49,7 +49,7 @@ export async function addClassSessions(id: number, { weeklySlots, firstDate, las
 }
 
 /** `previous` là giá trị lúc mở hộp Cài đặt; backend từ chối nếu lớp đã bị sửa ở tab khác. */
-export async function updateTeacherClass(id: number, change: { title: string; capacity: number; assistant_id?: number; previous_assistant_id?: number | null },
+export async function updateTeacherClass(id: number, change: { title: string; capacity: number; assistant_id?: number; previous_assistant_id?: number | null; grade?: number; previous_grade?: number },
     previous: { title: string; capacity: number }) {
     await authenticatedApi.put(`${url}/${id}`, {
         ...change, previous_title: previous.title, previous_capacity: previous.capacity,
@@ -124,6 +124,14 @@ export async function previewWeekly(id: number, change: WeeklyChange, signal: Ab
     return (await authenticatedApi.post<WeeklyResult>(`${url}/${id}/weekly/preview`, change, { signal })).data
 }
 
-export async function saveWeekly(id: number, change: WeeklyChange) {
-    return (await authenticatedApi.put<WeeklyResult>(`${url}/${id}/weekly`, change)).data
+/** Cùng một nội dung giữ cùng `request_id`: bấm lưu lại sau khi mất phản hồi nhận kết quả lần trước, không báo lịch đã đổi. */
+export async function saveWeekly(id: number, change: WeeklyChange, requests: AddRequests) {
+    return (await authenticatedApi.put<WeeklyResult>(`${url}/${id}/weekly`, requestFor(requests, change))).data
+}
+
+export type RestoreClassResult = { restored_sessions: number; skipped_sessions: number; returned_students: number }
+
+/** Lát 4.3: mở lại lớp kết thúc nhầm; máy chủ chặn nếu học sinh đã vào lớp khác hoặc trùng lịch. */
+export async function restoreTeacherClass(id: number) {
+    return (await authenticatedApi.post<RestoreClassResult>(`${url}/${id}/restore`)).data
 }

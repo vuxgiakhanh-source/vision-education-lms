@@ -231,6 +231,44 @@ class ClassOverviewRepository:
                             completed_through_teaching_week=progress, entry_session_id=first.id if first else None))
         self.db.flush()
 
+    def open_enrollments_of(self, ids, now):
+        return self.db.scalars(select(ClassEnrollment).where(
+            ClassEnrollment.student_id.in_(ids),
+            or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > now),
+        ).order_by(ClassEnrollment.id).with_for_update()).all()
+
+    def closed_enrollments(self, class_id, ids, ended_at):
+        return self.db.scalars(select(ClassEnrollment).where(
+            ClassEnrollment.class_id == class_id, ClassEnrollment.student_id.in_(ids),
+            ClassEnrollment.ends_at == ended_at,
+        ).order_by(ClassEnrollment.id).with_for_update()).all()
+
+    def attended_in(self, student_id, class_id, since):
+        return self.db.scalar(select(SessionAttendance.student_id).join(
+            ClassSession, ClassSession.id == SessionAttendance.session_id,
+        ).where(SessionAttendance.student_id == student_id, ClassSession.class_id == class_id,
+                ClassSession.starts_at >= since).limit(1)) is not None
+
+    def ever_enrolled(self, class_id):
+        return self.db.scalar(select(ClassEnrollment.id).where(ClassEnrollment.class_id == class_id).limit(1)) is not None
+
+    def inactive_ids(self, ids):
+        """Tài khoản bị khóa, gồm cả em đã được admin chuyển thành trợ giảng."""
+        return set(self.db.scalars(select(User.id).where(User.id.in_(ids), User.is_active.is_(False))))
+
+    def student_names(self, ids):
+        return self.db.scalars(select(User.full_name).where(User.id.in_(ids)).order_by(User.full_name)).all()
+
+    def lock_sessions(self, ids):
+        return self.db.scalars(select(ClassSession).where(ClassSession.id.in_(ids))
+                               .order_by(ClassSession.id).with_for_update()).all()
+
+    def notify_restore(self, group, ids, now):
+        NotificationRepository(self.db).student_messages(
+            sorted(ids), "schedule", f"Lớp {group.name} đã được mở lại"[:100],
+            "Cô đã mở lại lớp. Bạn tiếp tục học theo lịch của lớp.", "/student-schedule", now,
+            f"class-restored:{group.id}:{now:%Y%m%d%H%M%S}")
+
     def notify_end(self, group, destinations, decisions, now):
         batches = defaultdict(list)
         for d in decisions:
@@ -244,4 +282,4 @@ class ClassOverviewRepository:
         notices = NotificationRepository(self.db)
         for body, ids in batches.items():
             notices.student_messages(ids, "schedule", f"Lớp {group.name} đã kết thúc"[:100], body,
-                                      "/student-schedule", now, f"class-ended:{group.id}")
+                                      "/student-schedule", now, f"class-ended:{group.id}:{now:%Y%m%d%H%M%S}")
