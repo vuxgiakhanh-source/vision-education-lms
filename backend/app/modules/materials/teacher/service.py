@@ -197,9 +197,14 @@ class MaterialService:
 
     @staticmethod
     def _check_file(file: BinaryIO, filename: str | None) -> tuple[str, str, bytes]:
-        name = PureWindowsPath(filename or "").name.strip()
+        raw = unicodedata.normalize("NFC", filename or "")
+        # Trình duyệt gửi nguyên tên tệp trên máy. Bỏ ký tự ẩn (Cc, Cf như đảo chiều chữ) để tên hiện ra đúng đuôi thật.
+        raw = "".join(char for char in raw if unicodedata.category(char) not in ("Cc", "Cf"))
+        if any(char in ':*?"<>|' for char in raw.replace("\\", "/").rsplit("/", 1)[-1]):
+            raise InvalidMaterialFile('Tên tệp không được chứa \\ / : * ? " < > |. Đổi tên tệp rồi tải lại.')
+        name = " ".join(PureWindowsPath(raw).name.split())
         suffix = Path(name).suffix.lower()
-        if not name or len(name) > 255 or any(ord(char) < 32 for char in name):
+        if not name or len(name) > 255 or not Path(name).stem.strip():
             raise InvalidMaterialFile("Tên tệp không hợp lệ.")
         chunk = file.read(_CHUNK)
         if suffix not in SIGNATURES:
@@ -297,6 +302,10 @@ class MaterialService:
             if data.name != material.name:
                 self._check_name(data.name, material.name)
             if data.grade != material.grade:
+                # Buổi và chủ đề thuộc chương trình của khối cũ: đổi khối phải chọn lại, như giao diện đang làm.
+                if ((current["teaching_week"] is not None and data.teaching_week == current["teaching_week"])
+                        or (current["topic"] and data.topic == current["topic"])):
+                    raise InvalidMaterialInfo("Đổi khối thì bỏ buổi và chủ đề của khối cũ, rồi chọn lại theo khối mới.")
                 # Thư mục gắn theo khối: tài liệu rời thư mục của khối cũ.
                 self.repo.unassign_document(material.id)
             for field, value in requested.items():

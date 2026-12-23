@@ -1045,6 +1045,22 @@ def test_material_grade_change_leaves_the_old_grade_folder(api):
     assert client.get(url).json()["assignments"] == {}
 
 
+def test_upload_name_drops_hidden_characters_and_grade_change_drops_old_lesson(api):
+    # B07: tên tệp tải lên không giả đuôi bằng ký tự đảo chiều chữ, không nhận ký tự cấm.
+    client, _ = api
+    item = upload(client, name="bai\u202egnp.pdf").json()
+    assert item["name"] == "baignp.pdf"
+    assert upload(client, name="bai\u200b  giang.pdf").json()["name"] == "bai giang.pdf"
+    for bad in ("b*c?.pdf", "a:b.pdf", "\u202e.pdf"):
+        assert upload(client, name=bad).status_code == 415, bad
+    # B08: đổi khối qua API mà giữ buổi, chủ đề của khối cũ thì bị từ chối; bỏ đi thì được.
+    lesson = upload(client, teaching_week="2", topic="Đạo hàm").json()
+    url = f"{MATERIALS}/{lesson['id']}"
+    for kept in (dict(grade=11), dict(grade=11, topic=None), dict(grade=11, teaching_week=None)):
+        assert client.put(url, json=edit(lesson, **kept)).status_code == 422, kept
+    assert client.put(url, json=edit(lesson, grade=11, teaching_week=None, topic=None)).status_code == 204
+
+
 DOCX = b"PK\x03\x04 ban sua"
 
 
