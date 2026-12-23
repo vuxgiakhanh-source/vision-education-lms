@@ -116,6 +116,11 @@ export async function saveCollection(id: string, title: string, questions: [numb
     await authenticatedApi.post(practice + '/collections', { id, title, questions })
 }
 
+/** Lát 3.5: sửa đề ghép thành đề mới, gỡ bản cũ; các lần đã luyện giữ trong lịch sử. */
+export async function replaceCollection(previousId: string, id: string, title: string, questions: [number, string][]) {
+    await authenticatedApi.put(practice + '/collections/' + previousId, { replacement: { id, title, questions } })
+}
+
 export async function removeCollection(id: string) {
     await authenticatedApi.delete(practice + '/collections/' + id)
 }

@@ -59,6 +59,11 @@ class CollectionRequest(BaseModel):
     questions: list[tuple[int, str]] = Field(min_length=1)
 
 
+class ReplaceCollection(BaseModel):
+    """Lát 3.5: sửa đề ghép bằng cách lưu bản mới và gỡ bản cũ. Kết quả đã làm giữ nguyên."""
+    replacement: CollectionRequest
+
+
 class SavedCollection(CollectionRequest):
     grade: int
     status: Literal["unattempted", "in-progress", "attempted"]

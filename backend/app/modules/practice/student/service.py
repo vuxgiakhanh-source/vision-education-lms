@@ -336,6 +336,39 @@ class StudentPracticeService:
         ))
         self.db.commit()
 
+    def replace_collection(self, student_id, key, request: CollectionRequest):
+        """Lát 3.5: bản sửa là đề ghép mới; bản cũ ẩn khỏi kho nhưng các lần đã luyện vẫn trong lịch sử.
+
+        Lượt đang làm dở trên bản cũ không bị hủy (đề lưu kèm danh sách câu riêng).
+        """
+        title = request.title.strip()
+        if not title or len(set(request.questions)) != len(request.questions):
+            raise InvalidAnswers("Nhập tên đề và chọn mỗi câu một lần.")
+        if str(request.id) == str(key):
+            raise InvalidAnswers("Bản sửa cần mã yêu cầu mới.")
+        bank = {(item.paper_id, item.question.id): item for item in self.bank(student_id)}
+        self.repo.lock_student(student_id)
+        old = self.repo.collection(student_id, key)
+        if not old:
+            raise PracticeNotFound("Không tìm thấy đề ghép.")
+        pairs = [list(pair) for pair in request.questions]
+        new = self.repo.collection(student_id, request.id)
+        if new:
+            if old.removed and not new.removed and new.title == title and new.questions == pairs:
+                self.db.rollback()
+                return  # Gửi lại đúng yêu cầu vừa lưu.
+            raise InvalidAnswers("Mã yêu cầu đã được dùng cho đề khác.")
+        if old.removed:
+            raise PracticeNotFound("Đề ghép đã bị xóa.")
+        if not set(request.questions).issubset(bank):
+            raise InvalidAnswers("Có câu đã rời ngân hàng. Hãy chọn lại.")
+        self.db.add(PracticeCollection(
+            student_id=student_id, id=str(request.id), title=title, questions=pairs,
+            grade=max(bank[pair].grade for pair in request.questions), created_at=clock.center_local_now(),
+        ))
+        old.removed = True
+        self.db.commit()
+
     def remove_collection(self, student_id, key):
         current = self.repo.pending_draw(student_id, lock=True)
         collection = self.repo.collection(student_id, key)

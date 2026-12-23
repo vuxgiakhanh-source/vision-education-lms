@@ -17,7 +17,7 @@ import { KnowledgeFilter, type KnowledgeNode } from '../../../components/Knowled
 import { LearningLibrarySearch } from '../../../components/LearningLibrarySearch'
 import { StudentRandomPractice } from './components/StudentRandomPractice'
 import { StudentAddQuestion, StudentPracticeQuestion } from './components/StudentPracticeQuestion'
-import { getWordPrompt, saveCollection, removeCollection, getPracticeQuestions, getStudentPracticePapers, practiceError, removePracticePaper, startStudentPractice } from './services/studentPracticeService'
+import { getWordPrompt, saveCollection, replaceCollection, removeCollection, getPracticeQuestions, getStudentPracticePapers, practiceError, removePracticePaper, startStudentPractice } from './services/studentPracticeService'
 import type { SavedCollection, KnowledgeFolder, BankQuestion, StudentPracticePaper } from './types/studentPracticeTypes'
 import styles from './StudentPractice.module.css'
 
@@ -121,16 +121,18 @@ function paperEntry(paper: StudentPracticePaper): Entry {
   }
 }
 
-type PaperStart = { removeSaved: (id: string) => void; startingId: number | null; start: (entry: Entry) => void; remove: (id: number) => void; editLabels: (entry: Entry) => void }
+type PaperStart = { editSaved: (collection: SavedCollection) => void; removeSaved: (id: string) => void; startingId: number | null; start: (entry: Entry) => void; remove: (id: number) => void; editLabels: (entry: Entry) => void }
 
 // Nút mở đề; null thì nơi gọi hiện nút xem chi tiết.
-function paperAction(entry: Entry, className: string, { startingId, start, remove, removeSaved, editLabels }: PaperStart) {
+function paperAction(entry: Entry, className: string, { startingId, start, remove, removeSaved, editSaved, editLabels }: PaperStart) {
   if (entry.collection) {
-    const { id, status } = entry.collection
+    const collection = entry.collection
+    const { id, status } = collection
     return <>
       <button className={className} disabled={startingId !== null} onClick={() => start(entry)}>
         <Play size={14} /> {status === 'in-progress' ? 'Tiếp tục' : status === 'attempted' ? 'Làm lại' : 'Luyện đề ghép'}
       </button>
+      <button className="p-2 text-sm" onClick={() => editSaved(collection)}>Sửa đề</button>
       <button className="p-2 text-sm text-red-700" onClick={() => removeSaved(id)}>Xóa đề</button>
     </>
   }
@@ -274,6 +276,8 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [selected, setSelected] = useState<string[]>([])
+  // Đề ghép đang sửa: chọn lại câu rồi lưu thành đề mới thay bản cũ.
+  const [replacing, setReplacing] = useState<SavedCollection | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [panel, setPanel] = useState<Panel>()
@@ -359,8 +363,10 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
     }
     setSaving(true)
     try {
-      await saveCollection(panel.key, title.trim(), pairs)
+      if (replacing) await replaceCollection(replacing.id, panel.key, title.trim(), pairs)
+      else await saveCollection(panel.key, title.trim(), pairs)
       dialog.current?.close()
+      setReplacing(null)
       setSelected([])
       setQuestions(false)
       updateFilters({ ...emptyFilters, source: 'student' })
@@ -374,6 +380,11 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   }
 
   const paperStart: PaperStart = {
+    editSaved(collection) {
+      setReplacing(collection)
+      setSelected(collection.questions.map(([paperId, questionId]) => `${paperId}-${questionId}`))
+      switchMode(true)
+    },
     editLabels: entry => setLabelling(entry),
     async removeSaved(id) {
       if (!await confirmAction('Xóa đề ghép và kết thúc lượt đang làm? Các lần đã hoàn thành vẫn có trong lịch sử.', 'Xóa đề ghép', true)) return
@@ -696,11 +707,12 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
             <h2 className="flex items-center gap-2" aria-live="polite">
               <Layers size={20} aria-hidden="true" /> Danh sách câu hỏi ({results.length})
             </h2>
-            {selected.length > 0 && <button className="text-sm text-red-700" onClick={() => setSelected([])}>Bỏ chọn</button>}
+            {selected.length > 0 && <button className="text-sm text-red-700" onClick={() => { setSelected([]); setReplacing(null) }}>
+              {replacing ? 'Hủy sửa đề' : 'Bỏ chọn'}</button>}
             <button className={styles.libraryPrimary} disabled={!selected.length || bankFailed} onClick={() => {
               setSaveError('')
               showPanel({ kind: 'compose', key: randomUuid() })
-            }}>Ghép đề {selected.length > 0 && ('(' + selected.length + ')')}</button>
+            }}>{replacing ? 'Lưu đề đã sửa' : 'Ghép đề'} {selected.length > 0 && ('(' + selected.length + ')')}</button>
             <button className={styles.libraryOutline} disabled={!bank || bankFailed} onClick={() => showPanel({ kind: 'random' })}>
               <Shuffle size={16} aria-hidden="true" /> Luyện ngẫu nhiên
             </button>
@@ -791,9 +803,11 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
         }}>
           <label className="grid gap-2">Tên đề
             <input className={styles.librarySelect} name="title" required maxLength={120} pattern=".*\S.*"
-              defaultValue={'Đề tự luyện ' + new Date().toLocaleDateString('vi-VN')} />
+              defaultValue={replacing?.title ?? 'Đề tự luyện ' + new Date().toLocaleDateString('vi-VN')} />
           </label>
-          <p>{selected.length} câu theo thứ tự đã chọn. Đề sẽ lưu trong Kho đề → Của em.</p>
+          <p>{selected.length} câu theo thứ tự đã chọn. {replacing
+            ? 'Đề đã sửa thay bản cũ trong Kho đề → Của em. Các lần đã luyện vẫn giữ trong lịch sử.'
+            : 'Đề sẽ lưu trong Kho đề → Của em.'}</p>
           {saveError && <p role="alert">{saveError}</p>}
           <button className={styles.libraryPrimary} disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu vào kho'}</button>
         </form>}

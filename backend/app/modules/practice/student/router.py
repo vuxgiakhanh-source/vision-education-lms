@@ -42,6 +42,7 @@ from .schemas import (
     QuestionAction,
     QuestionSummary,
     RandomDraw,
+    ReplaceCollection,
     RandomReview,
     StandaloneQuestion,
     StudentPracticePapers,
@@ -111,6 +112,11 @@ def question_summary(student_id: StudentId, service: Service, response: Response
 @router.post("/collections", status_code=204)
 def save_collection(request: CollectionRequest, student_id: StudentId, service: Service) -> None:
     service.save_collection(student_id, request)
+
+
+@router.put("/collections/{key}", status_code=204)
+def replace_collection(key: UUID, request: ReplaceCollection, student_id: StudentId, service: Service) -> None:
+    service.replace_collection(student_id, key, request.replacement)
 
 
 @router.delete("/collections/{key}", status_code=204)

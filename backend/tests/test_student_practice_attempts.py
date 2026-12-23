@@ -768,3 +768,33 @@ def test_composed_paper_uses_latest_key_for_open_attempt_and_keeps_finished_resu
         "version": changed.json()["version"], "answers": {"1.1": "5"}}).status_code == 200
     assert submit().status_code == 200
     assert stored(factory, aid).results == result.results
+
+
+def test_edit_saved_collection_keeps_finished_results(api):
+    # Lát 3.5: sửa đề ghép lưu thành đề mới, gỡ bản cũ; lịch sử đã luyện giữ nguyên.
+    client, _ = api
+    headers = auth(STUDENT)
+    base = "/student/practice"
+    url = base + "/collections"
+    body = {"id": str(uuid4()), "title": "Ôn tập", "questions": [[PAPER, "q1"]]}
+    assert client.post(url, headers=headers, json=body).status_code == 204
+    draw = {"key": str(uuid4()), "collection_id": body["id"], "questions": body["questions"]}
+    assert client.post(base + "/random/current", headers=headers, json=draw).status_code == 200
+    payload = {"client_key": str(uuid4()), "action": "answer", "answer": "B",
+               "random_set": {"key": draw["key"], "total": 1, "index": 0, "elapsed": 10}}
+    assert client.post(f"{base}/questions/{PAPER}/q1", headers=headers, json=payload).json()["status"] == "correct"
+    history = client.get(base + "/history", headers=headers).json()
+
+    def saved():
+        return [(c["title"], c["questions"]) for c in client.get(base + "/papers", headers=headers).json().get("collections", [])]
+    replacement = {"id": str(uuid4()), "title": "Ôn tập (sửa)", "questions": [[DOCX_PAPER, "d1"], [PAPER, "q1"]]}
+    path = url + "/" + body["id"]
+    assert client.put(path, headers=auth(OTHER), json={"replacement": replacement}).status_code == 404
+    assert client.put(path, headers=headers, json={"replacement": {**replacement, "id": body["id"]}}).status_code == 422
+    for _ in range(2):  # Gửi lại cùng yêu cầu nhận kết quả cũ.
+        assert client.put(path, headers=headers, json={"replacement": replacement}).status_code == 204
+    assert saved() == [("Ôn tập (sửa)", [[DOCX_PAPER, "d1"], [PAPER, "q1"]])]
+    assert client.get(base + "/history", headers=headers).json() == history
+    other = {"replacement": {**replacement, "id": str(uuid4())}}
+    assert client.put(path, headers=headers, json=other).status_code == 404
+    assert client.post(base + "/random/current", headers=headers, json={**draw, "key": str(uuid4())}).status_code == 422
