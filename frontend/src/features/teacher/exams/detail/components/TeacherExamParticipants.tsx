@@ -1,5 +1,7 @@
 import { examClassKey, examClassLabels } from '../../examClasses'
 import { TeacherAttemptDialog } from './TeacherAttemptDialog'
+import { confirmDialog } from '../../../../../components/confirmDialog'
+import { examSettingsError, removeExamStudent } from '../settings/services/teacherExamSettingsService'
 import type { AttemptAction } from '../services/teacherAttemptService'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
@@ -22,12 +24,13 @@ const states = {
     auto_submitted: { label: 'Đã nộp tự động', icon: CircleCheck },
 }
 
-export function TeacherExamParticipants({ examId, students, initialFilter, readOnly, canExtend, serverNow, onRefresh }: {
+export function TeacherExamParticipants({ examId, students, initialFilter, readOnly, canExtend, canRemove, serverNow, onRefresh }: {
     examId: number
     students: ExamMonitorStudent[]
     initialFilter: ExamStudentFilter
     readOnly?: boolean
     canExtend: boolean
+    canRemove?: boolean
     serverNow: string
     onRefresh: () => void
 }) {
@@ -53,6 +56,17 @@ export function TeacherExamParticipants({ examId, students, initialFilter, readO
     const filtered = group === 'all' ? matching : matching.filter(student => examStudentGroup(student.state) === group)
     const alerts = filtered.filter(student => student.integrity === 'warning' || student.integrity === 'flagged')
     const visible = alertsOnly ? alerts : filtered
+
+    async function remove(student: ExamMonitorStudent) {
+        if (!await confirmDialog(`Gỡ ${student.full_name} khỏi bài này? Em chưa bắt đầu làm bài nên không mất dữ liệu.`, 'Gỡ học sinh')) return
+        try {
+            await removeExamStudent(examId, student.student_id)
+            setMessage(`Đã gỡ ${student.full_name} khỏi bài.`)
+        } catch (reason) {
+            setMessage(examSettingsError(reason))
+        }
+        onRefresh()
+    }
 
     return (
         <section className={styles.panel} aria-labelledby="teacher-exam-students-title">
@@ -135,6 +149,10 @@ export function TeacherExamParticipants({ examId, students, initialFilter, readO
                                                 onClick={() => { setMessage(''); setAction({ kind, attemptId, name }) }}>
                                                 {kind === 'reopen' ? 'Mở lại lượt' : 'Nộp hộ'}
                                             </button>
+                                        )}
+                                        {canRemove && attemptId == null && (
+                                            <button type="button" className={styles.extendStudentLink}
+                                                onClick={() => void remove(student)}>Gỡ khỏi bài</button>
                                         )}</td>
                                         <td>{started}</td>
                                         <td>{submitted}</td>

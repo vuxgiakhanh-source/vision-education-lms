@@ -175,6 +175,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                 ) : view === 'students' || (exam.read_only && view !== 'overview') ? (
                     <TeacherExamParticipants key={studentFilter} examId={examId} students={students} initialFilter={studentFilter}
                         serverNow={data?.server_now ?? ''} readOnly={exam.read_only} canExtend={!exam.read_only && exam.state !== 'cancelled'}
+                        canRemove={!exam.read_only && exam.state !== 'cancelled'}
                         onRefresh={() => setRevision(value => value + 1)} />
                 ) : view === 'results' ? (
                     <TeacherExamResults key={examId} examId={examId} exam={exam} students={students} onRefresh={() => setRevision(value => value + 1)} />

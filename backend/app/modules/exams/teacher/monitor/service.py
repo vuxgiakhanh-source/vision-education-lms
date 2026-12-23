@@ -322,6 +322,42 @@ class TeacherControlService:
                     self._log(attempt_id, "teacher_grant", teacher_id, None, minutes=minutes)
             return AddExamStudentResult(student_id=student_id, full_name=student.full_name, added=added)
 
+    def update_info(self, exam_id: int, *, teacher_id: int, version: int, title: str,
+                    description: str | None) -> None:
+        """Lát 3.1: sửa tên và mô tả. Kỳ đã hủy giữ nguyên để lưu vết."""
+        title = " ".join(title.split())
+        description = (description or "").strip() or None
+        with self.db.begin():
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            if exam.status != "published":
+                raise InvalidTeacherAction("Chỉ sửa thông tin kỳ thi đã phát hành và chưa hủy.")
+            if (exam.title, exam.description) == (title, description):
+                return  # Gửi lại đúng yêu cầu vừa lưu.
+            if exam.version != version:
+                raise InvalidTeacherAction("Kỳ thi đã thay đổi. Hãy tải lại trước khi sửa.")
+            exam.title, exam.description = title, description
+            exam.version += 1
+
+    def remove_student(self, exam_id: int, *, teacher_id: int, student_id: int) -> None:
+        """Lát 3.2: gỡ học sinh giao nhầm khi em chưa bắt đầu lượt nào.
+
+        Khóa kỳ thi như đổi lịch: lượt đầu của em cũng khóa chia sẻ kỳ thi nên hai việc không xen nhau.
+        """
+        with self.db.begin():
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            if exam.status != "published" or exam.kind not in ("exam", "homework"):
+                raise InvalidTeacherAction("Chỉ gỡ học sinh khỏi kỳ thi hoặc bài tập đã phát hành và chưa hủy.")
+            if not self.monitor.is_participant(exam_id, student_id):
+                return  # Đã gỡ trước đó.
+            if self.monitor.student_has_attempt(exam_id, student_id):
+                raise InvalidTeacherAction("Em đã bắt đầu làm bài nên không gỡ được. Bài làm của em được giữ nguyên.")
+            self.monitor.remove_participant(exam_id, student_id)
+            exam_notice(self.db, exam, "Em không còn trong danh sách bài này", ids=[student_id])
+
     # ----- quy tắc chung -----
     @staticmethod
     def _need_reason(reason: str) -> str:

@@ -8,7 +8,8 @@ import { TeacherAddExamStudentDialog } from './TeacherAddExamStudentDialog'
 import { TeacherExamScheduleDialog } from './TeacherExamScheduleDialog'
 import { TeacherExamSettingsDialog } from './TeacherExamSettingsDialog'
 import { TeacherExtraExamAttemptDialog } from './TeacherExtraExamAttemptDialog'
-import { examSettingsError, releaseExamResults, scheduleExamResults, type ExamSettingAction } from '../services/teacherExamSettingsService'
+import { examSettingsError, releaseExamResults, scheduleExamResults, updateExamInfo, type ExamSettingAction } from '../services/teacherExamSettingsService'
+import { useInputDialog } from '../../../../../../components/useInputDialog'
 import styles from './TeacherExamSettings.module.css'
 import detailStyles from '../../TeacherExamDetails.module.css'
 import { TeacherPaperTopicsDialog } from '../../../paper_topics/TeacherPaperTopicsDialog'
@@ -32,6 +33,7 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
             Date.parse(student.deadline_at ?? '') > Date.parse(serverNow)) ? 'student' : null,
     )
     const [message, setMessage] = useState('')
+    const { ask, inputDialog } = useInputDialog()
     const [tagging, setTagging] = useState(false)
     const [releasing, setReleasing] = useState(false)
     const [releaseError, setReleaseError] = useState('')
@@ -59,6 +61,21 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
         setActive(null)
         setMessage(text)
         onRefresh()
+    }
+
+    async function editInfo() {
+        const title = await ask({ title: 'Sửa tên kỳ thi', label: 'Tên kỳ thi', initial: exam.title, maxLength: 100, submit: 'Tiếp tục' })
+        if (title === null) return
+        const description = await ask({ title: 'Sửa mô tả', label: 'Mô tả (tùy chọn)', initial: exam.description ?? '',
+            maxLength: 200, optional: true, submit: 'Lưu' })
+        if (description === null) return
+        try {
+            await updateExamInfo(examId, { version: exam.version, title, description: description || null })
+            complete('Đã lưu tên và mô tả kỳ thi.')
+        } catch (reason) {
+            setMessage(examSettingsError(reason))
+            onRefresh()
+        }
     }
 
     async function release() {
@@ -94,6 +111,13 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
         <div className={styles.layout}>
             <section className={`${detailStyles.panel} ${styles.time}`} aria-labelledby="exam-settings-time">
                 <h2 id="exam-settings-time"><SettingsIcon><CalendarDays /></SettingsIcon>Thời gian thi</h2>
+                {inputDialog}
+                <div className={styles.row}>
+                    <SettingsIcon><FileText /></SettingsIcon>
+                    <div><h3>Tên và mô tả</h3><p>{exam.title}{exam.description ? ' · ' + exam.description : ''}</p></div>
+                    <button type="button" className={styles.action} disabled={exam.state === 'cancelled'}
+                        onClick={() => void editInfo()}><Pencil size={17} aria-hidden="true" />Sửa</button>
+                </div>
                 <div className={styles.row}>
                     <SettingsIcon><CalendarDays /></SettingsIcon>
                     <div><h3>Lịch thi</h3><p>{schedule} · {exam.duration_minutes} phút/em</p></div>

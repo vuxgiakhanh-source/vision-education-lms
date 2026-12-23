@@ -30,6 +30,7 @@ from .schemas import (
     AddableStudent,
     AddExamStudentRequest,
     AddExamStudentResult,
+    ExamInfoChange,
     ExamResultExportRow,
     ExamResultReview,
     ExamResultRow,
@@ -99,6 +100,18 @@ def add_exam_student(
     exam_id: ExamId, teacher_id: TeacherId, service: Control, request: AddExamStudentRequest,
 ) -> AddExamStudentResult:
     return service.add_student(exam_id, teacher_id, request.student_id, request.minutes_after_close)
+
+
+@exam_monitor_router.delete("/{exam_id}/students/{student_id}", status_code=204)
+def remove_exam_student(
+    exam_id: ExamId, student_id: Annotated[int, Path(gt=0)], teacher_id: TeacherId, service: Control,
+) -> None:
+    service.remove_student(exam_id, teacher_id=teacher_id, student_id=student_id)
+
+
+@exam_monitor_router.put("/{exam_id}/info", status_code=204)
+def update_exam_info(exam_id: ExamId, request: ExamInfoChange, teacher_id: TeacherId, service: Control) -> None:
+    service.update_info(exam_id, teacher_id=teacher_id, **request.model_dump())
 
 
 @exam_monitor_router.get("/{exam_id}/results.csv")

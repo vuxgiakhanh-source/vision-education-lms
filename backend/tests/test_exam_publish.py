@@ -1018,3 +1018,41 @@ def test_homework_regrade_uses_own_scale_and_waits_for_result_release(publish_ap
     assert client.get(first).json()["answers"] == {"1.1": "B"}
     assert not any(row["title"] == "Điểm bài thi đã thay đổi"
                    for row in client.get("/notifications", headers=authorization(10)).json()["items"])
+
+
+def test_published_exam_info_edit_and_remove_mistaken_student(publish_api):
+    # Lát 3.1 sửa tên, mô tả; lát 3.2 gỡ học sinh giao nhầm khi em chưa làm bài.
+    client, factory = publish_api
+    eid, version = ready_draft(client)
+    assert client.post(f"/teacher/exams/{eid}/publish", headers=authorization(),
+                       json=dict(version=version, bank_grade=12, bank_category="Tổng ôn")).status_code == 200
+    with factory() as db:
+        version = db.get(Exam, eid).version
+    info = f"/teacher/exams/{eid}/info"
+    change = dict(version=version, title="  Kiểm tra   giữa kỳ ", description=" Mang máy tính ")
+    for _ in range(2):  # Gửi lại cùng nội dung nhận kết quả cũ.
+        assert client.put(info, headers=authorization(), json=change).status_code == 204
+    with factory() as db:
+        exam = db.get(Exam, eid)
+        assert (exam.title, exam.description, exam.version) == ("Kiểm tra giữa kỳ", "Mang máy tính", version + 1)
+    assert client.put(info, headers=authorization(), json=dict(change, title="Khác")).status_code == 409
+    assert client.put(info, headers=authorization(), json=dict(change, title=" ")).status_code == 422
+    assert client.put(info, headers=authorization(2), json=change).status_code in (403, 404)
+
+    def students():
+        rows = client.get(f"/teacher/exams/{eid}/monitor", headers=authorization()).json()["students"]
+        return [row["student_id"] for row in rows]
+    assert students() == [10, 13]
+    with factory.begin() as db:
+        now = center_local_now()
+        db.add(ExamAttempt(exam_id=eid, student_id=10, attempt_no=1, started_at=now, deadline_at=now + timedelta(minutes=30),
+                           status="in_progress", answers={}, answers_version=0, write_epoch=1, shuffle_seed=1))
+    remove = f"/teacher/exams/{eid}/students/"
+    assert client.delete(remove + "10", headers=authorization()).status_code == 409
+    for _ in range(2):
+        assert client.delete(remove + "13", headers=authorization()).status_code == 204
+    assert students() == [10]
+    with factory.begin() as db:
+        db.get(Exam, eid).status = "cancelled"
+    assert client.delete(remove + "10", headers=authorization()).status_code == 409
+    assert client.put(info, headers=authorization(), json=dict(change, version=version + 1, title="Mới")).status_code == 409

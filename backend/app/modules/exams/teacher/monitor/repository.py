@@ -14,7 +14,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
-from sqlalchemy import and_, case, exists, func, or_, select, text, update
+from sqlalchemy import and_, case, delete, exists, func, or_, select, text, update
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
@@ -430,6 +430,14 @@ class MonitorRepository:
 
     def add_student(self, exam_id: int, student_id: int) -> None:
         self.db.add(ExamParticipant(exam_id=exam_id, student_id=student_id, added_via="student"))
+
+    def student_has_attempt(self, exam_id: int, student_id: int) -> bool:
+        return self.db.scalar(select(ExamAttempt.id).where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student_id).limit(1)) is not None
+
+    def remove_participant(self, exam_id: int, student_id: int) -> None:
+        self.db.execute(delete(ExamParticipant).where(
+            ExamParticipant.exam_id == exam_id, ExamParticipant.student_id == student_id))
 
     # ----- gia hạn -----
     def extend_attempt_deadline(self, attempt_id: int, new_deadline: datetime) -> int:

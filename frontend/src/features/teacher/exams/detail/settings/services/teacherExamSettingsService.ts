@@ -38,6 +38,15 @@ export async function grantExtraExamAttempt(
     })
 }
 
+export async function updateExamInfo(examId: number, fields: { version: number; title: string; description: string | null }) {
+    await authenticatedApi.put(`/teacher/exams/${examId}/info`, fields)
+}
+
+/** Gỡ học sinh giao nhầm; máy chủ từ chối nếu em đã bắt đầu làm bài. */
+export async function removeExamStudent(examId: number, studentId: number) {
+    await authenticatedApi.delete(`/teacher/exams/${examId}/students/${studentId}`)
+}
+
 export async function updateExamSchedule(examId: number, fields: ScheduleChange) {
     await authenticatedApi.put(`/teacher/exams/${examId}/schedule`, fields)
 }

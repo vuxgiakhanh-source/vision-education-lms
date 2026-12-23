@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     StringConstraints,
     field_serializer,
@@ -199,6 +200,14 @@ class ScheduleChange(BaseModel):
     @classmethod
     def center_time(cls, value: datetime) -> datetime:
         return normalize_exam_time(value)
+
+
+class ExamInfoChange(BaseModel):
+    """Lát 3.1: sửa tên và mô tả kỳ thi đã phát hành. Giới hạn như bản nháp."""
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(gt=0, strict=True)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    description: str | None = Field(default=None, max_length=200)
 
 
 class ResultsVisibilityRequest(BaseModel):
