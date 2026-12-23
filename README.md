@@ -1,5 +1,7 @@
 # Vision Education LMS
 
+[![CI](https://github.com/vuxgiakhanh-source/vision-education-lms/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vuxgiakhanh-source/vision-education-lms/actions/workflows/ci.yml)
+
 Vision Education LMS là ứng dụng quản lý học tập cho trung tâm Toán khối 10–12. Hệ thống hỗ trợ xác thực phiên, lịch học theo khối và đổi ca học, lịch dạy giáo viên, cùng Phòng thi ảo (nhập đề DOCX/PDF, phát hành, giám sát, làm bài toàn màn hình, tự lưu, nộp bài và chấm điểm tự động).
 
 Trung tâm không chia học kỳ. Tự luyện thống kê theo 7 hoặc 30 ngày. Tài liệu dùng chung theo khối, giáo viên và trợ giảng quản lý được mọi khối.
@@ -15,6 +17,23 @@ Chỉ admin vào Quản trị. Giáo viên và trợ giảng truy cập hỗ tr�
 | Phòng thi ảo (Giáo viên) | Tạo kỳ thi nháp tự lưu + khôi phục tệp nguồn, bóc đề **DOCX/PDF** (hỗ trợ MathType sang LaTeX), Kho đề, phát hành chốt danh sách, theo dõi trạng thái từng em, xem kết quả + xuất Excel (`.xlsx`/`.csv`), gia hạn, chốt bài, duyệt nộp muộn và hủy kỳ thi. Danh sách dự thi của trợ giảng giới hạn theo lớp phụ trách. |
 | Phòng thi ảo (Học sinh) | Danh sách kỳ thi và lịch sử thi, vào thi toàn màn hình, làm đề DOCX (văn bản/LaTeX/ảnh) hoặc PDF (trình đọc PDF + phiếu trả lời), tự lưu 15 giây + lưu tạm trên thiết bị, chuyển thiết bị, nộp bài lấy biên nhận, xem lại bài và tác vụ chốt quá hạn `scripts.sweep_attempts`. Thống kê điểm thi dùng kết quả được công bố, không chia học kỳ. |
 | Trang chủ học sinh & giáo viên | Lấy hồ sơ người dùng qua API; các khối điểm số, bài tập, tài liệu và hoạt động tổng quan đang dùng dữ liệu mẫu hoặc liên kết thử nghiệm. |
+
+## Quy mô
+
+Số liệu làm tròn, không gắn với người dùng cụ thể.
+
+| Hạng mục | Quy mô |
+| --- | --- |
+| Mã nguồn | khoảng 34.000 dòng Python (API) và 42.000 dòng TypeScript (giao diện), 82 migration Alembic |
+| Kiểm thử | khoảng 1.300 test backend (SQLite và MySQL 8.4, gồm ca tranh chấp hai yêu cầu cùng lúc), 36 test Node và các kịch bản Chrome cho phòng thi |
+| Vận hành | một VPS 4 vCPU chạy API, web, Nginx, MySQL và tiến trình chốt bài trong container; vài trăm tài khoản, vài lớp mỗi khối |
+| Tải đã thử | 500 học sinh giả lập vào thi, lưu và nộp cùng lúc trên môi trường tách riêng: đủ 500 biên nhận riêng biệt, không mất đáp án, P95 nộp bài khoảng 2,6 giây |
+
+## Sự cố và ca biên đã xử lý
+
+- **Khóa chết khi cả lớp vào cùng lúc.** Lần thử 500 học sinh đầu tiên, tín hiệu "đang online" đầu ngày gây deadlock InnoDB (309 yêu cầu lỗi) vì khóa khoảng trống trên bảng hoạt động. Đã bỏ khóa khoảng trống ở bảng đó, chỉ giữ khóa theo tài khoản; chạy lại 500 người không còn lỗi.
+- **Bài thi chuyển sang máy khác.** Khi học sinh mở tiếp lượt thi trên máy thứ hai, máy cũ vẫn có thể gửi đáp án cũ đè lên. Mỗi lượt có `write_epoch`: chuyển máy tăng số này, máy cũ nhận 409 và khóa màn ngay qua luồng thời gian thực.
+- **Mất mạng sau khi bấm Thu tiền hoặc Lưu.** Phiếu thu, điều chỉnh và lương dùng mã yêu cầu riêng; gửi lại cùng nội dung nhận kết quả cũ (204) thay vì ghi hai lần hay báo xung đột.
 
 ## Công nghệ
 
