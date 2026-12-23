@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class CategoryList(BaseModel):
@@ -25,6 +25,20 @@ class BankLabels(BaseModel):
 class EditLabels(BaseModel):
     previous: BankLabels | None
     labels: BankLabels | None
+
+
+PaperTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
+class RenamePaper(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    previous: str = Field(max_length=255)
+    title: PaperTitle
+
+
+class HidePaper(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hidden: bool = Field(strict=True)
 
 
 class ExamPaperChoice(BaseModel):

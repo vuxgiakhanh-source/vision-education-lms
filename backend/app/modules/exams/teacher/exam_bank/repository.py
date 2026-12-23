@@ -46,6 +46,12 @@ class ExamBankRepository:
             ExamPaper.id == paper_id, ExamPaper.created_by == owner, ExamPaper.visibility == "bank"
         ).with_for_update())
 
+    def lock_owned_paper(self, owner: int, paper_id: int):
+        """Đề của cô, kể cả đề đã ẩn khỏi Kho (để hiện lại)."""
+        return self.db.scalar(select(ExamPaper).where(
+            ExamPaper.id == paper_id, ExamPaper.created_by == owner,
+        ).with_for_update())
+
     def library(self, owner: int):
         practiced = select(PracticeAttempt.id).where(PracticeAttempt.paper_id == ExamPaper.id).exists()
         def published_as(kind):

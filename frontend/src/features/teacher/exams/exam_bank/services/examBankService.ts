@@ -20,6 +20,15 @@ export async function classifyPaper(paper: ExamBankChoice, labels: BankLabels | 
     return data
 }
 
+export async function renamePaper(paperId: number, previous: string, title: string) {
+    return (await authenticatedApi.put<ExamBankChoice>('/teacher/exam-bank/papers/' + paperId + '/title', { previous, title })).data
+}
+
+/** Ẩn đề khỏi Kho và Tự luyện chung; kỳ thi và bài tập đã giao vẫn dùng đề. */
+export async function hidePaper(paperId: number) {
+    await authenticatedApi.put('/teacher/exam-bank/papers/' + paperId + '/visibility', { hidden: true })
+}
+
 export function practiceDefaults(labels?: BankLabels | null) {
     return {
         practice_grade: labels?.grade ?? null,

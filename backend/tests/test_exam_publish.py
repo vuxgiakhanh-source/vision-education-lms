@@ -160,6 +160,19 @@ def test_new_bank_paper_requires_labels_and_reuse_preserves_them(publish_api):
                        json=dict(version=version, bank_grade=10, bank_category="Khác")).is_success
     with factory() as db:
         assert db.get(ExamPaper, 50).bank_labels == {"grade": 11, "category": "Tổng ôn"}
+    # Lát 2.3: đổi tên và ẩn đề trong Kho không làm hỏng kỳ thi đã giao.
+    with factory() as db:
+        titles = {exam_id: db.get(Exam, exam_id).title for exam_id in (eid, second)}
+    bank = "/teacher/exam-bank/papers/50"
+    current = client.get("/teacher/exam-bank/papers", headers=authorization()).json()
+    previous = next(row["title"] for row in current if row["paper_id"] == 50)
+    assert client.put(bank + "/title", headers=authorization(), json={"previous": previous, "title": "Đề mới"}).status_code == 200
+    assert client.put(bank + "/visibility", headers=authorization(), json={"hidden": True}).status_code == 204
+    for exam_id in (eid, second):
+        assert client.get(f"/teacher/exams/{exam_id}/monitor", headers=authorization()).status_code == 200
+    with factory() as db:
+        assert {exam_id: db.get(Exam, exam_id).title for exam_id in (eid, second)} == titles
+        assert db.get(ExamPaper, 50).bank_labels == {"grade": 11, "category": "Tổng ôn"}
 
 
 def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_api):

@@ -2,7 +2,7 @@ import { AnswerFields, readAnswer } from '../../exams/imports/review/components/
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { useEffect, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { classifyPaper, type BankPaper } from '../../exams/exam_bank/services/examBankService'
+import { classifyPaper, hidePaper, renamePaper, type BankPaper } from '../../exams/exam_bank/services/examBankService'
 import {
     getPaperScoring,
     savePaperScoring,
@@ -41,6 +41,7 @@ export function TeacherPaperSettings({
 }) {
     const { confirmAction, inputDialog } = useInputDialog()
     const [labels, setLabels] = useState(paper.labels)
+    const [title, setTitle] = useState(paper.title)
     const [tab, setTab] = useState<(typeof panels)[number]>(panels[0])
     const [details, setDetails] = useState<PaperDetails>()
     const [topics, setTopics] = useState<PaperTopics>()
@@ -111,6 +112,32 @@ export function TeacherPaperSettings({
         const row = await classifyPaper({ ...paper, labels }, { grade, category })
         setLabels(row.labels)
         return 'Đã lưu thông tin đề.'
+    }
+
+    async function saveTitle(fields: FormData) {
+        const next = String(fields.get('title') ?? '').trim()
+        if (!next) throw Error('Nhập tên đề.')
+        if (next === title) return 'Tên đề đang khớp với bản đã lưu.'
+        const row = await renamePaper(id, title, next)
+        setTitle(row.title)
+        return 'Đã đổi tên đề. Kỳ thi đã phát hành giữ tên riêng.'
+    }
+
+    async function hide() {
+        if (busy || !await confirmAction(
+            'Đề sẽ không hiện trong Kho đề và Tự luyện chung. Kỳ thi, bài tập và lượt luyện đã giao vẫn dùng đề này.',
+            'Ẩn đề')) return
+        setBusy(true)
+        setError('')
+        try {
+            await hidePaper(id)
+            onUpdated()
+            close()
+        } catch {
+            setError('Chưa ẩn được đề. Thử lại.')
+        } finally {
+            setBusy(false)
+        }
     }
 
     async function saveAnswers(fields: FormData) {
@@ -206,7 +233,7 @@ export function TeacherPaperSettings({
             {inputDialog}
             <div className={b.paperSettings}>
                 <div className={b.paperSettingsHead}>
-                    <strong>{paper.title}</strong>
+                    <strong>{title}</strong>
                     {onAssign && (
                         <button type="button" disabled={busy} onClick={onAssign}>
                             Giao đề
@@ -249,6 +276,20 @@ export function TeacherPaperSettings({
                 {!loadedError && (!details || !topics || !score) && <p role="status">Đang tải dữ liệu đề…</p>}
 
                 <section className={b.settingsSection} hidden={tab !== panels[0]}>
+                    <form onSubmit={(event) => void save(event, saveTitle)}>
+                        <label>
+                            Tên đề
+                            <input name="title" required maxLength={255} defaultValue={title} key={title} />
+                        </label>
+                        <div className={b.paperSettingGrid}>
+                            <button disabled={busy} className={b.primary}>
+                                Đổi tên
+                            </button>
+                            <button type="button" disabled={busy} onClick={() => void hide()}>
+                                Ẩn khỏi Kho
+                            </button>
+                        </div>
+                    </form>
                     <form onSubmit={(event) => void save(event, saveInfo)}>
                         <div className={b.paperSettingGrid}>
                             <label>

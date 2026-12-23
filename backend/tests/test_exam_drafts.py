@@ -279,3 +279,32 @@ def test_bank_classification(draft_api):
     change = {"previous": simple, "labels": None}
     assert client.put(url, headers=authorization(), json=change).status_code == 200
     assert "labels" not in client.get(base, headers=authorization()).json()[0]
+
+
+def test_bank_paper_rename_and_hide(draft_api):
+    # Lát 2.3: đổi tên và ẩn đề trong Kho; đề đã giao vẫn dùng được (test_exam_publish).
+    client, factory = draft_api
+    base = "/teacher/exam-bank/papers"
+    url = base + "/11/title"
+    change = {"previous": "Đề 11", "title": " Đề\u200b  ôn   tập "}
+    for _ in range(2):  # Gửi lại cùng yêu cầu nhận kết quả cũ.
+        response = client.put(url, headers=authorization(), json=change)
+        assert response.status_code == 200 and response.json()["title"] == "Đề ôn tập"
+    assert client.put(url, headers=authorization(), json={"previous": "Đề 11", "title": "Khác"}).status_code == 409
+    assert client.put(url, headers=authorization(), json={"previous": "Đề ôn tập", "title": "\u200b "}).status_code == 409
+    assert client.put(url, headers=authorization(), json={"previous": "Đề ôn tập", "title": ""}).status_code == 422
+    assert client.put(base + "/22/title", headers=authorization(), json=change).status_code == 404
+    assert client.put(url, headers=authorization(3), json=change).status_code == 403
+    assert client.get(base, headers=authorization()).json() == [{"paper_id": 11, "title": "Đề ôn tập"}]
+
+    hide = base + "/11/visibility"
+    assert client.put(base + "/22/visibility", headers=authorization(), json={"hidden": True}).status_code == 404
+    for _ in range(2):
+        assert client.put(hide, headers=authorization(), json={"hidden": True}).status_code == 204
+    assert client.get(base, headers=authorization()).json() == []
+    assert client.get("/teacher/exam-bank/library", headers=authorization()).json() == []
+    assert client.put(url, headers=authorization(), json={"previous": "Đề ôn tập", "title": "Ẩn"}).status_code == 404
+    with factory() as db:
+        assert db.get(ExamPaper, 11).visibility == "private"
+    assert client.put(hide, headers=authorization(), json={"hidden": False}).status_code == 204
+    assert [row["paper_id"] for row in client.get("/teacher/exam-bank/library", headers=authorization()).json()] == [11]

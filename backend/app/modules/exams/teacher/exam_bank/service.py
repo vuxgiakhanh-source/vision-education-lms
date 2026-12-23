@@ -1,8 +1,10 @@
+import unicodedata
+
 from app.core.clock import to_center_iso
 
 from .exceptions import BankLabelConflict, BankPaperMissing
 from .repository import ExamBankRepository
-from .schemas import BankLabels, BankPaper, CategoryEdit, CategoryList, EditLabels, ExamPaperChoice
+from .schemas import BankLabels, BankPaper, CategoryEdit, CategoryList, EditLabels, ExamPaperChoice, HidePaper, RenamePaper
 
 DEFAULT_CATEGORIES = ["Luyện chuyên đề","Kiểm tra thường xuyên","Giữa kỳ I","Cuối kỳ I","Giữa kỳ II","Cuối kỳ II","Thi thử tốt nghiệp THPT","Tổng ôn","Khác"]
 
@@ -64,6 +66,29 @@ class ExamBankService:
             paper.bank_labels = change.labels.model_dump(mode="json") if change.labels else None
             return ExamPaperChoice(paper_id=paper.id, title=paper.title, labels=change.labels)
 
+    def rename(self, owner: int, paper_id: int, change: RenamePaper) -> ExamPaperChoice:
+        """Đổi tên đề trong Kho. Kỳ thi đã phát hành giữ tên riêng nên không đổi theo."""
+        title = _clean_title(change.title)
+        if not title:
+            raise BankLabelConflict("Tên đề không được để trống.")
+        with self.repository.transaction():
+            paper = self.repository.lock_bank_paper(owner, paper_id)
+            if not paper:
+                raise BankPaperMissing("Đề không còn trong kho.")
+            if paper.title not in (change.previous, title):
+                raise BankLabelConflict("Tên đề đã thay đổi. Đóng và mở lại để xem bản mới.")
+            paper.title = title
+            labels = BankLabels.model_validate(paper.bank_labels) if paper.bank_labels else None
+            return ExamPaperChoice(paper_id=paper.id, title=title, labels=labels)
+
+    def hide(self, owner: int, paper_id: int, change: HidePaper) -> None:
+        """Ẩn đề khỏi Kho và Tự luyện chung. Kỳ thi, bài tập và lượt luyện đã giao vẫn dùng đề như cũ."""
+        with self.repository.transaction():
+            paper = self.repository.lock_owned_paper(owner, paper_id)
+            if not paper:
+                raise BankPaperMissing("Không tìm thấy đề.")
+            paper.visibility = "private" if change.hidden else "bank"
+
     def library(self, owner: int) -> list[BankPaper]:
         return [
             BankPaper(paper_id=key, title=title, labels=labels, draft=status == "draft",
@@ -74,3 +99,9 @@ class ExamBankService:
             for (key, title, labels, status, created, practiced, source_kind, body,
                  tested, assigned, opened_for_practice) in self.repository.library(owner)
         ]
+
+
+def _clean_title(text: str) -> str:
+    text = unicodedata.normalize("NFC", text)
+    visible = "".join(char for char in text if char.isspace() or unicodedata.category(char) not in ("Cc", "Cf"))
+    return " ".join(visible.split())
