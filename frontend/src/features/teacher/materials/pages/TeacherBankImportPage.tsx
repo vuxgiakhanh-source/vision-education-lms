@@ -8,7 +8,8 @@ import { useConfirmLeave } from '../../exams/create_exam/pages/useConfirmLeave'
 import { TeacherExamSourceUpload } from '../../exams/create_exam/components/TeacherExamSourceUpload'
 import { TeacherDocxReview } from '../../exams/imports/review/docx/components/TeacherDocxReview'
 import { TeacherPdfReview } from '../../exams/imports/review/pdf/components/TeacherPdfReview'
-import type { ExamSourceInfo } from '../../exams/imports/services/sourceFileService'
+import { getExamSource, getExamSourceFile, type ExamSourceInfo } from '../../exams/imports/services/sourceFileService'
+import { previewBankPaper } from '../../exams/exam_bank/services/examBankService'
 import type { AttachedExamPaper } from '../../exams/imports/review/services/reviewPaperService'
 import '../../exams/TeacherExamForm.css'
 import '../../exams/imports/review/components/TeacherExamReview.css'
@@ -24,11 +25,38 @@ export function TeacherBankImportPage() {
     const [open, setOpen] = useState(false)
     const [dirty, setDirty] = useState(false)
     const [notice, setNotice] = useState('')
+    // Lát 2.4: sửa câu của đề trong Kho. Lưu tạo đề mới, đề cũ và kỳ thi đã giao giữ nguyên.
+    const [editing, setEditing] = useState<number | null>(null)
+    const [loadError, setLoadError] = useState('')
     const openReview = useRef<() => Promise<void>>(null)
     const url = review?.url
     useConfirmLeave(dirty, discardMessage)
 
     useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
+
+    useEffect(() => {
+        const id = Number(new URLSearchParams(window.location.search).get('paper'))
+        if (!Number.isInteger(id) || id <= 0) return
+        const controller = new AbortController()
+        const { signal } = controller
+        previewBankPaper(id, signal)
+            .then(async ({ data }) => {
+                if (!data.source_file_id) throw Error('Đề này không có tệp gốc để sửa câu.')
+                const source = await getExamSource(data.source_file_id, signal)
+                const file = await getExamSourceFile(source, signal)
+                if (signal.aborted) return
+                const content = source.kind === 'pdf' ? file.slice(0, file.size, 'application/pdf') : file
+                setSourceId(source.source_file_id)
+                setEditing(id)
+                setReview({ file, source, url: URL.createObjectURL(content) })
+                setOpen(true)
+            })
+            .catch((error: unknown) => {
+                if (!signal.aborted) setLoadError(error instanceof Error && !('isAxiosError' in error)
+                    ? error.message : 'Chưa mở được đề. Hãy quay lại Kho đề và thử lại.')
+            })
+        return () => controller.abort()
+    }, [])
 
     async function confirmDiscard() {
         return !dirty || await confirmDialog(discardMessage)
@@ -56,7 +84,9 @@ export function TeacherBankImportPage() {
             <div id="teacher-exams-view">
                 <div className="exam-wizard" hidden={open}>
                     <section className="exam-card">
-                        <header className="exam-card-head"><h1>Tải đề vào Kho đề thi</h1></header>
+                        <header className="exam-card-head"><h1>{editing ? 'Sửa câu trong đề' : 'Tải đề vào Kho đề thi'}</h1></header>
+                        {editing && <p>Lưu sẽ tạo đề mới trong Kho. Đề cũ và các kỳ thi, bài tập đã giao giữ nguyên.</p>}
+                        {loadError && <p role="alert">{loadError}</p>}
                         <TeacherExamSourceUpload attachedPaper={null} sourceFileId={sourceId}
                             onReview={startReview} openReviewRef={openReview} confirmDiscardReview={confirmDiscard}
                             onSourceChange={id => {
@@ -70,14 +100,15 @@ export function TeacherBankImportPage() {
                 </div>
                 {review && <div hidden={!open} onChange={() => setDirty(true)}>
                     {notice && <p role="status">{notice}</p>}
+                    {editing && <p role="status">Đang sửa câu của đề. Bấm lưu để tạo đề mới trong Kho, đề cũ giữ nguyên.</p>}
                     {review.source.kind === 'docx' ? (
                         <TeacherDocxReview bankOnly key={review.url} url={review.url} file={review.file}
                             filename={review.file.name} sourceFileId={review.source.source_file_id}
-                            savedPaperId={null} open={open} onBack={() => setOpen(false)}
+                            savedPaperId={editing} open={open} onBack={() => setOpen(false)}
                             onUsePaper={saveComplete} shuffleQuestions={false} />
                     ) : (
                         <TeacherPdfReview bankOnly key={review.url} pdfUrl={review.url} filename={review.file.name}
-                            sourceFileId={review.source.source_file_id} savedPaperId={null} open={open}
+                            sourceFileId={review.source.source_file_id} savedPaperId={editing} open={open}
                             onBack={() => setOpen(false)} onUsePaper={saveComplete} />
                     )}
                 </div>}

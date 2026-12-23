@@ -1,5 +1,6 @@
 import { AnswerFields, readAnswer } from '../../exams/imports/review/components/TeacherAnswerFields'
 import { useInputDialog } from '../../../../components/useInputDialog'
+import Link from 'next/link'
 import { useEffect, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { classifyPaper, hidePaper, renamePaper, type BankPaper } from '../../exams/exam_bank/services/examBankService'
@@ -285,6 +286,11 @@ export function TeacherPaperSettings({
                             <button disabled={busy} className={b.primary}>
                                 Đổi tên
                             </button>
+                            {paper.source_kind && (
+                                <Link className={b.primary} href={'/teacher-materials/import?paper=' + id}>
+                                    Sửa câu
+                                </Link>
+                            )}
                             <button type="button" disabled={busy} onClick={() => void hide()}>
                                 Ẩn khỏi Kho
                             </button>
