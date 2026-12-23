@@ -340,6 +340,45 @@ class TeacherControlService:
             exam.title, exam.description = title, description
             exam.version += 1
 
+    def change_homework_deadline(self, exam_id: int, *, teacher_id: int, version: int,
+                                 previous_close: datetime, closes_at: datetime) -> int:
+        """Lát 3.3: đổi hạn chung của bài tập hạn cố định. Trả số lượt đang làm có hạn mới.
+
+        Bài đã nộp giữ nguyên điểm và biên nhận. Lượt đang làm: kéo dài thì lượt đang bị giới hạn bởi hạn cũ được
+        tính lại theo thời lượng, rút ngắn thì lượt nào quá hạn mới được cắt về hạn mới. Gia hạn riêng vẫn giữ.
+        """
+        with self.db.begin():
+            exam = self.monitor.get_owned_exam(exam_id, teacher_id, for_update=True)
+            if exam is None:
+                raise ExamNotFound("Không tìm thấy kỳ thi.")
+            if exam.kind != "homework" or exam.homework_mode != "fixed" or exam.status != "published":
+                raise InvalidTeacherAction("Chỉ đổi hạn chung của bài tập hạn cố định đã phát hành và chưa hủy.")
+            if exam.closes_at == closes_at:
+                return 0  # Gửi lại đúng yêu cầu vừa lưu.
+            if exam.version != version or exam.closes_at != previous_close:
+                raise InvalidTeacherAction("Hạn nộp đã thay đổi. Hãy tải lại trước khi sửa.")
+            now = self.now_fn()
+            if closes_at <= now or (exam.opens_at and closes_at <= exam.opens_at):
+                raise InvalidTeacherAction("Hạn nộp mới phải ở tương lai.")
+            old_close = exam.closes_at
+            changed = 0
+            for attempt in self.attempts.repo.lock_exam_attempts(exam_id):
+                if attempt.status != "in_progress":
+                    continue
+                if closes_at > old_close and attempt.deadline_at == old_close:
+                    deadline = min(closes_at, attempt.started_at + timedelta(minutes=exam.duration_minutes))
+                elif closes_at < old_close and attempt.deadline_at > closes_at:
+                    deadline = closes_at
+                else:
+                    continue
+                if deadline != attempt.deadline_at:
+                    attempt.deadline_at = deadline
+                    changed += 1
+            exam.closes_at = closes_at
+            exam.version += 1
+            exam_notice(self.db, exam, "Đổi hạn nộp bài tập", detail=f" · Hạn mới {closes_at:%H:%M %d/%m}.")
+            return changed
+
     def remove_student(self, exam_id: int, *, teacher_id: int, student_id: int) -> None:
         """Lát 3.2: gỡ học sinh giao nhầm khi em chưa bắt đầu lượt nào.
 

@@ -1056,3 +1056,50 @@ def test_published_exam_info_edit_and_remove_mistaken_student(publish_api):
         db.get(Exam, eid).status = "cancelled"
     assert client.delete(remove + "10", headers=authorization()).status_code == 409
     assert client.put(info, headers=authorization(), json=dict(change, version=version + 1, title="Mới")).status_code == 409
+
+
+def test_change_fixed_homework_deadline_keeps_submitted_and_moves_open_attempts(publish_api):
+    # Lát 3.3: đổi hạn bài tập hạn cố định.
+    client, factory = publish_api
+    now = center_local_now().replace(microsecond=0)
+    due = now + timedelta(minutes=60)
+    eid, version = ready_draft(client, kind="homework", homework_mode="fixed", homework_week=8, opens_at=None,
+                               closes_at=due.isoformat(), audience={"class_ids": [100]})
+    assert client.post(f"/teacher/exams/{eid}/publish", headers=authorization(),
+                       json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 200
+    started = now - timedelta(minutes=5)
+    with factory.begin() as db:
+        version = db.get(Exam, eid).version
+        db.add_all([
+            ExamAttempt(exam_id=eid, student_id=10, attempt_no=1, started_at=started - timedelta(minutes=40),
+                        deadline_at=due, status="submitted", answers={}, answers_version=1, write_epoch=1,
+                        shuffle_seed=1, submitted_at=now, score=5, max_score=10, receipt_code="R1"),
+            ExamAttempt(exam_id=eid, student_id=10, attempt_no=2, started_at=started, deadline_at=due,
+                        status="in_progress", answers={}, answers_version=0, write_epoch=1, shuffle_seed=2),
+        ])
+    url = f"/teacher/exams/{eid}/homework-deadline"
+
+    def attempts():
+        with factory() as db:
+            return [(a.status, a.deadline_at, a.score) for a in db.scalars(
+                select(ExamAttempt).where(ExamAttempt.exam_id == eid).order_by(ExamAttempt.attempt_no))]
+    later = due + timedelta(minutes=120)
+    body = dict(version=version, previous_close=due.isoformat(), closes_at=later.isoformat())
+    assert client.put(url, headers=authorization(), json=body).json()["extended_attempts"] == 1
+    assert client.put(url, headers=authorization(), json=body).json()["extended_attempts"] == 0  # gửi lại
+    assert attempts() == [("submitted", due, 5), ("in_progress", started + timedelta(minutes=90), None)]
+    sooner = now + timedelta(minutes=30)
+    stale = dict(body, closes_at=sooner.isoformat())
+    assert client.put(url, headers=authorization(), json=stale).status_code == 409
+    body = dict(version=version + 1, previous_close=later.isoformat(), closes_at=sooner.isoformat())
+    assert client.put(url, headers=authorization(), json=body).json()["extended_attempts"] == 1
+    assert attempts()[1][1] == sooner and attempts()[0][1] == due
+    past = dict(version=version + 2, previous_close=sooner.isoformat(), closes_at=(now - timedelta(minutes=1)).isoformat())
+    assert client.put(url, headers=authorization(), json=past).status_code == 409
+    exam_id, version = ready_draft(client)
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(),
+                       json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 200
+    with factory() as db:
+        version = db.get(Exam, exam_id).version
+    other = dict(version=version, previous_close=due.isoformat(), closes_at=later.isoformat())
+    assert client.put(f"/teacher/exams/{exam_id}/homework-deadline", headers=authorization(), json=other).status_code == 409

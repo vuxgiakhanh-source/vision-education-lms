@@ -42,6 +42,10 @@ export async function updateExamInfo(examId: number, fields: { version: number; 
     await authenticatedApi.put(`/teacher/exams/${examId}/info`, fields)
 }
 
+export async function changeHomeworkDeadline(examId: number, fields: { version: number; previous_close: string; closes_at: string }) {
+    return (await authenticatedApi.put<ActionResult>(`/teacher/exams/${examId}/homework-deadline`, fields)).data
+}
+
 /** Gỡ học sinh giao nhầm; máy chủ từ chối nếu em đã bắt đầu làm bài. */
 export async function removeExamStudent(examId: number, studentId: number) {
     await authenticatedApi.delete(`/teacher/exams/${examId}/students/${studentId}`)

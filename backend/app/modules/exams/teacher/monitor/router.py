@@ -31,6 +31,7 @@ from .schemas import (
     AddExamStudentRequest,
     AddExamStudentResult,
     ExamInfoChange,
+    HomeworkDeadlineChange,
     ExamResultExportRow,
     ExamResultReview,
     ExamResultRow,
@@ -107,6 +108,14 @@ def remove_exam_student(
     exam_id: ExamId, student_id: Annotated[int, Path(gt=0)], teacher_id: TeacherId, service: Control,
 ) -> None:
     service.remove_student(exam_id, teacher_id=teacher_id, student_id=student_id)
+
+
+@exam_monitor_router.put("/{exam_id}/homework-deadline")
+def change_homework_deadline(
+    exam_id: ExamId, request: HomeworkDeadlineChange, teacher_id: TeacherId, service: Control,
+) -> ActionResult:
+    count = service.change_homework_deadline(exam_id, teacher_id=teacher_id, **request.model_dump())
+    return ActionResult(extended_attempts=count)
 
 
 @exam_monitor_router.put("/{exam_id}/info", status_code=204)

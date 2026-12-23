@@ -210,6 +210,19 @@ class ExamInfoChange(BaseModel):
     description: str | None = Field(default=None, max_length=200)
 
 
+class HomeworkDeadlineChange(BaseModel):
+    """Lát 3.3: đổi hạn chung của bài tập hạn cố định."""
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(gt=0, strict=True)
+    previous_close: datetime
+    closes_at: datetime
+
+    @field_validator("closes_at", "previous_close")
+    @classmethod
+    def center_time(cls, value: datetime) -> datetime:
+        return normalize_exam_time(value)
+
+
 class ResultsVisibilityRequest(BaseModel):
     # None là ẩn điểm. Giờ không có múi giờ được hiểu là giờ Việt Nam.
     visible_at: datetime | None

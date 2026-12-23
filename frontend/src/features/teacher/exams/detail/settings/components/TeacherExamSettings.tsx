@@ -8,7 +8,7 @@ import { TeacherAddExamStudentDialog } from './TeacherAddExamStudentDialog'
 import { TeacherExamScheduleDialog } from './TeacherExamScheduleDialog'
 import { TeacherExamSettingsDialog } from './TeacherExamSettingsDialog'
 import { TeacherExtraExamAttemptDialog } from './TeacherExtraExamAttemptDialog'
-import { examSettingsError, releaseExamResults, scheduleExamResults, updateExamInfo, type ExamSettingAction } from '../services/teacherExamSettingsService'
+import { examSettingsError, releaseExamResults, scheduleExamResults, updateExamInfo, changeHomeworkDeadline, type ExamSettingAction } from '../services/teacherExamSettingsService'
 import { useInputDialog } from '../../../../../../components/useInputDialog'
 import styles from './TeacherExamSettings.module.css'
 import detailStyles from '../../TeacherExamDetails.module.css'
@@ -38,6 +38,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
     const [releasing, setReleasing] = useState(false)
     const [releaseError, setReleaseError] = useState('')
     const [publicationDraft, setPublicationDraft] = useState<string>()
+    const [deadlineDraft, setDeadlineDraft] = useState<string>()
+    const [savingDeadline, setSavingDeadline] = useState(false)
     const scheduled = exam.results_scheduled_at
     const released = Boolean(exam.results_visible_at && Date.parse(exam.results_visible_at) <= Date.parse(serverNow))
     const canRelease = exam.state === 'ended' && doing.length === 0 && !released
@@ -75,6 +77,21 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
         } catch (reason) {
             setMessage(examSettingsError(reason))
             onRefresh()
+        }
+    }
+
+    async function saveDeadline(value: string) {
+        if (savingDeadline || !await confirmDialog('Đổi hạn nộp chung? Bài đã nộp giữ nguyên, lượt đang làm theo hạn mới và học sinh nhận thông báo.', 'Đổi hạn')) return
+        setSavingDeadline(true)
+        try {
+            const result = await changeHomeworkDeadline(examId, { version: exam.version, previous_close: exam.closes_at, closes_at: value })
+            setDeadlineDraft(undefined)
+            complete(`Đã đổi hạn nộp.${result.extended_attempts ? ` ${result.extended_attempts} lượt đang làm theo hạn mới.` : ''}`)
+        } catch (reason) {
+            setMessage(examSettingsError(reason))
+            onRefresh()
+        } finally {
+            setSavingDeadline(false)
         }
     }
 
@@ -126,6 +143,20 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                         <Pencil size={17} aria-hidden="true" />Chỉnh lịch thi
                     </button>}
                 </div>
+                {exam.kind === 'homework' && exam.homework_mode === 'fixed' && exam.state !== 'cancelled' && (
+                    <form className={styles.publicationSchedule} onSubmit={event => {
+                        event.preventDefault()
+                        if (deadlineDraft) void saveDeadline(deadlineDraft)
+                    }}>
+                        <label>Hạn nộp chung mới (giờ Việt Nam)
+                            <input type="datetime-local" required value={deadlineDraft ?? exam.closes_at.slice(0, 16)}
+                                onChange={event => setDeadlineDraft(event.target.value)} disabled={savingDeadline} />
+                        </label>
+                        <div className={styles.actions}>
+                            <button className={styles.action} disabled={savingDeadline || !deadlineDraft}>Đổi hạn</button>
+                        </div>
+                    </form>
+                )}
                 {fixedWindow && <>
                 <div className={styles.row}>
                     <SettingsIcon><Clock /></SettingsIcon>
