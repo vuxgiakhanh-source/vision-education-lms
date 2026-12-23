@@ -282,7 +282,8 @@ def test_salary_dates_rate_change_unpriced_and_cancelled(shifts):
         body = dict(starts_on=day, amount=amount, version=0)
         assert c.put(PAY + "/rate", json=body).status_code == 403
         assert c.put(PAY + "/rate", headers=h, json=body).status_code == 204
-        assert c.put(PAY + "/rate", headers=h, json=body).status_code == 409
+        assert c.put(PAY + "/rate", headers=h, json=body).status_code == 204
+        assert c.put(PAY + "/rate", headers=h, json=dict(body, amount=amount + 1)).status_code == 409
     data = c.get(PAY + "?month=2026-12", headers=h).json()
     assert data["ready"] and data["subtotal"] == 780000
     assert c.get(PAY + "?month=2027-01", headers=h).json()["subtotal"] == 180000
@@ -317,7 +318,9 @@ def test_lock_intervals_and_review(shifts, admin_lock):
     assert c.put(url, headers=auth(4), json=body).status_code == 403
     assert c.put(url, headers=h, json={**body, "reason": " "}).status_code == 422
     assert c.put(url, headers=h, json=body).status_code == 204
-    assert c.put(url, headers=h, json=body).status_code == 409
+    # B05: gửi lại đúng yêu cầu vừa lưu nhận kết quả cũ; khác nội dung vẫn 409.
+    assert c.put(url, headers=h, json=body).status_code == 204
+    assert c.put(url, headers=h, json={**body, "reason": "Khác"}).status_code == 409
     assert c.put(PAY + "/sessions/4", headers=h, json={**body, "assistant_id": None}).status_code == 204
     assert c.put(PAY + "/sessions/5", headers=h, json=body).status_code == 404
     data = payroll()
@@ -419,13 +422,16 @@ def test_payroll_personal_expiry_payment_and_repricing(shifts):
     assert c.put(path + "/rate", json=special).status_code == 403
     assert c.put(path + "/rate", headers=h, json=dict(special, ends_on="2026-11-30")).status_code == 422
     assert c.put(path + "/rate", headers=h, json=special).status_code == 204
-    assert c.put(path + "/rate", headers=h, json=special).status_code == 409
+    assert c.put(path + "/rate", headers=h, json=special).status_code == 204
+    assert c.put(path + "/rate", headers=h, json=dict(special, ends_on=None)).status_code == 409
     assert person()["amount"] == 690000
     pay = dict(month="2026-12", total=690000, version=0, undo=False)
     assert c.put(path + "/payment", json=pay).status_code == 403
     assert c.put(path + "/payment", headers=h, json=dict(pay, total=600000)).status_code == 409
     assert c.put(path + "/payment", headers=h, json=pay).status_code == 204
-    assert c.put(path + "/payment", headers=h, json=pay).status_code == 409
+    assert c.put(path + "/payment", headers=h, json=pay).status_code == 204
+    assert c.put(path + "/payment", headers=h, json=dict(pay, undo=True)).status_code == 409
+    assert person()["paid"] == 690000
     assert c.put(path + "/rate", headers=h, json=dict(base, version=1, amount=None)).status_code == 204
     assert person()["paid"] == 690000 and person()["amount"] == 600000
     assert c.put(path + "/payment", headers=h, json=dict(pay, version=1, total=600000, undo=True)).status_code == 204

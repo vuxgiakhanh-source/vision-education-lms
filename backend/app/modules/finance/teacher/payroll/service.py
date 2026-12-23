@@ -98,6 +98,8 @@ class PayrollService:
             if uid not in self._staff(teacher, lock=True):
                 raise InvalidTuition("Hãy chọn trợ giảng.")
             rate = self.repo.personal_rate(uid, data.starts_on)
+            if rate and rate.version == data.version + 1 and (rate.amount, rate.ends_on) == (data.amount, data.ends_on):
+                return  # Gửi lại đúng yêu cầu vừa lưu.
             if data.version != (rate.version if rate else 0):
                 raise TuitionConflict("Mức riêng đã thay đổi. Hãy tải lại.")
             if not rate:
@@ -115,6 +117,8 @@ class PayrollService:
             if uid not in people:
                 raise InvalidTuition("Hãy chọn trợ giảng.")
             payment = self.repo.payment(uid, data.month)
+            if payment and payment.version == data.version + 1 and payment.paid == (0 if data.undo else data.total):
+                return  # Gửi lại đúng yêu cầu vừa lưu.
             report = self._report(people, data.month)
             person = next((p for p in report["assistants"] if p["id"] == uid), None)
             if person is None:
@@ -138,6 +142,8 @@ class PayrollService:
         with self.repo.db.begin():
             self._staff(teacher, lock=True)
             rate = self.repo.rate(data.starts_on)
+            if rate and rate.version == data.version + 1 and rate.amount == data.amount:
+                return  # Gửi lại đúng yêu cầu vừa lưu.
             if data.version != (rate.version if rate else 0):
                 raise TuitionConflict("Mức lương đã thay đổi. Hãy tải lại.")
             before = rate.amount if rate else None
@@ -159,9 +165,12 @@ class PayrollService:
             now = clock.center_local_now()
             if row.ends_at > now:
                 raise TuitionConflict("Buổi học chưa kết thúc.")
+            decision = self.repo.decision(sid)
+            if (decision and row.owner == data.scheduled_id and decision.version == data.version + 1
+                    and (decision.assistant_id, decision.reason) == (data.assistant_id, data.reason)):
+                return  # Gửi lại đúng yêu cầu vừa lưu.
             if row.owner != data.scheduled_id or (row.version or 0) != data.version:
                 raise TuitionConflict("Phân công hoặc công thực tế đã thay đổi. Hãy tải lại.")
-            decision = self.repo.decision(sid)
             if not decision:
                 decision = WorkDecision(session_id=sid)
                 self.repo.db.add(decision)
