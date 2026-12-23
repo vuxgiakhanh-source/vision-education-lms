@@ -38,3 +38,14 @@ class TeacherFolderTree(Base):
     version = Column(Integer, nullable=False)
     nodes = Column(JSON, nullable=False)
     assignments = Column(JSON, nullable=False)
+
+
+class DocumentFolderTree(Base):
+    """Shared chapters, lessons and question types. Assignments here are documents only."""
+
+    __tablename__ = "document_folder_tree"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_document_folder_tree_singleton"),)
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    version = Column(Integer, nullable=False)
+    nodes = Column(JSON, nullable=False)
+    assignments = Column(JSON, nullable=False)

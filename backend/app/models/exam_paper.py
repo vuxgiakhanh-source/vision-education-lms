@@ -8,6 +8,14 @@ from sqlalchemy import JSON, CheckConstraint, Column, DateTime, ForeignKey, Inte
 from app.core.base import Base
 
 
+class PaperCategories(Base):
+    __tablename__ = "paper_categories"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_paper_categories_singleton"),)
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    version = Column(Integer, nullable=False)
+    names = Column(JSON, nullable=False)
+
+
 class ExamPaper(Base):
     """Đề. `structure` (IR) bất biến khi status = locked.
 
@@ -45,7 +53,7 @@ class ExamPaper(Base):
 
 
 class ExamAnswerKey(Base):
-    """Khóa đáp án nằm bảng riêng: API học sinh không bao giờ join bảng này."""
+    """Đáp án nguồn cho đề và tự luyện. Khi phát hành, ExamGradingKey giữ bản riêng."""
 
     __tablename__ = "exam_answer_keys"
     paper_id = Column(Integer, ForeignKey("exam_papers.id"), primary_key=True)
@@ -57,8 +65,8 @@ class ExamAnswerKey(Base):
 class ExamAnswerKeyRevision(Base):
     """Bản đáp án cũ bị thay khi cô sửa đáp án sau phát hành, kèm ai sửa và lúc nào.
 
-    `version` là phiên bản khóa đáp án của bản cũ, khớp `exam_grade_history.answer_key_version`: điểm cũ của mọi bài
-    tra được đáp án đã dùng để chấm. Phiên bản hiện hành nằm ở exam_answer_keys.
+    Lịch sử trước khi tách khóa theo kỳ vẫn nằm ở đây. Sau khi tách, tra bản sửa của
+    mỗi kỳ theo exam_id và answer_key_version tại ExamGradingRevision.
     """
 
     __tablename__ = "exam_answer_key_revisions"

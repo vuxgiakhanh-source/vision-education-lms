@@ -14,6 +14,8 @@ class ClassSession(Base):
     )
     id = Column(Integer, primary_key=True)
     class_id = Column(Integer, ForeignKey("classes.id"), nullable=False)
+    # NULL for legacy schedules. Never treat an isolated old slot as a recurring rule.
+    schedule_kind = Column(String(12), nullable=True)
     teaching_week = Column(Integer, nullable=True)
     topic = Column(String(255), nullable=False)
     has_algebra = Column(Boolean, default=False)
@@ -28,6 +30,8 @@ class ClassSession(Base):
         Integer, ForeignKey("class_sessions.id", name="fk_class_sessions_makeup_source", ondelete="SET NULL"), nullable=True,
     )
     makeup_requested_at = Column(DateTime, nullable=True)
+    # Mã yêu cầu Thêm buổi đã tạo buổi này. Gửi lại cùng mã thì không tạo thêm, kể cả khi buổi đã bị dời hay cho nghỉ.
+    request_id = Column(String(36), nullable=True, index=True)
 
 
 class SessionAttendance(Base):
