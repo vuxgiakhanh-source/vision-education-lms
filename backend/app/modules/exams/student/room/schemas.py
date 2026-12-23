@@ -180,6 +180,8 @@ class AttemptTiming(BaseModel):
     server_now: CenterTime
     # Có khi giáo viên vừa gia hạn quá hạn của token đang dùng: trình duyệt thay token cũ bằng token này.
     attempt_token: str | None = None
+    # Quyền ghi hiện hành. Máy cũ thấy số lớn hơn số mình giữ thì khóa nhập ngay (lượt đã chuyển máy).
+    write_epoch: int | None = None
 
 
 class SaveResponse(AttemptTiming):

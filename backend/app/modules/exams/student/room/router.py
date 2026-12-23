@@ -395,7 +395,7 @@ async def stream_attempt_timing(
     exam_id = row.exam_id
     initial = StudentRoomService.control(row) or AttemptTiming(
         deadline_at=row.deadline_at, server_now=center_local_now(),
-        attempt_token=renewed_token(claims, row.deadline_at),
+        attempt_token=renewed_token(claims, row.deadline_at), write_epoch=row.write_epoch,
     )
 
     def read():
@@ -406,7 +406,7 @@ async def stream_attempt_timing(
         yield f"data: {initial.model_dump_json()}\n\n"
         if isinstance(initial, AttemptControl):
             return
-        previous = initial.deadline_at
+        previous = initial.deadline_at, initial.write_epoch
         topic = ("exam-timing", factory, exam_id)
         ticks = TIMING_TICKS - claims.attempt_id % max(1, TIMING_TICKS // 8)
         for tick in range(1, ticks + 1):
@@ -421,10 +421,10 @@ async def stream_attempt_timing(
                 yield f"data: {control.model_dump_json()}\n\n"
                 return
             deadline = row.deadline_at
-            if deadline != previous:
-                previous = deadline
+            if (deadline, row.write_epoch) != previous:
+                previous = deadline, row.write_epoch
                 timing = AttemptTiming(deadline_at=deadline, server_now=center_local_now(),
-                                       attempt_token=renewed_token(claims, deadline))
+                                       attempt_token=renewed_token(claims, deadline), write_epoch=row.write_epoch)
                 yield f"data: {timing.model_dump_json()}\n\n"
             elif tick % 7 == 0:
                 yield ": keepalive\n\n"

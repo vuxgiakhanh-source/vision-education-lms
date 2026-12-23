@@ -53,8 +53,18 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     const getAttemptToken = useCallback(() => auth.current.token, [])
     const getWriteEpoch = useCallback(() => auth.current.epoch, [])
     const setAttemptToken = useCallback((token: string) => { auth.current.token = token }, [])
+    // Máy khác vừa bấm "Tiếp tục trên thiết bị này": số quyền ghi trên máy chủ lớn hơn số máy này giữ.
+    // Chỉ so lớn hơn để phản hồi cũ đến muộn không khóa nhầm máy vừa nhận quyền.
+    const onEpoch = useCallback((epoch: number) => {
+        const own = auth.current.epoch
+        if (own === null || epoch <= own) return
+        auth.current.epoch = null
+        setLocked(true)
+        setStatus('Bài trên thiết bị này chưa được gửi.')
+        setError('Lượt thi đã chuyển sang thiết bị khác. Hãy tiếp tục trên thiết bị đang giữ quyền làm bài.')
+    }, [])
     const { timing, applyTiming, control } = useAttemptTiming({
-        started, active: running, getToken: getAttemptToken, setToken: setAttemptToken,
+        started, active: running, getToken: getAttemptToken, setToken: setAttemptToken, onEpoch,
     })
     const inProgress = running && !control
     const deadlineReached = expiredDeadline === timing.deadlineAt

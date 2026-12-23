@@ -251,11 +251,12 @@ class StudentRoomService:
         self.repository.db.rollback()
         if row is None:
             raise NotAllowedToEnter("Lượt thi không còn mở.")
-        return row.exam_id, self.control(row) or self._timing(claims, row.deadline_at)
+        return row.exam_id, self.control(row) or self._timing(claims, row.deadline_at, row.write_epoch)
 
-    def _timing(self, claims: AttemptClaims, deadline: datetime) -> AttemptTiming:
+    def _timing(self, claims: AttemptClaims, deadline: datetime, epoch: int | None = None) -> AttemptTiming:
         return AttemptTiming(
             deadline_at=deadline, server_now=self.now_fn(), attempt_token=renewed_token(claims, deadline),
+            write_epoch=epoch,
         )
 
     def save(self, claims: AttemptClaims, request: SaveRequest) -> SaveResponse:

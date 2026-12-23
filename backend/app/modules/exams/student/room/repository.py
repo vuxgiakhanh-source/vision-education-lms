@@ -141,7 +141,8 @@ class StudentRoomRepository:
         ).exists()
         return (
             select(ExamAttempt.id, ExamAttempt.student_id, ExamAttempt.exam_id, ExamAttempt.deadline_at,
-                   Exam.status.label("exam_status"), ExamAttempt.status, ExamAttempt.receipt_code)
+                   Exam.status.label("exam_status"), ExamAttempt.status, ExamAttempt.receipt_code,
+                   ExamAttempt.write_epoch)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
             .join(User, User.id == ExamAttempt.student_id)
             .where(

@@ -1192,6 +1192,9 @@ def test_second_device_and_teacher_extension_renew_the_token(room):
     taken = client.post(f"/student/exams/attempts/{second['attempt_id']}/take-over",
                         headers=bearer(second["attempt_token"]), json={"device_id": "device-bbbb"}).json()
     assert taken["write_epoch"] == 2
+    # Nút "Lấy lại": máy cũ đọc hạn giờ thấy quyền ghi đã sang số mới và khóa nhập ngay.
+    seen = client.get(f"/student/exams/attempts/{first['attempt_id']}/timing", headers=bearer(first["attempt_token"]))
+    assert seen.status_code == 200 and seen.json()["write_epoch"] == 2
     old = client.put(f"/student/exams/attempts/{first['attempt_id']}/answers", headers=bearer(first["attempt_token"]),
                      json={"epoch": 1, "base_version": 0, "answers": {"1.1": "A"}})
     assert old.status_code == 409 and old.json()["detail"]["code"] == "epoch_mismatch"

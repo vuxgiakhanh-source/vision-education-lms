@@ -31,7 +31,7 @@ export type LobbyState = { state: 'unavailable' } | {
 
 export type StudentAnswer = ExamAnswer
 export type StudentAnswers = ExamAnswers
-export type AttemptTiming = { deadline_at: string; server_now: string; attempt_token: string | null }
+export type AttemptTiming = { deadline_at: string; server_now: string; attempt_token: string | null; write_epoch?: number | null }
 export type AttemptControl = { action: 'cancelled' | 'force_submitted'; receipt_code: string | null }
 
 export type StudentQuestion = ExamQuestion

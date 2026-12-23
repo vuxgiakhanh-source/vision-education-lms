@@ -5,11 +5,13 @@ import { loadStudentAttemptTiming, watchAttemptTiming } from '../services/studen
 import type { AttemptControl, AttemptTiming, StartedExam } from '../types/studentExamRoomTypes'
 
 /** Nhận thay đổi hạn qua SSE, dùng GET dự phòng khi mất luồng. */
-export function useAttemptTiming({ started, active, getToken, setToken }: {
+export function useAttemptTiming({ started, active, getToken, setToken, onEpoch }: {
     started: StartedExam
     active: boolean
     getToken: () => string
     setToken: (token: string) => void
+    // Quyền ghi hiện hành trên máy chủ; máy cũ khóa nhập khi lượt đã chuyển sang máy khác.
+    onEpoch?: (epoch: number) => void
 }) {
     const startedAt = started.started_at ?? started.server_now
     const [timing, setTiming] = useState(() => examTiming(started.deadline_at, started.server_now, startedAt))
@@ -25,10 +27,11 @@ export function useAttemptTiming({ started, active, getToken, setToken }: {
         if (!Number.isFinite(deadline) || !Number.isFinite(serverTime) || serverTime < latestServerTime.current) return
         latestServerTime.current = serverTime
         if (response.attempt_token) setToken(response.attempt_token)
+        if (typeof response.write_epoch === 'number') onEpoch?.(response.write_epoch)
         if (deadline === latestDeadline.current) return
         latestDeadline.current = deadline
         setTiming(examTiming(response.deadline_at, response.server_now, startedAt))
-    }, [setToken, startedAt])
+    }, [onEpoch, setToken, startedAt])
 
     useEffect(() => {
         if (!active || control) return
