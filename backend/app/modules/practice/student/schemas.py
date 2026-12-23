@@ -40,6 +40,19 @@ class PersonalPracticePaper(PracticePaper):
     owner: Literal["student"] = "student"
 
 
+class PersonalLabels(BaseModel):
+    """Nhãn đề cá nhân. Lát 3.4: em sửa lại sau khi lưu."""
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    grade: int | None = Field(default=None, ge=10, le=12, strict=True)
+    category: str | None = Field(default=None, min_length=1, max_length=50)
+
+
+class EditPersonalLabels(BaseModel):
+    model_config = {"extra": "forbid"}
+    previous: PersonalLabels | None
+    labels: PersonalLabels | None
+
+
 class CollectionRequest(BaseModel):
     id: UUID
     title: str = Field(min_length=1, max_length=120)

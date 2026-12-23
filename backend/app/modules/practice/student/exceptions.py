@@ -29,6 +29,10 @@ class PracticeAttemptClosed(PracticeError):
         return {**super().detail, "status": self.status}
 
 
+class PracticeLabelConflict(PracticeError):
+    code = "labels_conflict"  # 409: nhãn đã đổi ở máy khác hoặc loại đề không còn
+
+
 class PracticeVersionConflict(PracticeError):
     code = "version_conflict"  # 409: bản lưu trên máy chủ đã khác bản máy đang giữ
 

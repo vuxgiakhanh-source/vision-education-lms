@@ -41,9 +41,11 @@ from app.modules.exams.source_files.exceptions import (
 from app.modules.exams.source_files.libreoffice import derived_root
 from app.modules.exams.source_files.repository import resolve_owned_file
 from app.modules.exams.student.room.schemas import StudentPaper
+from app.modules.exams.teacher.exam_bank.service import DEFAULT_CATEGORIES
 
 from .exceptions import (
     PracticeAttemptClosed,
+    PracticeLabelConflict,
     PracticeNotFound,
     PracticePaperClosed,
     PracticeVersionConflict,
@@ -52,6 +54,7 @@ from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
     CollectionRequest,
+    EditPersonalLabels,
     PendingRandom,
     PersonalPracticePaper,
     PracticeAttemptState,
@@ -531,6 +534,30 @@ class StudentPracticeService:
             raise PracticeNotFound("Không tìm thấy đề của em.")
         self.repo.cancel_open(student_id, paper_id)
         self.db.commit()
+
+    def categories(self) -> list[str]:
+        _, categories = self.repo.import_catalog()
+        return list(categories if categories is not None else DEFAULT_CATEGORIES)
+
+    def edit_labels(self, student_id: int, paper_id: int, change: EditPersonalLabels) -> None:
+        """Lát 3.4: em sửa Khối và Loại đề của đề mình đã lưu. Không đụng đề của người khác."""
+        def clean(labels):
+            values = labels.model_dump(exclude_none=True) if labels else {}
+            return values or None
+        wanted = clean(change.labels)
+        names = self.categories()
+        with self.db.begin():
+            paper = self.repo.lock_own_paper(student_id, paper_id)
+            if paper is None:
+                raise PracticeNotFound("Không tìm thấy đề của em.")
+            current = paper.bank_labels or None
+            if current == wanted:
+                return  # Gửi lại đúng yêu cầu vừa lưu.
+            if current != clean(change.previous):
+                raise PracticeLabelConflict("Nhãn đề đã thay đổi. Đóng và mở lại để xem bản mới.")
+            if wanted and wanted.get("category") and wanted["category"] not in names:
+                raise PracticeLabelConflict("Loại đề không còn trong danh sách. Hãy chọn loại khác.")
+            paper.bank_labels = wanted
 
     def libraries(self, student_ids: set[int], *, skip_expired: bool = True) -> dict[int, StudentPracticePapers]:
         now = clock.center_local_now()

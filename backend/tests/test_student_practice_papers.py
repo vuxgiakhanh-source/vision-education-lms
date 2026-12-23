@@ -281,3 +281,29 @@ def test_paper_hidden_while_an_attempt_on_another_finished_exam_is_in_progress(a
         db.add(ExamAttempt(exam_id=32, student_id=OTHER, attempt_no=2, started_at=NOW - timedelta(minutes=5),
                            deadline_at=NOW + timedelta(minutes=40), status="in_progress", answers={}))
     assert "C" not in titles(api)
+
+
+def test_student_edits_own_paper_labels_only(api):
+    # Lát 3.4: em sửa Khối và Loại đề của đề mình; không đụng đề của cô hay bạn khác.
+    factory = app.dependency_overrides[get_session_factory]()
+    with factory.begin() as db:
+        add_paper(db, 100, "Đề của em", created_by=STUDENT)
+        add_paper(db, 101, "Đề của bạn", created_by=OTHER)
+    url = URL + "/100/labels"
+    labels = {"grade": 11, "category": "Tổng ôn"}
+    assert "Tổng ôn" in api.get("/student/practice/categories", headers=auth(STUDENT)).json()
+    for _ in range(2):  # Gửi lại cùng yêu cầu nhận kết quả cũ.
+        assert api.put(url, headers=auth(STUDENT), json={"previous": None, "labels": labels}).status_code == 204
+    paper = next(p for p in api.get(URL, headers=auth(STUDENT)).json()["papers"] if p["id"] == 100)
+    assert (paper.get("grade"), paper.get("category")) == (11, "Tổng ôn")
+    assert api.put(url, headers=auth(STUDENT), json={"previous": None, "labels": {"grade": 12}}).status_code == 409
+    assert api.put(url, headers=auth(STUDENT), json={"previous": labels, "labels": {"category": "Không có"}}).status_code == 409
+    assert api.put(url, headers=auth(STUDENT), json={"previous": labels, "labels": {"grade": 9}}).status_code == 422
+    assert api.put(url, headers=auth(STUDENT), json={"previous": labels, "labels": {"grade": 12}}).status_code == 204
+    for pid, owner in ((101, STUDENT), (3, STUDENT), (100, OTHER)):
+        assert api.put(f"{URL}/{pid}/labels", headers=auth(owner), json={"previous": None, "labels": labels}).status_code == 404
+    assert api.put(url, headers=auth(TEACHER), json={"previous": None, "labels": labels}).status_code == 403
+    assert api.put(url, headers=auth(STUDENT), json={"previous": {"grade": 12}, "labels": None}).status_code == 204
+    with factory() as db:
+        assert db.get(ExamPaper, 100).bank_labels is None
+        assert db.get(ExamPaper, 101).bank_labels is None and db.get(ExamPaper, 3).bank_labels is None

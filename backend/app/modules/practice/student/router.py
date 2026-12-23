@@ -22,6 +22,7 @@ from app.modules.exams.teacher.papers.service import PaperService
 
 from .exceptions import (
     PracticeAttemptClosed,
+    PracticeLabelConflict,
     PracticeNotFound,
     PracticePaperClosed,
     PracticeVersionConflict,
@@ -29,6 +30,7 @@ from .exceptions import (
 from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
+    EditPersonalLabels,
     PracticeBank,
     CollectionRequest,
     PendingRandom,
@@ -51,6 +53,7 @@ router = APIRouter(prefix="/student/practice", route_class=mapped_error_route({
     PracticePaperClosed: status.HTTP_410_GONE,
     PracticeAttemptClosed: status.HTTP_410_GONE,
     PracticeVersionConflict: status.HTTP_409_CONFLICT,
+    PracticeLabelConflict: status.HTTP_409_CONFLICT,
     InvalidAnswers: status.HTTP_422_UNPROCESSABLE_CONTENT,
 }))
 StudentId = Annotated[int, Depends(require_student_access)]
@@ -129,6 +132,17 @@ def start_draw(request: RandomDraw, student_id: StudentId, service: Service) -> 
 @router.delete("/papers/{paper_id}", status_code=204)
 def remove_personal_paper(paper_id: Annotated[int, Path(gt=0)], student_id: StudentId, service: Service) -> None:
     service.remove_paper(student_id, paper_id)
+
+
+@router.get("/categories")
+def paper_categories(student_id: StudentId, service: Service) -> list[str]:
+    return service.categories()
+
+
+@router.put("/papers/{paper_id}/labels", status_code=204)
+def edit_personal_labels(paper_id: Annotated[int, Path(gt=0)], change: EditPersonalLabels,
+                         student_id: StudentId, service: Service) -> None:
+    service.edit_labels(student_id, paper_id, change)
 
 
 @router.get("/question-bank")

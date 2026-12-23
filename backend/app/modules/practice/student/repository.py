@@ -165,6 +165,12 @@ class StudentPracticeRepository:
             .order_by(ExamPaper.id.desc())
         ).all()
 
+    def lock_own_paper(self, student_id: int, paper_id: int):
+        """Chỉ đề em tự lưu và còn trong kho của em."""
+        return self.db.scalar(select(ExamPaper).where(
+            ExamPaper.created_by == student_id, ExamPaper.id == paper_id, ExamPaper.visibility == "bank",
+        ).with_for_update())
+
     def remove_paper(self, student_id: int, paper_id: int) -> int:
         return self.db.execute(
             update(ExamPaper).where(ExamPaper.created_by == student_id, ExamPaper.id == paper_id,

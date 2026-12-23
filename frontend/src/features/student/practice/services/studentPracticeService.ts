@@ -89,6 +89,17 @@ export async function removePracticePaper(paperId: number) {
     await authenticatedApi.delete(`${practice}/papers/${paperId}`)
 }
 
+export async function getPracticeCategories(signal: AbortSignal) {
+    return (await authenticatedApi.get<string[]>(`${practice}/categories`, { signal })).data
+}
+
+/** Lát 3.4: em sửa Khối và Loại đề của đề mình đã lưu. */
+export async function editPracticeLabels(paperId: number, previous: PracticeLabels | null, labels: PracticeLabels | null) {
+    const clean = (value: PracticeLabels | null) => value && (value.grade || value.category)
+        ? { grade: value.grade || null, category: value.category || null } : null
+    await authenticatedApi.put(`${practice}/papers/${paperId}/labels`, { previous: clean(previous), labels: clean(labels) })
+}
+
 export async function getPracticeQuestions(signal: AbortSignal) {
     return (await authenticatedApi.get<{ nodes: KnowledgeFolder[]; questions: BankQuestion[] }>(`${practice}/question-bank`, { signal })).data
 }

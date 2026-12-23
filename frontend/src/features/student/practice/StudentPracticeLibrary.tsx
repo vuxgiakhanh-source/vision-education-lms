@@ -1,5 +1,6 @@
 import { randomUuid } from '../../../lib/randomUuid'
 import { useInputDialog } from '../../../components/useInputDialog'
+import { StudentPaperLabelsDialog } from './components/StudentPaperLabelsDialog'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -120,10 +121,10 @@ function paperEntry(paper: StudentPracticePaper): Entry {
   }
 }
 
-type PaperStart = { removeSaved: (id: string) => void; startingId: number | null; start: (entry: Entry) => void; remove: (id: number) => void }
+type PaperStart = { removeSaved: (id: string) => void; startingId: number | null; start: (entry: Entry) => void; remove: (id: number) => void; editLabels: (entry: Entry) => void }
 
 // Nút mở đề; null thì nơi gọi hiện nút xem chi tiết.
-function paperAction(entry: Entry, className: string, { startingId, start, remove, removeSaved }: PaperStart) {
+function paperAction(entry: Entry, className: string, { startingId, start, remove, removeSaved, editLabels }: PaperStart) {
   if (entry.collection) {
     const { id, status } = entry.collection
     return <>
@@ -139,6 +140,8 @@ function paperAction(entry: Entry, className: string, { startingId, start, remov
     return <><button className={className} disabled={startingId !== null} onClick={() => start(entry)}>
       <Play size={14} aria-hidden="true" /> {startingId === paperId ? 'Đang mở…' : action}
     </button>
+      {entry.owner === 'student' && <button className="p-2 text-sm" disabled={startingId !== null}
+        onClick={() => editLabels(entry)}>Sửa phân loại</button>}
       {entry.owner === 'student' && <button className="p-2 text-sm text-red-700" disabled={startingId !== null}
         onClick={() => remove(paperId)}>Xóa đề</button>}
     </>
@@ -275,6 +278,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   const [saveError, setSaveError] = useState('')
   const [panel, setPanel] = useState<Panel>()
   const { confirmAction, inputDialog } = useInputDialog()
+  const [labelling, setLabelling] = useState<Entry | null>(null)
   const needsBank = questions || panel?.kind === 'random'
   const [knowledge, setKnowledge] = useState<KnowledgeFolder[]>([])
   const [bank, setBank] = useState<Entry[]>()
@@ -370,6 +374,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   }
 
   const paperStart: PaperStart = {
+    editLabels: entry => setLabelling(entry),
     async removeSaved(id) {
       if (!await confirmAction('Xóa đề ghép và kết thúc lượt đang làm? Các lần đã hoàn thành vẫn có trong lịch sử.', 'Xóa đề ghép', true)) return
       try {
@@ -557,6 +562,9 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   return (
     <div className={styles.library} data-mode={questions ? 'questions' : 'papers'} aria-label="Kho đề và câu hỏi">
       {inputDialog}
+      {labelling?.paperId !== undefined && <StudentPaperLabelsDialog paperId={labelling.paperId} title={labelling.title}
+        current={{ grade: labelling.grade ?? null, category: labelling.category === unclassified ? null : labelling.category ?? null }}
+        onClose={() => setLabelling(null)} onSaved={() => { setLabelling(null); reloadPapers() }} />}
       <div className={styles.libraryToolbar}>
         <div className={styles.libraryModes} role="group" aria-label="Loại nội dung">
           <button className={controls.switcherButton} aria-pressed={!questions} onClick={() => switchMode(false)}><FileText size={17} aria-hidden="true" /> Kho đề</button>
