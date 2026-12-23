@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import sessionmaker
 
 from app.core import clock
@@ -365,6 +365,16 @@ def test_end_class_cancels_upcoming_and_releases_students(api, monkeypatch):
     # Lớp cũ vẫn xem lại được; em được xếp vào lớp khác ngay.
     assert [row["id"] for row in client.get(f"{URL}/{ending}/students").json()["members"]] == [2]
     assert [row["full_name"] for row in client.get(f"{URL}/{ending}/grades").json()["students"]] == ["[TEST]"]
+    # B04: dòng xếp lớp bắt đầu sau giờ kết thúc không làm tăng sĩ số lịch sử khi tới ngày bắt đầu.
+    with factory.begin() as db:
+        db.add(ClassEnrollment(student_id=4, class_id=ending, starts_at=end + timedelta(hours=1)))
+    monkeypatch.setattr(clock, "center_local_now", lambda: end + timedelta(days=2))
+    assert [row["students"] for row in client.get(URL).json() if row["id"] == ending] == [1]
+    assert [row["id"] for row in client.get(f"{URL}/{ending}/students").json()["members"]] == [2]
+    with factory.begin() as db:
+        db.execute(delete(ClassEnrollment).where(ClassEnrollment.student_id == 4, ClassEnrollment.class_id == ending,
+                                                 ClassEnrollment.starts_at > end))
+    monkeypatch.setattr(clock, "center_local_now", lambda: end)
     candidates = client.get(f"{URL}/{other}/students").json()["candidates"]
     assert [(row["student_id"], row["version"]) for row in candidates if row["student_id"] == 2] == [(2, 1)]
     with factory() as db:

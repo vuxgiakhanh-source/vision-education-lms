@@ -1,4 +1,4 @@
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.models.classroom import Class, ClassEnrollment
@@ -50,6 +50,7 @@ class ClassStudentsRepository:
         active = exists().where(
             ClassEnrollment.student_id == Student.user_id, ClassEnrollment.class_id == classroom.id,
             ClassEnrollment.starts_at <= now, or_(ClassEnrollment.ends_at.is_(None), still_in),
+            ClassEnrollment.starts_at < classroom.ends_at if ended else true(),
         )
         query = select(User.id, User.full_name, User.phone_number, Student.parent_phone, Student.school_name,
                        Student.date_of_birth, Student.grade, Student.withdrawn_at, Student.promoted_at).select_from(Student).join(User, Student.user_id == User.id)

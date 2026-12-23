@@ -72,6 +72,8 @@ class ClassOverviewRepository:
             or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > now,
                 # Lớp đã kết thúc giữ sĩ số của lúc kết thúc.
                 and_(Class.ends_at <= now, ClassEnrollment.ends_at >= Class.ends_at)),
+            # Lớp đã kết thúc không tính học sinh xếp vào sau giờ kết thúc.
+            or_(Class.ends_at.is_(None), Class.ends_at > now, ClassEnrollment.starts_at < Class.ends_at),
         ).group_by(ClassEnrollment.class_id)
         return dict(self.db.execute(query).all())
 
