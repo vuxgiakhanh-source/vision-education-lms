@@ -188,6 +188,6 @@ class ShiftRepository:
     def lock_lesson(self, sid):
         return self.db.get(Lesson, sid, with_for_update=True)
 
-    def record_assignment(self, teacher, lesson, uid):
-        record(self.db, teacher, "teacher", "Lịch dạy", "Phân công theo buổi", f"Buổi #{lesson.id}",
+    def record_assignment(self, teacher, lesson, uid, role="teacher"):
+        record(self.db, teacher, role, "Lịch dạy", "Phân công theo buổi", f"Buổi #{lesson.id}",
                204, None, {"Trợ giảng": [lesson.owner, uid]})

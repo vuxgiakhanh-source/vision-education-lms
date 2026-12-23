@@ -32,8 +32,10 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
     /** Lớp thật: dời hoặc hoán đổi bằng API rồi tải lại danh sách. Không truyền thì là bản demo hoặc chỉ xem. */
     onChanged?: () => void
 }) {
-    const teacher = useAuthProfile()?.role === 'teacher'
-    const assignments = useTeacherScheduleData(!teacher || !onChanged, classId.replace(/^db-/, ''), loadClassDuties)
+    // Giáo viên và trợ giảng phụ trách lớp; API chỉ trả buổi chưa kết thúc cho trợ giảng.
+    const role = useAuthProfile()?.role
+    const canAssign = role === 'teacher' || role === 'teaching_assistant'
+    const assignments = useTeacherScheduleData(!canAssign || !onChanged, classId.replace(/^db-/, ''), loadClassDuties)
     const [editingDuty, setEditingDuty] = useState<DutySelection>()
     const [status, setStatus] = useState('')
     const [query, setQuery] = useState('')
@@ -90,7 +92,7 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                     <ul className={layout.sessionList}>
                         {matches.map(session => {
                             const { week, topic, date, timeRange, state } = session
-                            const data = teacher && state !== 'cancelled' ? assignments.data : undefined
+                            const data = canAssign && state !== 'cancelled' ? assignments.data : undefined
                             const duty = data?.sessions[session.id]
                             const label = duty && data ? dutyName(duty, data.staff) : ''
                             const tag = duty && { primary: '', cover: 'Làm thay', swap: 'Đổi ca', confirmed: 'Đã xác nhận', pending: 'Chờ xác nhận', excluded: '' }[duty.kind]

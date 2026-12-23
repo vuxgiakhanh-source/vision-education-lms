@@ -1,4 +1,5 @@
 from datetime import date
+from uuid import UUID
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,3 +19,5 @@ class WeeklyChange(BaseModel):
     first: date
     last: date
     slots: list[RecurringSlot] = Field(max_length=21)
+    # Mã do trình duyệt sinh cho mỗi nội dung lưu; gửi lại cùng mã thì nhận lại kết quả lần trước.
+    request_id: UUID | None = None

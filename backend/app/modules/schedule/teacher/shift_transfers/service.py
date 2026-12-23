@@ -142,6 +142,9 @@ class ShiftService:
                 if pending.session_id != source.id:
                     continue
                 if matches(pending, self.repo.by_id([source.id, pending.exchange_id or 0])):
+                    if (pending.sender_id, pending.recipient_id, pending.exchange_id) == (
+                            uid, data.recipient_id, data.exchange_id):
+                        return  # Gửi lại đúng yêu cầu đang chờ: coi như đã gửi.
                     raise ShiftConflict("Ca này đã có yêu cầu đang chờ.")
                 pending.status, pending.resolved_at = "cancelled", now
             self.repo.add(ShiftRequest(sender_id=uid, recipient_id=data.recipient_id,
@@ -159,6 +162,9 @@ class ShiftService:
             staff = self.repo.lock_staff()
             r = self.repo.request(request_id)
             now = clock.center_local_now()
+            done = {"accept": "accepted", "reject": "rejected", "cancel": "cancelled"}[action]
+            if r and r.status == done and uid == (r.sender_id if action == "cancel" else r.recipient_id):
+                return  # Gửi lại thao tác vừa làm (mất phản hồi, bấm hai lần): kết quả đã có.
             if not r or r.status not in ("pending", "reconfirm"):
                 raise ShiftConflict("Yêu cầu đã được xử lý.")
             allowed = (uid == r.sender_id if action == "cancel" else
@@ -195,7 +201,7 @@ class ShiftService:
                     body += f". {names[r.sender_id]} nhận {rows[r.exchange_id].name} · {r.exchange_at:%d/%m %H:%M}"
             self.repo.notify(recipients, title, body, now, include_teachers=action == "accept")
 
-    def class_duties(self, class_id):
+    def class_duties(self, class_id, upcoming_only=False):
         if not self.repo.classroom(class_id):
             raise ShiftConflict("Không tìm thấy lớp học.")
         now = clock.center_local_now()
@@ -203,6 +209,8 @@ class ShiftService:
         sessions = {}
         for s in self.repo.class_work(class_id):
             ended = s.ends_at <= now
+            if ended and upcoming_only:
+                continue
             actual = credited_owner(s) if ended else s.owner
             kind = s.kind or "primary"
             if ended and s.version:
@@ -213,7 +221,7 @@ class ShiftService:
                                   ended=ended, start=clock.to_center_iso(s.starts_at), end=clock.to_center_iso(s.ends_at))
         return dict(staff=staff, sessions=sessions)
 
-    def assign_lesson(self, teacher, sid, data):
+    def assign_lesson(self, teacher, sid, data, helper=None):
         with self.repo.transaction():
             staff = self.repo.lock_staff()
             if data.assistant_id not in staff:
@@ -224,19 +232,24 @@ class ShiftService:
             now = clock.center_local_now()
             if not lesson or lesson.ends_at <= now:
                 raise ShiftConflict("Buổi đã hủy hoặc kết thúc. Hãy tải lại để kiểm tra công.")
-            if (lesson.owner != data.previous_id or data.starts_at != lesson.starts_at.replace(tzinfo=clock.CENTER_TZ)
+            # Đổi trợ giảng phụ trách lớp cũng khóa lock_staff trước, nên đọc lớp ở đây không bị lệch.
+            if helper is not None and self.repo.classroom(lesson.class_id).assistant_id != helper:
+                raise ShiftDenied("Chỉ phân công buổi của lớp bạn phụ trách.")
+            if (data.starts_at != lesson.starts_at.replace(tzinfo=clock.CENTER_TZ)
                     or data.ends_at != lesson.ends_at.replace(tzinfo=clock.CENTER_TZ)):
                 raise ShiftConflict("Giờ học hoặc trợ giảng đã thay đổi. Vui lòng tải lại.")
             uid = data.assistant_id
             if uid == lesson.owner:
-                return
+                return  # Đã đúng người, kể cả khi gửi lại sau lần lưu trước.
+            if lesson.owner != data.previous_id:
+                raise ShiftConflict("Giờ học hoặc trợ giảng đã thay đổi. Vui lòng tải lại.")
             if self.repo.overlaps(uid, lesson, [sid]):
                 raise ShiftConflict("Trợ giảng đã có ca trùng giờ.")
             for request in self.repo.pending(now):
                 if sid in (request.session_id, request.exchange_id):
                     request.status, request.resolved_at = "cancelled", now
             self.repo.set_owner(sid, uid, "cover")
-            self.repo.record_assignment(teacher, lesson, uid)
+            self.repo.record_assignment(teacher, lesson, uid, "teaching_assistant" if helper else "teacher")
             body = f"{lesson.name} · {lesson.starts_at:%d/%m %H:%M}"
             self.repo.notify([uid], "Bạn được phân công một buổi học", body, now)
             if lesson.owner:

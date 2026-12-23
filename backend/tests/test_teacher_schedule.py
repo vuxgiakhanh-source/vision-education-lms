@@ -742,3 +742,23 @@ def test_makeup_retry_only_matches_the_makeup_slot(adjustment_api):
     assert client.post(url, headers=authorization(), json=makeup_body("2026-11-25", "morning")).json() == first.json()
     # Giờ của buổi 18 trong cùng lớp không phải yêu cầu cũ.
     assert client.post(url, headers=authorization(), json=makeup_body("2026-11-26")).status_code == 409
+
+
+def test_assistant_adjusts_only_own_class_but_swaps_with_any(adjustment_api):
+    client, session_factory = adjustment_api
+    with session_factory.begin() as db:
+        db.add_all([User(id=uid, role=UserRole.TEACHING_ASSISTANT, full_name=f"TG {uid}", phone_number=str(uid),
+                         hashed_password="unused", is_active=True, must_change_password=False) for uid in (7, 8)])
+        db.flush()
+        db.get(Class, 1).assistant_id = 7  # 7 phụ trách 12A (buổi 5); 8 không phụ trách lớp nào.
+    stranger, owner = authorization(8), authorization(7)
+    assert client.put(f"{ADJUSTMENT_URL}/5/move", json=move_body(), headers=stranger).status_code == 404
+    assert client.put(f"{ADJUSTMENT_URL}/6/move", json={**move_body(), "expected_time": session_time(OTHER_START)},
+                      headers=owner).status_code == 404  # Buổi 6 thuộc 11A, không phải lớp của 7.
+    assert client.get(f"{ADJUSTMENT_URL}/cancelled?class_id=2", headers=owner).status_code == 404
+    assert client.get(f"{ADJUSTMENT_URL}/cancelled?class_id=1", headers=owner).status_code == 200
+    # Tráo buổi lớp mình với buổi lớp khác được (người dùng chốt 24/12).
+    assert client.put(f"{ADJUSTMENT_URL}/5/swap", json=swap_body(), headers=owner).status_code == 204
+    with session_factory() as db:
+        assert db.get(ClassSession, 5).starts_at == OTHER_START
+        assert db.get(ClassSession, 6).starts_at == SOURCE_START

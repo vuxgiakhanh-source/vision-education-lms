@@ -4,6 +4,7 @@ from datetime import date, datetime, time
 from sqlalchemy import Row, delete, exists, or_, select, update
 from sqlalchemy.orm import Session, SessionTransaction, aliased
 
+from app.core.enums.user_role import UserRole
 from app.models.assistant_shift import AssistantShift
 from app.models.classroom import Class
 from app.modules.schedule.teacher.shift_transfers.repository import duty_owner
@@ -69,9 +70,14 @@ class TeachingSessionRepository:
     def transaction(self) -> SessionTransaction:
         return self.db.begin()
 
-    def lock_topic_writer(self, teacher_id):
+    def lock_topic_writer(self, _caller=None):
         # Serialize against timetable writers before looking up the possibly renumbered session.
-        self.db.scalar(select(User.id).where(User.id == teacher_id).with_for_update())
+        lock_center_teachers(self.db)
+
+    def owns_class(self, class_id: int) -> bool:
+        """Giáo viên sửa mọi lớp; trợ giảng chỉ lớp mình phụ trách chính."""
+        return self.assistant is None or self.db.scalar(
+            select(Class.assistant_id).where(Class.id == class_id)) == self.assistant
 
     def grade_lessons(self, grade, weeks, now, *, lock=False):
         if not weeks:
@@ -96,9 +102,23 @@ class TeachingSessionRepository:
         )
 
 
+def lock_center_teachers(db: Session) -> None:
+    """Mọi thao tác ghi lịch khóa dòng giáo viên, kể cả khi trợ giảng gọi, để các lượt đổi lịch chạy lần lượt.
+
+    Lịch học hằng tuần và thêm buổi khóa toàn bộ nhân sự theo thứ tự id, nên luôn gặp dòng giáo viên này trước.
+    """
+    db.scalars(select(User.id).where(User.role == UserRole.TEACHER).order_by(User.id).with_for_update()).all()
+
+
 class ScheduleAdjustmentRepository:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, assistant: int | None = None):
         self.db = db
+        self.assistant = assistant
+
+    def owns_class(self, class_id: int) -> bool:
+        """Giáo viên điều chỉnh mọi lớp; trợ giảng chỉ lớp mình phụ trách chính."""
+        return self.assistant is None or self.db.scalar(
+            select(Class.assistant_id).where(Class.id == class_id)) == self.assistant
 
     def transaction(self) -> SessionTransaction:
         return self.db.begin()
@@ -106,9 +126,9 @@ class ScheduleAdjustmentRepository:
     def find_makeup(self, cancelled_id: int) -> ClassSession | None:
         return self.db.scalar(select(ClassSession).where(ClassSession.makeup_for_session_id == cancelled_id))
 
-    def lock_teacher(self, teacher_id: int) -> None:
-        # Both adjustment endpoints serialize writes for the center's sole teacher.
-        self.db.scalar(select(User.id).where(User.id == teacher_id).with_for_update())
+    def lock_teacher(self, _caller: int | None = None) -> None:
+        # Serialize writes for the center's sole teacher, whoever (teacher or assistant) makes the change.
+        lock_center_teachers(self.db)
 
     def lock_affected_class_sessions(self, session_ids: Sequence[int]) -> dict[int, ClassSession]:
         selected = aliased(ClassSession)

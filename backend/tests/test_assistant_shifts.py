@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.core import clock
@@ -9,6 +10,7 @@ from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
 from app.database.database import get_session_factory
 from app.main import app
+from app.models.admin import AuditEntry
 from app.models.classroom import Class
 from app.models.notification import Notification
 from app.models.schedule import ClassSession
@@ -68,7 +70,9 @@ def test_first_assignment_never_backdates_a_shift(shifts, offset_us, eligible):
     assert month["completed"] == int(eligible)
     week = client.get("/teacher/schedule/weekly?week_start=2026-11-30").json()
     assert [s["id"] for s in week["sessions"]] == expected
-    assert client.get("/teacher/sessions/1/attendance").status_code == (200 if eligible else 404)
+    # Lớp của mình nên luôn xem được; buổi trước lúc được giao thì chỉ xem, giáo viên phụ trách.
+    shown = client.get("/teacher/sessions/1/attendance").json()
+    assert shown["handled_by"] == (None if eligible else "giáo viên")
     now[0] = START + timedelta(hours=12)
     assert client.get(URL + "/month").json()["completed"] == len(expected)
 
@@ -180,9 +184,11 @@ def test_open_cover_and_swap(shifts):
     client, _, factory = shifts
     assert client.post(URL, json={"session_id": 2}).status_code == 403
     assert client.post(URL, json={"session_id": 1}).status_code == 204
-    assert client.post(URL, json={"session_id": 1}).status_code == 409
+    assert client.post(URL, json={"session_id": 1}).status_code == 204  # Gửi lại đúng yêu cầu đang chờ.
+    assert client.post(URL, json={"session_id": 1, "recipient_id": 4}).status_code == 409
     assert client.put(URL + "/1", json={"action": "accept"}).status_code == 403
     assert client.put(URL + "/1", headers=auth(4), json={"action": "accept"}).status_code == 204
+    assert client.put(URL + "/1", headers=auth(4), json={"action": "accept"}).status_code == 204  # Gửi lại.
     assert client.put(URL + "/1", headers=auth(3), json={"action": "accept"}).status_code == 409
     with factory() as db:
         assert {n.user_id for n in db.query(Notification).filter_by(title="Đã nhận ca")} == {1, 2}
@@ -208,8 +214,9 @@ def test_automatic_attendance_and_scoped_reads(shifts):
     assert client.get(URL + "/month").json()["completed"] == 0
     assert client.post(URL, json={"session_id": 1, "recipient_id": 4}).status_code == 204
     assert client.put(URL + "/1", headers=auth(4), json={"action": "accept"}).status_code == 204
-    assert client.get("/teacher/sessions/1/attendance").status_code == 404
-    assert client.get("/teacher/sessions/1/attendance", headers=auth(4)).status_code == 200
+    # Trợ giảng chính chỉ xem buổi đã nhờ làm thay; người nhận ca mới ghi được.
+    assert client.get("/teacher/sessions/1/attendance").json()["handled_by"] is not None
+    assert client.get("/teacher/sessions/1/attendance", headers=auth(4)).json()["handled_by"] is None
     assert client.get("/teacher/classes/2/students").status_code == 404
     assert client.get("/teacher/classes/2/grades").status_code == 404
     assert client.get("/teacher/reports/classes?month=2026-12&class_id=2").status_code == 404
@@ -326,11 +333,12 @@ def test_single_lesson_assignment_only_changes_one_and_return_is_primary(shifts)
         return c.get(URL + "/class/1", headers=h).json()["sessions"]
     rows = duties()
     body = dict(previous_id=2, assistant_id=4, starts_at=rows["1"]["start"], ends_at=rows["1"]["end"])
-    assert c.put(url, json=body).status_code == 403
+    assert c.put(url, headers=auth(3), json=body).status_code == 403  # Trợ giảng lớp khác.
     assert c.put(url, headers=h, json={**body, "previous_id": None}).status_code == 409
     assert c.put(url, headers=h, json=body).status_code == 204
     assert duties()["1"]["actual"] == 4 and duties()["3"]["actual"] == 2
-    assert c.put(url, headers=h, json=body).status_code == 409
+    assert c.put(url, headers=h, json=body).status_code == 204  # Gửi lại: đã đúng người.
+    assert c.put(url, headers=h, json={**body, "assistant_id": 3}).status_code == 409
     assert c.post(URL, headers=auth(4), json=dict(session_id=1, recipient_id=2)).status_code == 204
     assert c.put(URL + "/1", json=dict(action="accept")).status_code == 204
     assert duties()["1"]["kind"] == "primary"
@@ -339,6 +347,26 @@ def test_single_lesson_assignment_only_changes_one_and_return_is_primary(shifts)
     now[0] = START + timedelta(hours=1)
     assert c.put(url, headers=h, json=body).status_code == 409
     assert duties()["1"]["ended"] and duties()["1"]["actual"] == 4
+
+
+def test_class_assistant_assigns_only_upcoming_lessons_of_own_class(shifts):
+    c, now, factory = shifts
+    assert c.get(URL + "/class/2").status_code == 404
+    assert c.get(URL + "/class/2", headers=auth(5)).status_code == 403
+    now[0] = START + timedelta(hours=2)
+    rows = c.get(URL + "/class/1").json()["sessions"]
+    assert sorted(rows) == ["3", "4"]  # Buổi 1 đã qua gắn với công: trợ giảng không thấy.
+    assert sorted(c.get(URL + "/class/1", headers=auth(1)).json()["sessions"]) == ["1", "3", "4"]
+    body = dict(previous_id=2, assistant_id=4, starts_at=rows["3"]["start"], ends_at=rows["3"]["end"])
+    other = c.get(URL + "/class/2", headers=auth(1)).json()["sessions"]["2"]
+    assert c.put(URL + "/session/2", json=dict(body, previous_id=3, starts_at=other["start"],
+                                               ends_at=other["end"])).status_code == 403
+    assert c.put(URL + "/session/3", json=body).status_code == 204
+    assert c.get(URL + "/class/1").json()["sessions"]["3"]["owner"] == 4
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(Notification).where(Notification.user_id == 4)) == 1
+        entry = db.scalars(select(AuditEntry).order_by(AuditEntry.id.desc())).first()
+        assert (entry.actor, entry.role) == (2, "teaching_assistant")
 
 
 def test_unassigned_work_is_not_lost(shifts):
@@ -402,3 +430,60 @@ def test_payroll_personal_expiry_payment_and_repricing(shifts):
     assert person()["paid"] == 690000 and person()["amount"] == 600000
     assert c.put(path + "/payment", headers=h, json=dict(pay, version=1, total=600000, undo=True)).status_code == 204
     assert person()["paid"] == 0
+
+
+def test_return_accepted_cover_keeps_an_owner_until_taken_back(shifts):
+    # Lát 6.1: trả ca đã nhận. Ca luôn có người phụ trách: người nhận thay giữ ca tới khi có người nhận lại.
+    c, now, factory = shifts
+    def owner(sid):
+        return c.get(URL + "/class/1", headers=auth(1)).json()["sessions"][str(sid)]
+    assert c.post(URL, json=dict(session_id=3, recipient_id=4)).status_code == 204
+    request = c.get(URL, headers=auth(4)).json()["requests"][0]["id"]
+    assert c.put(f"{URL}/{request}", headers=auth(4), json=dict(action="accept")).status_code == 204
+    assert (owner(3)["owner"], owner(3)["kind"]) == (4, "cover")
+    # Trả về trợ giảng chính; bị từ chối thì người nhận thay vẫn phụ trách.
+    assert c.post(URL, headers=auth(4), json=dict(session_id=3, recipient_id=2)).status_code == 204
+    back = [r for r in c.get(URL).json()["requests"] if r["sender"] == 4][0]["id"]
+    assert owner(3)["owner"] == 4
+    assert c.put(f"{URL}/{back}", json=dict(action="reject")).status_code == 204
+    assert owner(3)["owner"] == 4
+    assert c.post(URL, headers=auth(4), json=dict(session_id=3, recipient_id=2)).status_code == 204
+    back = [r for r in c.get(URL).json()["requests"] if r["sender"] == 4 and r["id"] != back][0]["id"]
+    assert c.put(f"{URL}/{back}", json=dict(action="accept")).status_code == 204
+    assert (owner(3)["owner"], owner(3)["kind"]) == (2, "primary")
+    # Ca đã bắt đầu thì không trả được nữa.
+    assert c.post(URL, json=dict(session_id=1, recipient_id=4)).status_code == 204
+    request = [r for r in c.get(URL, headers=auth(4)).json()["requests"] if r["source"]["id"] == 1][0]["id"]
+    assert c.put(f"{URL}/{request}", headers=auth(4), json=dict(action="accept")).status_code == 204
+    now[0] = START + timedelta(minutes=5)
+    assert c.post(URL, headers=auth(4), json=dict(session_id=1, recipient_id=2)).status_code == 409
+    assert owner(1)["owner"] == 4
+
+
+def test_lock_preview_and_locked_assistant_leaves_later_payroll(shifts):
+    c, now, factory = shifts
+    h = auth(1)
+    preview = c.get("/teacher/assistants/2/lock", headers=h).json()
+    # Trợ giảng 2 phụ trách 12A1 (lớp 1) và giữ các buổi 1, 3, 4 sắp tới.
+    assert (preview["version"], preview["active"], preview["upcoming"]) == (0, True, 3)
+    assert preview["classes"] == [dict(id=1, name="12A1")]
+    assert c.get("/teacher/assistants/2/lock").status_code == 403  # Trợ giảng tự xem.
+    assert c.get("/teacher/assistants/5/lock", headers=h).status_code == 403  # Không phải trợ giảng.
+    now[0] = START + timedelta(hours=2)  # Buổi 1 (8h) đã xong, rồi khóa.
+    assert c.put("/teacher/assistants/2/lock?version=0", headers=h).status_code == 204
+    assert c.get("/teacher/assistants/2/lock", headers=h).json()["active"] is False
+
+    def people(month):
+        return [p["id"] for p in c.get(PAY + "?month=" + month, headers=h).json()["assistants"]]
+
+    assert 2 in people("2026-12")  # Tháng bị khóa vẫn hiện để trả nốt công.
+    assert 2 in people("2026-11")
+    assert 2 not in people("2027-01") and 3 in people("2027-01")
+    body = dict(month="2027-01", undo=False, total=0, version=0)
+    assert c.put(PAY + "/assistants/2/payment", headers=h, json=body).status_code in (400, 422)
+    # Admin mở khóa thì hiện lại.
+    with factory.begin() as db:
+        db.add(User(id=6, full_name="Admin", role=UserRole.ADMIN, phone_number="0999111222",
+                    hashed_password="x", must_change_password=False))
+    assert c.post("/admin/accounts/2", headers=auth(6), json=dict(action="unlock", version=1)).status_code == 200
+    assert 2 in people("2027-01")

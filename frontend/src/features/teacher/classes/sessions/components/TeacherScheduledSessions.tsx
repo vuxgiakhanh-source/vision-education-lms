@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import { getTeacherClassAttendanceSchedule } from '../../attendance/services/teacherAttendanceService'
 import { getCancelledSessions } from '../../../sessions/makeup_session/services/makeupSessionService'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
@@ -16,13 +15,11 @@ export function TeacherScheduledSessions({ id, className, ended, onChange }: {
     const [cancelled, setCancelled] = useState<TeacherSessionRecord[]>([])
     const [failed, setFailed] = useState(false)
     const [retry, setRetry] = useState(0)
-    // Buổi nghỉ cần dạy bù chỉ giáo viên xếp được; API từ chối trợ giảng nên không gọi để tab vẫn tải được lịch.
-    const assistant = useAuthProfile()?.role === 'teaching_assistant'
     useEffect(() => {
         const controller = new AbortController()
         Promise.all([
             getTeacherClassAttendanceSchedule(id, controller.signal),
-            assistant ? [] : getCancelledSessions(id, className, controller.signal),
+            getCancelledSessions(id, className, controller.signal),
         ]).then(([data, cancelledLessons]) => {
             if (controller.signal.aborted) return
             setCancelled(cancelledLessons)
@@ -35,7 +32,7 @@ export function TeacherScheduledSessions({ id, className, ended, onChange }: {
             if (!controller.signal.aborted) setFailed(true)
         })
         return () => controller.abort()
-    }, [id, className, retry, assistant])
+    }, [id, className, retry])
     if (failed) return <p role="alert" className="class-card">Không tải được lịch.{' '}
         <button className="underline" onClick={() => { setFailed(false); setRetry(n => n + 1) }}>Thử lại</button>
     </p>

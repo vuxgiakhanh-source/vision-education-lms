@@ -1,6 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, time, timedelta
 from hashlib import sha256
+import json
 
 from app.core import clock
 from app.modules.exams.homework import attach_new_lessons, refresh_lesson_deadlines
@@ -134,6 +135,9 @@ class WeeklyService:
                 raise ClassConflict("Không xác định được giáo viên phụ trách lịch.")
             group, rows = self.repo.snapshot(cid, save)
             now = clock.center_local_now()
+            if (save and data.request_id and group is not None
+                    and group.weekly_request_id == str(data.request_id) and group.weekly_result):
+                return json.loads(group.weekly_result)  # Gửi lại lần lưu vừa xong (mất phản hồi, bấm lại).
             state, patterns = _describe(group, rows, now)
             if data.revision != state["revision"]:
                 raise ClassConflict("Lịch lớp đã thay đổi. Đóng và mở lại để xem lịch mới.")
@@ -189,8 +193,11 @@ class WeeklyService:
                         for r in items:
                             r.schedule_kind = "weekly"
                 self._apply(group, rows, added, moved, removed, numbers, new, content, now)
-            return dict(added=len(added), moved=len(moved), removed=len(removed),
-                        renumbered=len(numbers), details=[s for _, s in sorted(details)])
+            result = dict(added=len(added), moved=len(moved), removed=len(removed),
+                          renumbered=len(numbers), details=[s for _, s in sorted(details)])
+            if save and details and data.request_id:
+                group.weekly_request_id, group.weekly_result = str(data.request_id), json.dumps(result, ensure_ascii=False)
+            return result
 
     def _apply(self, group, rows, added, moved, removed, numbers, new, content, now):
         db = self.repo.db

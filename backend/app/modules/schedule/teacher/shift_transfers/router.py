@@ -3,10 +3,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import PositiveInt
 
-from app.core.dependencies import LoginIdentity, get_login_identity, require_class_teacher
+from app.core.dependencies import LoginIdentity, assigned_assistant, get_login_identity
 from app.core.enums.user_role import UserRole
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
+from app.modules.classes.teacher.access import require_class
 
 from .exceptions import ShiftConflict, ShiftDenied
 from .repository import ShiftRepository
@@ -70,11 +71,13 @@ def decide(uid: Assistant, request_id: PositiveInt, data: Decision, svc: Service
     svc.decide(uid, request_id, data.action)
 
 
-@router.get("/class/{class_id}", dependencies=[Depends(teacher)])
-def class_duties(class_id: PositiveInt, svc: Service):
-    return svc.class_duties(class_id)
+# Trợ giảng phụ trách lớp phân công các buổi chưa kết thúc của lớp mình; buổi đã qua gắn với công nên chỉ giáo viên xem và sửa.
+@router.get("/class/{class_id}", dependencies=[Depends(require_class)])
+def class_duties(class_id: PositiveInt, svc: Service, helper: Annotated[int | None, Depends(assigned_assistant)]):
+    return svc.class_duties(class_id, upcoming_only=helper is not None)
 
 
 @router.put("/session/{sid}", status_code=204)
-def assign_lesson(sid: PositiveInt, data: LessonAssignment, svc: Service, uid: Annotated[int, Depends(require_class_teacher)]):
-    svc.assign_lesson(uid, sid, data)
+def assign_lesson(sid: PositiveInt, data: LessonAssignment, svc: Service, identity: Identity,
+                  helper: Annotated[int | None, Depends(assigned_assistant)]):
+    svc.assign_lesson(identity.user_id, sid, data, helper)

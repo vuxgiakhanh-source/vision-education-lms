@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 
-from app.core.dependencies import assigned_assistant, require_class_teacher, require_teacher_access
+from app.core.dependencies import assigned_assistant, require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
@@ -48,8 +48,9 @@ def get_teaching_session_service(db: DbSession, assistant: Annotated[int | None,
     return TeachingSessionService(TeachingSessionRepository(db, assistant))
 
 
-def get_adjustment_service(db: DbSession, teacher: Annotated[int, Depends(require_class_teacher)]) -> SessionAdjustmentService:
-    return SessionAdjustmentService(ScheduleAdjustmentRepository(db))
+def get_adjustment_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)]) -> SessionAdjustmentService:
+    # Trợ giảng điều chỉnh lịch lớp mình phụ trách như giáo viên (người dùng chốt 23/12).
+    return SessionAdjustmentService(ScheduleAdjustmentRepository(db, assistant))
 
 
 TeacherId = Annotated[int, Depends(require_teacher_access)]
@@ -71,8 +72,10 @@ def get_session(session_id: SessionId, service: Sessions, response: Response) ->
 
 
 @teaching_session_router.put("/{session_id}/topic", status_code=status.HTTP_204_NO_CONTENT)
-def update_session_topic(teacher: Annotated[int, Depends(require_class_teacher)], session_id: SessionId, request: UpdateSessionTopicRequest, service: Sessions) -> None:
-    service.update_topic(session_id, request, teacher)
+def update_session_topic(teacher: TeacherId, session_id: SessionId, request: UpdateSessionTopicRequest,
+                         db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)]) -> None:
+    # Sửa nội dung theo lớp mình phụ trách, không theo ca đang trực như khi xem buổi.
+    TeachingSessionService(TeachingSessionRepository(db, assistant)).update_topic(session_id, request, teacher)
 
 
 @teaching_session_router.put("/{session_id}/move", status_code=status.HTTP_204_NO_CONTENT)

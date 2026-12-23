@@ -75,7 +75,7 @@ class TeachingSessionService:
         with self.repository.transaction():
             self.repository.lock_topic_writer(teacher_id)
             session = self.repository.lock_scheduled_session(session_id)
-            if session is None:
+            if session is None or not self.repository.owns_class(session.class_id):
                 raise SessionNotFoundError("Buổi dạy không còn trong lịch.")
             current = (session.topic or "").strip()
             if "expected_week" in request.model_fields_set and request.expected_week != session.teaching_week:
@@ -105,6 +105,7 @@ class SessionAdjustmentService:
             self.repository.lock_teacher(teacher_id)
             sessions = self.repository.lock_affected_class_sessions([session_id])
             session = scheduled_session(sessions, session_id)
+            require_own(self.repository, session.class_id)
             if matches_time(session, target):
                 return
 
@@ -143,6 +144,7 @@ class SessionAdjustmentService:
             sessions = self.repository.lock_affected_class_sessions(session_ids)
             source = scheduled_session(sessions, session_id)
             other = scheduled_session(sessions, other_id)
+            require_own(self.repository, source.class_id)  # Lớp còn lại có thể là bất kỳ lớp nào (người dùng chốt 24/12).
             if source.class_id == other.class_id:
                 # Buổi trong một lớp luôn theo thứ tự bài; đổi giờ cho nhau rồi xếp lại thì không có gì thay đổi.
                 raise InvalidScheduleChangeError(
@@ -176,6 +178,7 @@ class SessionAdjustmentService:
             self.repository.lock_teacher(teacher_id)
             sessions = self.repository.lock_affected_class_sessions([session_id])
             session = scheduled_session(sessions, session_id)
+            require_own(self.repository, session.class_id)
 
             def target(item: ClassSession) -> SessionTime:
                 monday = item.starts_at.date() - timedelta(days=item.starts_at.weekday())
@@ -258,6 +261,7 @@ class SessionAdjustmentService:
             self.repository.lock_teacher(teacher_id)
             sessions = self.repository.lock_affected_class_sessions([session_id])
             session = scheduled_session(sessions, session_id)
+            require_own(self.repository, session.class_id)
             week = timedelta(weeks=1)
             expected = request.expected_time
             if session.starts_at - expected.starts_at == session.ends_at - expected.ends_at == week:
@@ -307,6 +311,7 @@ class SessionAdjustmentService:
             return CancelSessionResponse(returned_students=returned)
 
     def list_cancelled(self, class_id: int) -> list[CancelledSessionResponse]:
+        require_own(self.repository, class_id)
         if self.repository.class_ended(class_id, clock.center_local_now()):
             return []  # Lớp đã kết thúc không còn buổi nào cần dạy bù.
         return [CancelledSessionResponse.model_validate(row) for row in self.repository.cancelled_without_makeup(class_id)]
@@ -319,6 +324,7 @@ class SessionAdjustmentService:
             cancelled = self.repository.lock_session(cancelled_id)
             if cancelled is None or cancelled.teaching_week is None:
                 raise SessionNotFoundError("Không tìm thấy buổi đã nghỉ.")
+            require_own(self.repository, cancelled.class_id)
             if cancelled.status != "cancelled":
                 raise ScheduleChangeConflictError("Buổi này chưa bị cho nghỉ nên không cần buổi bù.")
             sessions = self.repository.lock_affected_class_sessions([cancelled.id])
@@ -371,6 +377,12 @@ class SessionAdjustmentService:
     @staticmethod
     def _makeup_response(session: ClassSession) -> MakeupSessionResponse:
         return MakeupSessionResponse(session_id=session.id, starts_at=session.starts_at, ends_at=session.ends_at)
+
+
+def require_own(repository, class_id: int) -> None:
+    """Trợ giảng chỉ điều chỉnh lớp mình phụ trách; lớp khác coi như không tìm thấy để không lộ dữ liệu."""
+    if not repository.owns_class(class_id):
+        raise SessionNotFoundError("Không tìm thấy buổi dạy.")
 
 
 def scheduled_session(sessions: dict[int, ClassSession], session_id: int) -> ClassSession:

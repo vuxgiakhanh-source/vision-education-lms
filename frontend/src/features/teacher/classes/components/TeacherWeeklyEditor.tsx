@@ -40,6 +40,7 @@ export function TeacherWeeklyEditor({ id, slot, onClose, onSaved, onBusy }: Prop
     const [preview, setPreview] = useState<{ request: WeeklyChange; result?: WeeklyResult; error?: string }>()
     const [error, setError] = useState('')
     const saving = useRef(false)
+    const requests = useRef(new Map<string, string>())
     const [busy, setBusy] = useState(false)
     const ready = draft?.first && draft.last && draft.first <= draft.last
     const checked = preview?.request === draft ? preview : undefined
@@ -87,7 +88,7 @@ export function TeacherWeeklyEditor({ id, slot, onClose, onSaved, onBusy }: Prop
         setBusy(true)
         onBusy(true)
         try {
-            const result = await saveWeekly(id, draft)
+            const result = await saveWeekly(id, draft, requests.current)
             onSaved(slot ? `Đã thêm ${result.added} buổi học.` : 'Đã cập nhật lịch học hằng tuần.')
         } catch (e) {
             setError(errorText(e))

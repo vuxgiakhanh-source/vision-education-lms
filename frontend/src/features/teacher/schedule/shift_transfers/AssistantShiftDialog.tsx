@@ -14,18 +14,25 @@ export function AssistantShiftDialog() {
     const { data, failed, retry } = useTeacherScheduleData(false, 'requests', loadBoard)
     const [swap, setSwap] = useState(false)
     const [recipient, setRecipient] = useState(0)
+    // Ô chọn do React giữ: gửi xong ca đó rời danh sách, ô không được tự nhảy sang ca kế tiếp.
+    const [source, setSource] = useState(0)
+    const [target, setTarget] = useState(0)
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
     const requests = data?.requests ?? []
     const incoming = requests.filter(r => r.sender !== data?.me).length
     const available = data?.shifts.filter(s => s.owner === data.me && !requests.some(r => r.source.id === s.id)) ?? []
     const targets = data?.shifts.filter(s => s.owner === recipient) ?? []
-    async function run(operation: () => Promise<unknown>, success: string) {
+    // Lịch tải lại có thể làm ca đang chọn biến mất; khi đó coi như chưa chọn để không gửi nhầm ca khác.
+    const chosenSource = available.some(s => s.id === source) ? source : 0
+    const chosenTarget = targets.some(s => s.id === target) ? target : 0
+    async function run(operation: () => Promise<unknown>, success: string, done?: () => void) {
         if (busy) return
         setBusy(true)
         setMessage('')
         try {
             await operation()
+            done?.()
             setMessage(success)
         } catch (error) {
             const detail = isAxiosError(error) && error.response?.data?.detail
@@ -52,35 +59,33 @@ export function AssistantShiftDialog() {
                 !data ? <p>Đang tải lịch…</p> : <>
                     <form noValidate className="space-y-3" onSubmit={event => {
                         event.preventDefault()
-                        const form = new FormData(event.currentTarget)
-                        const source = Number(form.get('source'))
-                        const target = Number(form.get('target'))
-                        if (!source || (swap && !target)) return setMessage('Chọn đủ ca cần đổi.')
-                        void run(() => offer(source, recipient, swap ? target : 0), 'Đã gửi. Lịch giữ nguyên đến khi có người nhận.')
+                        if (!chosenSource || (swap && !chosenTarget)) return setMessage('Chọn đủ ca cần đổi.')
+                        void run(() => offer(chosenSource, recipient, swap ? chosenTarget : 0), 'Đã gửi. Lịch giữ nguyên đến khi có người nhận.',
+                            () => { setSource(0); setTarget(0) })
                     }}>
                         <div className="flex flex-wrap gap-2">
                             {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={swap === value}
-                                className={swap === value ? primary : secondary} onClick={() => { setSwap(value); setRecipient(0); setMessage('') }}>
+                                className={swap === value ? primary : secondary} onClick={() => { setSwap(value); setRecipient(0); setTarget(0); setMessage('') }}>
                                 {value ? 'Đổi ca với đồng nghiệp' : 'Nhờ làm thay'}
                             </button>)}
                         </div>
                         {available.length ? <>
                             <label className="block">Ca của bạn trong 90 ngày tới
-                                <select name="source" className={control} defaultValue="">
-                                    <option value="" disabled>Chọn ca</option>
+                                <select name="source" className={control} value={chosenSource} onChange={e => setSource(Number(e.target.value))}>
+                                    <option value={0} disabled>Chọn ca</option>
                                     {available.map(s => <option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}
                                 </select>
                             </label>
                             <label className="block">Người nhận
-                                <select className={control} value={recipient} onChange={e => setRecipient(Number(e.target.value))}>
+                                <select className={control} value={recipient} onChange={e => { setRecipient(Number(e.target.value)); setTarget(0) }}>
                                     <option value={0}>{swap ? 'Chọn trợ giảng' : 'Tất cả trợ giảng khác'}</option>
                                     {Object.entries(data.staff).filter(([id]) => Number(id) !== data.me).map(([id, name]) =>
                                         <option key={id} value={id}>{name} · #{id}</option>)}
                                 </select>
                             </label>
                             {swap && <label className="block">Ca bạn nhận lại
-                                <select name="target" className={control} key={recipient} defaultValue="">
-                                    <option value="" disabled>{recipient && !targets.length ? 'Không có ca phù hợp' : 'Chọn ca đổi'}</option>
+                                <select name="target" className={control} value={chosenTarget} onChange={e => setTarget(Number(e.target.value))}>
+                                    <option value={0} disabled>{recipient && !targets.length ? 'Không có ca phù hợp' : 'Chọn ca đổi'}</option>
                                     {targets.map(s => <option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}
                                 </select>
                             </label>}
