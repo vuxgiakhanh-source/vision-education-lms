@@ -434,7 +434,12 @@ def test_payroll_personal_expiry_payment_and_repricing(shifts):
     assert person()["paid"] == 690000
     assert c.put(path + "/rate", headers=h, json=dict(base, version=1, amount=None)).status_code == 204
     assert person()["paid"] == 690000 and person()["amount"] == 600000
-    assert c.put(path + "/payment", headers=h, json=dict(pay, version=1, total=600000, undo=True)).status_code == 204
+    # Lương trả dư: ghi về đúng số phải trả sau khi bỏ công hoặc đổi giá; gửi lại nhận kết quả cũ.
+    for _ in range(2):
+        assert c.put(path + "/payment", headers=h, json=dict(pay, version=1, total=600000)).status_code == 204
+    assert person()["paid"] == 600000
+    assert c.put(path + "/payment", headers=h, json=dict(pay, version=2, total=600000)).status_code == 422
+    assert c.put(path + "/payment", headers=h, json=dict(pay, version=2, total=600000, undo=True)).status_code == 204
     assert person()["paid"] == 0
 
 

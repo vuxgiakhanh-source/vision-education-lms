@@ -95,7 +95,9 @@ export function TeacherPayroll({ today }: { today: string }) {
     const person = panel?.mode === 'detail' ? panel.person : undefined
     function payment(p: Person, undo: boolean) {
         if (saving.current) return
-        const message = undo ? 'Hủy ghi nhận toàn bộ ' + money(p.paid) : 'Ghi nhận đã trả thêm ' + money(due(p))
+        const message = undo ? 'Hủy ghi nhận toàn bộ ' + money(p.paid)
+            : p.paid > p.amount ? 'Ghi nhận đã thu lại hoặc trừ phần trả dư ' + money(p.paid - p.amount) + ', còn đã trả ' + money(p.amount)
+            : 'Ghi nhận đã trả thêm ' + money(due(p))
         if (window.confirm(message + ' cho ' + p.name + ' · tháng ' + period(month) + '? Chỉ cập nhật sổ, không chuyển tiền.')) {
             void save(() => recordPayment(p, month, undo))
         }
@@ -172,6 +174,8 @@ export function TeacherPayroll({ today }: { today: string }) {
                     {!!person.paid && <button onClick={() => payment(person, true)}>Hủy ghi nhận đã trả</button>}
                     {canPay(person) && <button className={s.primary} onClick={() => payment(person, false)}>
                         Ghi nhận đã trả {money(due(person))}</button>}
+                    {!person.missing_rates && person.paid > person.amount && <button onClick={() => payment(person, false)}>
+                        Điều chỉnh phần trả dư {money(person.paid - person.amount)}</button>}
                     {person.active ? <button type="button" className={s.lock} onClick={() => setPanel({ mode: 'lock', person })}>
                         <Lock/> Khóa tài khoản</button> : <p className={s.note}>Tài khoản đã khóa. Chỉ admin mở khóa lại được.</p>}
                 </>}

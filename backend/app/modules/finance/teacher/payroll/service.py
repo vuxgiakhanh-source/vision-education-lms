@@ -126,7 +126,8 @@ class PayrollService:
             before = person["paid"]
             if data.version != person["payment_version"] or data.total != person["amount"]:
                 raise TuitionConflict("Bảng lương đã thay đổi. Hãy tải lại.")
-            if data.undo and not before or not data.undo and (person["missing_rates"] or data.total <= before):
+            # Trả dư (công bị bỏ sau khi đã trả): cho ghi về đúng số phải trả, nhật ký giữ số cũ.
+            if data.undo and not before or not data.undo and (person["missing_rates"] or data.total == before):
                 raise InvalidTuition("Kiểm tra lại đơn giá và số tiền đã trả.")
             if not payment:
                 payment = SalaryPayment(assistant_id=uid, month=data.month)
