@@ -1,5 +1,15 @@
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
 
+export type PaperCategories = { version: number; names: string[] }
+
+export async function loadCategories(signal?: AbortSignal) {
+    return (await authenticatedApi.get<PaperCategories>('/teacher/exam-bank/categories', { signal })).data
+}
+
+export async function editCategory(version: number, previous: string | null, name: string | null) {
+    return (await authenticatedApi.put<PaperCategories>('/teacher/exam-bank/categories', { version, previous, name })).data
+}
+
 export type BankLabels = { grade: number; category: string }
 export type ExamBankChoice = { paper_id: number; title: string; labels?: BankLabels | null }
 

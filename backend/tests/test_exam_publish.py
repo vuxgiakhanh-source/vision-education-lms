@@ -19,7 +19,8 @@ from app.main import app
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
-from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
+from app.models.exam_grading import ExamGradingKey, ExamGradingRevision
+from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.schedule import ClassSession
 from app.models.student import Student
@@ -103,7 +104,7 @@ def test_assistant_rechecks_current_scope_on_save_and_publish(assistant_api):
     assert client.put(path, json={"version": version, "audience": {"class_ids": [100, 101]}}).status_code == 422
     with factory.begin() as db:
         db.get(Class, 100).assistant_id = None
-    assert client.post(path + "/publish", json={"version": version}).status_code == 422
+    assert client.post(path + "/publish", json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 422
     with factory() as db:
         assert db.get(Exam, eid).status == "draft"
         assert db.scalar(select(ExamParticipant.student_id)) is None
@@ -115,7 +116,7 @@ def test_assistant_multiple_classes_then_partial_and_full_revocation(assistant_a
         db.get(Class, 101).assistant_id = 1
     eid, version = ready_draft(client, audience={"class_ids": [100, 101]})
     path = f"/teacher/exams/{eid}"
-    assert client.post(path + "/publish", json={"version": version}).status_code == 200
+    assert client.post(path + "/publish", json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 200
     assert len(client.get(path + "/monitor").json()["students"]) == 2
     with factory.begin() as db:
         db.get(Class, 101).assistant_id = None
@@ -135,15 +136,36 @@ def test_assistant_cannot_add_other_student_to_open_room(assistant_api):
     eid, version = ready_draft(client, audience={"student_ids": [10]}, opens_at=(now - timedelta(minutes=5)).isoformat(),
                                closes_at=(now + timedelta(minutes=115)).isoformat())
     path = f"/teacher/exams/{eid}"
-    assert client.post(path + "/publish", json={"version": version}).status_code == 200
+    assert client.post(path + "/publish", json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 200
     assert client.get(path + "/addable-students?q=U13").json() == []
     assert client.post(path + "/students", json={"student_id": 13}).status_code == 409
+
+
+def test_new_bank_paper_requires_labels_and_reuse_preserves_them(publish_api):
+    client, factory = publish_api
+    eid, version = ready_draft(client)
+    path = f"/teacher/exams/{eid}/publish"
+    for partial in ({}, {"bank_grade": 11}, {"bank_category": "Tổng ôn"},
+                    {"bank_grade": 11, "bank_category": "Không có loại này"}):
+        assert client.post(path, headers=authorization(), json=dict(version=version, **partial)).status_code == 422
+    with factory() as db:
+        assert db.get(Exam, eid).status == "draft"
+        assert db.get(ExamPaper, 50).visibility == "private"
+        assert db.get(ExamPaper, 50).bank_labels is None
+    labels = dict(bank_grade=11, bank_category="Tổng ôn")
+    assert client.post(path, headers=authorization(), json=dict(version=version, **labels)).is_success
+    assert client.post(path, headers=authorization(), json=dict(version=version)).is_success
+    second, version = ready_draft(client)
+    assert client.post(f"/teacher/exams/{second}/publish", headers=authorization(),
+                       json=dict(version=version, bank_grade=10, bank_category="Khác")).is_success
+    with factory() as db:
+        assert db.get(ExamPaper, 50).bank_labels == {"grade": 11, "category": "Tổng ôn"}
 
 
 def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_api):
     client, session_factory = publish_api
     exam_id, version = ready_draft(client)
-    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert response.status_code == 200
     assert response.json() == {"exam_id": exam_id, "participants": 2, "skipped_student_ids": []}
     with session_factory() as db:
@@ -153,7 +175,7 @@ def test_publish_freezes_participants_locks_the_paper_and_is_repeatable(publish_
         assert [tuple(r) for r in rows] == [(10, "class", 100), (13, "student", None)]
         assert db.get(ExamPaper, 50).status == "locked"
         assert db.get(Exam, exam_id).status == "published"
-    again = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    again = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert again.status_code == 200 and again.json()["participants"] == 2
     monitor = client.get(f"/teacher/exams/{exam_id}/monitor", headers=authorization())
     assert monitor.status_code == 200
@@ -172,7 +194,7 @@ def test_duplicate_practice_rejects_overlap_but_allows_other_students(publish_ap
         eid, version = ready_draft(client, kind="practice", practice_grade=12, practice_tags=["Đại số"],
                                    duration_minutes=duration, opens_at=None, closes_at=None,
                                    audience={"student_ids": ids})
-        return client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"version": version})
+        return client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert assign([10], 30).status_code == 200
     duplicate = assign([10, 13], 60)
     assert duplicate.status_code == 422 and "HS10" in duplicate.text
@@ -219,7 +241,7 @@ def test_fixed_homework_requires_future_deadline_without_lesson(publish_api, del
     eid, version = ready_draft(client, kind="homework", homework_mode="fixed", homework_week=8,
                                opens_at=None, closes_at=due.isoformat() if due else None,
                                audience={"class_ids": [100]})
-    result = client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"version": version})
+    result = client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     if not due or due <= now:
         assert result.status_code == 422 and "hạn nộp chung" in result.text
         return
@@ -242,7 +264,7 @@ def test_grade_homework_moves_only_the_transferred_student(publish_api):
     early, late = now + timedelta(hours=8), now + timedelta(days=2)
     eid, version = ready_draft(client, kind="homework", homework_week=8, opens_at=None, closes_at=None, audience={"class_ids": [100]})
     path = f"/teacher/exams/{eid}/publish"
-    missing = client.post(path, headers=authorization(), json={"version": version})
+    missing = client.post(path, headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert missing.status_code == 422 and "HS10" in missing.text
     with factory.begin() as db:
         db.add(Class(id=101, name="12B", grade=12, starts_at=now - timedelta(days=60)))
@@ -251,7 +273,7 @@ def test_grade_homework_moves_only_the_transferred_student(publish_api):
         for sid, cid, start in [(1, 100, early), (2, 101, late)]:
             db.add(ClassSession(id=sid, class_id=cid, teaching_week=1, topic="Ôn tập", starts_at=start,
                                 ends_at=start + timedelta(hours=2)))
-    response = client.post(path, headers=authorization(), json={"version": version})
+    response = client.post(path, headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert response.status_code == 200, response.text
     assert response.json()["participants"] == 2
     def due(uid):
@@ -286,7 +308,7 @@ def test_grade_homework_moves_only_the_transferred_student(publish_api):
     assert due(13) == late.isoformat()
 
 
-@pytest.mark.parametrize("via", ["student", "teacher", "group", "reassign", "no_schedule", "submitted", "expired"])
+@pytest.mark.parametrize("via", ["student", "teacher", "group", "end", "reassign", "no_schedule", "earlier", "submitted", "expired"])
 def test_homework_follows_new_enrollment(publish_api, via):
     from app.modules.exams.homework import (
         attach_new_lessons,
@@ -305,7 +327,7 @@ def test_homework_follows_new_enrollment(publish_api, via):
         db.flush()
         db.add(ClassEnrollment(student_id=13, class_id=100, starts_at=now - timedelta(days=2)))
         for sid, cid, start in [(1, 100, old), (2, 101, new)]:
-            if sid == 2 and via == "no_schedule":
+            if sid == 2 and via in ("no_schedule", "earlier"):
                 continue
             db.add(ClassSession(id=sid, class_id=cid, teaching_week=1, topic="Ôn tập",
                                 starts_at=start, ends_at=start + timedelta(hours=1)))
@@ -313,7 +335,7 @@ def test_homework_follows_new_enrollment(publish_api, via):
         eid, version = ready_draft(client, kind="homework", homework_week=3, homework_mode=mode,
                                    opens_at=None, closes_at=new.isoformat() if mode == "fixed" else None,
                                    audience={"class_ids": [100]})
-        result = client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"version": version})
+        result = client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
         assert result.status_code == 200, result.text
         return eid
     eid = publish("next_lesson")
@@ -334,6 +356,15 @@ def test_homework_follows_new_enrollment(publish_api, via):
     if via == "group":
         requests = {uid: ConfirmPermanentTransferRequest.model_validate(choice(uid)) for uid in (10, 13)}
         assert set(_move_group(factory, requests, 101)) == {10, 13}
+    elif via == "end":
+        url = "/teacher/classes/100/end"
+        assert client.get(url + "-preview", headers=authorization()).status_code == 409
+        with factory.begin() as db:
+            db.query(ClassEnrollment).filter_by(student_id=12).delete()
+        revision = client.get(url + "-preview", headers=authorization()).json()["revision"]
+        result = client.put(url, headers=authorization(), json=dict(reason="merge", revision=revision,
+                            decisions=[dict(id=uid, outcome="transfer", target=101) for uid in (10, 13)]))
+        assert result.status_code == 200, result.text
     elif via == "reassign":
         url = "/teacher/students/10/enrollment"
         for action in ("leave", "assign"):
@@ -353,15 +384,20 @@ def test_homework_follows_new_enrollment(publish_api, via):
         if via in ("submitted", "expired"):
             assert row.homework_due_at == (old if via == "submitted" else now - timedelta(seconds=1))
             return
-        if via == "no_schedule":
+        if via in ("no_schedule", "earlier"):
             assert row.homework_session_id is None and row.homework_due_at == old
+            if via == "earlier":
+                new = now + timedelta(minutes=15)
             db.add(ClassSession(id=2, class_id=101, teaching_week=1, topic="Ôn tập",
                                 starts_at=new, ends_at=new + timedelta(hours=1)))
             # Adding lessons happens after the transfer, even when the HTTP calls cross a second.
             attach_new_lessons(db, db.get(Class, 101), center_local_now() + timedelta(seconds=1))
+        if via == "earlier":
+            assert row.homework_session_id == 2 and row.homework_due_at == old
+            return
         assert row.homework_session_id == 2 and row.homework_due_at == new
         assert db.get(Exam, eid).closes_at == new
-        assert db.get(ExamParticipant, (eid, 13)).homework_due_at == (new if via == "group" else old)
+        assert db.get(ExamParticipant, (eid, 13)).homework_due_at == (new if via in ("group", "end") else old)
         attempt = db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == eid))
         assert attempt.deadline_at == now + timedelta(minutes=90)
         db.get(ClassSession, 2).starts_at = now + timedelta(minutes=20)
@@ -379,7 +415,7 @@ def test_homework_follows_new_enrollment(publish_api, via):
 def legacy_homework(client, factory, students):
     # Pre-migration homework had a shared window and permitted an individual audience.
     eid, version = ready_draft(client, audience={"student_ids": students})
-    assert client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"version": version}).is_success
+    assert client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).is_success
     with factory.begin() as db:
         db.get(Exam, eid).kind = "homework"
     return eid
@@ -443,7 +479,7 @@ def test_result_export_includes_each_participant_and_uses_the_latest_attempt(pub
     exam_id, version = ready_draft(client, audience={"student_ids": [10, 12, 13]})
     url = f"/teacher/exams/{exam_id}/results/export"
     assert client.get(url, headers=authorization()).status_code == 404
-    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version}).status_code == 200
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 200
 
     with session_factory.begin() as db:
         db.get(User, 10).full_name = "[TEST] Nguyễn An"
@@ -481,9 +517,9 @@ def test_result_export_includes_each_participant_and_uses_the_latest_attempt(pub
 def test_published_paper_answers_change_keeps_the_old_key_and_stays_complete(publish_api):
     client, session_factory = publish_api
     exam_id, version = ready_draft(client)
-    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version}).status_code == 200
-    paper_version = client.get("/teacher/exams/papers/50", headers=authorization()).json()["version"]
-    url = "/teacher/exams/papers/50/answers"
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 200
+    url = f"/teacher/exams/{exam_id}/answer-key"
+    paper_version = client.get(url, headers=authorization()).json()["version"]
 
     # Đề đã phát hành không được thiếu đáp án.
     cleared = client.put(url, headers=authorization(), json={"version": paper_version, "answers": {"1.1": None}})
@@ -496,9 +532,10 @@ def test_published_paper_answers_change_keeps_the_old_key_and_stays_complete(pub
     assert changed.status_code == 200, changed.text
     assert changed.json()["answers"] == {"1.1": "C"} and changed.json()["version"] == paper_version + 1
     with session_factory() as db:
-        revision = db.scalars(select(ExamAnswerKeyRevision)).one()
-        assert (revision.paper_id, revision.version, revision.key, revision.replaced_by) == (50, 1, KEY, 1)
-        assert db.get(ExamAnswerKey, 50).version == 2
+        revision = db.scalars(select(ExamGradingRevision)).one()
+        assert (revision.exam_id, revision.version, revision.key, revision.replaced_by) == (exam_id, 1, KEY, 1)
+        assert db.get(ExamGradingKey, exam_id).version == 2
+        assert db.get(ExamAnswerKey, 50).version == 1
     # Phiên bản cũ thì báo xung đột, không ghi đè.
     assert client.put(url, headers=authorization(), json={"version": paper_version, "answers": {"1.1": "D"}}).status_code == 409
     # Giáo viên khác không thấy đề.
@@ -510,7 +547,7 @@ def test_inactive_chosen_student_is_skipped_and_reported(publish_api):
     exam_id, version = ready_draft(client, audience={"class_ids": [100], "student_ids": [13]})
     with session_factory.begin() as db:  # khóa học sinh 13 sau khi đã chọn
         db.get(User, 13).is_active = False
-    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert response.json()["skipped_student_ids"] == [13] and response.json()["participants"] == 1
 
 
@@ -527,7 +564,7 @@ def test_inactive_chosen_student_is_skipped_and_reported(publish_api):
 def test_incomplete_exam_is_not_published(publish_api, overrides, problem):
     client, session_factory = publish_api
     exam_id, version = ready_draft(client, **overrides)
-    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert response.status_code == 422
     assert problem in response.json()["detail"]["problems"]
     with session_factory() as db:
@@ -541,7 +578,7 @@ def test_paper_without_full_answers_blocks_publishing(publish_api):
     with session_factory.begin() as db:
         db.get(ExamAnswerKey, 50).key = {}
     exam_id, version = ready_draft(client)
-    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    response = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert response.status_code == 422
     assert response.json()["detail"]["missing_questions"] == ["1.1"]
 
@@ -568,7 +605,7 @@ def test_switching_from_bank_to_upload_requires_review_before_publish(publish_ap
     assert updated.json()["paper_id"] is None
     assert updated.json()["source_file_id"] == 91
     version = updated.json()["version"]
-    assert client.post(f"{draft_url}/publish", headers=headers, json={"version": version}).status_code == 422
+    assert client.post(f"{draft_url}/publish", headers=headers, json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 422
 
     saved = client.post("/teacher/exams/papers", headers=headers, json={
         "client_key": str(uuid.uuid4()), "title": "Đề mới", "source_file_id": 91,
@@ -578,22 +615,22 @@ def test_switching_from_bank_to_upload_requires_review_before_publish(publish_ap
     new_paper_id = saved.json()["paper_id"]
     attached = client.put(draft_url, headers=headers, json={"version": version, "paper_id": new_paper_id})
     assert attached.status_code == 200
-    rejected = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+    rejected = client.post(f"{draft_url}/publish", headers=headers, json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": attached.json()["version"]})
     assert rejected.status_code == 422 and "PDF" in rejected.text
     with session_factory() as db:
         assert db.get(Exam, exam_id).status == "draft"
         assert not db.scalar(select(ExamParticipant).where(ExamParticipant.exam_id == exam_id))
     path.write_bytes(make_pdf([["Cover"]]))
-    missing_page = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+    missing_page = client.post(f"{draft_url}/publish", headers=headers, json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": attached.json()["version"]})
     assert missing_page.status_code == 422 and "trang 2" in missing_page.text
     path.write_bytes(make_pdf([["Cover"], ["Question 1"]]))
     from app.modules.exams.teacher.imports.service import _PUBLISH_SLOT, _READER_SLOTS
 
     with _PUBLISH_SLOT:
-        busy = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+        busy = client.post(f"{draft_url}/publish", headers=headers, json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": attached.json()["version"]})
     assert busy.status_code == 503
     with _READER_SLOTS, _READER_SLOTS:
-        published = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+        published = client.post(f"{draft_url}/publish", headers=headers, json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": attached.json()["version"]})
     assert published.status_code == 200
     with session_factory() as db:
         assert db.get(Exam, exam_id).paper_id == new_paper_id
@@ -612,7 +649,7 @@ def test_publish_rejects_legacy_draft_with_an_unrelated_uploaded_source(publish_
         db.flush()
         db.get(Exam, exam_id).source_file_id = 91
 
-    published = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+    published = client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert published.status_code == 422
     assert "chưa duyệt xong tệp đề đang chọn" in published.json()["detail"]["problems"]
     with session_factory() as db:
@@ -623,9 +660,9 @@ def test_publish_rejects_legacy_draft_with_an_unrelated_uploaded_source(publish_
 def test_publish_permissions_and_stale_version(publish_api):
     client, _ = publish_api
     exam_id, version = ready_draft(client)
-    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(2), json={"version": version}).status_code == 404
-    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(10), json={"version": version}).status_code == 403
-    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version + 5}).status_code == 409
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(2), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 404
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(10), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 403
+    assert client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version + 5}).status_code == 409
 
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
@@ -665,7 +702,7 @@ def test_parallel_publish_clicks_create_one_participant_list_on_mysql(monkeypatc
             barrier.wait(timeout=30)
             try:
                 results.append(ExamDraftService(ExamDraftRepository(db), PaperRepository(db)).publish(
-                    ids["teacher"], ids["exam"], PublishExamRequest(version=1)).participants)
+                    ids["teacher"], ids["exam"], PublishExamRequest(version=1, bank_grade=12, bank_category="Tổng ôn")).participants)
             except Exception as exc:  # noqa: BLE001
                 results.append(exc)
 
@@ -737,7 +774,7 @@ def page_view_api(publish_api, monkeypatch, tmp_path):
         return ready_draft(client, **{**fields, **overrides})
 
     def publish(exam_id, version):
-        return client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"version": version})
+        return client.post(f"/teacher/exams/{exam_id}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
 
     return client, session_factory, state, draft, publish
 
@@ -798,3 +835,173 @@ def test_exam_without_page_view_does_not_read_the_file_again(page_view_api):
     assert state["calls"] == []
     with session_factory() as db:
         assert db.get(Exam, exam_id).page_view is False
+
+@pytest.mark.parametrize("weekly", [False, True])
+def test_insertion_preserves_promised_deadline_and_new_homework_uses_new_slot(publish_api, weekly):
+    client, factory = publish_api
+    new = (center_local_now() + timedelta(days=1)).replace(hour=14, minute=0, second=0, microsecond=0)
+    old = new + timedelta(days=1)
+    with factory.begin() as db:
+        db.add(ClassSession(id=1, class_id=100, teaching_week=1, topic="Đạo hàm",
+                            starts_at=old, ends_at=old+timedelta(hours=3)))
+    def publish():
+        eid, version = ready_draft(client, kind="homework", homework_week=8, opens_at=None,
+                                   closes_at=None, audience={"class_ids": [100]})
+        result = client.post(f"/teacher/exams/{eid}/publish", headers=authorization(),
+            json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
+        assert result.status_code == 200, result.text
+        return eid
+    first = publish()
+    day = new.date().isoformat()
+    if weekly:
+        path = "/teacher/classes/100/weekly"
+        revision = client.get(path, headers=authorization()).json()["revision"]
+        result = client.put(path, headers=authorization(), json=dict(mode="append", revision=revision,
+            first=day, last=day, slots=[dict(weekday=(new.weekday()+1)%7, shift="afternoon")]))
+    else:
+        result = client.post("/teacher/classes/100/sessions/insert", headers=authorization(),
+            json=dict(day=day, shift="afternoon", expected_week=1, shifts_later=True, request_id=str(uuid.uuid4())))
+    assert result.status_code == 200, result.text
+    second = publish()
+    with factory() as db:
+        a, b = [db.get(ExamParticipant, (eid, 10)) for eid in (first, second)]
+        assert (a.homework_due_at, a.homework_session_id) == (old, 1)
+        assert b.homework_due_at == new and b.homework_session_id != 1
+        assert db.get(Exam, first).homework_week == 8
+
+
+@pytest.mark.parametrize("days", [1, 3])
+def test_makeup_rebinds_open_homework_without_shortening_promised_date(publish_api, days):
+    client, factory = publish_api
+    today = center_local_now().replace(hour=14, minute=0, second=0, microsecond=0)
+    old = today + timedelta(days=2)
+    new = today + timedelta(days=days)
+    with factory.begin() as db:
+        db.add(ClassSession(id=1, class_id=100, teaching_week=1, topic="Đạo hàm",
+                            starts_at=old, ends_at=old+timedelta(hours=3)))
+    eid, version = ready_draft(client, kind="homework", homework_week=1, opens_at=None,
+                               closes_at=None, audience={"class_ids": [100]})
+    result = client.post(f"/teacher/exams/{eid}/publish", headers=authorization(),
+        json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
+    assert result.status_code == 200, result.text
+    with factory.begin() as db:
+        db.get(ClassSession, 1).status = "cancelled"
+    result = client.post("/teacher/sessions/1/makeup", headers=authorization(),
+                         json=dict(target_date=new.date().isoformat(), target_shift="afternoon"))
+    assert result.status_code == 200, result.text
+    with factory() as db:
+        participant = db.get(ExamParticipant, (eid, 10))
+        assert participant.homework_due_at == max(old, new)
+        assert db.get(ClassSession, participant.homework_session_id).makeup_for_session_id == 1
+
+
+def publish_shared(client, **kwargs):
+    eid, version = ready_draft(client, **kwargs)
+    url = f"/teacher/exams/{eid}"
+    published = client.post(url + "/publish", headers=authorization(), json={
+        "bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
+    assert published.status_code == 200, published.text
+    return eid, url + "/answer-key"
+
+
+def test_exam_keys_isolate_released_results_bank_and_future_publication(publish_api, monkeypatch):
+    from app.models.exam_attempt import ExamGradeHistory
+    from app.models.notification import Notification
+    from app.modules.exams.attempts.repository import AttemptRepository
+
+    client, factory = publish_api
+    client.headers.update(authorization())
+    eid, url = publish_shared(client)
+    sibling, other = publish_shared(client)
+    now = center_local_now()
+    with factory.begin() as db:
+        for exam_id in (eid, sibling):
+            exam = db.get(Exam, exam_id)
+            exam.opens_at = now - timedelta(hours=3)
+            exam.closes_at = now - timedelta(hours=1)
+            exam.results_visible_at = now - timedelta(minutes=5)
+            for student in (10, 13):
+                db.add(ExamAttempt(student_id=student, exam_id=exam_id, started_at=exam.opens_at,
+                                   deadline_at=exam.closes_at, submitted_at=exam.closes_at, status="submitted",
+                                   receipt_code=f"X{exam_id}{student}", answers={"1.1": "B" if student == 10 else "D"},
+                                   score=0.25 if student == 10 else 0, max_score=0.25))
+    data = client.get(url).json()
+    assert data["submitted"] == 2 and data["released"]
+    change = dict(version=data["version"], answers={"1.1": "C"})
+    assert client.put(url, json=change).status_code == 409
+    change["confirm_released"] = True
+    assert client.put(url, json=change, headers=authorization(10)).status_code == 403
+    with monkeypatch.context() as patch:
+        def fail(*args, **kwargs):
+            raise RuntimeError("history unavailable")
+        patch.setattr(AttemptRepository, "add_grade_history", fail)
+        assert client.put(url, json=change).status_code == 500
+    assert client.get(url).json() == data
+    saved = client.put(url, json=change)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["regraded"] == 2 and saved.json()["changed_students"] == 1
+    assert client.put(url, json=change).status_code == 409
+    for uid, count in ((10, 1), (13, 0), (11, 0)):
+        items = client.get("/notifications", headers=authorization(uid)).json()["items"]
+        changes = [item for item in items if item["title"] == "Điểm bài thi đã thay đổi"]
+        assert len(changes) == count
+        if changes:
+            assert changes[0]["href"] == f"/student-exams#exam-{eid}" and not changes[0]["is_read"]
+    assert client.get(other).json()["answers"] == {"1.1": "B"}
+    bank = "/teacher/exams/papers/50"
+    source = client.get(bank).json()
+    assert source["answers"] == {"1.1": "B"}
+    edit = dict(version=source["version"], answers={"1.1": "D"})
+    assert client.put(bank + "/answers", json=edit).status_code == 409
+    assert client.put(bank + "/answers", json=dict(edit, scope="bank")).json()["regraded"] == 0
+    _, future = publish_shared(client)
+    assert [client.get(path).json()["answers"]["1.1"] for path in (url, other, future)] == ["C", "B", "D"]
+    with factory.begin() as db:
+        rows = list(db.scalars(select(ExamAttempt).order_by(ExamAttempt.exam_id, ExamAttempt.student_id)))
+        assert [row.score for row in rows] == [0, 0, 0.25, 0]
+        assert all(row.receipt_code == f"X{row.exam_id}{row.student_id}" for row in rows)
+        assert set(db.scalars(select(ExamGradeHistory.attempt_id))) == {r.id for r in rows[:2]}
+        assert list(db.scalars(select(Notification.user_id).where(Notification.title == "Điểm bài thi đã thay đổi"))) == [10]
+        db.get(Exam, eid).status = "cancelled"
+    assert client.get(url).status_code == 409
+    assert client.put(url, json=dict(change, version=data["version"] + 1)).status_code == 409
+
+
+def test_exam_key_rechecks_assistant_after_preview(assistant_api):
+    client, factory = assistant_api
+    _, url = publish_shared(client, audience={"class_ids": [100]})
+    data = client.get(url).json()
+    saved = client.put(url, json=dict(version=data["version"], answers={"1.1": "A"}))
+    assert saved.status_code == 200, saved.text
+    with factory.begin() as db:
+        db.get(Class, 100).assistant_id = None
+    assert client.get(url).status_code == 404
+    assert client.put(url, json=dict(version=saved.json()["version"], answers={"1.1": "D"})).status_code == 404
+
+
+def test_homework_regrade_uses_own_scale_and_waits_for_result_release(publish_api):
+    client, factory = publish_api
+    client.headers.update(authorization())
+    _, first = publish_shared(client)
+    bank = "/teacher/exams/papers/50"
+    current = client.get(bank).json()
+    scale = {"total": "10", "sections": [{"points": "10", "weights": {"1.1": "1"}}]}
+    saved = client.put(bank + "/scoring", json=dict(version=current["version"], scoring=scale))
+    assert saved.status_code == 200, saved.text
+    now = center_local_now()
+    eid, homework = publish_shared(client, kind="homework", homework_mode="fixed", homework_week=8,
+                                    opens_at=None, closes_at=(now + timedelta(days=2)).isoformat(),
+                                    audience={"class_ids": [100]})
+    assert client.get(first).json()["exam_scale"] is None
+    key = client.get(homework).json()
+    assert key["exam_scale"]["total"] == "10"
+    with factory.begin() as db:
+        db.add(ExamAttempt(student_id=10, exam_id=eid, started_at=now, deadline_at=now + timedelta(hours=1),
+                           submitted_at=now, status="auto_submitted", score=0, max_score=10, answers={"1.1": "D"}))
+    changed = client.put(homework, json={"version": key["version"], "answers": {"1.1": "D"}})
+    assert changed.status_code == 200 and changed.json()["changed_students"] == 1
+    with factory() as db:
+        assert db.scalars(select(ExamAttempt.score).where(ExamAttempt.exam_id == eid)).one() == 10
+    assert client.get(first).json()["answers"] == {"1.1": "B"}
+    assert not any(row["title"] == "Điểm bài thi đã thay đổi"
+                   for row in client.get("/notifications", headers=authorization(10)).json()["items"])

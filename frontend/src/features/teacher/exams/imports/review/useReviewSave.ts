@@ -1,17 +1,17 @@
 import { randomUuid } from '../../../../../lib/randomUuid'
-import { confirmDialog } from '../../../../../components/confirmDialog'
 import { useRef, useState } from 'react'
 import type { PaperScoring } from '../../scoring/services/paperScoringService'
 import {
-    changedPublishedAnswers, reviewPaperError, saveReviewPaper, updatePublishedAnswers,
+    changedPublishedAnswers, getExamAnswers, type ExamAnswers, reviewPaperError, saveReviewPaper, updatePublishedAnswers,
     type PaperAnswer, type ReviewPaper, type SavedReviewPaper,
 } from './services/reviewPaperService'
 
 type ReadAnswers = (paper: SavedReviewPaper) => Record<string, PaperAnswer | null>
 type SavedPaper = Awaited<ReturnType<typeof saveReviewPaper>>
 
-export function useReviewSave(bankOnly = false) {
-    const publishedPaper = useRef<SavedReviewPaper | null>(null)
+export function useReviewSave(bankOnly = false, examId?: number, initialPaper: ExamAnswers | null = null) {
+    const [proposal, setProposal] = useState<{ paper: ExamAnswers; changed: Record<string, PaperAnswer> } | null>(null)
+    const publishedPaper = useRef<SavedReviewPaper | null>(initialPaper)
     const requests = useRef(new Map<number, { fingerprint: string; key: string }>())
     const saveInProgress = useRef(false)
     const errorMessage = useRef<HTMLParagraphElement>(null)
@@ -55,12 +55,28 @@ export function useReviewSave(bankOnly = false) {
             setSavedMessage('Chưa có đáp án nào thay đổi.')
             return
         }
-        if (!await confirmDialog(`Đổi đáp án ${count} câu và chấm lại mọi bài đã nộp theo đáp án mới?`)) return
+        if (!examId) return showSaveError('Hãy mở lại kỳ thi để sửa đáp án.')
+        setSavedMessage('')
         await runSave(async () => {
-            const saved = await updatePublishedAnswers(paper, changed)
+            const latest = await getExamAnswers(examId)
+            if (latest.version !== paper.version || latest.paper_id !== paper.paper_id) {
+                showSaveError('Đáp án kỳ thi đã thay đổi. Hãy tải lại trước khi sửa.')
+                return
+            }
+            setProposal({ paper: latest, changed })
+        }, 'Không kiểm tra được kỳ thi. Hãy thử lại.')
+    }
+
+    function confirmAnswers() {
+        if (!proposal || saveInProgress.current) return
+        setProposal(null)
+        return runSave(async () => {
+            const saved = await updatePublishedAnswers(proposal.paper, proposal.changed)
             publishedPaper.current = saved
-            setSavedMessage(saved.regraded ? `Đã lưu đáp án và chấm lại ${saved.regraded} bài đã nộp.` : 'Đã lưu đáp án.')
-        }, 'Chưa lưu được đáp án. Bấm Lưu thay đổi để thử lại.')
+            setSavedMessage(saved.regraded
+                ? `Đã chấm lại ${saved.regraded} bài. ${saved.changed_students} học sinh thay đổi điểm.`
+                : 'Đã lưu đáp án riêng cho kỳ thi này.')
+        }, 'Chưa lưu được đáp án. Hãy tải lại để kiểm tra.')
     }
 
     function saveDraft(exam: number, paper: ReviewPaper, scoring: PaperScoring, onSaved: (saved: SavedPaper) => void) {
@@ -75,6 +91,7 @@ export function useReviewSave(bankOnly = false) {
     }
 
     return {
+        confirmation: proposal && { ...proposal, onConfirm: confirmAnswers, onBack: () => setProposal(null) },
         publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
         setSavedMessage, showSaveError, savePublishedAnswers, saveDraft,
     }

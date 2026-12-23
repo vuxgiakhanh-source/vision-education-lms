@@ -124,8 +124,8 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                 : 'Nộp trước buổi học tiếp theo của từng em')
         : exam && formatLocalDateTimeRange(exam.opens_at, exam.closes_at)
 
-    if (editAnswers && exam && !exam.read_only) {
-        return <TeacherPublishedExamReview key={exam.paper_id} examId={examId} paperId={exam.paper_id} />
+    if (editAnswers && exam && !exam.read_only && exam.state !== 'cancelled' && exam.kind !== 'practice') {
+        return <TeacherPublishedExamReview key={examId} examId={examId} paperId={exam.paper_id} />
     }
 
     return (

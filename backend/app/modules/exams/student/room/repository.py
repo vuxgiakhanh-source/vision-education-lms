@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session, aliased
 
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent
-from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.exam_grading import ExamGradingKey
+from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.user import User
 
@@ -50,12 +51,12 @@ class StudentRoomRepository:
         active = aliased(ExamAttempt)
         exam_has_active = select(active.id).where(active.exam_id == Exam.id, active.status == "in_progress").exists()
         return self.db.execute(
-            select(ExamAttempt.student_id, ExamAttempt.submitted_at, ExamAttempt.answers, ExamPaper.question_topics, ExamAnswerKey.key)
+            select(ExamAttempt.student_id, ExamAttempt.submitted_at, ExamAttempt.answers, ExamPaper.question_topics, ExamGradingKey.key)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
             .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id,
                                         ExamParticipant.student_id == ExamAttempt.student_id))
             .join(ExamPaper, ExamPaper.id == Exam.paper_id)
-            .join(ExamAnswerKey, ExamAnswerKey.paper_id == ExamPaper.id)
+            .join(ExamGradingKey, ExamGradingKey.exam_id == Exam.id)
             .where(ExamAttempt.student_id.in_(student_ids), Exam.kind == "exam", Exam.status == "published",
                    Exam.closes_at <= now, Exam.results_visible_at <= now, Exam.show_correct_answers.is_(True),
                    ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.submitted_at.is_not(None),
@@ -206,6 +207,6 @@ class StudentRoomRepository:
             return self.db.scalar(query.where(ExamAttempt.id == attempt_id))
         return self.db.scalar(query.order_by(ExamAttempt.attempt_no.desc()).limit(1))
 
-    def get_correct_answers(self, paper_id: int) -> dict:
-        key = self.db.scalar(select(ExamAnswerKey.key).where(ExamAnswerKey.paper_id == paper_id)) or {}
+    def get_correct_answers(self, exam_id: int) -> dict:
+        key = self.db.scalar(select(ExamGradingKey.key).where(ExamGradingKey.exam_id == exam_id)) or {}
         return {question_id: entry["correct"] for question_id, entry in key.items()}

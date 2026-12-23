@@ -115,7 +115,7 @@ def test_review_can_save_an_unused_teacher_only_bank_paper(paper_api, source_fil
 
 
 def test_paper_question_classification_uses_teachers_tree(paper_api):
-    from app.models.material import TeacherFolderTree
+    from app.models.material import DocumentFolderTree
 
     client, session_factory = paper_api
     chapter, lesson, other, exercise = ["f-" + str(uuid.uuid4()) for _ in range(4)]
@@ -126,7 +126,7 @@ def test_paper_question_classification_uses_teachers_tree(paper_api):
         {"id": exercise, "parent": lesson, "kind": "type", "name": "Dạng 2"},
     ]
     with session_factory.begin() as db:
-        db.add(TeacherFolderTree(teacher_id=1, scope="questions", nodes=nodes, assignments={}, version=1))
+        db.add(DocumentFolderTree(id=1, nodes=nodes, assignments={}, version=1))
 
     url = "/teacher/exams/papers/bank"
     tags = {"1.1": {"knowledge_id": lesson, "type_id": exercise}}
@@ -232,10 +232,12 @@ def test_locked_paper_answers_change_only_to_a_complete_key(paper_api):
     paper_id = client.post("/teacher/exams/papers", headers=authorization(), json=pdf_paper()).json()["paper_id"]
     with session_factory.begin() as db:
         db.get(ExamPaper, paper_id).status = "locked"
+        db.get(ExamPaper, paper_id).visibility = "bank"
     url = f"/teacher/exams/papers/{paper_id}/answers"
-    still_missing = client.put(url, headers=authorization(), json={"version": 1, "answers": {"1.1": "C"}})
+    assert client.put(url, headers=authorization(), json={"version": 1, "answers": {"1.2": "A"}}).status_code == 409
+    still_missing = client.put(url, headers=authorization(), json={"scope": "bank", "version": 1, "answers": {"1.1": "C"}})
     assert still_missing.status_code == 422 and "1.2" in still_missing.json()["detail"]
-    completed = client.put(url, headers=authorization(), json={"version": 1, "answers": {"1.2": "A"}})
+    completed = client.put(url, headers=authorization(), json={"scope": "bank", "version": 1, "answers": {"1.2": "A"}})
     assert completed.status_code == 200, completed.text
     assert completed.json()["missing"] == [] and completed.json()["regraded"] == 0
 

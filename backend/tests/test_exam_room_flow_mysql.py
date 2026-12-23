@@ -30,6 +30,7 @@ from app.models.exam_attempt import (
     ExamGradeHistory,
     ExamLateSubmission,
 )
+from app.models.exam_grading import ExamGradingKey, ExamGradingRevision
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
@@ -168,8 +169,27 @@ def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room)
         assert len(current["receipts"]) == 2
         assert sum(r["amount"] for r in current["receipts"] if not r["cancelled_at"]) == 70_000
         assert client.get(ledger_url, headers=login(ids["student"])).status_code == 403
+        edit_url = path + "/" + replacement["client_key"] + "/correct"
+        change = dict(replacement, period=date, student_id=ids["student"], expected=90_000,
+                      previous_paid=70_000, source_paid=70_000, source_expected=90_000,
+                      amount=140_000, reason="Sai số tiền")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: client.post(edit_url, headers=headers,
+                                json=dict(change, client_key=str(uuid.uuid4()))), range(2)))
+        assert sorted(r.status_code for r in results) == [204, 409]
+        credit = dict(student_id=ids["student"], period=date, amount=50_000, previous_paid=140_000,
+                      expected=90_000, kind="carry", client_key=str(uuid.uuid4()))
+        refund = dict(credit, client_key=str(uuid.uuid4()), kind="refund", method="cash",
+                      reason="Hoàn dư", occurred_on=date)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda payload: client.post(root + "/adjustments", headers=headers,
+                                                                json=payload), [credit, refund]))
+        assert sorted(r.status_code for r in results) == [204, 409]
+        assert client.get(ledger_url, headers=headers).json()["charges"][0]["paid"] == 90_000
     finally:
+        from app.models.tuition_adjustment import TuitionAdjustment
         with SessionLocal.begin() as db:
+            db.execute(delete(TuitionAdjustment).where(TuitionAdjustment.teacher_id == ids["teacher"]))
             charges = select(TuitionCharge.id).where(TuitionCharge.teacher_id == ids["teacher"])
             db.execute(delete(TuitionReceipt).where(TuitionReceipt.charge_id.in_(charges)))
             db.execute(delete(TuitionCharge).where(TuitionCharge.teacher_id == ids["teacher"]))
@@ -198,7 +218,7 @@ def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5,
         "show_correct_answers": show_correct_answers, **options,
     }).json()["exam_id"]
     version = client.get(f"/teacher/exams/{exam_id}", headers=teacher).json()["version"]
-    published = client.post(f"/teacher/exams/{exam_id}/publish", headers=teacher, json={"version": version})
+    published = client.post(f"/teacher/exams/{exam_id}/publish", headers=teacher, json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
     assert published.status_code == 200, published.json()
     assert published.json()["participants"] == 2
     return exam_id
@@ -304,7 +324,7 @@ def submit_attempt(client, attempt, request_id, answers=FULL):
 def paper_of(exam_id):
     with SessionLocal() as db:
         paper_id = db.get(Exam, exam_id).paper_id
-        return paper_id, db.get(ExamPaper, paper_id).version
+        return paper_id, db.get(ExamGradingKey, exam_id).version
 
 
 def test_changing_answers_after_publish_regrades_submitted_work_and_keeps_history(room):
@@ -316,14 +336,14 @@ def test_changing_answers_after_publish_regrades_submitted_work_and_keeps_histor
     classmate = start_attempt(client, ids, exam_id, "classmate")  # đang làm lúc cô đổi đáp án
     paper_id, version = paper_of(exam_id)
 
-    changed = client.put(f"/teacher/exams/papers/{paper_id}/answers", headers=teacher,
+    changed = client.put(f"/teacher/exams/{exam_id}/answer-key", headers=teacher,
                          json={"version": version, "answers": {"1.1": "C"}})
     assert changed.status_code == 200, changed.text
     assert changed.json()["regraded"] == 1  # chỉ bài đã nộp; bài đang làm chấm khi nộp
 
     assert submit_attempt(client, classmate, "regrade-classmate").status_code == 200
     with SessionLocal() as db:
-        key = db.get(ExamAnswerKey, paper_id)
+        key = db.get(ExamGradingKey, exam_id)
         attempts = {a.student_id: a for a in db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id))}
         # Cả bài nộp trước và bài nộp sau khi đổi đều mất điểm câu 1.1 như nhau.
         assert attempts[ids["student"]].score == attempts[ids["classmate"]].score < attempts[ids["student"]].max_score
@@ -332,7 +352,7 @@ def test_changing_answers_after_publish_regrades_submitted_work_and_keeps_histor
             .where(ExamGradeHistory.attempt_id == attempts[ids["student"]].id).order_by(ExamGradeHistory.id)
         ).all()
         assert [tuple(row) for row in history] == [(key.version - 1, "submit"), (key.version, "answer_key_changed")]
-        revision = db.scalars(select(ExamAnswerKeyRevision).where(ExamAnswerKeyRevision.paper_id == paper_id)).one()
+        revision = db.scalars(select(ExamGradingRevision).where(ExamGradingRevision.exam_id == exam_id)).one()
         assert revision.version == key.version - 1 and revision.key["1.1"]["correct"] == "B"
         assert revision.replaced_by == ids["teacher"]
 
@@ -372,7 +392,7 @@ def test_live_scores_are_private_and_follow_regrading(room, monkeypatch):
     assert client.get("/student/exams/scores", headers=login(ids["teacher"])).status_code == 403
     previous = revision(students[0])
     paper_id, version = paper_of(exam_id)
-    changed = client.put(f"/teacher/exams/papers/{paper_id}/answers", headers=login(ids["teacher"]),
+    changed = client.put(f"/teacher/exams/{exam_id}/answer-key", headers=login(ids["teacher"]),
                          json={"version": version, "answers": {"1.1": "C"}})
     assert changed.json()["regraded"] == 2
     assert revision(students[0])["exams"] != previous["exams"]
@@ -389,14 +409,14 @@ def test_submission_racing_an_answer_change_is_graded_with_the_final_key(room):
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         submits = [pool.submit(submit_attempt, client, attempt, f"race-submit-{i}") for i, attempt in enumerate(attempts)]
-        change = pool.submit(client.put, f"/teacher/exams/papers/{paper_id}/answers", headers=teacher,
+        change = pool.submit(client.put, f"/teacher/exams/{exam_id}/answer-key", headers=teacher,
                              json={"version": version, "answers": {"1.1": "C"}})
         results = [future.result() for future in submits]
         assert all(r.status_code == 200 for r in results), [r.text for r in results]
         assert change.result().status_code == 200, change.result().text
 
     with SessionLocal() as db:
-        key_version = db.get(ExamAnswerKey, paper_id).version
+        key_version = db.get(ExamGradingKey, exam_id).version
         for attempt in db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id)):
             latest = db.scalars(select(ExamGradeHistory).where(ExamGradeHistory.attempt_id == attempt.id)
                                 .order_by(ExamGradeHistory.id.desc()).limit(1)).one()
@@ -898,7 +918,7 @@ def test_student_can_load_only_images_used_in_their_paper(room):
     }).json()["exam_id"]
     draft_url = f"{exam_url}/{exam_id}"
     version = client.get(draft_url, headers=teacher).json()["version"]
-    assert client.post(f"{draft_url}/publish", headers=teacher, json={"version": version}).status_code == 200
+    assert client.post(f"{draft_url}/publish", headers=teacher, json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version}).status_code == 200
 
     started = client.post(f"/student/exams/{exam_id}/start", headers=student,
                           json={"device_id": "diagram-device"}).json()
@@ -1777,3 +1797,42 @@ def test_lobby_key_rechecks_access_after_start(room, event):
         else:
             db.get(User, ids["student"]).is_active = False
     assert _release_keys(SessionLocal, pairs, exam) == {}
+
+
+def test_same_paper_two_rooms_independent_grading_and_competing_edits(room):
+    client, ids = room
+    teacher = login(ids["teacher"])
+    first = publish_exam(client, ids, show_correct_answers=True)
+    paper, version = paper_of(first)
+    now = center_local_now().replace(microsecond=0)
+    draft = client.post("/teacher/exams", headers=teacher, json={
+        "title": "Thi lại", "paper_id": paper, "opens_at": (now - timedelta(minutes=5)).isoformat(),
+        "closes_at": (now + timedelta(hours=2)).isoformat(), "duration_minutes": 90,
+        "audience": {"student_ids": [ids["student"]]}})
+    second = draft.json()["exam_id"]
+    base = f"/teacher/exams/{second}"
+    current = client.get(base, headers=teacher).json()["version"]
+    response = client.post(base + "/publish", headers=teacher, json={"version": current})
+    assert response.status_code == 200, response.text
+    for i, eid in enumerate((first, second)):
+        attempt = start_attempt(client, ids, eid, "student")
+        assert submit_attempt(client, attempt, f"shared-paper-{i}").status_code == 200
+    with SessionLocal.begin() as db:
+        db.get(Exam, first).closes_at = now - timedelta(seconds=1)
+    urls = [f"/teacher/exams/{eid}/answer-key" for eid in (first, second)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda answer: client.put(urls[0], headers=teacher, json={
+            "version": version, "answers": {"1.1": answer}}), ["A", "C"]))
+    assert sorted(r.status_code for r in responses) == [200, 409], [r.text for r in responses]
+    assert next(r.json() for r in responses if r.is_success)["regraded"] == 1
+    assert client.get(urls[1], headers=teacher).json()["answers"]["1.1"] == "B"
+    updated = client.get(urls[0], headers=teacher).json()["answers"]["1.1"]
+    review = client.get(f"/student/exams/{first}/review", headers=login(ids["student"]))
+    assert review.json()["correct_answers"]["1.1"] == updated
+    with SessionLocal() as db:
+        one, two = [db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == eid)).one()
+                    for eid in (first, second)]
+        assert one.score < two.score == two.max_score
+        assert db.get(ExamAnswerKey, paper).key["1.1"]["correct"] == "B"
+        assert not db.scalar(select(ExamGradeHistory).where(
+            ExamGradeHistory.attempt_id == two.id, ExamGradeHistory.reason == "answer_key_changed"))

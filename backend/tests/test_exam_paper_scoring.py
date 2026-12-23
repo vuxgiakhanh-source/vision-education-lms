@@ -84,6 +84,8 @@ def add_published_exam(
                     version=2, created_at=now)
         db.add(exam)
         db.flush()
+        from app.modules.exams.teacher.papers.repository import PaperRepository
+        PaperRepository(db).freeze_key(exam.id, db.get(ExamAnswerKey, paper_id))
         if attempt:
             db.add(ExamAttempt(exam_id=exam.id, student_id=3, attempt_no=1, started_at=now,
                                deadline_at=now + timedelta(minutes=90), status="in_progress", answers={},
@@ -370,7 +372,7 @@ def test_publish_racing_a_scale_save_does_not_deadlock_on_mysql():
                     barrier.wait(timeout=30)
                     try:
                         results["publish"] = ExamDraftService(ExamDraftRepository(db), PaperRepository(db)).publish(
-                            ids["teacher"], exam_id, PublishExamRequest(version=1)).participants
+                            ids["teacher"], exam_id, PublishExamRequest(version=1, bank_grade=12, bank_category="Tổng ôn")).participants
                     except Exception as exc:  # noqa: BLE001
                         results["publish"] = exc
 

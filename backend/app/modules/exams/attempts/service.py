@@ -23,7 +23,7 @@ from app.core.clock import center_local_now
 from app.core.logger import logger
 from app.models.exam import Exam
 from app.models.exam_attempt import ExamAttempt
-from app.models.exam_paper import ExamAnswerKey
+from app.models.exam_grading import ExamGradingKey
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.domain.answers import validate_answers, validate_progress_item
 from app.modules.exams.domain.deadline import (
@@ -296,7 +296,7 @@ class AttemptService:
         if any(r.student_id not in contexts or not contexts[r.student_id].active
                or contexts[r.student_id].status != "published" for r in rows.values()):
             return None
-        key = self.repo.get_answer_key(contexts[first.student_id].paper_id)
+        key = self.answer_key_for(first.exam_id)
         if key is None:
             return None
         results = []
@@ -345,7 +345,7 @@ class AttemptService:
             # may yield to that submission, never a teacher's forced close or decision.
             if (not late and attempt.status == "auto_submitted" and attempt.submit_request_id is None
                     and self.repo.was_swept(attempt.id)):
-                return self._submit_after_sweep(attempt, context.paper_id, answers, digest, request_id, now)
+                return self._submit_after_sweep(attempt, answers, digest, request_id, now)
             return self._keep_late_copy(attempt, answers, digest, now)
 
         if late:
@@ -358,7 +358,7 @@ class AttemptService:
             final_answers, status = answers, "submitted"
         try:
             result = self._grade_and_finalize(
-                attempt, final_answers, status, request_id, now, reason="submit", paper_id=context.paper_id
+                attempt, final_answers, status, request_id, now, reason="submit"
             )
             self.db.commit()
         except Exception:
@@ -367,10 +367,10 @@ class AttemptService:
         result.late = late
         return result
 
-    def _submit_after_sweep(self, attempt, paper_id, answers, digest, request_id, received):
+    def _submit_after_sweep(self, attempt, answers, digest, request_id, received):
         """Correct the locked result in place. Preserve the receipt and both grading records."""
         try:
-            key = self.repo.get_answer_key(paper_id)
+            key = self.answer_key_for(attempt.exam_id)
             if key is None:
                 raise RuntimeError(f"Thiếu khóa đáp án cho kỳ thi {attempt.exam_id}.")
             result = self.grade_and_record(attempt_id=attempt.id, key_row=key, answers=answers,
@@ -448,10 +448,10 @@ class AttemptService:
 
     def _grade_and_finalize(
         self, attempt: Any, final_answers: dict[str, Any], status: str,
-        request_id: str | None, now: datetime, *, reason: str, paper_id: int | None = None,
+        request_id: str | None, now: datetime, *, reason: str,
     ) -> SubmitResult:
         """MỘT hàm chốt cho cả nộp tay và quét tự động. Gọi trong giao dịch đã khóa dòng lượt thi."""
-        key_row = self.repo.get_answer_key(paper_id) if paper_id is not None else self.answer_key_for(attempt.exam_id)
+        key_row = self.answer_key_for(attempt.exam_id)
         if key_row is None:
             # Kỳ thi đã phát hành thì phải có khóa. Thiếu thì dừng, lượt giữ nguyên để thử lại, không mất bài.
             raise RuntimeError(f"Thiếu khóa đáp án cho kỳ thi {attempt.exam_id}.")
@@ -479,13 +479,12 @@ class AttemptService:
         )
 
     # ----- chấm điểm: MỘT chỗ cho nộp bài, quét chốt, nhận bài muộn và chấm lại khi cô đổi đáp án -----
-    def answer_key_for(self, exam_id: int) -> ExamAnswerKey | None:
+    def answer_key_for(self, exam_id: int) -> ExamGradingKey | None:
         """Đáp án hiện hành của kỳ thi. Gọi sau khi đã khóa dòng lượt thi (thứ tự khóa: lượt → đáp án)."""
-        paper_id = self.repo.get_paper_id_for_attempt(exam_id)
-        return self.repo.get_answer_key(paper_id) if paper_id else None
+        return self.repo.get_answer_key(exam_id)
 
     def grade_and_record(
-        self, *, attempt_id: int, key_row: ExamAnswerKey, answers: dict[str, Any], now: datetime, reason: str,
+        self, *, attempt_id: int, key_row: ExamGradingKey, answers: dict[str, Any], now: datetime, reason: str,
     ) -> GradeResult:
         """Chấm theo đáp án và thang của key_row rồi thêm một dòng lịch sử chấm. Ghi điểm lên lượt do luồng gọi."""
         result = grade(key_row.key, key_row.scoring or DEFAULT_SCORING, answers)
@@ -494,32 +493,24 @@ class AttemptService:
         )
         return result
 
-    def lock_attempts_of_paper(self, paper_id: int) -> list[ExamAttempt]:
-        """Khóa mọi lượt thi dùng đề trước khi khóa dòng đáp án để đổi đáp án (cùng thứ tự lượt → đáp án)."""
-        return self.repo.lock_attempts_of_paper(paper_id)
-
-    def regrade(self, attempts: list[ExamAttempt], key_row: ExamAnswerKey, now: datetime) -> int:
-        """Chấm lại các lượt đã chốt theo đáp án mới. Lượt đang làm sẽ được chấm khi nộp."""
+    def regrade(self, exam, attempts, key_row: ExamGradingKey, now: datetime) -> tuple[int, int]:
         regraded = 0
-        changed = {}
+        changed = set()
         for attempt in attempts:
-            if attempt.status == "in_progress":
+            if attempt.status not in ("submitted", "auto_submitted"):
                 continue
             result = self.grade_and_record(
                 attempt_id=attempt.id, key_row=key_row, answers=attempt.answers or {}, now=now,
                 reason="answer_key_changed",
             )
             if (attempt.score, attempt.max_score) != (result.score, result.max_score):
-                changed.setdefault(attempt.exam_id, set()).add(attempt.student_id)
+                changed.add(attempt.student_id)
             attempt.score, attempt.max_score = result.score, result.max_score
             regraded += 1
-        for exam_id, students in changed.items():
-            exam = self.db.get(Exam, exam_id)
-            if exam and exam.status == "published":
-                exam_notice(self.db, exam, "Điểm bài thi đã thay đổi", ids=students, results=True)
-        return regraded
+        if changed and exam.results_visible_at is not None and exam.results_visible_at <= now:
+            exam_notice(self.db, exam, "Điểm bài thi đã thay đổi", ids=changed, results=True, now=now)
+        return regraded, len(changed)
 
-    # ----- quét chốt các lượt quá hạn -----
     def sweep(self, batch_size: int = 100, *, after_commit: Callable[[int], None] | None = None) -> int:
         """Chốt mọi lượt quá hạn bằng bản đáp án đã đồng bộ. Trả số lượt đã chốt. Chạy lặp lại vô hại.
 

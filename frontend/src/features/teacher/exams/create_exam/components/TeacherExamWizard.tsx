@@ -9,7 +9,7 @@ import type { AttachedExamPaper } from '../../imports/review/services/reviewPape
 import type { UploadedExamSource } from '../../imports/services/sourceFileService'
 import { TeacherExamAudience } from './TeacherExamAudience'
 import { TeacherExamConfig } from './TeacherExamConfig'
-import { practiceDefaults, type BankLabels } from '../../exam_bank/services/examBankService'
+import { loadCategories, practiceDefaults, type BankLabels } from '../../exam_bank/services/examBankService'
 import { TeacherExamPaperPicker, usePaperChoices } from './TeacherExamPaperPicker'
 import { TeacherExamSaveStatus } from './TeacherExamSaveStatus'
 import { TeacherExamSchedule } from './TeacherExamSchedule'
@@ -49,6 +49,24 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     const papers = usePaperChoices()
     const labelsFor = (id: number | null) => Array.isArray(papers) ? papers.find(item => item.paper_id === id)?.labels : undefined
     const readiness = examPublishProblems({ ...fields, paper_id: selectedPaperId }, { missingAnswers: uploadedPaper?.missing })
+    const needsLabels = fields.save_to_bank && source === 'upload'
+    const [categories, setCategories] = useState<string[]>()
+    const [categoryError, setCategoryError] = useState(false)
+    const [reload, retry] = useState(0)
+    const [labelDraft, setLabelDraft] = useState({ sourceId: fields.source_file_id, grade: '', category: '' })
+    const labels = labelDraft.sourceId === fields.source_file_id ? labelDraft :
+        { sourceId: fields.source_file_id, grade: '', category: '' }
+    useEffect(() => {
+        if (!needsLabels) return
+        const controller = new AbortController()
+        loadCategories(controller.signal).then(data => {
+            if (!controller.signal.aborted) {
+                setCategories(data.names)
+                setCategoryError(false)
+            }
+        }).catch(() => { if (!controller.signal.aborted) setCategoryError(true) })
+        return () => controller.abort()
+    }, [needsLabels, reload])
     const [publishing, setPublishing] = useState(false)
     // Công tắc xem cả trang lưu cùng nháp. Chỉ hiện với đề Word vừa tải và đã tắt đảo câu.
     const pageViewEligible = source === 'upload' && fields.shuffle_questions === false && uploadedPaper?.isWord === true
@@ -74,18 +92,22 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
         const missing = Object.entries(readiness).flatMap(([section, messages]) =>
             messages.map((message) => ({ message, openReview: section === 'paper' && source === 'upload' && fields.source_file_id !== null })),
         )
+        if (needsLabels && (!labels.grade || !categories?.includes(labels.category) || categoryError)) {
+            missing.push({ message: 'Chọn Khối và Loại đề để lưu đề mới vào Kho.', openReview: false })
+        }
         if (missing.length) {
             setProblems(missing)
             return
         }
         if (!hasDraft) edit('title', fields.title)
         setPublishing(true)
-        const outcome = await publish()
+        const outcome = await publish(needsLabels ? { bank_grade: Number(labels.grade), bank_category: labels.category } : undefined)
         setPublishing(false)
         if ('result' in outcome) {
             onPublished(outcome.result.exam_id)
             return
         }
+        if (needsLabels) retry(value => value + 1)
         setProblems(outcome.problems.map((message) => ({ message })))
     }
 
@@ -158,7 +180,27 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                         // Bật lại đảo câu thì không thể xem cả trang (chữ A–D trên trang không khớp nữa): tắt luôn.
                         onShuffleChange={value => editFields(value ? { shuffle_questions: true, page_view: false } : { shuffle_questions: false })}
                         pageView={pageViewEligible ? fields.page_view : undefined}
-                        onPageViewChange={value => edit('page_view', value)} />
+                        onPageViewChange={value => edit('page_view', value)}>
+                        {needsLabels && <fieldset className="mt-3 grid min-w-0 grid-cols-2 gap-3 text-sm" disabled={publishing}>
+                            <legend className="mb-2 font-semibold">Phân loại đề trong Kho · Bắt buộc</legend>
+                            <label className="grid min-w-0 gap-1">Khối
+                                <select className="min-w-0 rounded-lg border border-blue-200 bg-white p-2" aria-label="Khối lưu vào Kho" value={labels.grade}
+                                    onChange={e => setLabelDraft({ ...labels, grade: e.target.value })}>
+                                    <option value="">Chọn khối</option>
+                                    {[10, 11, 12].map(n => <option key={n} value={n}>Khối {n}</option>)}
+                                </select>
+                            </label>
+                            <label className="grid min-w-0 gap-1">Loại đề
+                                <select className="min-w-0 rounded-lg border border-blue-200 bg-white p-2" aria-label="Loại đề lưu vào Kho"
+                                    value={categories?.includes(labels.category) ? labels.category : ''}
+                                    onChange={e => setLabelDraft({ ...labels, category: e.target.value })}>
+                                    <option value="">Chọn loại đề</option>
+                                    {categories?.map(name => <option key={name}>{name}</option>)}
+                                </select>
+                            </label>
+                            {categoryError && <button type="button" className="col-span-2 text-blue-700" onClick={() => retry(v => v + 1)}>Tải lại loại đề</button>}
+                        </fieldset>}
+                    </TeacherExamConfig>
                 </div>
             </div>
             <footer className="exam-wizard-footer">

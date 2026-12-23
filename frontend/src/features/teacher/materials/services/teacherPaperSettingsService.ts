@@ -17,6 +17,7 @@ export async function savePaperAnswers(id: number, version: number, answers: Rec
     return (
         await authenticatedApi.put<PaperDetails & { regraded: number }>(paperUrl(id) + '/answers', {
             version,
+            scope: 'bank',
             answers,
         })
     ).data

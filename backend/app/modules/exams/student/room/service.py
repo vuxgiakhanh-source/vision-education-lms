@@ -211,7 +211,7 @@ class StudentRoomService:
         if include_answers and row.show_correct_answers and self.attempts.repo.answers_can_be_released(
             exam_id, room_closed=self.now_fn() > row.closes_at,
         ):
-            correct = self.repository.get_correct_answers(row.paper_id)
+            correct = self.repository.get_correct_answers(exam_id)
         paper = StudentPaper.model_validate(build_exam_paper(row, attempt.shuffle_seed, attempt.shuffle_version))
         short_answer_matches = None if correct is None else {
             question.id: short_matches(attempt.answers[question.id], correct[question.id])

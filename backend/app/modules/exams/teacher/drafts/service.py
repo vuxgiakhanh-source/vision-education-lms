@@ -13,6 +13,7 @@ from app.modules.exams.source_files.exceptions import (
     SourceFileReadError,
     SourceFileUnavailableError,
 )
+from app.modules.exams.teacher.exam_bank.service import DEFAULT_CATEGORIES
 from app.modules.exams.teacher.imports.schemas import DocxReviewResponse
 from app.modules.exams.teacher.imports.service import ExamImportService
 from app.modules.exams.teacher.papers.repository import PaperRepository
@@ -223,15 +224,22 @@ class ExamDraftService:
             if exam.paper_id is None:
                 problems.append("chưa chọn đề")
             else:
+                # Category edits lock the catalog before papers. Keep that order here too.
+                catalog = self.papers.lock_categories() if exam.save_to_bank and request.bank_category else None
                 paper = self.papers.get_owned(exam.paper_id, teacher_id, for_update=True)
                 if paper is None:
                     problems.append("đề đã chọn không còn dùng được")
                 elif exam.source_file_id is not None and paper.source_file_id != exam.source_file_id:
                     problems.append("chưa duyệt xong tệp đề đang chọn")
                 else:
+                    if exam.save_to_bank and paper.visibility == "private":
+                        if not request.bank_grade or not request.bank_category:
+                            problems.append("hãy chọn Khối và Loại đề để lưu đề mới vào Kho")
+                        elif request.bank_category not in (catalog.names if catalog else DEFAULT_CATEGORIES):
+                            problems.append("loại đề đã thay đổi, hãy chọn lại")
                     if exam.kind == "practice" and self.repository.blocked_practice_source(paper.id, now):
                         problems.append("đề đang dùng cho bài thi hoặc bài tập chưa hoàn tất, hãy chọn đề khác")
-                    key = self.papers.get_answer_key(paper.id)
+                    key = self.papers.get_answer_key(paper.id, for_update=True)
                     questions = [q for s in (paper.structure or {}).get("sections", []) for q in s.get("questions", [])]
                     if not questions:
                         problems.append("đề chưa có câu nào")
@@ -269,12 +277,15 @@ class ExamDraftService:
             if problems:
                 raise ExamNotReadyError(problems, missing)
 
+            if exam.kind != "practice":
+                self.papers.freeze_key(exam.id, key)
             self.repository.add_participants(exam.id, participants, deadlines)
             if paper.status != "locked":
                 paper.status = "locked"
                 paper.locked_at = now
             # Đề chọn từ Kho đã là 'bank'; chỉ đề mới tải cho kỳ thi này mới đổi.
             if exam.save_to_bank and paper.visibility == "private":
+                paper.bank_labels = {"grade": request.bank_grade, "category": request.bank_category}
                 paper.visibility = "bank"
             exam.status = "published"
             exam.page_view = page_view

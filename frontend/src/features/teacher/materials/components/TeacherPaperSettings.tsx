@@ -1,3 +1,4 @@
+import { AnswerFields, readAnswer } from '../../exams/imports/review/components/TeacherAnswerFields'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { useEffect, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
@@ -25,74 +26,6 @@ import b from './TeacherBank.module.css'
 const panels = ['Thông tin đề', 'Đáp án', 'Thang điểm', 'Dạng bài và mức độ'] as const
 const grades = [10, 11, 12]
 const levels = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
-type Question = PaperDetails['sections'][number]['questions'][number]
-
-function AnswerFields({ question: q, answer }: { question: Question; answer?: PaperAnswer }) {
-    if (q.type === 'true_false') {
-        const previous = typeof answer === 'object' && !Array.isArray(answer) ? answer : {}
-        return (
-            <div className={b.paperSettingGrid}>
-                {(q.statements ?? ['a', 'b', 'c', 'd']).map((key) => (
-                    <label key={key}>
-                        Ý {key}
-                        <select name={q.id + ':' + key} defaultValue={key in previous ? String(previous[key]) : ''}>
-                            <option value="">Chưa chọn</option>
-                            <option value="true">Đúng</option>
-                            <option value="false">Sai</option>
-                        </select>
-                    </label>
-                ))}
-            </div>
-        )
-    }
-    if (q.type === 'multiple_choice') {
-        return (
-            <label>
-                Đáp án
-                <select
-                    name={q.id}
-                    aria-label={'Đáp án câu ' + q.number}
-                    defaultValue={typeof answer === 'string' ? answer : ''}
-                >
-                    <option value="">Chưa chọn</option>
-                    {(q.options ?? ['A', 'B', 'C', 'D']).map((key) => (
-                        <option key={key}>{key}</option>
-                    ))}
-                </select>
-            </label>
-        )
-    }
-    return (
-        <label>
-            Đáp án trả lời ngắn
-            <textarea
-                name={q.id}
-                rows={2}
-                defaultValue={Array.isArray(answer) ? answer.join('\n') : typeof answer === 'string' ? answer : ''}
-                placeholder="Mỗi đáp án được chấp nhận viết trên một dòng"
-            />
-        </label>
-    )
-}
-
-function readAnswer(data: FormData, q: Question): PaperAnswer | null {
-    if (q.type === 'true_false') {
-        const keys = q.statements ?? ['a', 'b', 'c', 'd']
-        const entries = keys.map((key) => [key, data.get(q.id + ':' + key)] as const)
-        if (entries.every(([, value]) => !value)) return null
-        if (entries.some(([, value]) => !value))
-            throw Error('Câu ' + q.number + ' cần chọn Đúng hoặc Sai cho đủ các ý.')
-        return Object.fromEntries(entries.map(([key, value]) => [key, value === 'true']))
-    }
-    const value = String(data.get(q.id) ?? '').trim()
-    if (q.type === 'multiple_choice' || !value) return value || null
-    const lines = value
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-    return lines.length === 1 ? lines[0] : lines
-}
-
 export function TeacherPaperSettings({
     paper,
     categories,
@@ -193,22 +126,19 @@ export function TeacherPaperSettings({
             }
         }
         if (!Object.keys(changes).length) return 'Đáp án đang khớp với bản đã lưu.'
-        const confirmMessage =
-            details.status === 'locked'
-                ? 'Lưu đáp án mới và chấm lại các bài đã nộp dùng đề này?'
-                : 'Lưu đáp án mới? Nếu đề đã được phát hành ở tab khác, các bài đã nộp sẽ được chấm lại.'
+        const confirmMessage = 'Đáp án mới chỉ áp dụng cho các kỳ thi và bài tập phát hành sau khi lưu. Điểm các kỳ đã phát hành được giữ nguyên.'
         if (!await confirmAction(confirmMessage + ' Lượt tự luyện đang làm sẽ dùng đáp án mới khi nộp. Kết quả luyện đã nộp được giữ nguyên.', 'Lưu đáp án')) return ''
         const updated = await savePaperAnswers(id, details.version, changes)
         setScore((current) =>
             current?.version === details.version ? { ...current, version: updated.version } : current,
         )
         setDetails(updated)
-        return updated.regraded ? 'Đã lưu đáp án và chấm lại ' + updated.regraded + ' bài.' : 'Đã lưu đáp án.'
+        return 'Đã lưu đáp án trong Kho đề.'
     }
 
     async function saveScore(fields: FormData) {
         if (!score?.editable) return ''
-        if (score.exam_count > 0 && !await confirmAction('Áp dụng thang điểm mới cho tất cả kỳ thi đang dùng đề này?', 'Áp dụng thang điểm'))
+        if (score.exam_count > 0 && !await confirmAction('Lưu thang điểm cho các kỳ phát hành sau? Thang điểm các kỳ đã phát hành được giữ nguyên.', 'Áp dụng thang điểm'))
             return ''
         const scoring: PaperScoring = {
             total: String(fields.get('total')),
@@ -334,19 +264,11 @@ export function TeacherPaperSettings({
                             </label>
                             <label>
                                 Loại đề
-                                <input
-                                    name="category"
-                                    list="bank-settings-categories"
-                                    required
-                                    maxLength={50}
-                                    defaultValue={labels?.category ?? ''}
-                                />
+                                <select name="category" required defaultValue={labels?.category ?? ''}>
+                                    <option value="">Chọn loại đề</option>
+                                    {categories.map(c => <option key={c}>{c}</option>)}
+                                </select>
                             </label>
-                            <datalist id="bank-settings-categories">
-                                {categories.map((c) => (
-                                    <option key={c} value={c} />
-                                ))}
-                            </datalist>
                         </div>
                         <button disabled={busy} className={b.primary}>
                             Lưu thông tin đề
@@ -392,7 +314,7 @@ export function TeacherPaperSettings({
                                             Câu {q.number}
                                             {q.page && ' · Trang ' + q.page}
                                         </strong>
-                                        <AnswerFields question={q} answer={details.answers[q.id]} />
+                                        <AnswerFields grid={b.paperSettingGrid} question={q} answer={details.answers[q.id]} />
                                     </div>
                                 ))}
                             </fieldset>

@@ -80,6 +80,8 @@ def world(engine):
         )
         db.add(exam)
         db.flush()
+        from app.modules.exams.teacher.papers.repository import PaperRepository
+        PaperRepository(db).freeze_key(exam.id, db.get(ExamAnswerKey, paper.id))
         for sid in ids["students"]:
             db.add(ExamParticipant(exam_id=exam.id, student_id=sid, added_via="student"))
         db.commit()

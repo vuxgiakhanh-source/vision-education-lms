@@ -1,11 +1,12 @@
 import { Settings } from 'lucide-react'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type { ExamDraftFields } from '../../drafts/services/draftService'
 
 type ConfigField = 'early_entry' | 'show_correct_answers' | 'save_to_bank'
 
 /** Thẻ "Cấu hình kỳ thi": các công tắc lưu cùng bản nháp. */
-export function TeacherExamConfig({ fields, onChange, onShuffleChange, pageView, onPageViewChange }: {
+export function TeacherExamConfig({ fields, onChange, onShuffleChange, pageView, onPageViewChange, children }: {
+    children?: ReactNode
     fields: Pick<ExamDraftFields, ConfigField | 'kind' | 'shuffle_questions'>
     onChange: (name: ConfigField, value: boolean) => void
     onShuffleChange: (value: boolean) => void
@@ -53,6 +54,7 @@ export function TeacherExamConfig({ fields, onChange, onShuffleChange, pageView,
                     </label>
                 )}
             </div>
+            {children}
             <p className="exam-config-preview">Điểm hiện ngay sau khi chấm.</p>
         </section>
     )

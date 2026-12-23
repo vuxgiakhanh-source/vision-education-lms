@@ -1,14 +1,4 @@
-"""Lưu đề và khóa đáp án của giáo viên.
-
-Điều kiện luôn đúng:
-- Đề và khóa đáp án được ghi trong CÙNG một giao dịch: không có đề thiếu dòng khóa.
-- `structure` không bao giờ chứa đáp án; đáp án chỉ nằm ở exam_answer_keys (API học sinh không đọc bảng này).
-- Gửi lại cùng client_key trả lại đúng đề đã tạo, không tạo đề thứ hai.
-- Đề đã khóa (đã gắn với kỳ thi phát hành) vẫn sửa được đáp án, nhưng phải đủ đáp án; bản cũ được giữ lại và mọi
-  bài đã nộp được chấm lại ngay trong cùng giao dịch, nên không bài nào mang điểm theo đáp án đã bị thay.
-- Tạo đề không tự đưa đề vào Kho: visibility mặc định 'private'.
-- Thang điểm chỉ đổi được khi chưa kỳ thi nào dùng đề mở phòng hay có bài làm: mọi bài của một đề chấm cùng một thang.
-"""
+"""Bank edits never regrade exams. Publish freezes a key and scale per room."""
 
 import hashlib
 import json
@@ -19,8 +9,11 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
+from app.models.exam_grading import ExamGradingRevision, ExamGradingKey
+from app.modules.exams.teacher.monitor.repository import MonitorRepository
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.modules.exams.attempts.service import AttemptService
+from app.modules.exams.teacher.exam_bank.service import DEFAULT_CATEGORIES
 from app.modules.exams.domain.answer_key import missing_questions
 from app.modules.exams.domain.grading import DEFAULT_SCORING
 from app.modules.exams.domain.scoring import clean_scale, scale_problems, suggest_scale
@@ -40,6 +33,8 @@ from .schemas import (
     PaperResponse,
     PaperScoring,
     PaperScoringResponse,
+    UpdateExamAnswersRequest,
+    ExamAnswersResponse,
     UpdatePaperAnswersRequest,
     UpdatePaperAnswersResponse,
     UpdatePaperScoringRequest,
@@ -60,7 +55,7 @@ class PaperService:
         question_topics: dict[str, str] | None = None,
         question_difficulties: dict[str, str] | None = None,
         bank_only: bool = False,
-        imported_tags: dict | None = None,
+        student_labels: dict | None = None,
         bank_tags: Callable[[], dict] | None = None,
     ) -> tuple[int, list[str]]:
         client_key = str(request.client_key)
@@ -76,9 +71,13 @@ class PaperService:
                 existing = self.repository.get_by_client_key(teacher_id, client_key)
                 if existing is not None:
                     return self._replay(existing)
+                if student_labels and student_labels.get("category"):
+                    catalog = self.repository.lock_categories()
+                    if student_labels["category"] not in (catalog.names if catalog else DEFAULT_CATEGORIES):
+                        raise InvalidPaperError("Loại đề đã thay đổi. Hãy mở lại tệp để chọn loại đề.")
                 kind = self._paper_kind(teacher_id, request.source_file_id)
-                question_classification = bank_tags() if bank_tags else (
-                    imported_tags or self._classify_questions(teacher_id, structure, request.question_classification)
+                question_classification = bank_tags() if bank_tags else self._classify_questions(
+                    structure, request.question_classification
                 )
                 paper_id = self.repository.add(
                     ExamPaper(
@@ -87,6 +86,7 @@ class PaperService:
                         source_file_id=request.source_file_id,
                         kind=kind,
                         structure=structure,
+                        bank_labels=student_labels,
                         question_classification=question_classification or None,
                         question_topics=question_topics,
                         question_difficulties={**(question_difficulties or {}), **request.question_levels} or None,
@@ -108,11 +108,11 @@ class PaperService:
                 return self._replay(existing)
             raise
 
-    def _classify_questions(self, teacher_id, structure, entries):
+    def _classify_questions(self, structure, entries):
         if not entries:
             return {}
         known_questions = {question["id"] for question in _questions(structure)}
-        folders = {node["id"]: node for node in self.repository.question_folders(teacher_id)}
+        folders = {node["id"]: node for node in self.repository.question_folders()}
         for question_id, tags in entries.items():
             knowledge = folders.get(tags.knowledge_id)
             chapter = folders.get(knowledge["parent"]) if knowledge else None
@@ -190,7 +190,7 @@ class PaperService:
                 changes = request.classification_changes
                 if paper.visibility != "bank" or not set(changes).issubset(known):
                     raise InvalidPaperError("Câu hỏi không thuộc đề trong kho.")
-                valid = self._classify_questions(teacher_id, paper.structure,
+                valid = self._classify_questions(paper.structure,
                                                  {k: v for k, v in changes.items() if v})
                 tags = dict(paper.question_classification or {})
                 for key in changes:
@@ -210,11 +210,7 @@ class PaperService:
     def update_answers(
         self, teacher_id: int, paper_id: int, request: UpdatePaperAnswersRequest
     ) -> UpdatePaperAnswersResponse:
-        """Đề nháp: sửa tự do. Đề đã phát hành: giữ bản cũ, đổi đáp án và chấm lại mọi bài đã nộp, cùng một giao dịch.
-
-        Thứ tự khóa: đề → mọi lượt thi dùng đề → dòng đáp án, giống thứ tự lượt → đáp án của nộp bài và quét chốt.
-        Bài nộp đang chờ khóa lượt sẽ đọc đáp án mới sau khi giao dịch này xong.
-        """
+        """Only draft and explicit bank changes can edit the source."""
         with self.repository.transaction():
             paper = self.repository.get_owned(paper_id, teacher_id, for_update=True)
             if paper is None:
@@ -222,7 +218,8 @@ class PaperService:
             if paper.version != request.version:
                 raise PaperConflictError("Đề đã được sửa ở nơi khác. Hãy tải lại.")
             published = paper.status == "locked"
-            attempts = self.attempts.lock_attempts_of_paper(paper.id) if published else []
+            if published and (request.scope != "bank" or paper.visibility != "bank"):
+                raise PaperConflictError("Hãy mở lại kỳ thi để sửa đáp án riêng hoặc sửa đề gốc trong Kho đề.")
             key_row = self._lock_answer_key(paper)
             old_key = key_row.key or {}
             merged = {q_id: entry for q_id, entry in old_key.items() if q_id not in request.answers}
@@ -241,8 +238,47 @@ class PaperService:
             key_row.key = merged
             key_row.version = (key_row.version or 0) + 1
             paper.version += 1
-            regraded = self.attempts.regrade(attempts, key_row, now)
-            return UpdatePaperAnswersResponse(**_response(paper, merged).model_dump(), regraded=regraded)
+            return UpdatePaperAnswersResponse(**_response(paper, merged).model_dump(), regraded=0)
+
+    def exam_answers(self, teacher_id, assistant, exam_id,
+                     request: UpdateExamAnswersRequest | None = None) -> ExamAnswersResponse:
+        db = self.repository.db
+        editing = request is not None
+        with self.repository.transaction():
+            exam = MonitorRepository(db, assistant).get_owned_exam(exam_id, teacher_id, for_update=editing)
+            if exam is None:
+                raise PaperNotFoundError("Không tìm thấy kỳ thi.")
+            if exam.status != "published" or exam.kind == "practice":
+                raise PaperConflictError("Chỉ sửa đáp án của kỳ thi hoặc bài tập đã phát hành và chưa hủy.")
+            # Serialize with cancellation and new attempts. Submissions lock attempt then key.
+            attempts = self.attempts.repo.lock_exam_attempts(exam_id) if editing else []
+            key = self.attempts.repo.get_answer_key(exam_id, editing=True) if editing else db.get(ExamGradingKey, exam_id)
+            paper = self.repository.get_owned(exam.paper_id, teacher_id)
+            if key is None or paper is None:
+                raise PaperConflictError("Thiếu đề hoặc đáp án riêng của kỳ thi. Hãy kiểm tra dữ liệu.")
+            now = clock.center_local_now()
+            released = exam.results_visible_at is not None and exam.results_visible_at <= now
+            regraded = changed = 0
+            if request is not None:
+                if request.version != key.version:
+                    raise PaperConflictError("Đáp án kỳ thi đã thay đổi. Hãy tải lại trước khi sửa.")
+                if released and not request.confirm_released:
+                    raise PaperConflictError("Kết quả đã công bố. Hãy xem lại và xác nhận chấm lại.")
+                merged = {**key.key, **_build_key(paper.structure, request.answers)}
+                if missing_questions(_questions(paper.structure), merged):
+                    raise InvalidPaperError("Đề đã phát hành phải có đủ đáp án.")
+                if merged != key.key:
+                    db.add(ExamGradingRevision(exam_id=exam_id, version=key.version, key=key.key,
+                                               replaced_by=teacher_id, replaced_at=now))
+                    key.key = merged
+                    key.version += 1
+                    regraded, changed = self.attempts.regrade(exam, attempts, key, now)
+            data = _response(paper, key.key).model_dump(exclude={"version"})
+            count = (sum(a.status != "in_progress" for a in attempts) if editing
+                     else self.repository.submitted_count(exam_id))
+            return ExamAnswersResponse(**data, version=key.version, exam_id=exam_id, exam_title=exam.title or paper.title,
+                                       exam_scale=key.scoring if "total" in key.scoring else None,
+                                       submitted=count, released=released, regraded=regraded, changed_students=changed)
 
     # ----- thang điểm -----
     def get_scoring(self, teacher_id: int, paper_id: int) -> PaperScoringResponse:

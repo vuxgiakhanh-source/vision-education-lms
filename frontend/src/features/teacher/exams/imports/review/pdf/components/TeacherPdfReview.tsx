@@ -5,6 +5,8 @@ import { Check, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { getPaperScoring, type PaperScoring } from '../../../../scoring/services/paperScoringService'
 import { usePdfDocument } from '../../components/TeacherPdfPages'
+import type { ExamAnswers } from '../../services/reviewPaperService'
+import { TeacherAnswerConfirmation } from '../../components/TeacherAnswerConfirmation'
 import { getSavedReviewPaper, type AttachedExamPaper } from '../../services/reviewPaperService'
 import { useReviewSave } from '../../useReviewSave'
 import { buildReviewScoring, restoreReviewPartScore, reviewPartScore, reviewTotalPoints, type ReviewPartScore } from '../../reviewScoring'
@@ -25,12 +27,13 @@ import { usePdfQuestionReview, type ReviewablePdfKind } from '../usePdfQuestionR
  * Duyệt đề PDF. Tab "Duyệt câu" xem từng câu bộ đọc tìm được; tab "Phiếu trả lời" khai số câu, loại câu, đáp án và
  * điểm từng phần rồi lưu thành đề. Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
  */
-export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper }: {
+export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, filename, sourceFileId, examAnswers, savedPaperId, open, onBack, onUsePaper }: {
     pdfUrl: string
     bankOnly?: boolean
     practice?: boolean
     filename: string
     sourceFileId: number
+    examAnswers?: ExamAnswers
     savedPaperId: number | null
     open: boolean
     onBack: () => void
@@ -42,9 +45,9 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
     const savedWorksheet = useRef<AttachedExamPaper | null>(null)
     // Đề đã phát hành đang sửa đáp án: mã câu và phiên bản để gửi đúng đề.
     const {
-        publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
+        confirmation, publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
         setSavedMessage, showSaveError, savePublishedAnswers, saveDraft,
-    } = useReviewSave(bankOnly)
+    } = useReviewSave(bankOnly, examAnswers?.exam_id)
     const worksheetChanged = useRef(false)
     const worksheet = useRef<HTMLFormElement>(null)
     const reviewBody = useRef<HTMLDivElement>(null)
@@ -95,7 +98,7 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
     useEffect(() => {
         if (initialPaperId.current === null) return
         const controller = new AbortController()
-        void getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal).then(async paper => {
+        void getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal, examAnswers).then(async paper => {
             if (controller.signal.aborted) return
             if (!paper) {
                 if (published) setSaveError('Không tìm thấy phiếu trả lời đã chốt cho tệp PDF này.')
@@ -105,7 +108,9 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
                 setSaveError('Không thể khôi phục phiếu có nhiều loại câu trong cùng một phần.')
                 return
             }
-            const response = await getPaperScoring(paper.paper_id, controller.signal)
+            const response = examAnswers
+                ? (examAnswers.exam_scale ? { custom: true as const, scoring: examAnswers.exam_scale } : { custom: false as const })
+                : await getPaperScoring(paper.paper_id, controller.signal)
             if (controller.signal.aborted) return
             if (published) publishedPaper.current = paper
             const restored = restoreWorksheetParts(paper)
@@ -133,7 +138,7 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
             if (!controller.signal.aborted) setRestoring(false)
         })
         return () => controller.abort()
-    }, [published, sourceFileId, publishedPaper, setSaveError])
+    }, [published, sourceFileId, publishedPaper, setSaveError, examAnswers])
 
     function openWorksheet() {
         setMode('worksheet')
@@ -353,9 +358,10 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
                             )
                         ) : (
                             <>
+                                {confirmation && <TeacherAnswerConfirmation {...confirmation} />}
                                 {saveError && <p ref={errorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
                                 {savedMessage && <p role="status" className="exam-review-note">{savedMessage}</p>}
-                                {!savedMessage && <p className="exam-review-note">{bankOnly ? 'Sau khi lưu, đề chỉ hiển thị cho giáo viên.' : practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
+                                {!savedMessage && <p className="exam-review-note">{bankOnly ? 'Sau khi lưu, đề chỉ hiển thị cho giáo viên.' : practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Chỉ chấm lại các bài đã nộp trong kỳ thi này.' : 'Lưu phiếu hiện tại và gắn đề PDF vào kỳ thi nháp.'}</p>}
                                 {!published && worksheetParts && canUseSuggestions(worksheetSuggestions) && <button className="exam-button" type="button" disabled={saving} onClick={applySuggestions}>Dùng gợi ý</button>}
                                 <button className="exam-button exam-primary" type="submit" form="exam-pdf-worksheet" disabled={saving || preparingWorksheet}>
                                     <Check aria-hidden="true" /> {saving ? 'Đang lưu đề…' : published ? 'Lưu thay đổi' : bankOnly ? 'Lưu vào Kho đề' : practice ? 'Lưu đề' : 'Dùng đề này'}

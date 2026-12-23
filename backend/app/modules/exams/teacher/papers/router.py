@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Response, status
 
-from app.core.dependencies import require_teacher_access
+from app.core.dependencies import assigned_assistant, require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 from app.modules.exams.attempts.repository import AttemptRepository
@@ -23,6 +23,8 @@ from .schemas import (
     PaperScoringResponse,
     PaperTopics,
     PaperTopicsRequest,
+    UpdateExamAnswersRequest,
+    ExamAnswersResponse,
     UpdatePaperAnswersRequest,
     UpdatePaperAnswersResponse,
     UpdatePaperScoringRequest,
@@ -38,6 +40,9 @@ PaperRoute = mapped_error_route({
 })
 
 exam_papers_router = APIRouter(prefix="/teacher/exams/papers", route_class=PaperRoute)
+
+
+exam_keys_router = APIRouter(prefix="/teacher/exams", route_class=PaperRoute)
 
 
 def get_paper_service(db: DbSession) -> PaperService:
@@ -115,3 +120,24 @@ def update_paper_scoring(
     service: Annotated[PaperService, Depends(get_paper_service)],
 ) -> PaperScoringResponse:
     return service.update_scoring(teacher_id, paper_id, request)
+
+
+@exam_keys_router.get("/{exam_id}/answer-key")
+def read_exam_answers(
+    exam_id: Annotated[int, Path(gt=0)], response: Response,
+    teacher_id: Annotated[int, Depends(require_teacher_access)],
+    assistant: Annotated[int | None, Depends(assigned_assistant)],
+    service: Annotated[PaperService, Depends(get_paper_service)],
+) -> ExamAnswersResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.exam_answers(teacher_id, assistant, exam_id)
+
+
+@exam_keys_router.put("/{exam_id}/answer-key")
+def update_exam_answers(
+    exam_id: Annotated[int, Path(gt=0)], request: UpdateExamAnswersRequest,
+    teacher_id: Annotated[int, Depends(require_teacher_access)],
+    assistant: Annotated[int | None, Depends(assigned_assistant)],
+    service: Annotated[PaperService, Depends(get_paper_service)],
+) -> ExamAnswersResponse:
+    return service.exam_answers(teacher_id, assistant, exam_id, request)

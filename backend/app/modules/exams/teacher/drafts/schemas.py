@@ -115,6 +115,8 @@ class UpdateExamDraftRequest(ExamDraftFields):
 
 
 class PublishExamRequest(BaseModel):
+    bank_grade: Literal[10, 11, 12] | None = None
+    bank_category: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] | None = None
     version: int = Field(gt=0, strict=True)
 
 

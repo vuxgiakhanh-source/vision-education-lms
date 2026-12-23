@@ -197,8 +197,10 @@ export function isPaperUnavailable(error: unknown): boolean {
 
 export type PublishExamResult = { exam_id: number; participants: number; skipped_student_ids: number[] }
 
-export async function publishExam(id: number, version: number): Promise<PublishExamResult> {
-    return (await authenticatedApi.post<PublishExamResult>(`${examsUrl}/${id}/publish`, { version }, { timeout: 35000 })).data
+export type PublishLabels = { bank_grade: number; bank_category: string }
+
+export async function publishExam(id: number, version: number, labels?: PublishLabels): Promise<PublishExamResult> {
+    return (await authenticatedApi.post<PublishExamResult>(`${examsUrl}/${id}/publish`, { version, ...labels }, { timeout: 35000 })).data
 }
 
 // 422 khi phát hành trả danh sách điều còn thiếu để cô sửa một lượt.

@@ -160,7 +160,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                 <section className={`${detailStyles.panel} ${styles.operation}`} aria-labelledby="exam-settings-edit-answers">
                     <SettingsIcon><Pencil /></SettingsIcon>
                     <div><h2 id="exam-settings-edit-answers">Sửa đáp án</h2><p>Mở lại đề đã chốt cho kỳ thi này.</p></div>
-                    <Link className={styles.action} href={`/teacher-exams/${examId}?tab=settings&edit=answers`}>Sửa</Link>
+                    {exam.state === 'cancelled' ? <button className={styles.action} disabled>Đã hủy</button>
+                        : <Link className={styles.action} href={`/teacher-exams/${examId}?tab=settings&edit=answers`}>Sửa</Link>}
                 </section>
                 <section className={`${detailStyles.panel} ${styles.operation}`} aria-labelledby="exam-settings-topics">
                     <SettingsIcon><FileText /></SettingsIcon>

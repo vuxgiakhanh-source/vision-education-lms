@@ -36,6 +36,7 @@ from app.modules.exams.source_files.safety import (
     UnsafeFileError,
     UnsupportedFormatError,
 )
+from app.modules.exams.teacher.exam_bank.service import DEFAULT_CATEGORIES
 from app.modules.exams.teacher.papers.exceptions import (
     InvalidPaperError,
     PaperConflictError,
@@ -156,12 +157,12 @@ def _import_router(prefix: str, access) -> APIRouter:
 
     @router.get("/source-files/{source_file_id}/review", response_model=dict if access is require_student_access else PdfReviewResponse)
     def get_pdf_review(
-        source_file_id: SourceFileId, response: Response, owner_id: OwnerId, service: ImportService,
+        db: DbSession, source_file_id: SourceFileId, response: Response, owner_id: OwnerId, service: ImportService,
     ) -> dict:
         response.headers["Cache-Control"] = "no-store"
         raw = service.read_review(owner_id, source_file_id, "pdf")
         if access is require_student_access:
-            return {"sections": practice_sections(raw, "pdf")}
+            return {"sections": practice_sections(raw, "pdf"), "categories": _catalog(db).categories}
         return raw
 
 
@@ -172,7 +173,8 @@ def _import_router(prefix: str, access) -> APIRouter:
         response.headers["Cache-Control"] = "no-store"
         raw = service.read_review(owner_id, source_file_id, "docx")
         if access is require_student_access:
-            return {"sections": practice_sections(raw, "docx", catalog=_catalog(db))}
+            catalog = _catalog(db)
+            return {"sections": practice_sections(raw, "docx", catalog=catalog), "categories": catalog.categories}
         return raw
 
 
@@ -193,7 +195,8 @@ exam_import_router = _import_router("/teacher/exams/imports", require_teacher_ac
 practice_import_router = _import_router("/student/practice/imports", require_student_access)
 
 def _catalog(db):
-    return WordCatalog(StudentPracticeRepository(db).active_question_trees())
+    nodes, categories = StudentPracticeRepository(db).import_catalog()
+    return WordCatalog(nodes, categories if categories is not None else DEFAULT_CATEGORIES)
 
 
 @practice_import_router.get("/word-prompt")
@@ -209,9 +212,12 @@ def save_imported_practice(
     title: Annotated[str, Query(min_length=1, max_length=255)], client_key: UUID,
     student_id: Annotated[int, Depends(require_student_access)], service: ImportService,
     papers: Annotated[PaperService, Depends(get_paper_service)],
+    grade: Annotated[int | None, Query(ge=10, le=12)] = None,
+    category: Annotated[str | None, Query(min_length=1, max_length=50)] = None,
 ) -> CreatePaperResponse:
     raw = service.read_review(student_id, source_file_id, kind)
-    request, tags = imported_paper(raw, kind, source_file_id, exam, title, client_key,
-                                   catalog=_catalog(db) if kind == "docx" else None)
-    paper_id, missing = papers.create(student_id, request, imported_tags=tags)
+    request = imported_paper(raw, kind, source_file_id, exam, title, client_key,
+                             catalog=_catalog(db) if kind == "docx" else None)
+    labels = {k: v for k, v in {"grade": grade, "category": category}.items() if v is not None}
+    paper_id, missing = papers.create(student_id, request, student_labels=labels or None)
     return CreatePaperResponse(paper_id=paper_id, missing=missing)

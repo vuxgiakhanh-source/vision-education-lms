@@ -116,9 +116,18 @@ class CreatePaperRequest(BaseModel):
 
 
 class UpdatePaperAnswersRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    scope: Literal["bank"] | None = None
     version: int = Field(gt=0)
     # {mã câu: đáp án}. Câu không có trong bảng giữ nguyên đáp án cũ; null là xóa đáp án câu đó.
     answers: dict[str, OptionLabel | dict[StatementLabel, bool] | ShortText | list[ShortText] | None]
+
+
+class UpdateExamAnswersRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    version: int = Field(gt=0)
+    confirm_released: bool = False
+    answers: dict[str, OptionLabel | dict[StatementLabel, bool] | ShortText | list[ShortText]]
 
 
 class UpdatePaperScoringRequest(BaseModel):
@@ -196,5 +205,15 @@ class PaperScoringResponse(BaseModel):
     scoring: PaperScoring
     editable: bool
     blocked_reason: str | None
-    # Số kỳ thi đã phát hành đang dùng đề: đổi thang áp dụng cho tất cả.
+    # Số kỳ đã phát hành dùng đề, giữ thang riêng từ lúc phát hành.
     exam_count: int
+
+
+class ExamAnswersResponse(PaperResponse):
+    exam_id: int
+    exam_title: str
+    exam_scale: PaperScoring | None
+    submitted: int
+    released: bool
+    regraded: int = 0
+    changed_students: int = 0

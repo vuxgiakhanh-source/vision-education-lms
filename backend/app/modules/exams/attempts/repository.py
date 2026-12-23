@@ -24,7 +24,7 @@ from app.models.exam_attempt import (
     ExamGradeHistory,
     ExamLateSubmission,
 )
-from app.models.exam_paper import ExamAnswerKey
+from app.models.exam_grading import ExamGradingKey
 from app.models.user import User
 from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
 
@@ -245,33 +245,14 @@ class AttemptRepository:
             stmt = stmt.where(ExamAttempt.student_id == student_id)
         return self.db.scalars(stmt.with_for_update().execution_options(populate_existing=True)).first()
 
-    def get_answer_key(self, paper_id: int) -> ExamAnswerKey | None:
-        """Đọc khóa đáp án để chấm, gọi sau khi đã khóa dòng lượt thi.
+    def get_answer_key(self, exam_id: int, *, editing=False) -> ExamGradingKey | None:
+        # Locking read after the attempt locks, even if MySQL has an older snapshot.
+        return self.db.scalar(select(ExamGradingKey).where(ExamGradingKey.exam_id == exam_id)
+                              .with_for_update(read=not editing).execution_options(populate_existing=True))
 
-        Khóa chia sẻ: luôn đọc bản đã commit mới nhất (không lấy ảnh chụp cũ của giao dịch) và chờ nếu cô đang đổi
-        đáp án. Nhiều bài nộp cùng lúc vẫn đọc song song được.
-        """
-        return self.db.scalars(
-            select(ExamAnswerKey).where(ExamAnswerKey.paper_id == paper_id)
-            .with_for_update(read=True).execution_options(populate_existing=True)
-        ).first()
-
-    def lock_attempts_of_paper(self, paper_id: int) -> list[ExamAttempt]:
-        """Khóa mọi lượt thi của các kỳ dùng đề, kể cả lượt đang làm, theo thứ tự id.
-
-        Khóa cả lượt đang làm để không bài nào được chốt bằng đáp án cũ trong lúc cô đổi đáp án.
-        """
-        return list(self.db.scalars(
-            select(ExamAttempt)
-            .join(Exam, Exam.id == ExamAttempt.exam_id)
-            .where(Exam.paper_id == paper_id)
-            .order_by(ExamAttempt.id)
-            .with_for_update(of=ExamAttempt)
-            .execution_options(populate_existing=True)
-        ).all())
-
-    def get_paper_id_for_attempt(self, exam_id: int) -> int | None:
-        return self.db.scalar(select(Exam.paper_id).where(Exam.id == exam_id))
+    def lock_exam_attempts(self, exam_id: int) -> list[ExamAttempt]:
+        return list(self.db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id)
+                    .order_by(ExamAttempt.id).with_for_update().execution_options(populate_existing=True)))
 
     def finalize(
         self, *, attempt_id: int, status: str, answers: dict[str, Any], now: datetime,

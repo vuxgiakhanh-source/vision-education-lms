@@ -1,14 +1,16 @@
 from typing import cast
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.models.exam import Exam
+from app.models.exam_grading import ExamGradingKey
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamAnswerKeyRevision, ExamPaper
 from app.models.exam_source import ExamSourceFile
-from app.models.material import TeacherFolderTree
+from app.models.material import DocumentFolderTree
+from app.modules.exams.teacher.exam_bank.repository import ExamBankRepository
 
 
 class PaperRepository:
@@ -25,8 +27,18 @@ class PaperRepository:
             )
         )
 
-    def question_folders(self, teacher_id: int):
-        tree = self.db.get(TeacherFolderTree, (teacher_id, "questions"), with_for_update=True)
+    def submitted_count(self, exam_id):
+        return self.db.scalar(select(func.count()).select_from(ExamAttempt).where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.status.in_(("submitted", "auto_submitted"))))
+
+    def freeze_key(self, exam_id, source):
+        self.db.add(ExamGradingKey(exam_id=exam_id, key=source.key, scoring=source.scoring, version=source.version))
+
+    def lock_categories(self):
+        return ExamBankRepository(self.db).categories(lock=True)
+
+    def question_folders(self):
+        tree = self.db.get(DocumentFolderTree, 1, with_for_update=True)
         return tree.nodes if tree else []
 
     def get_by_client_key(self, teacher_id: int, client_key: str) -> ExamPaper | None:

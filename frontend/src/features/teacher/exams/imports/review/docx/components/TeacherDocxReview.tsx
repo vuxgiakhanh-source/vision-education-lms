@@ -9,6 +9,8 @@ import {
     restoreDocxReview, suggestedDocxDrafts, type DocxDraft,
 } from '../docxPaper'
 import { buildReviewScoring, restoreReviewPartScore, reviewTotalPoints, type ReviewPartScore } from '../../reviewScoring'
+import type { ExamAnswers } from '../../services/reviewPaperService'
+import { TeacherAnswerConfirmation } from '../../components/TeacherAnswerConfirmation'
 import { getSavedReviewPaper, type AttachedExamPaper } from '../../services/reviewPaperService'
 import { useReviewSave } from '../../useReviewSave'
 import { TeacherDocxAnswerSheet } from './TeacherDocxAnswerSheet'
@@ -27,13 +29,14 @@ const levelCodes: Record<string, QuestionLevel> = {
  * Duyệt đề Word: xem đề gốc, đặt đáp án và điểm từng phần rồi lưu thành đề. Tệp có nhiều đề thì lưu từng đề.
  * Khi không có `onUsePaper` (đề đã phát hành) chỉ cho sửa đáp án và chấm lại.
  */
-export function TeacherDocxReview({ practice = false, bankOnly = false, url, file, filename, sourceFileId, savedPaperId, open, onBack, onUsePaper, shuffleQuestions }: {
+export function TeacherDocxReview({ practice = false, bankOnly = false, url, file, filename, sourceFileId, examAnswers, savedPaperId, open, onBack, onUsePaper, shuffleQuestions }: {
     url: string
     file: File
     bankOnly?: boolean
     practice?: boolean
     filename: string
     sourceFileId: number
+    examAnswers?: ExamAnswers
     savedPaperId: number | null
     open: boolean
     onBack: () => void
@@ -51,9 +54,9 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
     const savedPapers = useRef(new Map<number, AttachedExamPaper>())
     // Đề đã phát hành đang sửa đáp án: mã câu và phiên bản để gửi đúng đề.
     const {
-        publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
+        confirmation, publishedPaper, saveInProgress, errorMessage, saving, saveError, setSaveError, savedMessage,
         setSavedMessage, showSaveError, savePublishedAnswers, saveDraft,
-    } = useReviewSave(bankOnly)
+    } = useReviewSave(bankOnly, examAnswers?.exam_id)
     const [result, setResult] = useState<DocxReviewResult | 'failed' | null>(null)
     const [attempt, setAttempt] = useState(0)
     // Từng câu: xem nội dung và đặt đáp án từng câu. Phiếu: điền nhanh mọi câu của đề đang chọn.
@@ -160,7 +163,7 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
         let scoringFailed = false
         void Promise.all([
             published ? null : loadDocxReview(sourceFileId, controller.signal),
-            getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal),
+            getSavedReviewPaper(initialPaperId.current, sourceFileId, controller.signal, examAnswers),
         ]).then(async ([sourceReview, paper]) => {
             if (controller.signal.aborted) return
             const value = published && paper ? publishedDocxReview(paper) : sourceReview
@@ -172,10 +175,12 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
             if (paper) {
                 const saved = restoreDocxReview(value, paper, published)
                 if (saved) {
-                    const response = await getPaperScoring(paper.paper_id, controller.signal).catch((error: unknown) => {
-                        scoringFailed = true
-                        throw error
-                    })
+                    const response = examAnswers
+                        ? (examAnswers.exam_scale ? { custom: true as const, scoring: examAnswers.exam_scale } : { custom: false as const })
+                        : await getPaperScoring(paper.paper_id, controller.signal).catch((error: unknown) => {
+                            scoringFailed = true
+                            throw error
+                        })
                     if (controller.signal.aborted) return
                     if (response.custom) {
                         const restored = Object.fromEntries(saved.partIndexes.map((index, sectionIndex) =>
@@ -230,7 +235,7 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
             setResult('failed')
         })
         return () => controller.abort()
-    }, [sourceFileId, attempt, published, publishedPaper, setSaveError])
+    }, [sourceFileId, attempt, published, publishedPaper, setSaveError, examAnswers])
 
     async function usePaper(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -434,13 +439,14 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
                         )}
                     </div>
                     <footer>
+                        {confirmation && <TeacherAnswerConfirmation {...confirmation} />}
                         {saveError && <p ref={errorMessage} role="alert" tabIndex={-1} className="exam-wizard-error">{saveError}</p>}
                         {savedMessage && <p role="status" className="exam-review-note">{savedMessage}</p>}
                         <form className="exam-review-footer" onSubmit={usePaper} aria-busy={saving}>
                             {question && (
                                 <>
                                     {!savedMessage && <p className="exam-review-note">
-                                        {bankOnly ? 'Sau khi lưu, đề chỉ hiển thị cho giáo viên.' : practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Lưu đáp án mới và chấm lại các bài đã nộp.'
+                                        {bankOnly ? 'Sau khi lưu, đề chỉ hiển thị cho giáo viên.' : practice ? 'Lưu đề vào kho tự luyện của em.' : published ? 'Chỉ chấm lại các bài đã nộp trong kỳ thi này.'
                                             : hasMultipleExams ? `Lưu và gắn Đề ${currentExam} vào kỳ thi nháp.` : 'Lưu và gắn đề vào kỳ thi nháp.'}
                                     </p>}
                                     <button className="exam-button exam-primary" type="submit" disabled={saving}>

@@ -523,10 +523,12 @@ class _Builder:
             return
         if marker:
             fields = [field.strip() for field in marker.group(1).split("|")]
-            if len(fields) == 3:
+            if len(fields) in (3, 5):
                 self.q.import_tags = {"knowledge": fields[0], "type": fields[1], "level": fields[2]}
+                if len(fields) == 5:
+                    self.q.import_tags.update(grade=fields[3], category=fields[4])
             else:
-                self.q.add_flag("invalid_import_tag", "Thẻ LMS phải có đúng ba mục: mã bài, mã dạng, mã mức độ.")
+                self.q.add_flag("invalid_import_tag", "Thẻ LMS cần mã bài, mã dạng, mức độ và có thể thêm khối, loại đề.")
         elif text.lstrip().upper().startswith("[[LMS"):
             self.q.add_flag("invalid_import_tag", "Thẻ LMS bị sai cú pháp hoặc thiếu dấu đóng.")
 

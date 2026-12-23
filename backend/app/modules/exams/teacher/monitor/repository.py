@@ -24,7 +24,8 @@ from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamLateSubmission
-from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.exam_grading import ExamGradingKey
+from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
 from app.models.user import User
@@ -257,14 +258,14 @@ class MonitorRepository:
             select(
                 ExamAttempt, User.full_name, Exam.title, Exam.shuffle_questions, ExamPaper.kind, ExamPaper.structure,
                 ExamPaper.source_file_id,
-                ExamSourceFile.kind.label("source_kind"), ExamAnswerKey.key.label("answer_key"),
+                ExamSourceFile.kind.label("source_kind"), ExamGradingKey.key.label("answer_key"),
             )
             .select_from(ExamAttempt)
             .join(Exam, Exam.id == ExamAttempt.exam_id)
             .join(User, User.id == ExamAttempt.student_id)
             .join(ExamPaper, ExamPaper.id == Exam.paper_id)
             .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)
-            .outerjoin(ExamAnswerKey, ExamAnswerKey.paper_id == ExamPaper.id)
+            .outerjoin(ExamGradingKey, ExamGradingKey.exam_id == Exam.id)
             .where(
                 ExamAttempt.id == attempt_id, ExamAttempt.exam_id == exam_id, self._owns(teacher_id),
                 ExamAttempt.status.in_(("submitted", "auto_submitted")),

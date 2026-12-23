@@ -1,4 +1,5 @@
 import { MaterialFileBadge } from '../../../../components/materials/MaterialFileBadge'
+import { isAxiosError } from 'axios'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -15,6 +16,9 @@ import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { searchText } from '../../../../lib/text'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import {
+    editCategory,
+    loadCategories,
+    type PaperCategories,
     loadLibrary,
     previewBankPaper,
     type BankPaper,
@@ -27,17 +31,6 @@ import b from './TeacherBank.module.css'
 
 const usageLabels = { exam: 'Thi tập trung', homework: 'Bài tập', practice: 'Luyện tập' } as const
 const grades = ['10', '11', '12']
-const standard = [
-    'Luyện chuyên đề',
-    'Kiểm tra thường xuyên',
-    'Giữa kỳ I',
-    'Cuối kỳ I',
-    'Giữa kỳ II',
-    'Cuối kỳ II',
-    'Thi thử tốt nghiệp THPT',
-    'Tổng ôn',
-    'Khác',
-]
 const format = new Intl.DateTimeFormat('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh',
     day: '2-digit',
@@ -114,20 +107,24 @@ export function TeacherPaperBank() {
     const [papers, setPapers] = useState<BankPaper[]>()
     const [failed, fail] = useState(false)
     const [revision, refresh] = useState(0)
-    const live = useLiveRevision(Boolean(profile), 'papers')
+    const live = useLiveRevision(Boolean(profile), 'papers', 'exams')
     const [query, search] = useState('')
     const [grade, setGrade] = useState('')
     const [category, setCategory] = useState('')
     const [sort, order] = useState('Mới nhất')
+    const [catalog, setCatalog] = useState<PaperCategories>()
+    const [managing, manage] = useState(false)
     const [adding, add] = useState(false)
     const [editing, edit] = useState<BankPaper>()
     const [view, preview] = useState<BankPaper>()
     useEffect(() => {
         const c = new AbortController()
-        loadLibrary(c.signal).then(
-            (rows) => {
+        Promise.all([loadLibrary(c.signal), loadCategories(c.signal)]).then(
+            ([rows, next]) => {
                 if (!c.signal.aborted) {
                     setPapers(rows)
+                    setCatalog(next)
+                    setCategory(old => old === 'Chưa phân loại' || next.names.includes(old) ? old : '')
                     fail(false)
                 }
             },
@@ -137,9 +134,7 @@ export function TeacherPaperBank() {
         )
         return () => c.abort()
     }, [revision, live])
-    const categories = [
-        ...new Set([...standard, ...(papers ?? []).flatMap((p) => (p.labels ? [p.labels.category] : []))]),
-    ]
+    const categories = catalog?.names ?? []
     const visible = (papers ?? [])
         .filter(
             (p) =>
@@ -166,13 +161,12 @@ export function TeacherPaperBank() {
                         change={setGrade}
                         options={grades}
                     />
-                    <TeacherBankFilter
-                        icon={Layers}
-                        label="Loại đề"
-                        value={category}
-                        change={setCategory}
-                        options={[...categories, 'Chưa phân loại']}
-                    />
+                    <div className={b.folders}>
+                        <TeacherBankFilter icon={Layers} label="Loại đề" value={category}
+                            change={setCategory} options={[...categories, 'Chưa phân loại']} />
+                        <button className={b.outline} type="button" aria-label="Chỉnh sửa loại đề" title="Chỉnh sửa loại đề"
+                            disabled={!catalog} onClick={() => manage(true)}><Pencil size={17} /></button>
+                    </div>
                     <button className={b.primary} onClick={() => add(true)}>
                         <Plus />
                         Tạo đề mới
@@ -314,6 +308,8 @@ export function TeacherPaperBank() {
                     </button>
                 </TeacherBankDialog>
             )}
+            {managing && catalog && <CategoryEditor catalog={catalog}
+                close={() => manage(false)} changed={next => { setCatalog(next); refresh(n => n + 1) }} />}
             {editing && (
                 <TeacherPaperSettings key={editing.paper_id} paper={editing} categories={categories}
                     close={() => edit(undefined)} onUpdated={() => refresh(n => n + 1)}
@@ -321,4 +317,62 @@ export function TeacherPaperBank() {
             )}
         </div>
     )
+}
+
+function CategoryEditor({ catalog, close, changed }: {
+    catalog: PaperCategories
+    close: () => void
+    changed: (next: PaperCategories) => void
+}) {
+    const [editing, setEditing] = useState<{ name: string; version: number }>()
+    const [name, setName] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    function select(value?: string) {
+        setName(value ?? '')
+        setEditing(value ? { name: value, version: catalog.version } : undefined)
+        setError('')
+    }
+    async function save(remove = false) {
+        if (busy || (!remove && !name.trim())) return
+        setBusy(true)
+        try {
+            const next = await editCategory(editing?.version ?? catalog.version, editing?.name ?? null, remove ? null : name.trim())
+            changed(next)
+            select()
+        } catch (err) {
+            const detail = isAxiosError(err) && err.response?.data?.detail
+            setError(typeof detail === 'string' ? detail : 'Không lưu được loại đề. Hãy thử lại.')
+        } finally {
+            setBusy(false)
+        }
+    }
+    return <TeacherBankDialog title="Chỉnh sửa loại đề" busy={busy} close={close}>
+        <p className="mb-3 text-sm text-slate-600">Đổi tên sẽ cập nhật tất cả đề dùng loại này, kể cả đề của học sinh.</p>
+        <form onSubmit={e => { e.preventDefault(); void save() }}>
+            <label>{editing ? 'Đổi tên loại đề' : 'Thêm loại đề'}
+                <input maxLength={50} disabled={busy} value={name} placeholder="Nhập tên loại đề"
+                    onChange={e => setName(e.target.value)} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+                <button className={b.primary} disabled={busy || !name.trim() || name.trim() === editing?.name}>
+                    {editing ? 'Lưu tên' : 'Thêm loại đề'}
+                </button>
+                {editing && <>
+                    <button type="button" disabled={busy} className={b.outline} onClick={() => select()}>Hủy</button>
+                    <button type="button" disabled={busy} className="ml-auto text-red-700" onClick={() => {
+                        if (window.confirm('Xóa loại đề “' + editing.name + '” khỏi danh sách chung?')) void save(true)
+                    }}>Xóa loại đề</button>
+                </>}
+            </div>
+        </form>
+        {error && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
+        <div className="mt-3 divide-y divide-blue-100">
+            {catalog.names.map(value => <button type="button" key={value} disabled={busy}
+                className="flex min-h-11 w-full items-center gap-2 px-2 text-left hover:bg-blue-50"
+                aria-label={'Sửa ' + value} onClick={() => select(value)}>
+                <span className="min-w-0 flex-1 break-words">{value}</span><Pencil size={16} />
+            </button>)}
+        </div>
+    </TeacherBankDialog>
 }

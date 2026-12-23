@@ -235,13 +235,15 @@ def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_cli
 def test_student_word_tags_and_key_after_answer(upload_client, upload_session_factory):
     from uuid import uuid4
 
-    from app.models.material import TeacherFolderTree
+    from app.models.material import DocumentFolderTree
+    from app.models.exam_paper import PaperCategories
     from app.models.student import Student
 
     chapter, lesson, kind = [f"f-{uuid4()}" for _ in range(3)]
     with upload_session_factory.begin() as db:
         db.add(Student(user_id=2, grade=12))
-        db.add(TeacherFolderTree(teacher_id=1, scope="questions", version=1, assignments={}, nodes=[
+        db.add(PaperCategories(id=1, version=1, names=["Tổng ôn"]))
+        db.add(DocumentFolderTree(id=1, version=1, assignments={}, nodes=[
             dict(id=chapter, name="Hàm số", parent="11", kind="folder"),
             dict(id=lesson, name="Đạo hàm", parent=chapter, kind="folder"),
             dict(id=kind, name="Tính đạo hàm", parent=lesson, kind="type"),
@@ -251,7 +253,7 @@ def test_student_word_tags_and_key_after_answer(upload_client, upload_session_fa
     prompt = upload_client.get(base + "/imports/word-prompt", headers=headers).json()["prompt"]
     assert lesson in prompt and kind in prompt
     docx = make_docx(
-        p(run(f"Câu 1. [[LMS:{lesson}|{kind}|2]] Tính đạo hàm.")), opts(),
+        p(run(f"Câu 1. [[LMS:{lesson}|{kind}|2|11|Tổng ôn]] Tính đạo hàm.")), opts(),
         p(run("Lời giải")), p(run("Chọn B")),
         p(run(f"Câu 2. [[LMS:{lesson}|sai|9]] Bài khác.")), opts(),
         p(run("Câu 3. [[LMS:sai]] Sai mã.")), opts(),
@@ -266,14 +268,19 @@ def test_student_word_tags_and_key_after_answer(upload_client, upload_session_fa
     url = f"{path}/{upload.json()['source_file_id']}"
     preview = upload_client.get(url + "/docx-review", headers=headers)
     assert preview.status_code == 200, preview.text
+    assert "Tổng ôn" in preview.json()["categories"]
+    assert preview.json()["sections"][0]["paper_labels"] == {"grade": 11, "category": "Tổng ôn"}
     a, b, c = preview.json()["sections"][0]["questions"]
     assert a["classification"] == dict(labels=["Khối 11", "Hàm số", "Đạo hàm", "Tính đạo hàm", "Thông hiểu"], issues=[])
     assert a["has_answer"] and "Chọn B" not in preview.text and "LMS:" not in preview.text
     assert len(b["classification"]["issues"]) == 2
     assert c["classification"]["issues"] == ["Sai cú pháp thẻ LMS"]
     saved = upload_client.post(url + "/save", headers=headers, params=dict(
-        kind="docx", title="Đề luyện", exam=1, client_key=str(uuid4())))
+        kind="docx", title="Đề luyện", exam=1, grade=12, category="Tổng ôn", client_key=str(uuid4())))
     assert saved.status_code == 201, saved.text
+    papers = upload_client.get(base + "/papers", headers=headers).json()["papers"]
+    stored = next(p for p in papers if p["id"] == saved.json()["paper_id"])
+    assert (stored["grade"], stored["category"]) == (12, "Tổng ôn")
     bank = upload_client.get(base + "/questions", headers=headers)
     assert "Chọn B" not in bank.text and '"correct":' not in bank.text
     item = next(q for q in bank.json() if q["question"]["id"] == "1.1")

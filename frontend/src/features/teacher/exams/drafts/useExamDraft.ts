@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { meService } from '../../../auth/me/services/meService'
 import {
     draftErrorStatus, draftValidationMessage, emptyExamDraft, getExamDraft, getExamDraftByKey, isPaperUnavailable,
-    publishExam, publishFailureProblems, toDraftFields, type ExamDraft, type ExamDraftFields, type PublishExamResult,
+    publishExam, publishFailureProblems, type PublishLabels, toDraftFields, type ExamDraft, type ExamDraftFields, type PublishExamResult,
 } from './services/draftService'
 import { getAccessToken, tokenUserId } from '../../../auth/session/accessToken'
 import { mergeDraftEdits, replayDraftEdits, sameDraftFields } from './mergeDraftEdits'
@@ -418,14 +418,14 @@ export function useExamDraft(teacherId: number, examId: number | null, draftKey:
     }
 
     // Lưu nốt bản nháp rồi phát hành. Thiếu điều kiện thì API trả 422 kèm danh sách để cô sửa một lượt.
-    async function publish(): Promise<{ result: PublishExamResult } | { problems: string[] }> {
+    async function publish(labels?: PublishLabels): Promise<{ result: PublishExamResult } | { problems: string[] }> {
         await flush()
         const saved = server.current
         if (!saved || hasUnsaved() || conflict.current || rejected.current) {
             return { problems: ['Bản nháp chưa lưu xong lên hệ thống. Hãy xử lý thông báo lưu rồi thử lại.'] }
         }
         try {
-            const result = await publishExam(saved.exam_id, saved.version)
+            const result = await publishExam(saved.exam_id, saved.version, labels)
             // Kỳ thi đã phát hành không còn là bản nháp: ngừng tự lưu và dọn bản sao trong máy.
             published.current = true
             cancelTimer()

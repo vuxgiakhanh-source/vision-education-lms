@@ -38,7 +38,25 @@ export type SavedReviewPaper = {
     missing: string[]
 }
 
-export async function getSavedReviewPaper(id: number | null, sourceFileId: number, signal: AbortSignal) {
+export type ExamAnswers = SavedReviewPaper & {
+    exam_id: number
+    exam_title: string
+    exam_scale: PaperScoring | null
+    submitted: number
+    released: boolean
+    regraded: number
+    changed_students: number
+    kind: 'pdf' | 'structured'
+}
+
+export async function getExamAnswers(examId: number, signal?: AbortSignal) {
+    return (await authenticatedApi.get<ExamAnswers>(`/teacher/exams/${examId}/answer-key`, { signal })).data
+}
+
+export async function getSavedReviewPaper(id: number | null, sourceFileId: number, signal: AbortSignal, paper?: ExamAnswers) {
+    if (paper) {
+        return paper.paper_id === id && paper.source_file_id === sourceFileId ? paper : null
+    }
     if (id === null) return null
     const { data } = await authenticatedApi.get<SavedReviewPaper>(`/teacher/exams/papers/${id}`, { signal })
     return data.source_file_id === sourceFileId ? data : null
@@ -71,9 +89,9 @@ export function changedPublishedAnswers(paper: SavedReviewPaper, answers: Record
     return changed
 }
 
-export async function updatePublishedAnswers(paper: SavedReviewPaper, answers: Record<string, PaperAnswer>) {
-    const { data } = await authenticatedApi.put<SavedReviewPaper & { regraded: number }>(
-        `/teacher/exams/papers/${paper.paper_id}/answers`, { version: paper.version, answers },
+export async function updatePublishedAnswers(paper: ExamAnswers, answers: Record<string, PaperAnswer>) {
+    const { data } = await authenticatedApi.put<ExamAnswers>(
+        `/teacher/exams/${paper.exam_id}/answer-key`, { version: paper.version, confirm_released: paper.released, answers },
     )
     return data
 }

@@ -24,7 +24,7 @@ from app.modules.finance.teacher.router import router as teacher_finance_router
 from app.modules.exams.teacher.drafts.router import exam_drafts_router
 from app.modules.exams.teacher.exam_bank.router import exam_bank_router
 from app.modules.exams.teacher.monitor.router import exam_monitor_router
-from app.modules.exams.teacher.papers.router import exam_papers_router
+from app.modules.exams.teacher.papers.router import exam_keys_router, exam_papers_router
 from app.modules.health.router import health_router
 from app.modules.materials.student.router import router as student_materials_router
 from app.modules.materials.teacher.questions.router import router as teacher_questions_router
@@ -110,6 +110,7 @@ app.include_router(exam_drafts_router)
 app.include_router(exam_bank_router)
 app.include_router(exam_import_router)
 app.include_router(exam_papers_router)
+app.include_router(exam_keys_router)
 app.include_router(student_leaderboard_router)
 app.include_router(teacher_finance_router)
 app.include_router(payroll_router)

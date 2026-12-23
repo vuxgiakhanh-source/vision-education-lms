@@ -116,13 +116,13 @@
 }
 .bank .primary,
 .bank .primary:hover {
-    background: linear-gradient(110deg, #0966f6, #004ee2);
+    background: var(--dashboard-action-fill);
     color: white;
-    border: 1px solid #0956dd;
+    border: 1px solid #234e89;
     box-shadow: 0 3px 7px #0d5ee324;
 }
 .bank .primary:hover {
-    filter: brightness(0.94);
+    background: #174f91;
 }
 .bank .primary {
     padding-inline: 19px;
