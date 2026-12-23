@@ -170,7 +170,9 @@ class TeacherAttendanceRepository:
         return self.db.scalar(select(Student.user_id).where(Student.user_id == student_id).with_for_update()) is not None
 
     def get_session(self, session_id: int, *, lock: bool = False,
-                    viewer: tuple[int, int] | None = None) -> ClassSession | None:
+                    viewer: tuple[int, int] | None = None, read: bool = False) -> ClassSession | None:
+        """Trợ giảng ghi điểm danh khi đang phụ trách buổi. `read`: trợ giảng chính của lớp được xem cả buổi
+        đã đổi ca hoặc nhờ người khác làm thay."""
         query = select(ClassSession).where(ClassSession.id == session_id, ClassSession.status == "scheduled")
         if self.assistant is not None and lock:
             # The assistant query below also locks the joined class row. Take that lock first, in the
@@ -180,7 +182,8 @@ class TeacherAttendanceRepository:
                 self.db.scalar(select(Class.id).where(Class.id == class_id).with_for_update())
         if self.assistant is not None:
             query = query.join(Class).outerjoin(AssistantShift, AssistantShift.session_id == ClassSession.id).where(
-                duty_owner() == self.assistant)
+                or_(duty_owner() == self.assistant, Class.assistant_id == self.assistant) if read
+                else duty_owner() == self.assistant)
         if viewer is not None:
             teacher_id, version = viewer
             query = query.where(select(User.id).where(
@@ -188,6 +191,17 @@ class TeacherAttendanceRepository:
                 User.is_active.is_(True), User.must_change_password.is_(False),
             ).exists())
         return self.db.scalar(query.with_for_update() if lock else query)
+
+    def duty_holder(self, session_id: int) -> tuple[int | None, str | None]:
+        """Người đang phụ trách điểm danh buổi: trợ giảng nhận ca, hoặc trợ giảng chính của lớp."""
+        row = self.db.execute(
+            select(User.id, User.full_name)
+            .select_from(ClassSession).join(Class, Class.id == ClassSession.class_id)
+            .outerjoin(AssistantShift, AssistantShift.session_id == ClassSession.id)
+            .join(User, User.id == duty_owner())
+            .where(ClassSession.id == session_id)
+        ).first()
+        return (row.id, row.full_name) if row else (None, None)
 
     def get_started_sessions(self, session_ids: Collection[int], now: datetime) -> Sequence[ClassSession]:
         return self.db.scalars(select(ClassSession).where(

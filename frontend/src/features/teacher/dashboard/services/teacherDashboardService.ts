@@ -38,6 +38,8 @@ export type WeeklyAttendanceClass = {
     grade: number
     present: number
     absent: number
+    /** false: lớp đã kết thúc trong tuần này, chỉ giữ để cộng điểm danh của tuần. */
+    active: boolean
 }
 
 async function getWeeklyAttendanceTotals(signal: AbortSignal) {

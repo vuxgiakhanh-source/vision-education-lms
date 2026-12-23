@@ -1282,6 +1282,10 @@ def test_teacher_can_correct_a_transfer_between_ended_sessions(attendance_world,
         assert db.get(SessionAttendance, (target, moved)) is None
         assert db.get(SessionAttendance, (origin, moved)) is not None
         assert db.get(SessionAbsence, (origin, regular)) is not None
+        # Đính chính xong, học phí chỉ tính một buổi ở buổi em thực học.
+        from app.modules.finance.teacher.repository import TuitionRepository
+        billed = TuitionRepository(db).attended(START - timedelta(days=60), START + timedelta(days=60), moved)
+        assert [row.id for row in billed] == [origin]
 
 
 @pytest.mark.parametrize("attendance_world", [
@@ -1490,9 +1494,9 @@ def test_check_in_and_end_of_lesson_snapshot(attendance_world, monkeypatch, chec
         competing.set()
         return lock_lesson(repo, sid)
 
-    def wait_for_mark(repo, sid, *, lock=False, viewer=None):
+    def wait_for_mark(repo, sid, **options):
         competing.set()
-        return get_session(repo, sid, lock=lock, viewer=viewer)
+        return get_session(repo, sid, **options)
 
     if check_first:
         monkeypatch.setattr(StudentAttendanceRepository, "record_presence", mark)
@@ -1943,8 +1947,33 @@ def test_concurrent_close_one_destination(attendance_world):
             winner = next(cid for cid, r in zip(ids[1:], results) if r.status_code == 200)
             assert db.scalars(select(ClassEnrollment.class_id).where(
                 ClassEnrollment.student_id == uid, ClassEnrollment.ends_at.is_(None))).one() == winner
-            assert db.scalars(select(Notification).where(Notification.user_id == uid)).one().event_key == f"class-ended:{ids[0]}"
+            assert db.scalars(select(Notification).where(Notification.user_id == uid)).one().event_key.startswith(f"class-ended:{ids[0]}:")
     finally:
         with factory.begin() as db:
             db.execute(delete(ClassEnrollment).where(ClassEnrollment.class_id.in_(ids)))
             db.execute(delete(Class).where(Class.id.in_(ids)))
+
+
+def test_class_assistant_reads_covered_lesson_but_only_duty_holder_marks(attendance_world):
+    from app.models.assistant_shift import AssistantShift
+
+    client, factory, (_, _, _, regular, *_), (origin, *_), _ = attendance_world
+    with factory.begin() as db:
+        main, cover = (User(full_name=f"[TEST] {name}", phone_number=uuid4().hex[:20], hashed_password="unused",
+                            role=UserRole.TEACHING_ASSISTANT, must_change_password=False) for name in ("Chính", "Thay"))
+        db.add_all([main, cover])
+        db.flush()
+        main_id, cover_id = main.id, cover.id
+        db.get(Class, db.get(ClassSession, origin).class_id).assistant_id = main_id
+        db.add(AssistantShift(session_id=origin, assistant_id=cover_id, kind="cover"))
+
+    shown = client.get(attendance(origin), headers=auth(main_id))  # Trước đây trả 404 mãi.
+    assert shown.status_code == 200
+    body = shown.json()
+    assert (body["handled_by"], body["can_mark"], body["can_add"]) == ("[TEST] Thay", False, False)
+    assert client.put(f"{attendance(origin)}/{regular}/status", headers=auth(main_id),
+                      json={"status": "present"}).status_code == 404
+    duty = client.get(attendance(origin), headers=auth(cover_id)).json()
+    assert duty["handled_by"] is None and duty["can_mark"] is True
+    assert client.put(f"{attendance(origin)}/{regular}/status", headers=auth(cover_id),
+                      json={"status": "present"}).status_code == 204

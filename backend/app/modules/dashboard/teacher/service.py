@@ -56,12 +56,12 @@ class DashboardService:
         self.repository.deliver(uid, [t for t in topics if (uid, t) not in sent], clock.center_local_now())
         return True
 
-    def tasks(self, teacher_id, *, include_finance=True):
+    def tasks(self, teacher_id, *, include_finance=True, assistant=None):
         now = clock.center_local_now()
         period = (now.date().replace(day=1) - timedelta(days=1)).replace(day=1)
         charges = TuitionService(TuitionRepository(self.repository.db)).monthly_charges(teacher_id, period) if include_finance else []
         unpaid = {r["student_id"] for r in charges if not r["missing"] and r["paid"] < r["amount"]}
         materials = {}
-        for sid, grade, week, start in self.repository.missing_materials(now):
+        for sid, grade, week, start in self.repository.missing_materials(now, assistant):
             materials.setdefault((grade, week), MaterialTask(session_id=sid, grade=grade, week=week, date=start.date()))
         return TeacherTasks(materials=list(materials.values()), period=period.strftime("%Y-%m"), unpaid=len(unpaid) if include_finance else None)

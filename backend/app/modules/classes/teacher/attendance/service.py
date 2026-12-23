@@ -62,8 +62,9 @@ class TeacherAttendanceService:
         start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
         counts = Counter(self._report_outcomes(now, start=start).values())
         return [AttendanceClassTotals(class_id=row.id, class_name=row.name, grade=row.grade,
-                                      present=counts[row.id, True], absent=counts[row.id, False])
-                for row in self.repository.get_classes()]
+                                      present=counts[row.id, True], absent=counts[row.id, False],
+                                      active=row.ends_at is None or row.ends_at > now)
+                for row in self.repository.get_classes() if row.ends_at is None or row.ends_at > start]
 
     def get_student_totals(self, ids: set[int]) -> dict[int, tuple[int, int]]:
         states = self.repository.grade_states(ids)
@@ -209,6 +210,18 @@ class TeacherAttendanceService:
             cell = MonthAttendanceCell(status="present" if row.present else "absent" if row.absent else "unmarked")
         return cell
 
+    def archive_results(self, sessions, now):
+        # Resolve unclosed absences and make-up lessons exactly as in the monthly report.
+        rosters = self._get_rosters(sessions, now)
+        moved = self._moved_results(rosters.values(), now)
+        for session in sessions:
+            for row in rosters[session.id]:
+                if row.assignment == "transferred_in":
+                    continue
+                result = self._month_cell(row, moved).result
+                if result in ("present", "absent"):
+                    yield (session.class_id, row.student_id), result == "present"
+
     def get_month_totals(self, year: int, month: int) -> list[AttendanceClassTotals]:
         now = clock.center_local_now()
         sessions = self.repository.month_sessions(
@@ -275,8 +288,8 @@ class TeacherAttendanceService:
         }
 
     def _get_session(self, session_id: int, *, lock: bool = False,
-                     viewer: tuple[int, int] | None = None) -> ClassSession:
-        session = self.repository.get_session(session_id, lock=lock, viewer=viewer)
+                     viewer: tuple[int, int] | None = None, read: bool = False) -> ClassSession:
+        session = self.repository.get_session(session_id, lock=lock, viewer=viewer, read=read)
         if session is None:
             raise AttendanceSessionNotFoundError("Không tìm thấy buổi dạy.")
         return session
@@ -376,7 +389,12 @@ class TeacherAttendanceService:
         return sorted(students.values(), key=lambda row: (row.full_name.casefold(), row.student_id))
 
     def get_attendance(self, session_id: int, *, viewer: tuple[int, int] | None = None) -> SessionAttendanceResponse:
-        session = self._get_session(session_id, viewer=viewer)
+        session = self._get_session(session_id, viewer=viewer, read=True)
+        handled_by = None
+        if self.repository.assistant is not None:
+            holder, name = self.repository.duty_holder(session_id)
+            if holder != self.repository.assistant:
+                handled_by = name or "giáo viên"  # Buổi trước khi trợ giảng được giao lớp.
         now = clock.center_local_now()
         students = self._get_students(session, now)
         student_notes = self.repository.get_student_notes(session_id)
@@ -390,11 +408,12 @@ class TeacherAttendanceService:
             for row in duplicate_rows:
                 row.date_of_birth = birth_dates.get(row.student_id)
         return SessionAttendanceResponse(
-            session_id=session_id, can_mark=session.starts_at <= now,
+            session_id=session_id, can_mark=session.starts_at <= now and handled_by is None,
             students=students,
             closed_at=session.attendance_closed_at or (session.ends_at if now >= session.ends_at else None),
-            can_add=session.teaching_week is not None,
+            can_add=session.teaching_week is not None and handled_by is None,
             note=session.attendance_note,
+            handled_by=handled_by,
         )
 
     def save_note(self, session_id: int, note: str) -> None:

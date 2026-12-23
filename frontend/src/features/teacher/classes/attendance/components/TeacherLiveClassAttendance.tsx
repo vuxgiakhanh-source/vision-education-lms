@@ -243,7 +243,9 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                     </header>
                     {!attendance && <p role="status" className="class-empty">Đang tải danh sách điểm danh…</p>}
                     {attendance === 'failed' && <p role="alert" className="class-empty">Không tải được danh sách. Bấm Tải lại danh sách để thử lại.</p>}
-                    {attendance && attendance !== 'failed' && !canMark && <p className="class-empty">Điểm danh và ghi chú mở khi buổi học bắt đầu.</p>}
+                    {attendance && attendance !== 'failed' && !canMark && <p className="class-empty">
+                        {attendance.handled_by ? `Buổi này do ${attendance.handled_by} phụ trách điểm danh. Bạn chỉ xem được danh sách.`
+                            : 'Điểm danh và ghi chú mở khi buổi học bắt đầu.'}</p>}
                     {attendance && attendance !== 'failed' && !shown.length && <p className="class-empty">
                         {students.length ? 'Không có học sinh ở trạng thái này.' : 'Chưa có học sinh trong danh sách của buổi này.'}
                     </p>}

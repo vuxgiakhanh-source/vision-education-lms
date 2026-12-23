@@ -27,6 +27,8 @@ class AttendanceClassTotals(BaseModel):
     grade: int
     present: int = 0
     absent: int = 0
+    # Lớp kết thúc trong tuần vẫn trả về để giữ số điểm danh của tuần, nhưng không còn tính là lớp đang quản lý.
+    active: bool = True
 
 
 class ClassAttendanceSchedule(BaseModel):
@@ -56,6 +58,8 @@ class SessionAttendanceResponse(BaseModel):
     closed_at: datetime | None = None
     can_add: bool = False
     note: str | None = None
+    # Trợ giảng chính xem buổi đã đổi ca hoặc nhờ làm thay: chỉ xem, người này phụ trách điểm danh.
+    handled_by: str | None = None
 
 
 class AttendanceNoteRequest(BaseModel):

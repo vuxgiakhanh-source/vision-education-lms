@@ -13,19 +13,23 @@ class DashboardRepository:
     def __init__(self, db):
         self.db = db
 
-    def missing_materials(self, now):
+    def missing_materials(self, now, assistant=None):
+        """`assistant`: chỉ lấy buổi của các lớp trợ giảng này phụ trách."""
         lesson = ClassSession
         span = timedelta(days=7)
         shared = exists().where(
             GradeMaterial.grade == Class.grade, GradeMaterial.teaching_week == lesson.teaching_week,
         )
-        return self.db.execute(
+        query = (
             select(lesson.id, Class.grade, lesson.teaching_week, lesson.starts_at)
             .join(Class, Class.id == lesson.class_id)
             .where(lesson.status == "scheduled", lesson.teaching_week.is_not(None),
                    lesson.ends_at >= now - span, lesson.starts_at <= now + span, ~shared)
             .order_by(lesson.starts_at, lesson.id)
         )
+        if assistant is not None:
+            query = query.where(Class.assistant_id == assistant)
+        return self.db.execute(query)
 
     def lock_recipient(self, uid):
         return self.db.scalar(select(User.id).where(User.id == uid, User.is_active.is_(True)).with_for_update())

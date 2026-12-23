@@ -31,7 +31,9 @@ def get_attention(response: Response, db: DbSession, teacher_id: Annotated[int, 
 def get_tasks(response: Response, db: DbSession, identity: Annotated[LoginIdentity, Depends(get_login_identity)],
               teacher_id: Annotated[int, Depends(require_teacher_access)]) -> TeacherTasks:
     response.headers["Cache-Control"] = "no-store"
-    return DashboardService(DashboardRepository(db)).tasks(teacher_id, include_finance=identity.role == UserRole.TEACHER)
+    teacher = identity.role == UserRole.TEACHER
+    return DashboardService(DashboardRepository(db)).tasks(
+        teacher_id, include_finance=teacher, assistant=None if teacher else identity.user_id)
 
 
 @teacher_dashboard_router.put("/attention/{student_id}/reminder", status_code=204)

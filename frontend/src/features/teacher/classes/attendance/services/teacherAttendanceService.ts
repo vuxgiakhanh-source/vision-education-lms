@@ -38,6 +38,8 @@ export type SessionAttendance = {
     session_id: number
     can_mark: boolean
     can_add: boolean
+    /** Trợ giảng chính xem buổi đã đổi ca hoặc nhờ làm thay: tên người đang phụ trách điểm danh. */
+    handled_by?: string | null
     students: AttendanceStudent[]
     closed_at: string | null
     note: string | null

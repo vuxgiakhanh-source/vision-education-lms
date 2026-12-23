@@ -147,7 +147,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
     const rate = attendanceRate(recorded)
     const overallRate = attendanceRate(overall)
     const teacherMetrics = [
-        { key: 'classes', label: assistant ? 'Lớp phụ trách' : 'Lớp đang quản lý', value: preview ? previewClassCount : Array.isArray(weeklyAttendance) ? weeklyAttendance.length : '—', tone: 'violet' },
+        { key: 'classes', label: assistant ? 'Lớp phụ trách' : 'Lớp đang quản lý', value: preview ? previewClassCount : Array.isArray(weeklyAttendance) ? weeklyAttendance.filter(row => row.active).length : '—', tone: 'violet' },
         { key: 'sessions', label: 'Buổi dạy hôm nay', value: sessions?.length ?? '—', tone: 'sky' },
         { key: 'students', label: assistant ? 'HS cần chú ý' : 'Học sinh cần chú ý', value: preview ? studentsToWatch.length : attention.data?.total ?? '—', tone: 'amber' },
         { key: 'attendance', label: 'Chuyên cần tuần này', value: overallRate === null ? '—' : `${overallRate}%`, tone: 'green' },
