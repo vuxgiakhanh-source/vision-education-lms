@@ -94,7 +94,7 @@ const areas = [
 ]
 
 export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
-    const revision = useLiveRevision(true, root ? 'admin_journal' : 'journal', 'admin_access')
+    const revision = useLiveRevision(true, 'admin_journal', 'admin_access')
     const params = useSearchParams()
     const [fields, set] = useState(() => ({ ...initial(), actor: params.get('actor') || '' }))
     const filters = { ...fields, start: toIsoDay(fields.start), end: toIsoDay(fields.end) }
@@ -108,7 +108,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
         go(1)
         choose(undefined)
     }
-    const endpoint = root ? '/admin/journal' : '/teacher/journal'
+    const endpoint = '/admin/journal'
     const url = endpoint + '?' + new URLSearchParams(Object.entries(filters).filter(([, v]) => !!v))
     const valid = filters.start && filters.end && filters.start <= filters.end
     const { data, error } = useRead<Log>(valid ? url + '&page=' + page + '&size=' + size : null, refresh + revision)

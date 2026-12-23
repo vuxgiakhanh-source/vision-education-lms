@@ -354,9 +354,10 @@ def test_profile_persists_without_changing_login_or_class(api, monkeypatch):
     assert client.put("/teacher/students/999/profile", json=initial).status_code == 404
     edited = dict(initial, full_name=" [TEST] An ", school_name=" THPT A ", date_of_birth="2008-02-29",
                   parent_phone="0900000010", teacher_note="  Dòng một\nDòng hai  ")
+    journals.clear()  # Ignore audit events from the preceding rejected requests.
     saved = client.put(url, json=edited)
     assert saved.status_code == 200
-    assert ("admin_journal", "journal-1") in journals
+    assert journals == [("admin_journal",)]
     assert signals == [("directory", "roster", "profile-2")]
     current = client.get(url).json()
     assert saved.json() == current == dict(edited, full_name="[TEST] An", school_name="THPT A",
@@ -409,8 +410,9 @@ def test_teacher_manages_student_login_and_invalidates_old_sessions(api, monkeyp
     account = client.get(account_url)
     assert account.headers["cache-control"] == "no-store"
     assert account.json()["is_active"] is True
+    journals.clear()
     assert client.post(account_url + "/reset-password").json()["must_change_password"] is True
-    assert ("admin_journal", "journal-1") in journals
+    assert journals == [("admin_journal",)]
     assert signals[-1] == ("account", "account-2")
     assert client.put("/change-password", headers=auth(2), json={"new_password": "OtherPassword"}).status_code == 401
     client.cookies.set("lms_refresh", session.raw_token)

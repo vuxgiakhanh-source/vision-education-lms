@@ -41,11 +41,14 @@ class Options(Form):
     latency: int = Field(default=1500, ge=10, le=60000)
     errors: int = Field(default=5, ge=1, le=100)
     sweeper: int = Field(default=180, ge=60, le=3600)
-    teacher_rights: Rights = Rights(accounts=True, manage=True, journal=True)
-    assistant_rights: Rights = Rights(accounts=True, manage=True, journal=True)
+    teacher_rights: Rights = Rights(accounts=True, manage=True)
+    assistant_rights: Rights = Rights(accounts=True, manage=True)
 
     @model_validator(mode="after")
     def validate_times(self):
+        # Ignore both legacy journal flags, including on settings updates.
+        self.teacher_rights.journal = False
+        self.assistant_rights.journal = False
         if any(t and t.tzinfo for t in (self.start, self.end)):
             raise ValueError("Dùng giờ Việt Nam.")
         if self.maintenance and not (self.notice and self.start and self.end):

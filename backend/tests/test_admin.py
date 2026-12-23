@@ -66,28 +66,25 @@ def test_assistant_dashboard_excludes_finance(admin):
                       json={"reason": "Nhập nhầm"}).status_code == 403
 
 
-def test_assistant_journal_only_shows_own_non_sensitive_events(admin):
+def test_only_admin_can_read_and_export_journal(admin):
     from app.core.activity import record
 
     client, factory = admin
     with factory.begin() as db:
         for area in ("Lớp học", "Tài chính", "Cấu hình", "Quản trị"):
-            record(db, 3, "teaching_assistant", area, "Sửa", "10A", 200, "127.0.0.1", {"a": [1, 2]})
-        record(db, 2, "teacher", "Lớp học", "Sửa", "10B", 200, None)
+            record(db, 2, "teacher", area, "Sửa", "10A", 200, "127.0.0.1", {"a": [1, 2]})
+        record(db, 3, "teaching_assistant", "Lớp học", "Sửa", "10B", 200, None)
 
     today = center_local_now().date().isoformat()
     params = {"start": today, "end": today, "action": "Sửa"}
-    result = client.get("/teacher/journal", headers=auth(3), params=params).json()
-    assert result["total"] == 1 and result["counts"] == {"Sửa": 1}
-    event, = result["items"]
-    assert event["actor"] == 3 and event["area"] == "Lớp học"
-    assert event["ip"] is None and event["changes"] == {}
-    other = client.get("/teacher/journal", headers=auth(3), params={**params, "actor": 2})
-    assert other.json()["total"] == 0
+    assert client.get("/admin/journal", params={**params, "actor": 2}).json()["total"] == 4
     export = {"start": today, "end": today, "rows": 1}
-    assert client.post("/admin/journal/export", headers=auth(3), params=export).status_code == 403
-    assert client.post("/teacher/journal/export", headers=auth(3), params=export).status_code == 204
-    assert client.get("/teacher/journal", headers=auth(4), params=params).status_code == 403
+    for uid in (2, 3, 4):
+        assert client.get("/teacher/journal", headers=auth(uid), params=params).status_code == 404
+        assert client.post("/teacher/journal/export", headers=auth(uid), params=export).status_code == 404
+        assert client.get("/admin/journal", headers=auth(uid), params=params).status_code == 403
+        assert client.post("/admin/journal/export", headers=auth(uid), params=export).status_code == 403
+    assert client.get("/admin/journal", params={**params, "actor": 3}).json()["total"] == 1
 
 
 def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):
@@ -112,8 +109,8 @@ def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):
     _, factory = admin
     with factory.begin() as db:
         record(db, 2, "teacher", "Lớp học", "Sửa", "Lớp", 200, None)
-    assert snapshot(2)["journal"] != "0"
-    assert snapshot(3)["journal"] == "0"
+    assert "journal" not in snapshot(2)
+    assert "journal" not in snapshot(3)
     assert "journal" not in snapshot(4)
     before = snapshot(1)
     body = client.get("/admin/settings").json()
@@ -214,11 +211,12 @@ def test_admin_scope_and_no_self_elevation(admin):
 def test_admin_settings_version_and_delegation(admin):
     client, _ = admin
     body = client.get("/admin/settings").json()
+    body["data"]["teacher_rights"]["journal"] = True
     body["data"]["assistant_rights"] = dict(accounts=False, manage=False, journal=True)
     assert client.put("/admin/settings", json=body).status_code == 200
     assert client.get("/admin/accounts", headers=auth(3)).status_code == 403
-    assert client.get("/teacher/access", headers=auth(3)).json() == {"accounts": False, "journal": True}
-    assert client.get("/teacher/access", headers=auth(2)).json() == {"accounts": True, "journal": True}
+    assert client.get("/teacher/access", headers=auth(3)).json() == {"accounts": False, "journal": False}
+    assert client.get("/teacher/access", headers=auth(2)).json() == {"accounts": True, "journal": False}
     assert client.get("/teacher/access", headers=auth(4)).status_code == 403
     assert client.get("/teacher/students/4/account", headers=auth(3)).status_code == 403
     assert client.post("/teacher/students/4/account/reset-password", headers=auth(3)).status_code == 403
@@ -272,7 +270,7 @@ def test_teacher_account_support_can_be_read_only_without_admin_access(admin):
     assert client.put("/teacher/students/4/account/active", headers=auth(2), json={"is_active": False}).status_code == 403
     today = center_local_now().date().isoformat()
     params = {"start": today, "end": today}
-    assert client.get("/teacher/journal", headers=auth(2), params=params).status_code == 403
+    assert client.get("/admin/journal", headers=auth(2), params=params).status_code == 403
     assert client.get("/admin/accounts", headers=auth(2)).status_code == 403
 
 
@@ -457,7 +455,7 @@ def test_trace_export_and_permissions(admin):
     assert [item["status"] for item in rows] == [204, 403]
     assert [item["trace"] for item in rows] == [r.headers["x-request-id"] for r in (ok, denied)]
     assert all("_trace" not in row["changes"] for row in rows)
-    assert not client.get("/teacher/journal", params=params, headers=auth(2)).json()["items"]
+    assert client.get("/admin/journal", params=params, headers=auth(2)).status_code == 403
     failed = client.get("/teacher/reports/classes/export", headers=auth(4))
     assert failed.status_code >= 400
     paper = client.put("/teacher/exams/papers/42/answers", headers=auth(4), json={})

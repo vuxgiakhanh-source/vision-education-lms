@@ -10,27 +10,28 @@ async function check(browser, role, locale, width) {
     const profile = { id: 3, role, full_name: 'Minh Anh', is_active: true, must_change_password: false }
     const token = 'test.' + Buffer.from(JSON.stringify({ id: profile.id })).toString('base64url') + '.test'
     await page.addInitScript(value => localStorage.setItem('access_token', value), token)
-    let permissions = 'granted'
-    let revision = 0
-    const path = root ? '/admin/journal' : '/teacher/journal'
+    const path = '/admin/journal'
+    const journalRequests = []
     await page.route('**/*', route => {
         const url = new URL(route.request().url())
         if (url.origin === site) return route.continue()
         if (url.pathname === '/me') return route.fulfill({ json: profile })
-        if (!root && url.pathname === '/changes/stream') {
-            return route.fulfill({
-                contentType: 'text/event-stream',
-                body: 'data: ' + JSON.stringify({ admin_access: String(++revision) }) + '\n\n',
-            })
-        }
         if (url.pathname.endsWith('/access')) {
-            if (permissions === 'offline') return route.fulfill({ status: 500 })
-            return route.fulfill({ json: { root, journal: permissions === 'granted', name: 'Minh Anh' } })
+            return route.fulfill({ json: { root, accounts: true, journal: true, name: 'Minh Anh' } })
         }
+        if (url.pathname.endsWith('/journal')) journalRequests.push(url.pathname)
         if (url.pathname === path) return route.fulfill({ json: { total: 0, items: [], counts: {} } })
         return route.abort()
     })
     await page.goto(site + (root ? path : '/teacher-journal'))
+    if (!root) {
+        await page.waitForURL(site + '/teacher-dashboard')
+        await page.locator('a[href*=teacher-schedule]').first().waitFor({ state: 'attached' })
+        assert.deepEqual(journalRequests, [])
+        assert.equal(await page.locator('a[href="/teacher-journal"]').count(), 0)
+        await page.close()
+        return
+    }
     const start = page.getByLabel('Từ ngày', { exact: true })
     const end = page.getByLabel('Đến ngày', { exact: true })
     const range = () => page.waitForRequest(req => {
@@ -56,17 +57,6 @@ async function check(browser, role, locale, width) {
     await page.getByText(/Từ ngày phải trước/).waitFor()
     await page.getByRole('button', { name: 'Đặt lại', exact: true }).click()
     assert.equal(await start.inputValue(), original)
-    if (!root) {
-        await start.fill('04/03/2010')
-        permissions = 'offline'
-        await page.waitForResponse(r => r.url().endsWith('/teacher/access') && r.status() === 500)
-        permissions = 'granted'
-        await page.waitForResponse(r => r.url().endsWith('/teacher/access') && r.status() === 200)
-        assert.equal(await start.inputValue(), '04/03/2010')
-        permissions = 'revoked'
-        await page.getByText('Bạn chưa được cấp quyền xem nhật ký.').waitFor()
-        assert.equal(await start.count(), 0)
-    }
     await page.close()
     console.log(role, locale, width, 'ok')
 }

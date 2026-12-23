@@ -1,6 +1,7 @@
 'use client'
 
 import { useId } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ChevronDown } from 'lucide-react'
 import type { UserProfile } from './layoutTypes'
@@ -29,6 +30,7 @@ export function StudentProfileDropdown({ user }: { user: UserProfile }) {
       <div id={id} className={styles.headerPopover} popover="auto">
         <h2>{user.name}</h2>
         <p>Học sinh</p>
+        <Link href="/change-password" className={`${styles.profileAction} ${styles.profileLink}`}>Đổi mật khẩu</Link>
         <button type="button" className={styles.profileAction} onClick={logout}>Đăng xuất</button>
       </div>
     </>

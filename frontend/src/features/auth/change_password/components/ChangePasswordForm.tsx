@@ -22,7 +22,6 @@ export function ChangePasswordForm() {
     const [account, setAccount] = useState<MeResponse | 'failed'>()
     const firstChange = account === 'failed' ? 'failed' : account?.must_change_password
     const role = account && account !== 'failed' ? account.role : undefined
-    const student = role === 'student'
 
     const router = useRouter()
 
@@ -221,12 +220,12 @@ export function ChangePasswordForm() {
                             void signOut() // AuthGuard chuyển về đăng nhập khi phiên bị xóa.
                             return
                         }
-                        router.replace(student ? '/student-settings' : dashboardPath(role) ?? '/')
+                        router.replace(dashboardPath(role) ?? '/')
                     }}
                     className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-semibold text-[#0e5189] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18558e]"
                 >
                     <span>←</span>
-                    <span>{firstChange === 'failed' ? 'Đăng xuất' : firstChange ? 'Quay lại đăng nhập' : student ? 'Quay lại Cài đặt' : 'Quay lại trang chủ'}</span>
+                    <span>{firstChange === 'failed' ? 'Đăng xuất' : firstChange ? 'Quay lại đăng nhập' : 'Quay lại trang chủ'}</span>
                 </button>
             </div>}
         </AuthFormCard>

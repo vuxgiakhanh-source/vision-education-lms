@@ -4,6 +4,7 @@ from secrets import token_urlsafe
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.core import clock
 from app.core.activity import online, record
 from app.core.system_settings import Options, Rights
 from app.core.clock import center_local_now, to_center_iso
@@ -83,6 +84,27 @@ class AdminService:
                      created=u.created_at.isoformat() + "Z" if u.created_at else None,
                      sessions=sessions[u.id] if rights.manage else []) for u in self.db.scalars(q)]
 
+    def lock_assistant(self, uid, version):
+        if self.identity.role != UserRole.TEACHER:
+            raise Denied("Chỉ giáo viên được khóa trợ giảng tại đây.")
+        with self.db.begin():
+            self.access(write=True)
+            user = self.repo.user(uid)
+            if not user or user.role != UserRole.TEACHING_ASSISTANT:
+                raise Denied("Chỉ được khóa tài khoản trợ giảng.")
+            if user.access_version != version or not user.is_active:
+                raise Conflict("Trạng thái tài khoản đã thay đổi.")
+            self._set_active(user, False)
+            user.access_version += 1
+            SessionRepository(self.db).revoke_user(uid, center_local_now())
+            self.log("Tài khoản", "Khóa", f"#{uid} · {user.full_name}"[:255],
+                     {"Cho phép đăng nhập": [True, False]}, 204)
+
+    def _set_active(self, user, active):
+        if user.role == UserRole.TEACHING_ASSISTANT:
+            self.repo.track_assistant_lock(user.id, active, clock.center_local_now())
+        user.is_active = active
+
     def mutate(self, body, uid=None):
         create = uid is None
         action = "create" if create else body.action
@@ -141,7 +163,7 @@ class AdminService:
                     if active == user.is_active:
                         raise Conflict("Trạng thái đã thay đổi. Hãy tải lại.")
                     changes = {"Cho phép đăng nhập": [user.is_active, active]}
-                    user.is_active = active
+                    self._set_active(user, active)
                 if action == "reset":
                     user.hashed_password = digest
                     user.must_change_password = True

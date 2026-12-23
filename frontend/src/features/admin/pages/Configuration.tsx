@@ -216,7 +216,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                             {(['teacher_rights', 'assistant_rights'] as const).map((k) => (
                                 <div key={k}>
                                     <h3>{k === 'teacher_rights' ? 'Giáo viên' : 'Trợ giảng'}</h3>
-                                    {(['accounts', 'manage', 'journal'] as const).map((right, i) => (
+                                    {(['accounts', 'manage'] as const).map((right, i) => (
                                         <label className="toggle" key={right}>
                                             <input
                                                 type="checkbox"
@@ -236,14 +236,13 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                                 [
                                                     'Xem tài khoản học sinh',
                                                     'Đổi số đăng nhập, khóa, mở khóa và đặt lại mật khẩu',
-                                                    'Xem nhật ký của mình',
                                                 ][i]
                                             }
                                         </label>
                                     ))}
                                 </div>
                             ))}
-                            <small>Áp dụng cho từng vai trò trong mục Học sinh và Nhật ký của tôi. Chỉ quản trị viên được vào Quản trị.</small>
+                            <small>Chỉ giáo viên có thể được cấp quyền xem nhật ký cá nhân. Chỉ quản trị viên được vào Quản trị.</small>
                         </>
                     )}
                     {group(

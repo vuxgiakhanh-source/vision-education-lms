@@ -70,6 +70,12 @@ def _pulses(factory, items):
     return [config] * len(items)
 
 
+@activity_router.put("/teacher/assistants/{uid}/lock", status_code=204)
+def lock_assistant(uid: int, version: Annotated[int, Query(ge=0)], service: Admin):
+    service.lock_assistant(uid, version)
+    publish(("directory", "admin_access", "account", f"account-{uid}", f"profile-{uid}", "roster", "schedule"))
+
+
 @activity_router.post("/activity/pulse")
 async def pulse(request: Request, identity: Annotated[LoginIdentity, Depends(live_identity)],
                 body: Pulse, factory=Depends(get_session_factory)):
@@ -258,7 +264,6 @@ def stream_system(request: Request, service: Admin,
     return event_stream(events())
 
 
-@activity_router.get("/teacher/journal", dependencies=[Depends(require_teacher_access)])
 @router.get("/journal")
 def audit(service: Admin, start: date, end: date, actor: int | None = None, role: str = "", area: str = "", action: str = "",
           result: Literal["", "ok", "failed"] = "", query: str = Query("", max_length=120),
@@ -268,7 +273,6 @@ def audit(service: Admin, start: date, end: date, actor: int | None = None, role
     return journal(service, start, end, role, area, action, result, query.strip(), page, size, actor)
 
 
-@activity_router.post("/teacher/journal/export", status_code=204, dependencies=[Depends(require_teacher_access)])
 @router.post("/journal/export", status_code=204)
 def prepare_export(service: Admin, start: date, end: date, rows: int = Query(ge=1, le=50000)):
     if start > end or end == date.max:

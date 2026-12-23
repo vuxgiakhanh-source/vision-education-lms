@@ -1,11 +1,10 @@
 'use client'
 
-import { useTeacherAccess } from './TeacherAccess'
 import { StaffBrand, staffNavItem } from '../StaffBrand'
 import Link from 'next/link'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { usePathname } from 'next/navigation'
-import { Calculator, CalendarDays, ClipboardList, Wallet, FileText, House, MonitorCheck, Users } from 'lucide-react'
+import { Calculator, CalendarDays, Wallet, FileText, House, MonitorCheck, Users } from 'lucide-react'
 
 
 const teacherNavigation = [
@@ -16,13 +15,11 @@ const teacherNavigation = [
     { label: 'Phòng thi ảo', icon: MonitorCheck, href: '/teacher-exams' },
     { label: 'Tài liệu', icon: FileText, href: '/teacher-materials' },
     { label: 'Tài chính', icon: Wallet, href: '/teacher-finance' },
-    { label: 'Nhật ký của tôi', icon: ClipboardList, href: '/teacher-journal' },
 ]
 
 export function TeacherSidebar({ onNavigate }: { onNavigate?: () => void }) {
     const pathname = usePathname()
     const role = useAuthProfile()?.role
-    const access = useTeacherAccess()
     const canViewFinance = role === 'teacher'
 
     return (
@@ -30,7 +27,6 @@ export function TeacherSidebar({ onNavigate }: { onNavigate?: () => void }) {
             <StaffBrand href="/teacher-dashboard" onNavigate={onNavigate} />
             <nav aria-label="Menu giáo viên" className="grid gap-[6px]">
                 {teacherNavigation.map(({ label, icon: Icon, href }) => {
-                    if (href === '/teacher-journal' && !access?.journal) return null
                     if (href === '/teacher-finance' && !canViewFinance) return null
                     const row = (
                         <>

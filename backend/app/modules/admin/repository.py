@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models.admin import Activity, AdminSettings, AuditEntry, PresenceWindow
 from app.models.auth_session import RefreshToken
+from app.models.payroll import AssistantLock
 from app.models.user import User
 from app.modules.students.teacher.directory import directory_rows
 
@@ -18,6 +19,15 @@ class AdminRepository:
 
     def user(self, uid):
         return self.db.get(User, uid, with_for_update=True, populate_existing=True)
+
+    def track_assistant_lock(self, uid, active, now):
+        if active:
+            for interval in self.db.scalars(select(AssistantLock).where(
+                AssistantLock.assistant_id == uid, AssistantLock.until.is_(None)
+            ).with_for_update()):
+                interval.until = now
+        else:
+            self.db.add(AssistantLock(assistant_id=uid, since=now))
 
     def sessions(self, now, uid=None):
         q = (select(RefreshToken.id, RefreshToken.user_id, RefreshToken.created_at, RefreshToken.expires_at)

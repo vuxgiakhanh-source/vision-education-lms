@@ -1,6 +1,7 @@
 'use client'
 
 import { confirmDialog } from '../../confirmDialog'
+import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Bell, ChevronDown, Menu, Search } from 'lucide-react'
@@ -87,8 +88,9 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
             <NotificationPopover id="teacher-notifications" history={history} teacher />
             <div id="teacher-profile" popover="auto" className={popoverClass}>
                 <h2 className="font-bold">{title} {teacherName}</h2>
-                <p className="mt-1 text-sm text-[#536b8d]">Giáo viên</p>
-                <button type="button" onClick={logout} className="mt-3 rounded-md px-2 py-1 text-sm font-semibold text-[#941a35] hover:bg-[#f9e2ec]">Đăng xuất</button>
+                <p className="mt-1 text-sm text-[#536b8d]">{profile?.role === 'teaching_assistant' ? 'Trợ giảng' : 'Giáo viên'}</p>
+                <Link href="/change-password" className="mt-3 block rounded-md px-2 py-1 text-sm font-semibold text-[#18365b] hover:bg-[#eef3fa]">Đổi mật khẩu</Link>
+                <button type="button" onClick={logout} className="block rounded-md px-2 py-1 text-sm font-semibold text-[#941a35] hover:bg-[#f9e2ec]">Đăng xuất</button>
             </div>
         </div>
     </header>

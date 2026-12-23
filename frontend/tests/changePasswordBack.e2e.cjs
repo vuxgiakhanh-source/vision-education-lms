@@ -25,11 +25,11 @@ async function check(browser, role, forced, destination, offline = false, failed
     })
     try {
         await page.goto(site + '/change-password')
-        const name = failedProfile ? 'Đăng xuất' : forced ? 'Quay lại đăng nhập' : role === 'student' ? 'Quay lại Cài đặt' : 'Quay lại trang chủ'
+        const name = failedProfile ? 'Đăng xuất' : forced ? 'Quay lại đăng nhập' : 'Quay lại trang chủ'
         const back = page.getByRole('button', { name })
         await back.waitFor()
         if (process.env.QA_DIR && role === 'student' && !offline) {
-            await page.screenshot({ path: process.env.QA_DIR + '/UI07-' + (forced ? 'login' : 'settings') + '.png', fullPage: true })
+            await page.screenshot({ path: process.env.QA_DIR + '/UI07-' + (forced ? 'login' : 'dashboard') + '.png', fullPage: true })
         }
         await back.click()
         await page.waitForURL(site + destination)
@@ -46,7 +46,7 @@ async function main() {
     const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined })
     try {
         await check(browser, 'student', true, '/login')
-        await check(browser, 'student', false, '/student-settings')
+        await check(browser, 'student', false, '/student-dashboard')
         await check(browser, 'admin', false, '/admin')
         for (const role of ['teacher', 'teaching_assistant']) await check(browser, role, false, '/teacher-dashboard')
         await check(browser, 'teacher', true, '/login', true)

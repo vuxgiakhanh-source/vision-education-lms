@@ -192,6 +192,8 @@
 .topbar .avatar img { width: 100%; aspect-ratio: 1; border-radius: inherit; object-fit: cover; }
 .profileAction { display: block; padding: calc(.45 * var(--student-unit)) calc(.5 * var(--student-unit)); border-radius: calc(.5 * var(--student-unit)); color: #a3263f; font-size: calc(.9 * var(--student-unit)); }
 .profileAction:hover { background: #fff0f3; }
+.profileLink { color: #18365b; }
+.profileLink:hover { background: #eef3fa; }
 
 /* Density of the approved 90% view, applied to the desktop student UI. */
 @media (width >= 64rem) {

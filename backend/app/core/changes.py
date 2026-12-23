@@ -37,12 +37,18 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
     if path in ("/login", "/auth/logout", "/auth/refresh", "/change-password"):
         return ("admin_sessions",)
     personal = (f"personal-{student}",) if isinstance(student, int) else ()
+    if path == "/teacher/exam-bank/categories":
+        return ("exams",)
+    if path.startswith("/teacher/exam-bank/papers/") and path.endswith("/labels") and isinstance(actor, int):
+        return (f"papers-{actor}", "exams")
     if (path == "/teacher/questions/papers" or path.startswith("/teacher/exam-bank/papers/")) and isinstance(actor, int):
         return (f"papers-{actor}",)
     if path.startswith("/teacher/questions/") and isinstance(actor, int):
         return (f"questions-{actor}",)
     if path.startswith("/teacher/materials"):
         return ("materials",)
+    if path.startswith("/teacher/finance/payroll/sessions/") and isinstance(actor, int):
+        return ("schedule", f"finance-{actor}")
     if path.startswith("/teacher/finance/") and isinstance(actor, int):
         return (f"finance-{actor}",)
     if path == "/student/attendance/{session_id}/check-in" and isinstance(actor, int):
@@ -63,6 +69,10 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
     # The nested teacher router can expose its local route template without /teacher.
     if path.startswith(("/teacher/schedule/shifts", "/schedule/shifts")):
         return ("schedule", "classes")
+    if path == "/teacher/classes/{class_id}/weekly/preview":
+        return ()
+    if path == "/teacher/classes/{class_id}/end":
+        return ("classes", "class_catalog", "schedule", "directory", "reports", "roster", "exams")
     if path.startswith("/teacher/classes"):
         if path in ("/teacher/classes", "/teacher/classes/{class_id}", "/teacher/classes/promotion"):
             return ("classes", "class_catalog", "schedule", "directory", "reports")
@@ -223,9 +233,6 @@ async def changes(identity: Annotated[LoginIdentity, Depends(live_identity)]):
                       personal=f"personal-{identity.user_id}", practice=f"practice-{identity.user_id}",
                       draft=f"draft-{identity.user_id}",
                       scores=f"scores-{identity.user_id}", attendance=f"attendance-{identity.user_id}")
-
-    if identity.role in (UserRole.TEACHER, UserRole.TEACHING_ASSISTANT):
-        topics["journal"] = f"journal-{identity.user_id}"
 
     async def events():
         # One filesystem read per active key per tick per worker. Keep only

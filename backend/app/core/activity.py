@@ -11,9 +11,7 @@ from app.models.user import User
 def record(db, actor, role, area, action, target, status, ip, changes=None):
     if trace_id.get():
         changes = {**(changes or {}), "_trace": [None, trace_id.get()]}
-    topics = db.info.setdefault("admin_journal", {"admin_journal"})
-    if actor and role in ("teacher", "teaching_assistant") and area not in ("Tài chính", "Cấu hình", "Quản trị"):
-        topics.add(f"journal-{actor}")
+    db.info.setdefault("admin_journal", {"admin_journal"})
     db.add(AuditEntry(at=center_local_now(), actor=actor, role=role, area=area, action=action,
                       target=target, status=status, ip=ip, changes=changes or {}))
 

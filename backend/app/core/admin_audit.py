@@ -71,7 +71,7 @@ class AuditRequests:
             state = scope.get("state", {})
             factory = state.get("notification_factory")
             route = getattr(scope.get("route"), "path", "")
-            if factory and route and not state.get("attendance_audited") and not ((route.startswith("/admin/") or route == "/teacher/journal/export") and status < 400):
+            if factory and route and not state.get("attendance_audited") and not (route.startswith("/admin/") and status < 400):
                 parts = route.strip("/").split("/")
                 key = parts[1] if len(parts) > 1 and parts[0] in ("teacher", "student") else parts[0]
                 area = AREAS.get(key, "Quản trị" if key == "admin" else "Tài khoản" if key in
@@ -79,6 +79,7 @@ class AuditRequests:
                 action = {"/login": "Đăng nhập", "/auth/logout": "Đăng xuất",
                           "/admin/journal/export": "Yêu cầu xuất CSV",
                           "/teacher/exams/papers/{paper_id}/answers": "Sửa đáp án đề thi",
+                          "/teacher/exams/{exam_id}/answer-key": "Sửa đáp án kỳ thi",
                           "/change-password": "Đổi mật khẩu"}.get(route, ACTIONS.get(parts[-1], METHODS[method]))
                 if "attendance" in parts:
                     area = "Điểm danh"

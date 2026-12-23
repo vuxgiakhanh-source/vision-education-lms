@@ -4,7 +4,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
-import { House, FileText, ClipboardCheck, Calendar, Folder, Settings, X } from 'lucide-react'
+import { House, FileText, ClipboardCheck, Calendar, Folder, X } from 'lucide-react'
 import logo from '../../../assets/images/logo.webp'
 import styles from './StudentLayout.module.css'
 
@@ -14,7 +14,6 @@ const navigation = [
   { label: 'Tự luyện', icon: ClipboardCheck, href: '/student-practice' },
   { label: 'Lịch học', icon: Calendar, href: '/student-schedule' },
   { label: 'Kho tài liệu', icon: Folder, href: '/student-materials' },
-  { label: 'Cài đặt', icon: Settings, href: '/student-settings' },
 ]
 
 function SidebarNavigation({ activePath, onClose }: { activePath: string; onClose?: () => void }) {
