@@ -70,7 +70,7 @@ export function StudentExamLeaderboard() {
                     </h2>
                     <p className={styles.sample}>Kỳ thi tập trung đã công bố kết quả</p>
                 </div>
-                <div className={styles.filters}>
+                {classes.length > 0 && <div className={styles.filters}>
                     <span className={styles.select}>
                         <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={examId} onChange={event => {
                             if (!classId && data?.ranking.class_id) setClassId(String(data.ranking.class_id))
@@ -88,12 +88,11 @@ export function StudentExamLeaderboard() {
                             setExamId('')
                             setLimit(30)
                         }} aria-label="Lớp xếp hạng">
-                            {!classes.length && <option value="">Chưa có lớp</option>}
                             {classes.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
                         </select>
                         <ChevronDown aria-hidden="true" />
                     </span>
-                </div>
+                </div>}
             </header>
 
             {failedFilter === filter ? <p role="alert">Chưa tải được xếp hạng. <button type="button" onClick={() => {

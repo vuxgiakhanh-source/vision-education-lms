@@ -29,7 +29,7 @@ export function StudentUpcomingSessionCard({ session, loadError }: StudentUpcomi
                 {session ? (
                     <>
                         <span className={styles.grade}>
-                            Khối {session.grade}
+                            {session.class_name && `${session.class_name} · `}Khối {session.grade}
                         </span>
                         <div className={`${styles.upcomingDetails} font-medium`}>
                             <p className="flex items-start gap-2">

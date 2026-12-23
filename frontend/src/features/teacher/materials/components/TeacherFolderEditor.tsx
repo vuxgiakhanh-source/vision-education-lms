@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
@@ -77,7 +78,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
         for (const item of paths.get(parent) ?? []) next.add(item.id)
         setOpen(next)
         setMessage('')
-        edit({ id: 'f-' + crypto.randomUUID(), name: '', kind, parent })
+        edit({ id: 'f-' + randomUuid(), name: '', kind, parent })
     }
 
     function finish() {

@@ -58,6 +58,9 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const [showPages, setShowPages] = useState(false)
     const [pagesFailed, setPagesFailed] = useState(false)
     const dialog = useRef<HTMLDialogElement>(null)
+    const answerJump = useRef<HTMLButtonElement>(null)
+    const answerHeading = useRef<HTMLHeadingElement>(null)
+    const readingPosition = useRef(0)
     const questionHeading = useRef<HTMLHeadingElement>(null)
     const fullscreen = useSyncExternalStore(subscribeFullscreen, isFullscreen, () => false)
     // Máy không hỗ trợ toàn màn hình (iPhone Safari) thì không khóa màn làm bài.
@@ -65,6 +68,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const question = questions[questionIndex]
     const entry = questionEntries[questionIndex]
     const answered = questions.filter(item => isAnswerComplete(item, answers[item.id])).length
+    const hasPdf = (started.paper.kind === 'pdf' || showPages) && started.paper.has_file
     const confirmedSave = status.startsWith('Đã')
 
     useEffect(() => {
@@ -80,7 +84,20 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
         if (fullscreenPaused || deadlineReached) dialog.current?.close()
     }, [deadlineReached, fullscreenPaused])
 
+    function jumpToAnswers() {
+        readingPosition.current = window.scrollY
+        answerHeading.current?.focus({ preventScroll: true })
+        answerHeading.current?.scrollIntoView({ block: 'start' })
+    }
+
+    function returnToPaper() {
+        // Only move the outer page. Keep the PDF viewer mounted with its page, zoom and scroll offsets.
+        answerJump.current?.focus({ preventScroll: true })
+        window.scrollTo({ top: readingPosition.current })
+    }
+
     function goTo(index: number) {
+        readingPosition.current = 0
         setView(previous => ({ ...previous, questionIndex: index }))
         requestAnimationFrame(() => questionHeading.current?.focus())
     }
@@ -116,6 +133,11 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                         <span className={styles.saveStatus} data-confirmed={confirmedSave || undefined} role="status">
                             {confirmedSave && <CheckCircle2 aria-hidden="true" />}{status}
                         </span>
+                        {hasPdf && question && !attempt.control && (
+                            <button type="button" ref={answerJump} className={styles.answerJump} onClick={jumpToAnswers}>
+                                Trả lời <span aria-hidden="true">↓</span>
+                            </button>
+                        )}
                         <StudentExamTimer {...attempt.timing} />
                         <button type="button" className={styles.primary} disabled={!canWrite || working || !questions.length || locked}
                             onClick={() => retrySubmit ? submit() : dialog.current?.showModal()}>
@@ -183,7 +205,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                                     {pagesFailed && <p role="status" className={styles.viewNotice}>Chưa tải được bản cả trang. Đang hiện từng câu, bấm Cả trang để thử lại.</p>}
                                 </div>
                             )}
-                            {(started.paper.kind === 'pdf' || showPages) && started.paper.has_file &&
+                            {hasPdf &&
                                 <div className={styles.pdf}><ExamPdf loadPdf={attempt.loadPdf} allowExternal={false} allowZoom
                                     onFailed={started.paper.kind === 'pdf' ? undefined : () => {
                                         setShowPages(false)
@@ -191,6 +213,12 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                                     }} /></div>}
                             {!question && <p className={styles.questionBody}>Kỳ thi chưa có phiếu trả lời.</p>}
                             {question && <div className={styles.questionBody}>
+                                {hasPdf && <div className={styles.answerNav}>
+                                    <h3 ref={answerHeading} tabIndex={-1}>Đáp án · {entry.label}</h3>
+                                    <button type="button" onClick={returnToPaper}>
+                                        <span aria-hidden="true">↑</span> Về đề
+                                    </button>
+                                </div>}
                                 {started.paper.kind === 'structured' && !showPages &&
                                     <div className={styles.stem}><ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={attempt.loadImage} /></div>}
                                 <ExamAnswerFields key={question.id} question={showPages ? { ...question, content: undefined } : question} answer={answers[question.id]} disabled={inputLocked}

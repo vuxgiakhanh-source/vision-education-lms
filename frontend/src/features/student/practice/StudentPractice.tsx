@@ -180,7 +180,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
           })}
         </section>
         <section className={styles.list}>
-          <h2><Target />Gợi ý luyện tập cho bạn
+          <h2><Target />Gợi ý luyện tập
             <button onClick={() => openLibrary('all', { reviewWrong: true })}>Ôn câu sai <ArrowRight /></button>
           </h2>
           {!suggestions.length && <p>Gợi ý sẽ hiện khi có câu sai đã gắn dạng bài.</p>}
@@ -194,7 +194,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
           ))}
         </section>
         <section className={styles.list}>
-          <h2><Clock />Lịch sử luyện tập gần đây
+          <h2><Clock />Lịch sử luyện tập
             <button onClick={() => select('Thống kê')}>Xem 30 ngày <ArrowRight /></button>
           </h2>
           {feedback ?? <HistoryRows items={visible.slice(0, 3)} />}

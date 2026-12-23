@@ -13,6 +13,7 @@ type CreateStudentRequest = {
     phone: string
     school: string
     parent: string | null
+    date_of_birth: string | null
     grade: number
     class_id: number | null
 }

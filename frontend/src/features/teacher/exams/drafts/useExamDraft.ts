@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { meService } from '../../../auth/me/services/meService'
 import {
@@ -209,7 +210,7 @@ export function useExamDraft(teacherId: number, examId: number | null, draftKey:
     useEffect(() => {
         active.current = true
         sessionToken.current = localStorage.getItem('access_token')
-        writer.current ||= crypto.randomUUID()
+        writer.current ||= randomUuid()
         const controller = new AbortController()
 
         async function load() {
@@ -318,7 +319,7 @@ export function useExamDraft(teacherId: number, examId: number | null, draftKey:
             return
         }
         if (!current.key) {
-            current.key = crypto.randomUUID()
+            current.key = randomUuid()
             window.history.replaceState(null, '', `/teacher-exams/new?draft=${current.key}`)
         }
         const blocked = rejected.current
@@ -364,7 +365,7 @@ export function useExamDraft(teacherId: number, examId: number | null, draftKey:
             own.current = entry
         } else {
             // Replay this resolution first, then replay any newer edits made in this editor.
-            entry.writer = crypto.randomUUID()
+            entry.writer = randomUuid()
             recovered.current = recovered.current.map((item) => (item === latest ? entry : item))
         }
         if (writePendingDraft(teacherId, entry)) clearPendingDraft(teacherId, latest)

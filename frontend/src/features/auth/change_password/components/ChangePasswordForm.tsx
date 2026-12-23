@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import Link from 'next/link'
+import { signOut } from '../../session/accessToken'
+import { dashboardPath } from '../../session/dashboardPath'
+import type { MeResponse } from '../../me/types/meTypes'
 import { useRouter } from 'next/navigation'
 import { changePasswordSchema } from '../schemas/changePasswordSchema'
 import { meService } from '../../me/services/meService'
@@ -17,7 +19,10 @@ export function ChangePasswordForm() {
     const [showNewPassword, setShowNewPassword] = useState(false)
     const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false)
     const [successMessage, setSuccessMessage] = useState<string | null>(null)
-    const [firstChange, setFirstChange] = useState<boolean | 'failed'>()
+    const [account, setAccount] = useState<MeResponse | 'failed'>()
+    const firstChange = account === 'failed' ? 'failed' : account?.must_change_password
+    const role = account && account !== 'failed' ? account.role : undefined
+    const student = role === 'student'
 
     const router = useRouter()
 
@@ -33,9 +38,9 @@ export function ChangePasswordForm() {
     useEffect(() => {
         const controller = new AbortController()
         void meService.getMe(controller.signal).then(profile => {
-            if (!controller.signal.aborted) setFirstChange(profile.must_change_password)
+            if (!controller.signal.aborted) setAccount(profile)
         }).catch(() => {
-            if (!controller.signal.aborted) setFirstChange('failed')
+            if (!controller.signal.aborted) setAccount('failed')
         })
         return () => controller.abort()
     }, [])
@@ -85,7 +90,14 @@ export function ChangePasswordForm() {
 
             {/* Form */}
             <form className="w-full space-y-4" onSubmit={handleSubmit(onSubmit)}>
-                {firstChange === 'failed' && <p role="alert">Chưa tải được tài khoản. Hãy làm mới trang rồi thử lại.</p>}
+                {firstChange === 'failed' && (
+                    <p role="alert">
+                        Chưa tải được tài khoản.{' '}
+                        <button type="button" className="font-semibold underline" onClick={() => window.location.reload()}>
+                            Thử lại
+                        </button>
+                    </p>
+                )}
                 {firstChange === false && <label className={authFormStyles.label}>
                     Mật khẩu hiện tại
                     <input type="password" autoComplete="current-password" required {...register('currentPassword')}
@@ -200,16 +212,23 @@ export function ChangePasswordForm() {
                 </button>
             </form>
 
-            {/* Quay lại đăng nhập */}
-            <div className="mt-6 text-center">
-                <Link
-                    href="/login"
+            {firstChange !== undefined && !successMessage && <div className="mt-6 text-center">
+                <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                        if (firstChange) {
+                            void signOut() // AuthGuard chuyển về đăng nhập khi phiên bị xóa.
+                            return
+                        }
+                        router.replace(student ? '/student-settings' : dashboardPath(role) ?? '/')
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-semibold text-[#0e5189] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18558e]"
                 >
                     <span>←</span>
-                    <span>Quay lại đăng nhập</span>
-                </Link>
-            </div>
+                    <span>{firstChange === 'failed' ? 'Đăng xuất' : firstChange ? 'Quay lại đăng nhập' : student ? 'Quay lại Cài đặt' : 'Quay lại trang chủ'}</span>
+                </button>
+            </div>}
         </AuthFormCard>
     )
 }

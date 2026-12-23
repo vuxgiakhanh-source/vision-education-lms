@@ -91,7 +91,10 @@
         grid-template-columns: minmax(0, 1fr);
     }
     .admin .top {
-        gap: 10px;
+        gap: clamp(4px, 10vw - 28px, 10px);
+    }
+    .admin .top .search input::placeholder {
+        font-size: 14px;
     }
     .admin .user b,
     .admin .user svg,

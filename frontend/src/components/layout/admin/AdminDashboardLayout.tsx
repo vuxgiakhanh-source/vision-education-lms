@@ -4,7 +4,7 @@ import { StaffBrand, staffNavItem } from '../StaffBrand'
 import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
 import { AdminContext, CacheContext, ScreenCache } from '../../../features/admin/services/workspace'
-import { useState, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
     Bell,
     Radio,
@@ -50,11 +50,20 @@ export function AdminDashboardLayout({ children }: { children: ReactNode }) {
     return <Workspace key={profile.id + ':' + profile.role}>{children}</Workspace>
 }
 
+const mobileQuery = '(max-width: 720px)'
+
+function subscribeMobile(onChange: () => void) {
+    const media = window.matchMedia(mobileQuery)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+}
+
 function Workspace({ children }: { children: ReactNode }) {
     const key = usePathname().split('/')[2] || 'overview'
     const section = sections.find((s) => s === key) ?? 'overview'
     const profile = useAuthProfile()!
     const router = useRouter()
+    const mobile = useSyncExternalStore(subscribeMobile, () => window.matchMedia(mobileQuery).matches, () => false)
     const [menu, setMenu] = useState(false)
     const [refresh, setRefresh] = useState(0)
     const revision = useLiveRevision(true, 'admin_access')
@@ -113,7 +122,11 @@ function Workspace({ children }: { children: ReactNode }) {
                             }}
                         >
                             <Search size={19} />
-                            <input aria-label="Tìm kiếm" name="q" placeholder="Tìm tài khoản, lớp học, mã học sinh…" />
+                            <input
+                                aria-label="Tìm kiếm tài khoản, lớp học, mã học sinh"
+                                name="q"
+                                placeholder={mobile ? 'Tìm tài khoản, lớp…' : 'Tìm tài khoản, lớp học, mã học sinh…'}
+                            />
                         </form>
                     ) : (
                         <b>{access.name}</b>

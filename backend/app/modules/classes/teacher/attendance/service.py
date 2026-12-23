@@ -198,6 +198,32 @@ class TeacherAttendanceService:
             ],
         )
 
+    @staticmethod
+    def _month_cell(row, moved_results) -> MonthAttendanceCell:
+        if row.assignment == "transferred_out":
+            cell = MonthAttendanceCell(
+                status="moved", destination=row.destination,
+                moved_result=moved_results.get((row.destination_session_id, row.student_id)),
+            )
+        else:
+            cell = MonthAttendanceCell(status="present" if row.present else "absent" if row.absent else "unmarked")
+        return cell
+
+    def get_month_totals(self, year: int, month: int) -> list[AttendanceClassTotals]:
+        now = clock.center_local_now()
+        sessions = self.repository.month_sessions(
+            datetime(year, month, 1), datetime(year + month // 12, month % 12 + 1, 1), now,
+        )
+        rosters = self._get_rosters(sessions, now)
+        moved_results = self._moved_results(rosters.values(), now)
+        counts = Counter(
+            (session.class_id, self._month_cell(row, moved_results).result)
+            for session in sessions for row in rosters[session.id] if row.assignment != "transferred_in"
+        )
+        return [AttendanceClassTotals(class_id=row.id, class_name=row.name, grade=row.grade,
+                                      present=counts[row.id, "present"], absent=counts[row.id, "absent"])
+                for row in self.repository.get_classes()]
+
     def month_report(self, class_id: int, year: int, month: int, *, include_notes: bool = True) -> MonthAttendance:
         """Điểm danh của lớp trong một tháng, mỗi ô lấy đúng trạng thái tab Điểm danh đang hiện."""
         classroom = self.repository.get_class(class_id)
@@ -218,13 +244,7 @@ class TeacherAttendanceService:
                 # Học sinh lớp khác sang học bù không thuộc bảng của lớp này.
                 if row.assignment == "transferred_in":
                     continue
-                if row.assignment == "transferred_out":
-                    cell = MonthAttendanceCell(
-                        status="moved", destination=row.destination,
-                        moved_result=moved_results.get((row.destination_session_id, row.student_id)),
-                    )
-                else:
-                    cell = MonthAttendanceCell(status="present" if row.present else "absent" if row.absent else "unmarked")
+                cell = self._month_cell(row, moved_results)
                 cell.note = notes.get(row.student_id)
                 student = students.setdefault(row.student_id, MonthAttendanceStudent(
                     student_id=row.student_id, full_name=row.full_name, cells={},

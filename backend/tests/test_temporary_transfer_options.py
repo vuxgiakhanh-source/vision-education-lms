@@ -273,7 +273,9 @@ def test_presence_locks_old_confirmation_and_opens_options_for_next_teaching_wee
     assert options["source"]["current_session_id"] == 4
     assert options["source"]["teaching_week"] == 18
     assert [option["session_id"] for option in options["options"]] == [5]
-    assert read_upcoming(client, now)["topic"] == "Nội dung tuần 18"
+    upcoming = read_upcoming(client, now)
+    assert upcoming["topic"] == "Nội dung tuần 18"
+    assert upcoming["class_name"] == "12A"
     with Session(engine) as db:
         assert db.get(SessionsTransfer, (1, 1)).replacement_sessions_id == 2
 
@@ -322,6 +324,7 @@ def test_moved_target_requires_confirmation_with_new_times(schedule_api):
         notice = db.query(Notification).filter_by(user_id=55).one()
         assert notice.title == "Đổi ca tạm thời" and "session=10" in notice.href
     assert read_upcoming(client, now) == {
+        "class_name": "12F",
         "grade": 12,
         "topic": "Nội dung tuần 17",
         "starts_at": moved_start.isoformat(),

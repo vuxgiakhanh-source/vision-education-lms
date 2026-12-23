@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from io import BytesIO
 
 import pytest
@@ -48,9 +48,13 @@ def api(sqlite_engine, monkeypatch):
         yield client, factory
 
 
-def upload(client, rows, fingerprint=None):
+def upload(client, rows, fingerprint=None, *, legacy=False):
     book = load_workbook(BytesIO(client.get(URL + "/template").content))
     sheet = book.active
+    assert sheet["G1"].value == "Ngày sinh"
+    assert sheet["G2"].number_format == "dd/mm/yyyy"
+    if legacy:
+        sheet.delete_cols(7)
     assert sheet["B2"].number_format == sheet["C2"].number_format == "@"
     assert len(sheet.data_validations.dataValidation) == 3
     assert book["Lop"]["C1"].value == "12A"
@@ -115,6 +119,62 @@ def test_invalid_and_stale_file(api):
         db.get(Class, 1).default_capacity = 0
     assert upload(client, [VALID], digest).status_code == 409
     assert client.get("/teacher/students").json() == []
+
+
+def test_import_birth_dates_and_replay(api):
+    client, _ = api
+    rows = [VALID + [date(2012, 2, 29)], ["Lan", "0900000002", None, "THPT B", 11, None, "03/04/2010"]]
+    preview = upload(client, rows).json()
+    assert [r["date_of_birth"] for r in preview["rows"]] == ["2012-02-29", "2010-04-03"]
+    key = preview["fingerprint"]
+    assert upload(client, [VALID + ["01/01/2010"], rows[1]], key).status_code == 409
+    assert client.get("/teacher/students").json() == []
+    saved = upload(client, rows, key)
+    assert saved.status_code == 200
+    assert upload(client, rows, key).json() == saved.json()
+    assert {r["phone_number"]: r["date_of_birth"] for r in client.get("/teacher/students").json()} == {
+        VALID[1]: "2012-02-29", "0900000002": "2010-04-03",
+    }
+
+
+def test_excel_birth_date_accepts_unpadded_day_and_month(api):
+    client, _ = api
+    rows = [VALID + ["4/3/2010"]]
+    preview = upload(client, rows).json()
+    assert preview["rows"][0]["date_of_birth"] == "2010-03-04"
+    for text in ("04/3/2010", "4/03/2010", "04/03/2010"):
+        assert upload(client, [VALID + [text]]).json() == preview
+    assert upload(client, rows, preview["fingerprint"]).status_code == 200
+    assert client.get("/teacher/students").json()[0]["date_of_birth"] == "2010-03-04"
+
+
+def test_old_template_and_empty_birthday_share_receipt(api):
+    client, _ = api
+    key = upload(client, [VALID], legacy=True).json()["fingerprint"]
+    result = upload(client, [VALID], key, legacy=True)
+    assert result.status_code == 200
+    assert upload(client, [VALID], key).json() == result.json()
+    assert client.get("/teacher/students").json()[0]["date_of_birth"] is None
+
+
+def test_invalid_birth_dates_block_entire_import(api):
+    client, _ = api
+    rows = [VALID] + [["Lan", f"090012345{i}", None, "THPT B", 11, None, value]
+                      for i, value in enumerate(["31/02/2010", "01/01/2999", "12/31/2010", "abc"])]
+    preview = upload(client, rows).json()
+    assert not preview["rows"][0]["errors"]
+    assert all("Ngày sinh" in str(r["errors"]) for r in preview["rows"][1:])
+    assert upload(client, rows, preview["fingerprint"]).status_code == 409
+    assert not client.get("/teacher/students").json()
+
+
+def test_manual_birth_date(api):
+    client, _ = api
+    body = dict(name="An", phone="0900000004", school="THPT A", grade=12)
+    for invalid in ("2010-02-29", "2999-01-01", 0):
+        assert client.post("/teacher/students", json={**body, "date_of_birth": invalid}).status_code == 422
+    assert client.post("/teacher/students", json={**body, "date_of_birth": "2010-04-03"}).status_code == 201
+    assert client.get("/teacher/students").json()[0]["date_of_birth"] == "2010-04-03"
 
 
 def test_create_student_manually(api):

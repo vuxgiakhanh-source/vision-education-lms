@@ -22,10 +22,7 @@ from app.modules.schedule.student.temporary_transfers.repository import (
 )
 from app.modules.schedule.teacher.shift_transfers.repository import ShiftRepository
 from app.modules.students.teacher.attention import reminder_key
-from app.modules.students.teacher.directory.repository import StudentDirectoryRepository
-from app.modules.students.teacher.directory.service import StudentDirectoryService
-from app.modules.students.teacher.results.repository import StudentResultsRepository
-from app.modules.students.teacher.results.service import StudentResultsService
+from app.modules.students.teacher.directory import directory_service
 
 from .repository import NotificationRepository
 
@@ -124,8 +121,7 @@ def _attention_messages(db, teachers, now):
     for teacher, role in teachers.items():
         assistant = teacher if role == UserRole.TEACHING_ASSISTANT else None
         attendance = TeacherAttendanceService(TeacherAttendanceRepository(db, assistant), TemporaryTransferRepository(db))
-        directory = StudentDirectoryService(StudentDirectoryRepository(db, assistant), attendance,
-                                            StudentResultsService(StudentResultsRepository(db)))
+        directory = directory_service(db, assistant, attendance)
         for row in directory.directory(teacher, now=now):
             if row["withdrawn_at"] or row["finished"]:
                 continue

@@ -359,6 +359,9 @@ class ScheduleRepository:
                 deadlines[uid] = (lesson.original.id, lesson.current.starts_at)
         return deadlines
 
+    def get_class_name(self, class_id: int) -> str:
+        return self.db.execute(select(Class.name).where(Class.id == class_id)).scalar_one()
+
     def assignment_lessons(self, rows):
         ids = {row.current_id for row in rows if row.current_id is not None}
         return {session.id: (session, name, grade) for session, name, grade in self.db.execute(

@@ -18,9 +18,10 @@ class StudentUpcomingSessionService:
             if row.current_id is None:
                 result[row.user_id] = None
             else:
-                lesson = lessons[row.current_id][0]
+                lesson, class_name, grade = lessons[row.current_id]
                 result[row.user_id] = UpcomingSessionResponse(
-                    grade=row.grade, topic=lesson.topic, starts_at=lesson.starts_at, ends_at=lesson.ends_at)
+                    class_name=class_name, grade=grade, topic=lesson.topic,
+                    starts_at=lesson.starts_at, ends_at=lesson.ends_at)
         return result
 
     def get_upcoming_session(self, student_id: int) -> UpcomingSessionResponse | None:
@@ -36,5 +37,6 @@ class StudentUpcomingSessionService:
 
         current = assignment.current
         return UpcomingSessionResponse(
+            class_name=self.repository.get_class_name(current.class_id),
             grade=grade, topic=current.topic, starts_at=current.starts_at, ends_at=current.ends_at
         )

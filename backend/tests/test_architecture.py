@@ -33,3 +33,19 @@ def test_shared_fixtures_do_not_require_importing_another_test():
     for path in (BACKEND / "tests").rglob("*.py"):
         for module in imports(path):
             assert not module.split(".")[-1].startswith("test_"), (path, module)
+
+
+def test_shared_queries_use_public_interfaces():
+    app = BACKEND / "app"
+    for path in app.rglob("*.py"):
+        if path.is_relative_to(MODULES / "admin"):
+            continue
+        for module in imports(path):
+            assert module not in {"app.modules.admin.repository", "app.modules.admin.schemas"}, path
+    for area in ("admin", "notifications", "dashboard"):
+        for path in (MODULES / area).rglob("*.py"):
+            for module in imports(path):
+                assert module not in {
+                    "app.modules.students.teacher.directory.repository",
+                    "app.modules.students.teacher.directory.service",
+                }, path

@@ -195,6 +195,13 @@
     padding: 11px;
     border-radius: 50%;
 }
+.admin .top .bell {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    height: 44px;
+    border-radius: 50%;
+}
 .admin .reload:hover,
 .admin .bell:hover {
     background: #d9e9ff;

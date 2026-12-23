@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.dependencies import require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
-from app.modules.admin.repository import options
+from app.core.system_settings import options
 
 from ..exceptions import MaterialNotFound
 from ..repository import MaterialRepository

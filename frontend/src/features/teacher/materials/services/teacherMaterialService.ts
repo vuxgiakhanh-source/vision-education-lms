@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { downloadBlob } from '../../../../lib/downloadBlob'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
@@ -43,7 +44,7 @@ export async function getGradeMaterials(grade: number, signal: AbortSignal): Pro
 }
 
 export async function uploadMaterial(grade: number, file: File, fields: MaterialFields) {
-    const attempt = uploadAttempts.get(file) ?? { id: crypto.randomUUID(), descriptions: new Set<string>() }
+    const attempt = uploadAttempts.get(file) ?? { id: randomUuid(), descriptions: new Set<string>() }
     uploadAttempts.set(file, attempt)
     const description = fields.description.trim()
     attempt.descriptions.add(description)

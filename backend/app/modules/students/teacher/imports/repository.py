@@ -71,7 +71,7 @@ class ImportRepository:
         self.db.add_all(users)
         self.db.flush()
         self.db.add_all(Student(user_id=user.id, grade=int(row.grade), school_name=row.school,
-                                parent_phone=row.parent or None)
+                                parent_phone=row.parent or None, date_of_birth=row.date_of_birth)
                         for user, row in zip(users, rows, strict=True))
         self.db.flush()
         self.db.add_all(ClassEnrollment(student_id=user.id, class_id=row.class_id, starts_at=now.replace(microsecond=0))

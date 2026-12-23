@@ -13,7 +13,7 @@ from app.core.clock import center_local_now
 from app.core.logger import logger
 from app.database.database import get_worker_session_factory
 from app.models.admin import MetricSample
-from app.modules.admin.repository import online
+from app.core.activity import online
 
 
 class Counters:

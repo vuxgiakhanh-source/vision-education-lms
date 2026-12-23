@@ -1,3 +1,4 @@
+import { BirthDateInput, birthDateError, readBirthDate } from '../../../components/BirthDateInput'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -171,6 +172,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                 : action === 'unlock'
                   ? 'Người dùng có thể đăng nhập lại.'
                   : 'Các phiên đăng nhập cũ sẽ mất hiệu lực.' +
+                    (action === 'reset' && u.role === 'student' ? ' Mật khẩu sẽ được đặt về 1.' : '') +
                     (action === 'reset' ? ' Người dùng phải đổi mật khẩu tạm khi đăng nhập lại.' : '') +
                     (u.role === 'student' ? ' Hãy kiểm tra xem học sinh có đang thi không.' : '')
         if (await confirmAction(label + ' cho ' + u.name + ' (#' + u.id + ')? ' + note, label, true))
@@ -182,7 +184,15 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
         e.preventDefault()
         if (!edit) return
         const fields = new FormData(e.currentTarget)
+        const creatingStudent = edit === 'new' && fields.get('role') === 'student'
+        const dateOfBirth = creatingStudent ? readBirthDate(fields) : null
+        if (dateOfBirth === undefined) {
+            warn(birthDateError)
+            e.currentTarget.querySelector<HTMLInputElement>('[name="date_of_birth"]')?.focus()
+            return
+        }
         const person = {
+            ...(creatingStudent && { date_of_birth: dateOfBirth }),
             name: String(fields.get('name')).trim(),
             phone: String(fields.get('phone')).trim(),
             role: fields.get('role'),
@@ -606,7 +616,11 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         </label>
                         <label>
                             Vai trò
-                            <select name="role" defaultValue={edit === 'new' ? 'teaching_assistant' : edit.role}>
+                            <select
+                                name="role"
+                                defaultValue={edit === 'new' ? 'teaching_assistant' : edit.role}
+                                onChange={() => { if (warning === birthDateError) warn('') }}
+                            >
                                 {Object.entries(names)
                                     .filter(
                                         ([k]) =>
@@ -621,14 +635,20 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             </select>
                         </label>
                         {edit === 'new' ? (
-                            <label className="grade">
-                                Khối khi tạo học sinh
-                                <select name="grade">
-                                    {[12, 11, 10].map((g) => (
-                                        <option key={g}>{g}</option>
-                                    ))}
-                                </select>
-                            </label>
+                            <>
+                                <label className="grade">
+                                    Khối khi tạo học sinh
+                                    <select name="grade">
+                                        {[12, 11, 10].map((g) => (
+                                            <option key={g}>{g}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label className="grade">
+                                    Ngày sinh (không bắt buộc)
+                                    <BirthDateInput clearError={warning === birthDateError ? () => warn('') : undefined} />
+                                </label>
+                            </>
                         ) : (
                             <small>Lưu sẽ thu hồi các phiên đăng nhập cũ.</small>
                         )}
@@ -641,7 +661,11 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
             )}
             {result?.temporary_password && (
                 <Modal title={'Mật khẩu tạm · #' + result.id} close={() => done(undefined)}>
-                    <p>Chỉ hiển thị một lần. Người dùng phải đổi mật khẩu khi đăng nhập.</p>
+                    <p>
+                        {result.temporary_password === '1'
+                            ? 'Học sinh đăng nhập bằng mật khẩu mặc định và phải đổi ngay khi đăng nhập.'
+                            : 'Chỉ hiển thị một lần. Người dùng phải đổi mật khẩu khi đăng nhập.'}
+                    </p>
                     <TemporaryPassword password={result.temporary_password} />
                 </Modal>
             )}

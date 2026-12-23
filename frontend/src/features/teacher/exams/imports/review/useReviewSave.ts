@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../../lib/randomUuid'
 import { confirmDialog } from '../../../../../components/confirmDialog'
 import { useRef, useState } from 'react'
 import type { PaperScoring } from '../../scoring/services/paperScoringService'
@@ -67,7 +68,7 @@ export function useReviewSave(bankOnly = false) {
         return runSave(async () => {
             const fingerprint = JSON.stringify({ paper, scoring })
             const previous = requests.current.get(exam)
-            const key = previous?.fingerprint === fingerprint ? previous.key : crypto.randomUUID()
+            const key = previous?.fingerprint === fingerprint ? previous.key : randomUuid()
             requests.current.set(exam, { fingerprint, key })
             onSaved(await saveReviewPaper(paper, key, scoring, bankOnly))
         }, bankOnly ? 'Chưa lưu được đề. Bấm Lưu vào Kho đề để thử lại.' : undefined)

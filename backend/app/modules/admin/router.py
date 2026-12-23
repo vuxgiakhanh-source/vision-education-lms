@@ -23,14 +23,16 @@ from app.core.http_errors import mapped_error_route
 from app.core.realtime import event_stream, grouped_write
 from app.database.database import DbSession, get_session_factory
 
+from app.core.system_settings import Options, options
+
 from .exceptions import Conflict, Denied
 from .journal.repository import journal
 from .monitor.repository import host, live_sample, monitor
 from .online.repository import snapshot
 from .operations.repository import operations
 from .overview.repository import overview, presence
-from .repository import AdminRepository, options
-from .schemas import Change, Options, Person, Pulse, SaveOptions
+from .repository import AdminRepository
+from .schemas import Change, CreatePerson, Pulse, SaveOptions
 from .service import AdminService
 
 
@@ -82,6 +84,13 @@ async def pulse(request: Request, identity: Annotated[LoginIdentity, Depends(liv
     if identity.role in (UserRole.TEACHER, UserRole.TEACHING_ASSISTANT):
         response.update(exam_mb=config.exam_mb, material_mb=config.material_mb)
     return response
+
+
+@activity_router.get("/teacher/access", dependencies=[Depends(require_teacher_access)])
+def teacher_access(service: Admin, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    _, rights, _ = service.access()
+    return {"accounts": rights.accounts, "journal": rights.journal}
 
 
 @router.get("/access")
@@ -169,7 +178,7 @@ def accounts(service: Admin):
 
 
 @router.post("/accounts", status_code=201)
-def create(body: Person, service: Admin):
+def create(body: CreatePerson, service: Admin):
     if not service.root:
         raise Denied("Chỉ Super Admin được tạo tại đây.")
     result = service.mutate(body)

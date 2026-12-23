@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ClipboardList, Download, Eye, Lock, LogIn, Pencil, Settings, X } from 'lucide-react'
+import { formatDayMonthYear } from '../../../lib/date'
+import { CalendarDays, ClipboardList, Download, Eye, Lock, LogIn, Pencil, Settings, X } from 'lucide-react'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { adminApi, message, useRead } from '../services/admin'
 import { names, type Entry, type Journal as Log } from '../types/admin'
@@ -8,8 +9,8 @@ import { date, Load, Pages, Stat, Title } from '../components/Widgets'
 
 const isoDay = (offset: number) => new Date(Date.now() + 7 * 3600000 - offset * 86400000).toISOString().slice(0, 10)
 const initial = () => ({
-    start: isoDay(6),
-    end: isoDay(0),
+    start: formatDayMonthYear(isoDay(6)),
+    end: formatDayMonthYear(isoDay(0)),
     role: '',
     area: '',
     action: '',
@@ -17,6 +18,51 @@ const initial = () => ({
     query: '',
     actor: '',
 })
+function toIsoDay(text: string) {
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(text)) return ''
+    const iso = text.split('/').reverse().join('-')
+    const day = new Date(iso)
+    return !iso.startsWith('0000') && Number.isFinite(day.getTime()) && day.toISOString().startsWith(iso) ? iso : ''
+}
+
+function JournalDate({ label, value, onChange }: { label: string; value: string; onChange: (day: string) => void }) {
+    const iso = toIsoDay(value)
+    return (
+        <div className="journal-date">
+            <label>
+                {label}
+                <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="DD/MM/YYYY"
+                    value={value}
+                    aria-invalid={!iso}
+                    onChange={({ target }) => {
+                        const text = target.value
+                        const parts = text.match(/^(\d{2})\/?(\d{1,2})(\d{0,4})$/)
+                        onChange(parts ? parts.slice(1).filter(Boolean).join('/') : text)
+                    }}
+                />
+            </label>
+            <span>
+                <CalendarDays size={16} aria-hidden="true" />
+                <input
+                    type="date"
+                    aria-label={`Chọn lịch – ${label}`}
+                    value={iso}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            event.currentTarget.showPicker?.()
+                        }
+                    }}
+                    onChange={(e) => onChange(formatDayMonthYear(e.target.value))}
+                />
+            </span>
+        </div>
+    )
+}
+
 const outcome = (n: number) => (n < 400 ? 'Thành công' : [401, 403].includes(n) ? 'Từ chối' : 'Thất bại')
 const display = (x: unknown) =>
     x == null
@@ -50,14 +96,15 @@ const areas = [
 export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
     const revision = useLiveRevision(true, root ? 'admin_journal' : 'journal', 'admin_access')
     const params = useSearchParams()
-    const [filters, set] = useState(() => ({ ...initial(), actor: params.get('actor') || '' }))
+    const [fields, set] = useState(() => ({ ...initial(), actor: params.get('actor') || '' }))
+    const filters = { ...fields, start: toIsoDay(fields.start), end: toIsoDay(fields.end) }
     const [page, go] = useState(1)
     const [size, resize] = useState(8)
     const [selected, choose] = useState<number>()
     const [exporting, wait] = useState(false)
     const [warning, warn] = useState('')
     function update(key: string, value: string) {
-        set({ ...filters, [key]: value })
+        set({ ...fields, [key]: value })
         go(1)
         choose(undefined)
     }
@@ -146,14 +193,8 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                 ))}
             </div>
             <section className="box tools">
-                <label>
-                    Từ ngày
-                    <input type="date" value={filters.start} onChange={(e) => update('start', e.target.value)} />
-                </label>
-                <label>
-                    Đến ngày
-                    <input type="date" value={filters.end} onChange={(e) => update('end', e.target.value)} />
-                </label>
+                <JournalDate label="Từ ngày" value={fields.start} onChange={(day) => update('start', day)} />
+                <JournalDate label="Đến ngày" value={fields.end} onChange={(day) => update('end', day)} />
                 {root && (
                     <label>
                         Vai trò
@@ -218,14 +259,14 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                 >
                     Đặt lại
                 </button>
-                <button className="primary" disabled={!data?.total || exporting} onClick={download}>
+                <button className="primary" disabled={!valid || !data?.total || exporting} onClick={download}>
                     <Download size={16} />
                     Xuất CSV
                 </button>
             </section>
             {warning && <p role="alert">{warning}</p>}
             {!valid ? (
-                <p role="alert">Chọn lại khoảng ngày.</p>
+                <p role="alert">{!filters.start || !filters.end ? 'Nhập ngày hợp lệ theo DD/MM/YYYY.' : 'Từ ngày phải trước hoặc trùng Đến ngày.'}</p>
             ) : !data ? (
                 <Load error={error} />
             ) : (

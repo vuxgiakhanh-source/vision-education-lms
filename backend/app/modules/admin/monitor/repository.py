@@ -16,7 +16,7 @@ from app.models.exam_source import ExamSourceFile
 from app.models.material import GradeMaterial
 from app.models.practice import PracticeAttempt
 
-from ..repository import options
+from app.core.system_settings import options
 
 
 def percentile(histogram):

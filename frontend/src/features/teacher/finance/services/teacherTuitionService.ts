@@ -17,6 +17,16 @@ export type Ledger = { charges: Charge[]; receipts: Receipt[] }
 
 const root = '/teacher/finance'
 
+export async function monthlyAttendance(month: string, signal: AbortSignal) {
+    const { data } = await authenticatedApi.get<{
+        class_id: number; class_name: string; grade: number; present: number; absent: number
+    }[]>('/teacher/classes/attendance/monthly-totals', { params: { month }, signal })
+    return data.flatMap(row => {
+        const marked = row.present + row.absent
+        return marked ? [{ ...row, rate: 100 * row.present / marked }] : []
+    })
+}
+
 export async function readLedger(period: string, receivedPeriod: string, signal: AbortSignal) {
     return (await authenticatedApi.get<Ledger>(root, {
         params: { period: period + '-01', received_period: receivedPeriod + '-01' }, signal,

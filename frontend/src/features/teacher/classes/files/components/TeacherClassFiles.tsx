@@ -51,6 +51,7 @@ export function TeacherClassFiles({ grade, active, source, library, assign, init
     const [error, setError] = useState('')
     const [confirmingRemoval, setConfirmingRemoval] = useState(false)
     const add = useRef<HTMLDialogElement>(null)
+    const addBody = useRef<HTMLDivElement>(null)
     const detail = useRef<HTMLDialogElement>(null)
     const editDialog = useRef<HTMLDialogElement>(null)
     const gradeClasses = classes.filter(entry => entry.grade === grade)
@@ -195,7 +196,10 @@ export function TeacherClassFiles({ grade, active, source, library, assign, init
                                 <option value="">Mọi loại tài liệu</option>
                                 {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                             </select>}
-                            <button type="button" className="class-button class-primary" disabled={busy} onClick={() => add.current?.showModal()}><Plus aria-hidden="true" />Thêm tài liệu</button>
+                            <button type="button" className="class-button class-primary" disabled={busy} onClick={() => {
+                                add.current?.showModal()
+                                addBody.current?.scrollTo(0, 0)
+                            }}><Plus aria-hidden="true" />Thêm tài liệu</button>
                         </div>
                     </header>
                     {notice && <p role="status" className="class-meta">{notice}</p>}
@@ -216,8 +220,9 @@ export function TeacherClassFiles({ grade, active, source, library, assign, init
             <dialog ref={add} className="lesson-dialog class-files-form-dialog" aria-labelledby="class-file-add" onClose={() => setError('')} onCancel={event => { if (busy) event.preventDefault() }}>
                 <header className="dialog-head"><span className="dialog-avatar"><Upload aria-hidden="true" /></span><div><h2 id="class-file-add">Thêm tài liệu</h2></div></header>
                 <form onSubmit={addFiles}>
-                    <div className="dialog-body"><div className="dialog-section files-fields">
-                        <label>Tệp tài liệu<input type="file" name="files" multiple required accept={source && materialFileTypes} /></label>
+                    <div ref={addBody} className="dialog-body"><div className="dialog-section files-fields">
+                        <p id="class-file-scope">{source ? `Mọi lớp cùng khối dùng chung. Mỗi tệp tối đa ${limit} MB. Học sinh trong khối xem được ngay.` : `Tệp dùng chung cho Khối ${grade} trong phiên xem thử này.`}</p>
+                        <label>Tệp tài liệu<input aria-describedby="class-file-scope" type="file" name="files" multiple required accept={source && materialFileTypes} /></label>
                         <fieldset className="files-classification"><legend>Phân loại</legend>
                             {library && <label>Khối<select name="grade" defaultValue={grade || ''} required onChange={event => {
                                 const week = event.currentTarget.form?.elements.namedItem('week')
@@ -236,7 +241,7 @@ export function TeacherClassFiles({ grade, active, source, library, assign, init
                             <label className="files-reference-choice"><input key={folder} type="checkbox" name="reference" defaultChecked={library?.referenceOnly || folder === 'reference'} />Thêm vào Tham khảo</label>
                         </fieldset>
                         <label>Loại tài liệu<select name="kind">{Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-                        <label>Mô tả<textarea name="description" maxLength={250} rows={2} /></label><p>{source ? `Mọi lớp cùng khối dùng chung. Mỗi tệp tối đa ${limit} MB. Học sinh trong khối xem được ngay.` : `Tệp dùng chung cho Khối ${grade} trong phiên xem thử này.`}</p>
+                        <label>Mô tả<textarea name="description" maxLength={250} rows={2} /></label>
                         {error && <p role="alert" className="files-error">{error}</p>}
                     </div></div>
                     <footer className="dialog-footer"><button type="button" className="class-button" disabled={busy} onClick={() => add.current?.close()}>Hủy</button><button type="submit" className="class-button class-primary" disabled={busy}>{busy ? 'Đang tải lên…' : 'Thêm vào kho khối'}</button></footer>

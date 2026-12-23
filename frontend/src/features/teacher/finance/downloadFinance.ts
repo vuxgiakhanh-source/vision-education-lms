@@ -15,7 +15,7 @@ export async function downloadFinance(
     const sheet = (sheet: FinanceSheet, headers: string[], data: (number | string)[][]) => ({
         sheet,
         stickyRowsCount: 1,
-        columns: headers.map((h) => ({ width: h === 'Học sinh' || h === 'Ghi chú' || h === 'Lý do hủy' ? 32 : 18 })),
+        columns: headers.map((h) => ({ width: h === 'HS có khoản phải thu' || h === 'Học sinh' || h === 'Ghi chú' || h === 'Lý do hủy' ? 32 : 18 })),
         data: [
             headers.map((value) => ({ value, fontWeight: 'bold' as const, backgroundColor: '#EAF1FB' as const })),
             ...data,
@@ -24,7 +24,7 @@ export async function downloadFinance(
     const sheets = [
         sheet(
             'Tổng quan',
-            ['Kỳ học phí', 'Lớp', 'Sĩ số', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Chưa đóng đủ'],
+            ['Kỳ học phí', 'Lớp', 'HS có khoản phải thu', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Chưa đóng đủ'],
             summary(rows).map((r) => [period(month), r.group, r.count, r.expected, r.paid, r.due, r.unpaid]),
         ),
         sheet(

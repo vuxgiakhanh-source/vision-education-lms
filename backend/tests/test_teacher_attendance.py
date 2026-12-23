@@ -1633,6 +1633,16 @@ def test_month_export_matches_roster_states(attendance_world, monkeypatch):
     assert cell[f"HS{moved}"].value == "Đổi buổi" and "Học buổi:" in cell[f"HS{moved}"].comment.text
     assert sheet.cell(row=rows[f"HS{regular}"], column=5).value == '=COUNTIF(D{0}:D{0},"Có mặt")'.format(rows[f"HS{regular}"])
 
+    totals = "/teacher/classes/attendance/monthly-totals"
+    report = client.get(totals, params={"month": "2026-12"}, headers=auth(teacher)).json()
+    summary = next(row for row in report if row["class_id"] == class_id)
+    # Pending vắng ở buổi gốc, moved vắng ở buổi đích. Mỗi em chỉ tính một lần.
+    assert (summary["present"], summary["absent"]) == (2, 2)
+    january = client.get(totals, params={"month": "2027-01"}, headers=auth(teacher)).json()
+    assert all(not row["present"] and not row["absent"] for row in january)
+    assert client.get(totals, params={"month": "2026-13"}, headers=auth(teacher)).status_code == 422
+    assert client.get(totals, params={"month": "2026-12"}, headers=auth(regular)).status_code == 403
+
     empty = client.get(url, params={"month": "2027-01"}, headers=auth(teacher))
     assert empty.status_code == 200
     assert load_workbook(BytesIO(empty.content)).active["A3"].value == "Tháng này lớp chưa có buổi đã diễn ra."

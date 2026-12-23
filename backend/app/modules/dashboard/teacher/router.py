@@ -11,7 +11,7 @@ from app.core.dependencies import (
 from app.core.enums.user_role import UserRole
 from app.database.database import DbSession
 from app.modules.students.teacher.directory.router import get_directory_service
-from app.modules.students.teacher.directory.service import StudentDirectoryService
+from app.modules.students.teacher.directory import StudentDirectoryService
 
 from .repository import DashboardRepository
 from .schemas import AttentionSummary, ReminderRequest, TeacherTasks

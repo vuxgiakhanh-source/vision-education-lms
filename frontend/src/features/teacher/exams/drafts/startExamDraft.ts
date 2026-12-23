@@ -1,9 +1,10 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { emptyExamDraft } from './services/draftService'
 import { writePendingDraft } from './pendingDrafts'
 
 export function startExamDraft(teacherId: number, paperId: number | null = null, kind: 'exam' | 'homework' = 'exam') {
     if (paperId === null) return '/teacher-exams/new'
-    const key = crypto.randomUUID()
+    const key = randomUuid()
     const fields = {
         ...emptyExamDraft,
         paper_id: paperId,

@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { splitQuestionEdit } from '../../../../components/exams/ExamQuestionText'
 import { MathFormula } from '../../../../lib/math'
@@ -130,7 +131,7 @@ export function TeacherQuestionBank() {
     }
     function open(q?: Question, copying = false) {
         if (saving) return
-        newId.current = crypto.randomUUID()
+        newId.current = randomUuid()
         setError('')
         setEditFormat(formatOf(q))
         duplicate(copying ? q : undefined)
@@ -163,7 +164,7 @@ export function TeacherQuestionBank() {
         }
         const version = matrixVersion ?? folders.version
         const signature = JSON.stringify([title.trim(), selection, version])
-        if (creation.current?.signature !== signature) creation.current = { signature, key: crypto.randomUUID() }
+        if (creation.current?.signature !== signature) creation.current = { signature, key: randomUuid() }
         setBuilding(true)
         setBuildError('')
         try {

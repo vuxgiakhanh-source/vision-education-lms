@@ -14,6 +14,8 @@
     color: var(--ink);
 }
 
+.answerJump, .answerNav { display: none; }
+
 .room :is(button, input):focus-visible {
     outline: 2px solid #0746cd;
     outline-offset: 3px;
@@ -367,6 +369,38 @@
     .questionPanel { min-block-size: 0; }
     .topActions { gap: .5rem; flex-wrap: wrap; }
     .saveStatus { flex: 1; white-space: normal; }
+    .topActions:has(.answerJump) .saveStatus { flex-basis: 100%; }
+    .answerJump, .answerNav button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: .25rem;
+        min-block-size: 44px;
+        padding-inline: .75rem;
+        border: 1px solid #c3d9fa;
+        border-radius: .75rem;
+        background: #e7f0ff;
+        color: #104d9b;
+        font-size: .875rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .answerJump { margin-inline-end: auto; }
+    .answerNav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: .5rem;
+        margin-block-end: .75rem;
+    }
+    .answerNav h3 { font-weight: 700; overflow-wrap: anywhere; scroll-margin-block-start: min(10dvh, 5rem); }
+    .answerNav button { flex: none; }
     .footerActions { gap: .35rem; flex-wrap: wrap; }
     .footer { gap: .35rem; }
+}
+
+@container exam-room (width < 22rem) {
+    .topActions:has(.answerJump) { gap: .25rem; }
+    .answerJump { padding-inline: .45rem; }
+    .answerJump ~ .primary { padding-inline: .6rem; }
 }

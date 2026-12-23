@@ -49,7 +49,7 @@ def seed(db, *, key=KEY):
     db.add(ClassEnrollment(student_id=10, class_id=100, starts_at=now - timedelta(days=30)))
     db.add(ClassEnrollment(student_id=11, class_id=100, starts_at=now - timedelta(days=30), ends_at=now - timedelta(days=1)))
     db.add(ClassEnrollment(student_id=12, class_id=100, starts_at=now + timedelta(days=3)))
-    db.add(ExamPaper(id=50, created_by=1, title="Đề", kind="pdf", structure=STRUCTURE, structure_hash="0" * 64,
+    db.add(ExamPaper(id=50, created_by=1, title="Đề", kind="structured", structure=STRUCTURE, structure_hash="0" * 64,
                      created_at=now, visibility="private"))
     db.flush()
     if key is not None:
@@ -546,13 +546,19 @@ def test_paper_without_full_answers_blocks_publishing(publish_api):
     assert response.json()["detail"]["missing_questions"] == ["1.1"]
 
 
-def test_switching_from_bank_to_upload_requires_review_before_publish(publish_api):
+def test_switching_from_bank_to_upload_requires_review_before_publish(publish_api, tmp_path, monkeypatch):
+    from exam_documents import make_pdf
+
+    monkeypatch.setattr(settings, "exam_source_storage_root", tmp_path)
+    (tmp_path / "1").mkdir()
+    path = tmp_path / "1/new.pdf"
+    path.write_bytes(b"%PDF-1.4\n%%EOF")
     client, session_factory = publish_api
     with session_factory.begin() as db:
         db.get(ExamPaper, 50).visibility = "bank"
         db.add(ExamSourceFile(
             id=91, owner_id=1, kind="pdf", original_name="new.pdf", sha256="1" * 64,
-            size_bytes=10, storage_path="new.pdf", created_at=center_local_now(),
+            size_bytes=10, storage_path="1/new.pdf", created_at=center_local_now(),
         ))
     exam_id, version = ready_draft(client)
     draft_url = f"/teacher/exams/{exam_id}"
@@ -566,13 +572,28 @@ def test_switching_from_bank_to_upload_requires_review_before_publish(publish_ap
 
     saved = client.post("/teacher/exams/papers", headers=headers, json={
         "client_key": str(uuid.uuid4()), "title": "Đề mới", "source_file_id": 91,
-        "sections": [{"questions": [{"number": 1, "type": "multiple_choice", "answer": "C"}]}],
+        "sections": [{"questions": [{"page": 2, "number": 1, "type": "multiple_choice", "answer": "C"}]}],
     })
     assert saved.status_code == 201, saved.text
     new_paper_id = saved.json()["paper_id"]
     attached = client.put(draft_url, headers=headers, json={"version": version, "paper_id": new_paper_id})
     assert attached.status_code == 200
-    published = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+    rejected = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+    assert rejected.status_code == 422 and "PDF" in rejected.text
+    with session_factory() as db:
+        assert db.get(Exam, exam_id).status == "draft"
+        assert not db.scalar(select(ExamParticipant).where(ExamParticipant.exam_id == exam_id))
+    path.write_bytes(make_pdf([["Cover"]]))
+    missing_page = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+    assert missing_page.status_code == 422 and "trang 2" in missing_page.text
+    path.write_bytes(make_pdf([["Cover"], ["Question 1"]]))
+    from app.modules.exams.teacher.imports.service import _PUBLISH_SLOT, _READER_SLOTS
+
+    with _PUBLISH_SLOT:
+        busy = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
+    assert busy.status_code == 503
+    with _READER_SLOTS, _READER_SLOTS:
+        published = client.post(f"{draft_url}/publish", headers=headers, json={"version": attached.json()["version"]})
     assert published.status_code == 200
     with session_factory() as db:
         assert db.get(Exam, exam_id).paper_id == new_paper_id
@@ -621,7 +642,7 @@ def test_parallel_publish_clicks_create_one_participant_list_on_mysql(monkeypatc
                     is_active=True, must_change_password=False))
         db.flush()
         db.add(Student(user_id=ids["student"], grade=12))
-        db.add(ExamPaper(id=ids["paper"], created_by=ids["teacher"], title="Đề", kind="pdf", structure=STRUCTURE,
+        db.add(ExamPaper(id=ids["paper"], created_by=ids["teacher"], title="Đề", kind="structured", structure=STRUCTURE,
                          structure_hash="0" * 64, created_at=now, visibility="private"))
         db.flush()
         db.add(ExamAnswerKey(paper_id=ids["paper"], key=KEY, scoring={}, version=1))

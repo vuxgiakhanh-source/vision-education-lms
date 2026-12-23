@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { useEffect, useState } from 'react'
 import { Shuffle } from 'lucide-react'
@@ -90,7 +91,7 @@ export function StudentRandomPractice({ questions, pool, refresh, close, collect
     setBusy(true)
     try {
       resume(await startRandom({
-        key: crypto.randomUUID(), replace_key: pending?.key, collection_id: collection?.id,
+        key: randomUuid(), replace_key: pending?.key, collection_id: collection?.id,
         questions: collection?.questions ?? draw(pool, amount),
         topic, difficulty,
       }))

@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { ChevronLeft, ChevronRight, Save } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { TeacherDocxBlocks } from '../../../teacher/exams/imports/review/docx/components/TeacherDocxBlocks'
@@ -49,7 +50,7 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
     setSaving(true)
     setError('')
     try {
-      const key = keys.current.get(exam) ?? crypto.randomUUID()
+      const key = keys.current.get(exam) ?? randomUuid()
       keys.current.set(exam, key)
       await savePracticePreview(source, exam, title, key)
       onSaved()

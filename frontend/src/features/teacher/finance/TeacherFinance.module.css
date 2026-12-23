@@ -249,6 +249,29 @@
 .primary:hover {
     background: #0c468f;
 }
+.notice[role="alert"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    background: #fff1f0;
+    color: #9f201a;
+}
+
+.notice[role="alert"] button {
+    flex: none;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.8rem;
+    border: 1px solid currentColor;
+    border-radius: 0.6rem;
+    background: #fff;
+    font-weight: 600;
+}
+
+.notice[role="alert"] button:hover {
+    background: #ffe3df;
+}
+
 .notice {
     background: #e1f6ee;
     color: #106445;
@@ -415,7 +438,8 @@
     background: #fff0d8;
     color: #8a4d00;
 }
-.collect:has(:disabled) {
+.ledger .collect:disabled {
+    text-decoration: none;
     color: #57728e;
     cursor: default;
 }
@@ -523,7 +547,7 @@
     color: #0b4b9e;
     border: 1px solid #c9ddf6;
 }
-.ledger .collect:hover,
+.ledger .collect:enabled:hover,
 .ledger .view:hover {
     background: #dbeaff;
     text-decoration: none;
@@ -802,6 +826,7 @@
     gap: 0.15rem;
 }
 .attendance button {
+    min-width: 4rem;
     font-size: 0.7rem;
 }
 .attendance button[data-grade='12'] i {

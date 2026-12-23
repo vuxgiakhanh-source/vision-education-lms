@@ -2,6 +2,7 @@ import hashlib
 import re
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, time
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -11,11 +12,11 @@ from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 from sqlalchemy.exc import IntegrityError
 
+from app.core.birth_date import validate_birth_date
 from app.core.clock import center_local_now
-from app.core.security import hash_password
+from app.core.security import INITIAL_STUDENT_PASSWORD, hash_password
 from app.models.student import StudentImportReceipt
 
-from .. import INITIAL_STUDENT_PASSWORD
 from .exceptions import (
     ImportProblem,
     StudentClassNotFound,
@@ -32,7 +33,8 @@ from .schemas import (
     StudentLine,
 )
 
-HEADERS = ["Họ và tên", "SĐT học sinh", "SĐT phụ huynh", "Trường", "Khối", "Lớp"]
+LEGACY_HEADERS = ["Họ và tên", "SĐT học sinh", "SĐT phụ huynh", "Trường", "Khối", "Lớp"]
+HEADERS = [*LEGACY_HEADERS, "Ngày sinh"]
 LIMIT = 500
 
 
@@ -43,11 +45,12 @@ def build_template(classes, schools, *, require_class=False):
     sheet.freeze_panes = "A2"
     sheet.append(HEADERS)
     sheet.row_dimensions[1].height = 25
-    for cell, width in zip(sheet[1], [32, 21, 22, 38, 12, 32], strict=True):
+    for cell, width in zip(sheet[1], [32, 21, 22, 38, 12, 32, 18], strict=True):
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="174E96")
         sheet.column_dimensions[cell.column_letter].width = width
     for index in range(2, LIMIT + 2):
+        sheet.cell(index, 7).number_format = "dd/mm/yyyy"
         for column in (2, 3):
             sheet.cell(index, column).number_format = "@"
     options = book.create_sheet("Lop")
@@ -74,6 +77,16 @@ def build_template(classes, schools, *, require_class=False):
 _import_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="student-import")
 
 
+def _excel_birth_date(value: object) -> date:
+    if isinstance(value, datetime) and value.time() == time.min:
+        value = value.date()
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}", value.strip()):
+        value = datetime.strptime(value.strip(), "%d/%m/%Y").date()
+    if type(value) is not date:
+        raise ValueError("Ngày sinh cần có dạng DD/MM/YYYY.")
+    return validate_birth_date(value)
+
+
 def read_rows(data: bytes):
     try:
         with ZipFile(BytesIO(data)) as archive:
@@ -84,8 +97,9 @@ def read_rows(data: bytes):
             sheet = book.worksheets[0]
             sheet.reset_dimensions()
             lines = sheet.iter_rows()
-            if [cell.value for cell in next(lines)] != HEADERS:
-                raise ImportProblem("Hãy giữ nguyên 6 cột của biểu mẫu.")
+            headers = [cell.value for cell in next(lines)]
+            if headers not in (HEADERS, LEGACY_HEADERS):
+                raise ImportProblem("Hãy giữ nguyên tiêu đề của biểu mẫu 7 cột hoặc mẫu cũ 6 cột.")
             rows = []
             for number, cells in enumerate(lines, 2):
                 if number > LIMIT + 1:
@@ -95,11 +109,17 @@ def read_rows(data: bytes):
                 values = [str(c.value).strip() if c.value is not None else "" for c in cells]
                 if not any(values):
                     continue
-                if any(values[6:]):
-                    raise ImportProblem(f"Dòng {number} vượt quá 6 cột.")
+                if any(values[len(headers):]):
+                    raise ImportProblem(f"Dòng {number} vượt quá {len(headers)} cột.")
                 name, phone, parent, school, grade, group = (values + [""] * 6)[:6]
-                rows.append(StudentLine(line=number, name=name, phone=phone, parent=parent,
-                                        school=school, grade=grade, classroom=group))
+                row = StudentLine(line=number, name=name, phone=phone, parent=parent,
+                                  school=school, grade=grade, classroom=group)
+                if len(values) > 6 and values[6]:
+                    try:
+                        row.date_of_birth = _excel_birth_date(cells[6].value)
+                    except ValueError:
+                        row.errors.append("Ngày sinh không hợp lệ hoặc ở tương lai. Ví dụ đúng: 4/3/2010")
+                rows.append(row)
             if not rows:
                 raise ImportProblem("File chưa có học sinh. Hãy điền dữ liệu từ dòng 2.")
             return rows
@@ -134,7 +154,7 @@ class ImportService:
             raise StudentCreationForbidden("Trợ giảng cần chọn lớp phụ trách.")
         row = StudentLine(line=1, name=request.name, phone=request.phone, school=request.school,
                           parent=request.parent or "", grade=str(request.grade), classroom="",
-                          class_id=request.class_id)
+                          class_id=request.class_id, date_of_birth=request.date_of_birth)
         digest = hash_password(INITIAL_STUDENT_PASSWORD)
         try:
             with self.repo.transaction():
@@ -176,7 +196,7 @@ class ImportService:
         existing = self.repo.existing(list(phones))
         assigned = defaultdict(list)
         for r in rows:
-            r.errors.clear()
+            # Preserve Excel date errors. Only error-free rows reach the second validation.
             r.class_id = None
             for value, label in [(r.name, "Họ tên"), (r.school, "Trường")]:
                 if not value or len(value) > 255:
@@ -216,7 +236,9 @@ class ImportService:
 
     @staticmethod
     def _digest(rows: list[StudentLine]) -> str:
-        return hashlib.sha256(repr([row.model_dump() for row in rows]).encode()).hexdigest()
+        # Preserve existing receipts for imports without birthdays.
+        payload = [row.model_dump(exclude={"date_of_birth"} if row.date_of_birth is None else set()) for row in rows]
+        return hashlib.sha256(repr(payload).encode()).hexdigest()
 
     def _recover(self, rows: list[StudentLine], fingerprint: str | None, receipt: StudentImportReceipt) -> ImportResult:
         if self.assistant is not None and not self.repo.manages_import(self.assistant, receipt.class_ids):

@@ -8,8 +8,6 @@ export type TuitionCharge = {
     id: string
     name: string
     group: string
-    sessions: number
-    attended: number
     expected: number
 }
 
@@ -33,15 +31,12 @@ export type Balance = ReturnType<typeof balances>[number]
 export function totals(rows: Balance[]) {
     const expected = rows.reduce((a, r) => a + r.expected, 0)
     const paid = rows.reduce((a, r) => a + r.paid, 0)
-    const sessions = rows.reduce((a, r) => a + r.sessions, 0)
-    const attended = rows.reduce((a, r) => a + r.attended, 0)
     return {
         count: rows.length,
         expected,
         paid,
         due: expected - paid,
         unpaid: rows.filter((r) => r.due > 0).length,
-        attendance: sessions ? (100 * attended) / sessions : null,
     }
 }
 export function summary(rows: Balance[]) {

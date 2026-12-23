@@ -4,9 +4,11 @@ from secrets import token_urlsafe
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.core.activity import online, record
+from app.core.system_settings import Options, Rights
 from app.core.clock import center_local_now, to_center_iso
 from app.core.enums.user_role import UserRole
-from app.core.security import hash_password
+from app.core.security import INITIAL_STUDENT_PASSWORD, hash_password
 from app.models.admin import AdminSettings
 from app.models.auth_session import RefreshToken
 from app.models.student import Student
@@ -14,8 +16,7 @@ from app.models.user import User
 from app.modules.auth.session.repository import SessionRepository
 
 from .exceptions import Conflict, Denied
-from .repository import AdminRepository, online, record
-from .schemas import Options, Rights
+from .repository import AdminRepository
 
 
 class AdminService:
@@ -89,7 +90,13 @@ class AdminService:
         if action == "edit" and not person:
             raise Conflict("Thiếu thông tin tài khoản.")
         # Never hold a DB connection while computing bcrypt.
-        secret = token_urlsafe(12) if action in ("create", "reset") else None
+        secret = None
+        if create:
+            secret = INITIAL_STUDENT_PASSWORD if person.role == UserRole.STUDENT.value else token_urlsafe(12)
+        if action == "reset":
+            with self.db.begin():
+                reset_role = self.db.scalar(select(User.role).where(User.id == uid))
+            secret = INITIAL_STUDENT_PASSWORD if reset_role == UserRole.STUDENT else token_urlsafe(12)
         digest = hash_password(secret) if secret else None
         try:
             with self.db.begin():
@@ -105,7 +112,7 @@ class AdminService:
                         not self.root and (user.role != UserRole.STUDENT or action == "edit")
                     ):
                         raise Denied("Không được thay đổi tài khoản này.")
-                    if user.access_version != body.version:
+                    if user.access_version != body.version or (action == "reset" and user.role != reset_role):
                         raise Conflict("Tài khoản đã thay đổi. Tải lại danh sách.")
                 changes = {}
                 if action in ("create", "edit"):
@@ -124,7 +131,7 @@ class AdminService:
                         self.db.add(user)
                     self.db.flush()
                     if create and role == UserRole.STUDENT:
-                        self.db.add(Student(user_id=user.id, grade=person.grade))
+                        self.db.add(Student(user_id=user.id, grade=person.grade, date_of_birth=person.date_of_birth))
                     elif not create and role == UserRole.STUDENT:
                         student = self.db.get(Student, uid, with_for_update=True)
                         if student:

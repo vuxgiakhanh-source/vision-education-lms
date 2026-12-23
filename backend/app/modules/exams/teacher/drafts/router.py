@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.core.dependencies import assigned_assistant, require_teacher_access
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
+from app.modules.exams.source_files.exceptions import SourceFileUnavailableError
 from app.modules.exams.teacher.imports.repository import ExamImportRepository
 from app.modules.exams.teacher.imports.service import ExamImportService
 from app.modules.exams.teacher.papers.repository import PaperRepository
@@ -34,6 +35,7 @@ from .schemas import (
 from .service import ExamDraftService
 
 DraftRoute = mapped_error_route({
+    SourceFileUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
     DraftNotFoundError: status.HTTP_404_NOT_FOUND,
     DraftConflictError: status.HTTP_409_CONFLICT,
     DraftGoneError: status.HTTP_410_GONE,

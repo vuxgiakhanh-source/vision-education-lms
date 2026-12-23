@@ -34,16 +34,15 @@ export function TeacherTuitionRow({ student, setSelection, disabled }: {
             </td>
             <td>
                 {student.due ? (
-                    <label className={s.collect}>
-                        <input
-                            type="checkbox"
-                            checked={false}
-                            disabled={disabled}
-                            aria-label={'Thu tiền ' + student.name}
-                            onChange={() => setSelection({ student })}
-                        />
-                        {student.paid ? 'Thu tiếp' : 'Thu tiền'}
-                    </label>
+                    <button
+                        type="button"
+                        className={s.collect}
+                        disabled={disabled}
+                        aria-label={'Thu tiền ' + student.name}
+                        onClick={() => setSelection({ student })}
+                    >
+                        Thu tiền
+                    </button>
                 ) : (
                     <CircleCheck
                         className={s.done}

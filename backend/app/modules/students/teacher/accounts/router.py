@@ -10,7 +10,7 @@ from app.core.dependencies import (
 from app.core.enums.user_role import UserRole
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
-from app.modules.admin.repository import options
+from app.core.system_settings import options
 
 from .exceptions import AccountAccessChanged, LoginPhoneChanged, LoginPhoneTaken, StudentAccountNotFound
 from .repository import StudentAccountRepository

@@ -8,18 +8,14 @@ from app.database.database import DbSession
 from app.modules.classes.teacher.attendance.router import get_teacher_attendance_service
 from app.modules.classes.teacher.attendance.service import TeacherAttendanceService
 
-from ..results.repository import StudentResultsRepository
-from ..results.service import StudentResultsService
-from .repository import StudentDirectoryRepository
-from .service import StudentDirectoryService
+from . import StudentDirectoryService, directory_service
 
 router = APIRouter(prefix="/teacher/students")
 
 
 def get_directory_service(db: DbSession, assistant: Annotated[int | None, Depends(assigned_assistant)],
                           attendance: TeacherAttendanceService = Depends(get_teacher_attendance_service)):
-    return StudentDirectoryService(StudentDirectoryRepository(db, assistant), attendance,
-                                   StudentResultsService(StudentResultsRepository(db)))
+    return directory_service(db, assistant, attendance)
 
 
 @router.get("")

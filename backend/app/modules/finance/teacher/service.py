@@ -63,6 +63,8 @@ class TuitionService:
             charge.amount = request.amount
 
     def pay(self, teacher, charge_id, request):
+        if not 2000 <= request.received_on.year <= 2100:
+            raise InvalidTuition("Ngày nhận tiền phải trong khoảng 2000–2100.")
         if request.received_on > clock.center_local_now().date():
             raise InvalidTuition("Ngày nhận tiền không được ở tương lai.")
         key = str(request.client_key)

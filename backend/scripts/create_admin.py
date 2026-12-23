@@ -10,7 +10,7 @@ from app.core.security import hash_password, validate_new_password_length
 from app.database.database import SessionLocal
 from app.models.admin import AdminSettings
 from app.models.user import User
-from app.modules.admin.repository import record
+from app.core.activity import record
 
 
 def main():

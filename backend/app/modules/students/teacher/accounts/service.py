@@ -1,8 +1,7 @@
 from sqlalchemy.exc import IntegrityError
 
-from app.core.security import hash_password
+from app.core.security import INITIAL_STUDENT_PASSWORD, hash_password
 
-from .. import INITIAL_STUDENT_PASSWORD
 from .exceptions import AccountAccessChanged, LoginPhoneChanged, LoginPhoneTaken, StudentAccountNotFound
 from .repository import StudentAccountRepository
 from .schemas import StudentAccount

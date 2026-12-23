@@ -19,7 +19,7 @@ from app.core.clock import center_local_now
 from app.core.enums.user_role import UserRole
 from app.models.auth_session import RefreshToken
 from app.models.user import User
-from app.modules.admin.repository import options
+from app.core.system_settings import options
 
 from .exceptions import SessionAccountLockedError, SessionInvalidError
 from .repository import SessionAccount, SessionRepository

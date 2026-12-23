@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { useCallback, useRef, useState } from 'react'
 import { ExamAnswerFields } from '../../../../components/exams/ExamAnswerFields'
@@ -41,7 +42,7 @@ export function StudentPracticeQuestion({ item, refresh, close, onChecked, progr
     setNotice('')
     try {
       const fingerprint = JSON.stringify(body)
-      if (request.current?.body !== fingerprint) request.current = { body: fingerprint, key: crypto.randomUUID() }
+      if (request.current?.body !== fingerprint) request.current = { body: fingerprint, key: randomUuid() }
       const data = await questionAction(item, request.current.key, body, progress?.())
       request.current = undefined
       if (body.action === 'answer') {
@@ -122,7 +123,7 @@ export function StudentAddQuestion({ onSaved }: { onSaved: () => void }) {
     setBusy(true)
     try {
       const body = JSON.stringify(Array.from(form.entries()))
-      if (request.current?.body !== body) request.current = { body, key: crypto.randomUUID() }
+      if (request.current?.body !== body) request.current = { body, key: randomUuid() }
       await addPracticeQuestion(form, request.current.key)
       onSaved()
     } catch {

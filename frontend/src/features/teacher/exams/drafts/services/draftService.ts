@@ -198,7 +198,7 @@ export function isPaperUnavailable(error: unknown): boolean {
 export type PublishExamResult = { exam_id: number; participants: number; skipped_student_ids: number[] }
 
 export async function publishExam(id: number, version: number): Promise<PublishExamResult> {
-    return (await authenticatedApi.post<PublishExamResult>(`${examsUrl}/${id}/publish`, { version })).data
+    return (await authenticatedApi.post<PublishExamResult>(`${examsUrl}/${id}/publish`, { version }, { timeout: 35000 })).data
 }
 
 // 422 khi phát hành trả danh sách điều còn thiếu để cô sửa một lượt.
@@ -212,6 +212,7 @@ export function publishProblems(error: unknown): string[] {
 export function publishFailureProblems(error: unknown): string[] {
     const code = draftErrorStatus(error)
     if (code === 422) return publishProblems(error)
+    if (code === 503) return ['Máy chủ đang bận xử lý đề. Hãy thử phát hành lại sau.']
     if (code === 409) return ['Kỳ thi vừa được cập nhật ở nơi khác. Hãy tải lại trang rồi phát hành.']
     if (code === 404 || code === 410) return ['Kỳ thi nháp này không còn trong danh sách.']
     if (code === 401 || code === 403) return ['Phiên đăng nhập đã kết thúc. Hãy đăng nhập lại.']

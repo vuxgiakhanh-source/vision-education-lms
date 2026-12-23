@@ -85,6 +85,16 @@ def get_attendance_classes(
     return service.get_classes()
 
 
+@teacher_attendance_router.get("/classes/attendance/monthly-totals")
+def get_monthly_attendance_totals(
+    month: Annotated[str, Query(pattern=r"^(20[0-9]{2}|2100)-(0[1-9]|1[0-2])$")],
+    response: Response,
+    service: Annotated[TeacherAttendanceService, Depends(get_teacher_attendance_service)],
+) -> list[AttendanceClassTotals]:
+    response.headers["Cache-Control"] = "no-store"
+    return service.get_month_totals(int(month[:4]), int(month[5:]))
+
+
 @teacher_attendance_router.get("/classes/attendance/weekly-totals")
 def get_weekly_attendance_totals(
     response: Response,

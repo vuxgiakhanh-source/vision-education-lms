@@ -8,6 +8,8 @@ from .config import settings
 ALGORITHM = "HS256"
 MAX_PASSWORD_BYTES = 72
 MIN_NEW_PASSWORD_CHARACTERS = 8
+# Mật khẩu ban đầu và mật khẩu cấp lại của học sinh, bắt buộc đổi ngay khi đăng nhập. Nhân sự luôn nhận mật khẩu ngẫu nhiên.
+INITIAL_STUDENT_PASSWORD = "1"
 
 # Hash bcrypt cùng cost với mật khẩu thật, dùng để tốn thời gian như nhau khi số điện thoại không tồn tại.
 DUMMY_PASSWORD_HASH = "$2b$12$9/Bt/jmO9ZOBGrK7pY1uquiWXBWx38F3MbdMNzFedbWHO1ZF2i.bS"

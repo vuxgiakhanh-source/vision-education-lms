@@ -36,11 +36,11 @@ from app.models.student import Student
 from app.models.user import User
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
-from exam_documents import make_docx, p, run
+from exam_documents import make_docx, make_pdf, p, run
 
 pytestmark = pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="cần MySQL đã chạy alembic upgrade head")
 
-PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+PDF = make_pdf([["Exam paper"]])
 
 
 def bearer(token: str) -> dict[str, str]:

@@ -1,3 +1,4 @@
+import { randomUuid } from '../../../lib/randomUuid'
 import { useInputDialog } from '../../../components/useInputDialog'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -653,7 +654,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
             {selected.length > 0 && <button className="text-sm text-red-700" onClick={() => setSelected([])}>Bỏ chọn</button>}
             <button className={styles.libraryPrimary} disabled={!selected.length || bankFailed} onClick={() => {
               setSaveError('')
-              showPanel({ kind: 'compose', key: crypto.randomUUID() })
+              showPanel({ kind: 'compose', key: randomUuid() })
             }}>Ghép đề {selected.length > 0 && ('(' + selected.length + ')')}</button>
             <button className={styles.libraryOutline} disabled={!bank || bankFailed} onClick={() => showPanel({ kind: 'random' })}>
               <Shuffle size={16} aria-hidden="true" /> Luyện ngẫu nhiên

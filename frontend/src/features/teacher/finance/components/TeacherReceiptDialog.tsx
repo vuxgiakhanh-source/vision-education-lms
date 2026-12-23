@@ -12,6 +12,7 @@ export function TeacherReceiptDialog({
     today,
     onClose,
     onSave,
+    unavailable = false,
     busy = false,
     receiptCancelled = false,
     error = '',
@@ -21,6 +22,7 @@ export function TeacherReceiptDialog({
     today: string
     onClose: () => void
     onSave: (entry: Receipt) => void
+    unavailable?: boolean
     busy?: boolean
     receiptCancelled?: boolean
     error?: string
@@ -41,7 +43,7 @@ export function TeacherReceiptDialog({
             <form
                 onSubmit={(e) => {
                     e.preventDefault()
-                    if (busy || receiptCancelled) return
+                    if (busy || unavailable || receiptCancelled) return
                     const data = new FormData(e.currentTarget)
                     const note = String(data.get('note') ?? '').trim()
                     if (receipt) {
@@ -138,7 +140,7 @@ export function TeacherReceiptDialog({
                                 <div className={s.pair}>
                                     <label>
                                         Ngày thu
-                                        <input name="date" type="date" required defaultValue={today} max={today} />
+                                        <input name="date" type="date" min="2000-01-01" required defaultValue={today} max={today < '2100-12-31' ? today : '2100-12-31'} />
                                     </label>
                                     <label>
                                         Hình thức
@@ -165,7 +167,7 @@ export function TeacherReceiptDialog({
                             <button type="button" disabled={busy} onClick={() => (cancelling ? setCancelling(false) : onClose())}>
                                 Quay lại
                             </button>
-                            <button className={s.primary} disabled={busy || (!receipt && !valid)}>
+                            <button className={s.primary} disabled={busy || unavailable || (!receipt && !valid)}>
                                 {receipt ? 'Xác nhận hủy' : 'Xác nhận thu'}
                             </button>
                         </footer>

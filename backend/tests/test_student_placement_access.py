@@ -242,14 +242,15 @@ def test_create_student_scope(school, actor, target, status):
     client, factory = school
     before = snapshot(factory)
     response = client.post(STUDENTS, headers=auth(actor), json=dict(
-        name="Test An", phone="0900000004", school="THPT A", grade=12, class_id=target))
+        name="Test An", phone="0900000004", school="THPT A", grade=12, class_id=target,
+        date_of_birth="2010-04-03"))
     if status != 201:
         assert_refused(response, status, factory, before)
     else:
         assert response.status_code == 201
         with factory() as db:
             uid = response.json()["id"]
-            assert db.get(Student, uid) is not None
+            assert db.get(Student, uid).date_of_birth.isoformat() == "2010-04-03"
             assert db.scalar(select(ClassEnrollment.class_id).where(ClassEnrollment.student_id == uid)) == target
 
 

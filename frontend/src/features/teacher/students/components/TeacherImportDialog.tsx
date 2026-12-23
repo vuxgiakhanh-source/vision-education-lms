@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { CheckCircle2, Download, FileSpreadsheet, UploadCloud, X } from 'lucide-react'
+import { formatDayMonthYear } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { getStudentCreateOptions } from '../services/studentCreateService'
@@ -96,7 +97,8 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
                 <div className={s.template}>
                     <div><strong>1. Điền biểu mẫu Excel</strong>
                         <p>{assistant ? 'Mỗi dòng cần chọn một lớp bạn phụ trách. Có thể để trống SĐT phụ huynh.'
-                            : 'Chọn khối trước khi chọn lớp. Có thể để trống lớp và SĐT phụ huynh.'}</p></div>
+                            : 'Chọn khối trước khi chọn lớp. Có thể để trống lớp và SĐT phụ huynh.'}</p>
+                        <p>Ngày sinh không bắt buộc. Nhập ngày/tháng/năm (ví dụ 4/3/2010) hoặc dùng ô ngày Excel. Mẫu cũ 6 cột vẫn dùng được.</p></div>
                     <button disabled={!!busy} onClick={() => run('Đang tải mẫu…', downloadTemplate)}><Download />Tải biểu mẫu</button>
                 </div>
                 <strong>2. Tải danh sách lên</strong>
@@ -117,9 +119,10 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
                 {done ? <p>Mật khẩu ban đầu là <strong>{result.passwords?.[0]}</strong>. Học sinh cần đổi mật khẩu khi đăng nhập lần đầu.</p> :
                     <p>{invalid.length ? 'Sửa các dòng dưới đây rồi tải lại file. Chưa tạo tài khoản nào.' : 'Kiểm tra thông tin trước khi tạo tài khoản thật.'}</p>}
                 <div className={s.scroll}><table>
-                    <thead><tr><th>Dòng</th><th>Học sinh</th><th>Trường</th><th>Khối</th><th>Lớp</th>{!!invalid.length && <th>Cần sửa</th>}</tr></thead>
+                    <thead><tr><th>Dòng</th><th>Học sinh</th><th>Ngày sinh</th><th>Trường</th><th>Khối</th><th>Lớp</th>{!!invalid.length && <th>Cần sửa</th>}</tr></thead>
                     <tbody>{(invalid.length ? invalid : preview).map(r => <tr key={r.line}>
                         <td>{r.line}</td><td>{r.name}<small>{r.phone}</small>{r.parent && <small>PH · {r.parent}</small>}</td>
+                        <td>{r.date_of_birth ? formatDayMonthYear(r.date_of_birth) : '—'}</td>
                         <td>{r.school}</td><td>{r.grade}</td><td>{r.classroom || 'Chưa xếp lớp'}</td>
                         {!!invalid.length && <td className={s.error}>{r.errors.join(' · ')}</td>}
                     </tr>)}</tbody>

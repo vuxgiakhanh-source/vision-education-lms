@@ -147,9 +147,9 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
     const rate = attendanceRate(recorded)
     const overallRate = attendanceRate(overall)
     const teacherMetrics = [
-        { key: 'classes', label: 'Lớp đang quản lý', value: preview ? previewClassCount : Array.isArray(weeklyAttendance) ? weeklyAttendance.length : '—', tone: 'violet' },
+        { key: 'classes', label: assistant ? 'Lớp phụ trách' : 'Lớp đang quản lý', value: preview ? previewClassCount : Array.isArray(weeklyAttendance) ? weeklyAttendance.length : '—', tone: 'violet' },
         { key: 'sessions', label: 'Buổi dạy hôm nay', value: sessions?.length ?? '—', tone: 'sky' },
-        { key: 'students', label: 'Học sinh cần chú ý', value: preview ? studentsToWatch.length : attention.data?.total ?? '—', tone: 'amber' },
+        { key: 'students', label: assistant ? 'HS cần chú ý' : 'Học sinh cần chú ý', value: preview ? studentsToWatch.length : attention.data?.total ?? '—', tone: 'amber' },
         { key: 'attendance', label: 'Chuyên cần tuần này', value: overallRate === null ? '—' : `${overallRate}%`, tone: 'green' },
     ] as const
     const attendanceRows = [
@@ -157,6 +157,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
         { label: 'Vắng:', value: recorded?.absent ?? 0, color: '#fa5f76' },
     ]
     const linkStyle = 'inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[.91rem] font-semibold tracking-[-.035em] text-[#135eaa] max-[480px]:text-xs'
+    const scheduleLinkStyle = assistant ? `${linkStyle} min-h-[44px] px-2 -mx-2` : linkStyle
 
     return (
         <main className={styles.dashboard}>
@@ -168,7 +169,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                     <GraduationCap aria-hidden="true" className="size-[3.05rem] max-[752px]:size-9" strokeWidth={1.8} />
                 </span>
                 <div className="relative min-w-0">
-                    <h1>Dashboard {assistant ? 'trợ giảng' : 'giáo viên'}</h1>
+                    <h1>{assistant ? 'Tổng quan' : 'Dashboard giáo viên'}</h1>
                     {process.env.NODE_ENV === 'development' ? (
                         <p>
                             {preview && 'Đang xem dữ liệu mẫu · '}
@@ -211,7 +212,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
 
                 <div className={styles.column}>
                     <DashboardPanel id="lich-day-hom-nay" title="Lịch dạy hôm nay" icon={CalendarDays} action={
-                        <Link href={scheduleHref} className={`${linkStyle} rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4`}>
+                        <Link href={scheduleHref} className={`${scheduleLinkStyle} rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4`}>
                             Xem lịch học <ChevronRight size={13} aria-hidden="true" />
                         </Link>
                     }>
@@ -246,7 +247,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
                     </DashboardPanel>
 
                     {assistant ? <DashboardPanel id="cham-cong" title="Chấm công tháng này" icon={ClipboardCheck}
-                        action={<Link className={linkStyle} href="/teacher-schedule">Lịch làm việc <ArrowRight size={15} /></Link>}>
+                        action={<Link className={scheduleLinkStyle} href="/teacher-schedule">Lịch làm việc <ArrowRight size={15} /></Link>}>
                         <AssistantMonth today={today} now={now} />
                     </DashboardPanel> : <DashboardPanel id="viec-can-lam" title="Việc cần làm" icon={SquareCheck} action={preview && (
                         <button type="button" disabled className={linkStyle}>Xem tất cả <ChevronRight size={13} aria-hidden="true" /></button>

@@ -50,8 +50,11 @@ async function run() {
         await start.tap()
         assert.ok((await (await response).json()).lobby_pdf_key)
         await page.context().setOffline(true)
-        await page.getByText('B', { exact: true }).first().tap()
         await page.locator('canvas:visible').first().waitFor({ timeout: 10000 })
+        await button('Trả lời').tap()
+        await page.getByText('B', { exact: true }).first().tap()
+        await button('Về đề').tap()
+        assert.ok(await button('Trả lời').evaluate(el => el.getBoundingClientRect().top < innerHeight))
         assert.ok(await page.locator('input[type=radio]').nth(1).isChecked())
         const saved = () => page.waitForResponse(r => r.url().endsWith('/answers') &&
             r.request().method() === 'PUT' && r.status() === 200, { timeout: 5000 })

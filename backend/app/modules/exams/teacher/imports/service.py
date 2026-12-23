@@ -29,6 +29,8 @@ from .schemas import ExamSourceInfo, ExamSourceKind
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[5]
 _READER_SLOTS = BoundedSemaphore(2)
+# A publish must still be possible when both interactive review slots are busy.
+_PUBLISH_SLOT = BoundedSemaphore(1)
 _READER_TIMEOUT = 25
 
 
@@ -88,6 +90,26 @@ class ExamImportService:
         if file_path is None:
             raise SourceFileNotFoundError("Không tìm thấy tệp đề.")
         return file_path
+
+    def pdf_page_count(self, owner_id: int, source_file_id: int) -> int:
+        path = self._get_source_path(owner_id, source_file_id, "pdf")
+        if not _PUBLISH_SLOT.acquire(timeout=1):
+            raise SourceFileUnavailableError("Bộ đọc đề đang bận. Hãy thử lại.")
+        try:
+            if path.stat().st_size > MAX_FILE_BYTES:
+                raise SourceFileReadError("PDF vượt giới hạn 50 MiB.")
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("readers") / "check_pdf.py"), str(path)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=_READER_TIMEOUT, check=True,
+            )
+            return int(result.stdout)
+        except subprocess.TimeoutExpired as exc:
+            raise SourceFileUnavailableError("Đọc PDF quá lâu. Hãy kiểm tra tệp và thử lại.") from exc
+        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+            raise SourceFileReadError("Không đọc được đề. Hãy dùng PDF không mật khẩu, có 1–200 trang.") from exc
+        finally:
+            _PUBLISH_SLOT.release()
 
     def read_review(self, owner_id: int, source_file_id: int, kind: str) -> dict:
         file_path = self._get_source_path(owner_id, source_file_id, kind)

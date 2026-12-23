@@ -13,6 +13,7 @@ import {
     X,
 } from 'lucide-react'
 import type { StudentPreview } from '../types/studentPreview'
+import { useTeacherAccess } from '../../../../components/layout/teacher/TeacherAccess'
 import { TeacherStudentAccount } from './TeacherStudentAccount'
 import { TeacherStudentAttendance } from './TeacherStudentAttendance'
 import { TeacherStudentDetails } from './TeacherStudentDetails'
@@ -25,7 +26,10 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
     start?: 'history' | 'details' | 'note'; onRefresh?: () => void
 }) {
     const profileDialog = useRef<HTMLDialogElement>(null)
-    const [profileTab, setProfileTab] = useState<'history' | 'notes' | 'account' | 'class' | 'results'>(start === 'history' ? 'history' : 'notes')
+    const accounts = useTeacherAccess()?.accounts
+    const [requestedTab, setProfileTab] = useState<'history' | 'notes' | 'account' | 'class' | 'results'>(start === 'history' ? 'history' : 'notes')
+    const profileTab = requestedTab === 'account' && !accounts ? 'history' : requestedTab
+    if (profileTab !== requestedTab) setProfileTab(profileTab)
     const [openedDetails, setOpenedDetails] = useState(start !== 'history')
     function selectTab(tab: typeof profileTab) {
         if (tab === 'notes') setOpenedDetails(true)
@@ -39,7 +43,7 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
         { id: 'results', label: 'Học tập', icon: ChartNoAxesColumn },
         { id: 'account', label: 'Tài khoản', icon: KeyRound },
     ] as const
-    const visibleTabs = profile.studentId ? tabs : tabs.slice(0, 2)
+    const visibleTabs = profile.studentId ? tabs.filter(tab => tab.id !== 'account' || accounts) : tabs.slice(0, 2)
     useEffect(() => {
         profileDialog.current?.showModal()
     }, [])

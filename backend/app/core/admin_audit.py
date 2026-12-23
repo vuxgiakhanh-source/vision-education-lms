@@ -3,7 +3,7 @@ from contextvars import copy_context
 
 from app.core.logger import logger
 from app.core.realtime import grouped_write
-from app.modules.admin.repository import record
+from app.core.activity import record
 
 AREAS = {"reports": "Báo cáo", "notifications": "Thông báo",
          "students": "Học sinh", "classes": "Lớp học", "sessions": "Buổi học",

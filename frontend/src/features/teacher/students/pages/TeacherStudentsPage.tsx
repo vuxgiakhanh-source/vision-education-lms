@@ -2,6 +2,7 @@
 
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useRef, useState } from 'react'
+import { useTeacherAccess } from '../../../../components/layout/teacher/TeacherAccess'
 import { TeacherStudentAccount } from '../components/TeacherStudentAccount'
 import { TeacherImportDialog } from '../components/TeacherImportDialog'
 import { rosterIdentities } from '../../../../components/TeacherRosterIdentity'
@@ -24,9 +25,7 @@ import {
     X,
 } from 'lucide-react'
 import { searchText } from '../../../../lib/text'
-import { useTeacherClassPreview } from '../../classes/components/TeacherClassPreviewProvider'
-import { useTeacherStudentPreview } from '../components/TeacherStudentPreviewProvider'
-import { studentRows, type Row } from '../studentRows'
+import type { Row } from '../studentRows'
 import { previewStatus, TeacherStudentStatus } from '../components/TeacherStudentStatus'
 import s from './TeacherStudentsPage.module.css'
 
@@ -44,8 +43,6 @@ function groupKey(row: Row) {
 }
 
 export function TeacherStudentsPage({ initialQuery = '', initialAttention = false }: { initialQuery?: string; initialAttention?: boolean }) {
-    const { classes } = useTeacherClassPreview()
-    const { newStudents } = useTeacherStudentPreview()
     const [adding, setAdding] = useState(false)
     const [notes, setNotes] = useState<Record<string, string>>({})
     const [group, setGroup] = useState('')
@@ -53,6 +50,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
     const [attention, setAttention] = useState(initialAttention)
     const [reason, setReason] = useState('')
     const [query, setQuery] = useState(initialQuery)
+    const accounts = useTeacherAccess()?.accounts
     const support = useRef<HTMLDialogElement>(null)
     const [accountId, setAccountId] = useState<number>()
     const scroll = useRef<HTMLDivElement>(null)
@@ -72,9 +70,8 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
         setStatus('')
     }
     const [importing, setImporting] = useState(false)
-    const [sample, setSample] = useState(false)
     const [revision, setRevision] = useState(0)
-    const live = useLiveRevision(!sample, 'directory', 'classes', 'reports')
+    const live = useLiveRevision(true, 'directory', 'classes', 'reports')
     const [saved, setSaved] = useState<Row[] | null>(null)
     const [loadFailed, setLoadFailed] = useState(false)
     useEffect(() => {
@@ -92,7 +89,6 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
         return () => controller.abort()
     }, [revision, live])
     useEffect(() => {
-        if (sample) return
         function sync() {
             if (document.visibilityState === 'visible' && navigator.onLine) setRevision(value => value + 1)
         }
@@ -104,18 +100,17 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
             document.removeEventListener('visibilitychange', sync)
             window.removeEventListener('online', sync)
         }
-    }, [sample])
+    }, [])
     function refresh() {
         reset(false)
-        setSample(false)
         setRevision(v => v + 1)
     }
-    const rows = sample ? studentRows(classes, newStudents, []) : saved ?? []
+    const rows = saved ?? []
     const identity = rosterIdentities(rows, false)
     const groups = new Map(rows.map(row => [groupKey(row), row.classroom ? `${row.group} · Khối ${row.classroom.grade}` : row.group]))
     if (group && !groups.has(group)) setGroup('')
     const alerts = rows.filter((r) => r.alert).length
-    const available = sample || saved !== null
+    const available = saved !== null
     const rates = rows.flatMap((r) => (r.percent === null ? [] : [r.percent]))
     const scores = rows.map((r) => Number(r.score.replace(',', '.'))).filter(Number.isFinite)
     const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
@@ -129,7 +124,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
         ],
         [
             ChartNoAxesColumn,
-            sample ? 'Điểm trung bình (toàn khối)' : 'Điểm TB học sinh có điểm',
+            'Điểm TB học sinh có điểm',
             scores.length ? average(scores).toFixed(1).replace('.', ',') : '—',
             s.blue,
         ],
@@ -185,7 +180,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
     }
     return (
         <main className={`teacher-reference-main ${s.page}`}>
-            <dialog className={s.modal} ref={support} aria-labelledby="account-support-title"
+            {accounts && <dialog className={s.modal} ref={support} aria-labelledby="account-support-title"
                 onClose={() => {
                     setAccountId(undefined)
                     support.current?.querySelector('form')?.reset()
@@ -206,7 +201,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                     <button type="submit">Tra cứu</button>
                 </form>
                 {accountId && <TeacherStudentAccount key={accountId} studentId={accountId} />}
-            </dialog>
+            </dialog>}
             <header className={s.banner}>
                 <Users size={36} className="rounded-xl bg-white/15 p-1.5" />
                 <h1>Học sinh</h1>
@@ -244,10 +239,10 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                         </button>
                     </div>
                     <div className={s.buttons}>
-                        <button onClick={() => support.current?.showModal()}>
+                        {accounts && <button onClick={() => { setAccountId(undefined); support.current?.showModal() }}>
                             <KeyRound />
                             Hỗ trợ tài khoản
-                        </button>
+                        </button>}
                         <button onClick={() => setImporting(true)}>
                             <Upload />
                             Nhập danh sách
@@ -274,7 +269,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                             ))}
                         </select>
                     </label>
-                    {attention && !sample && <label>
+                    {attention && <label>
                         Lý do
                         <select value={reason} onChange={e => {
                             setReason(e.target.value)
@@ -297,8 +292,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                                 }}
                             >
                                 <option value="">Tất cả</option>
-                                {(sample ? ['Bình thường', 'Xuất sắc', 'Cần theo dõi', 'Chưa đánh giá']
-                                    : ['Đang học', 'Chưa xếp lớp', 'Đã học xong', 'Đã nghỉ học']).map((t) => (
+                                {['Đang học', 'Chưa xếp lớp', 'Đã học xong', 'Đã nghỉ học'].map((t) => (
                                     <option key={t}>{t}</option>
                                 ))}
                             </select>
@@ -317,11 +311,8 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                             }}
                         />
                     </label>
-                    <button className="text-sm text-blue-700" onClick={() => { reset(false); setSample(!sample) }}>
-                        {sample ? 'Đang xem mẫu · Về dữ liệu thật' : 'Xem dữ liệu mẫu'}
-                    </button>
                 </div>
-                {!sample && loadFailed && <p role="alert" className="p-4">
+                {loadFailed && <p role="alert" className="p-4">
                     {saved ? 'Không cập nhật được học sinh. Đang hiển thị danh sách đã tải trước đó.' : 'Không tải được học sinh.'}{' '}
                     <button onClick={() => setRevision(value => value + 1)}>Thử lại</button>
                 </p>}
@@ -435,7 +426,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                         <button>Lưu ghi chú</button>
                     </form>
                 )}
-                {sample && <small>Bản xem thử · Thay đổi chỉ giữ đến khi rời trang. Không tạo tài khoản thật.</small>}
+
             </dialog>
             {importing && <TeacherImportDialog onClose={() => setImporting(false)} onCreated={refresh} />}
             {adding && <TeacherAddStudentDialog onClose={() => setAdding(false)} onAdded={refresh} />}

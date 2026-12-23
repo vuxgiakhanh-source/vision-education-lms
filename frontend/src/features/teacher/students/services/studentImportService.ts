@@ -6,7 +6,7 @@ const url = '/teacher/students'
 
 export type ImportResult = {
     fingerprint: string
-    rows: { line: number; class_id: number | null; name: string; phone: string; parent: string; grade: string; school: string; classroom: string; errors: string[] }[]
+    rows: { line: number; class_id: number | null; name: string; phone: string; parent: string; date_of_birth?: string | null; grade: string; school: string; classroom: string; errors: string[] }[]
     passwords: string[] | null
 }
 

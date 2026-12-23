@@ -11,7 +11,7 @@ from app.models.practice import PracticeAttempt, PracticeRandomSet
 from app.models.user import User
 
 from ..monitor.repository import warnings
-from ..repository import online
+from app.core.activity import online
 
 
 def activity(db, start, end):

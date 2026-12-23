@@ -1,5 +1,6 @@
 'use client'
 
+import { randomUuid } from '../../../../lib/randomUuid'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import {
@@ -39,15 +40,14 @@ const tabs = [
     ['Lịch sử thu', History],
 ] as const
 const headings = [
-    ['Lớp học', 'Sĩ số', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Chưa đóng đủ', ''],
+    ['Lớp học', 'HS có khoản phải thu', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Chưa đóng đủ', ''],
     ['Học sinh', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Trạng thái', 'Thao tác'],
     ['Ngày thu', 'Học sinh', 'Kỳ học phí', 'Số tiền', 'Hình thức', 'Trạng thái', 'Phiếu thu'],
 ]
 
 function balance(student: Row | undefined, id: string, name: string, expected: number, paid: number): Balance {
-    const [attended, sessions] = student?.profile?.present.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? [0, 0]
     return {
-        id, name, group: student?.group || 'Chưa xếp lớp', sessions, attended, expected, paid, due: expected - paid,
+        id, name, group: student?.group || 'Chưa xếp lớp', expected, paid, due: expected - paid,
         status: paid === expected ? 'Đã đóng đủ' : paid ? 'Đóng một phần' : 'Chưa đóng',
     }
 }
@@ -82,7 +82,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     const [notice, setNotice] = useState('')
     const [selected, setSelected] = useState<readonly FinanceSheet[]>(financeSheets)
     const [busy, setBusy] = useState(false)
-    const [students, setStudents] = useState<Row[]>([])
+    const [students, setStudents] = useState<Row[]>()
     const [directoryError, setDirectoryError] = useState(false)
     const [snapshot, setSnapshot] = useState<{ key: string; ledger: Ledger }>()
     const [loadError, setLoadError] = useState('')
@@ -90,7 +90,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     const [receiptCancelled, setReceiptCancelled] = useState(false)
     const [saving, setSaving] = useState(false)
     const [reload, setReload] = useState(0)
-    const [trend, setTrend] = useState<{ key: string; paid: number }[]>([])
+    const [trend, setTrend] = useState<{ key: string; paid: number }[] | null>([])
     const payment = useRef<{ signature: string; key: string }>(null)
     const expanded = useRef<HTMLDialogElement>(null)
     const [listExpanded, setListExpanded] = useState(false)
@@ -100,7 +100,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     const live = useLiveRevision(true, 'finance')
     const roster = useLiveRevision(true, 'directory', 'classes', 'schedule')
     const key = month + '/' + receivedMonth
-    const ledger = snapshot?.key === key ? snapshot.ledger : undefined
+    const ledger = snapshot?.key === key && loadError !== key ? snapshot.ledger : undefined
+    const ready = !!ledger && !!students && !directoryError
     const shownMonth = tab === 2 ? receivedMonth : month
     const [year, calendarMonth] = today.split('-').map(Number)
     const recentMonths = Array.from({ length: 6 }, (_, index) =>
@@ -139,14 +140,14 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             const snapshot = await readLedger(key, key, controller.signal)
             return { key, paid: snapshot.charges.reduce((sum, row) => sum + row.paid, 0) }
         })).then(rows => { if (!controller.signal.aborted) setTrend(rows) })
-            .catch(() => { if (!controller.signal.aborted) setTrend([]) })
+            .catch(() => { if (!controller.signal.aborted) setTrend(null) })
         return () => controller.abort()
     }, [live, reload, showTrend, today])
 
-    const studentsById = new Map(students.map(student => [student.id, student]))
+    const studentsById = new Map((students ?? []).map(student => [student.id, student]))
     const charges = new Map((ledger?.charges ?? []).map(row => ['HS' + row.student_id, row]))
     const rows = [...charges].map(([id, row]) => balance(studentsById.get(id), id, row.student, row.amount, row.paid))
-    const groups = [...new Set([...students.map(row => row.group), ...rows.map(row => row.group)])].sort()
+    const groups = [...new Set([...(group ? [group] : []), ...(students ?? []).map(row => row.group), ...rows.map(row => row.group)])].sort()
     function openReceipt(selection: Selection) {
         setNotice('')
         setReceiptCancelled(false)
@@ -177,6 +178,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     function switchTab(next: number, selectedGroup = '') {
         setListExpanded(false)
         setCustomPeriod(false)
+        setActionError('')
         setTab(next)
         resetFilters(selectedGroup)
         setNotice('')
@@ -194,6 +196,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             setReceivedMonth(value)
             setDay('')
         } else setMonth(value)
+        setActionError('')
         setCustomPeriod(false)
         setNotice('')
     }
@@ -203,6 +206,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
         setActionError('')
         try {
             await action()
+            setSnapshot(undefined)
+            setListExpanded(false)
             return true
         } catch (problem) {
             const detail = isAxiosError(problem) ? problem.response?.data?.detail : null
@@ -230,12 +235,12 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             if (!charge) return
             const method = entry.method === 'Tiền mặt' ? 'cash' : 'transfer'
             const signature = JSON.stringify([charge.id, entry.amount, entry.date, method])
-            if (payment.current?.signature !== signature) payment.current = { signature, key: crypto.randomUUID() }
+            if (payment.current?.signature !== signature) payment.current = { signature, key: randomUuid() }
             const client_key = payment.current.key
             if (!await write(() => postPayment(charge.id, { amount: entry.amount, received_on: entry.date, method, client_key }))) return
             payment.current = null
             setReceivedMonth(entry.date.slice(0, 7))
-            setNotice('Đã ghi nhận ' + money(entry.amount) + ' cho ' + selection?.student.name)
+            setNotice('Đã ghi nhận ' + money(entry.amount) + ' cho ' + selection?.student.name + '. Phiếu đã lưu, không cần thu lại.')
         }
         setSelection(undefined)
     }
@@ -329,8 +334,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                     )) : history.map(receipt => <TeacherHistoryRow key={receipt.id} receipt={receipt} onView={viewReceipt} />)}
                 </tbody>
             </table>
-            {!ledger ? <p className="p-6 text-center" role="status">{loadError === key ? 'Chưa có dữ liệu để hiển thị.' : 'Đang tải sổ học phí…'}</p>
-                : !(tab === 0 ? byClass.length : tab === 1 ? visible.length : history.length) &&
+            {!(tab === 0 ? byClass.length : tab === 1 ? visible.length : history.length) &&
                     <p className="p-6 text-center">Không có kết quả phù hợp.</p>}
         </div>
     )
@@ -350,13 +354,14 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
         {table}
     </>
     async function exportList() {
+        setActionError('')
         setBusy(true)
         setNotice('')
         try {
             if (tab === 1) await downloadFinance(month, visible, [], ['Học phí'])
             else await downloadFinance(receivedMonth, rows, history, ['Lịch sử thu'])
         } catch {
-            setNotice('Chưa xuất được Excel. Vui lòng thử lại.')
+            setActionError('Chưa xuất được Excel. Vui lòng thử lại.')
         } finally {
             setBusy(false)
         }
@@ -393,7 +398,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                     </label>
                     {tab === 0 && (
                         <button className={s.primary} type="button" aria-haspopup="dialog"
-                            disabled={saving || !ledger || loadError === key || directoryError}
+                            disabled={saving || !ready}
                             onClick={() => {
                                 setActionError('')
                                 setNotice('')
@@ -405,7 +410,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                     {tab !== 0 && (
                         <button
                             className={s.primary}
-                            disabled={busy || !(tab === 1 ? visible.length : history.length)}
+                            disabled={busy || !ready || !(tab === 1 ? visible.length : history.length)}
                             onClick={exportList}
                         >
                             <Download size={17} />
@@ -424,31 +429,31 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             {directoryError && <p className={s.notice} role="alert">Chưa tải được danh sách học sinh.{' '}
                 <button type="button" onClick={() => setReload(n => n + 1)}>Thử lại</button></p>}
             {actionError && !selection && !editingCharges && <p className={s.notice} role="alert">{actionError}</p>}
-            {tab === 0 && (
+            {!ready && loadError !== key && !directoryError && <p role="status">Đang tải sổ học phí…</p>}
+            {ready && tab === 0 && (
                 <div className={s.metrics}>
                     {metrics.map(([label, value, Icon]) => (
                         <article key={label}>
                             <Icon />
                             <div>
                                 {label}
-                                <strong>{ledger ? value : '—'}</strong>
+                                <strong>{value}</strong>
                             </div>
                         </article>
                     ))}
                 </div>
             )}
-            {tab === 0 && (
+            {ready && tab === 0 && (
                 <div className={s.workspace}>
                     <div className={s.content}>
                         <TeacherFinanceCharts
                             rows={rows}
                             total={total}
-                            byClass={byClass}
                             trend={trend}
                             month={month}
                             showTrend={showTrend}
-                            setShowTrend={setShowTrend}
-                            setMonth={setMonth}
+                            setShowTrend={value => { setTrend([]); setShowTrend(value) }}
+                            setMonth={changeMonth}
                             switchTab={switchTab}
                             setStatus={setStatus}
                         />
@@ -492,6 +497,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                             className={s.primary}
                             disabled={busy || !exportRows.length || !selected.length}
                             onClick={async () => {
+                                setActionError('')
                                 setBusy(true)
                                 setNotice('')
                                 try {
@@ -500,7 +506,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                                         ? await readLedger(month, month, controller.signal) : ledger
                                     await downloadFinance(month, exportRows, receiptRows(fromMonth, studentsById), selected)
                                 } catch {
-                                    setNotice('Chưa xuất được Excel. Vui lòng thử lại.')
+                                    setActionError('Chưa xuất được Excel. Vui lòng thử lại.')
                                 } finally {
                                     setBusy(false)
                                 }
@@ -512,14 +518,14 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                     </aside>
                 </div>
             )}
-            {tab !== 0 && !listExpanded && (
+            {ready && tab !== 0 && !listExpanded && (
                 <section className={`${s.card} ${s.ledger}`}>
                     {ledgerList}
                 </section>
             )}
             {editingCharges && (
                 <TeacherChargeDialog month={month} students={studentsById} charges={charges}
-                    busy={saving} unavailable={!ledger || loadError === key || directoryError}
+                    busy={saving} unavailable={!ready}
                     error={actionError} clearError={() => setActionError('')}
                     onClose={() => {
                         setEditingCharges(false)
@@ -541,7 +547,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                     onSave={save}
                     receiptCancelled={receiptCancelled}
                     busy={saving}
-                    error={actionError}
+                    unavailable={!ready}
+                    error={actionError || (!ready ? 'Chờ cập nhật sổ. Nếu tải lỗi, hãy đóng và thử tải lại.' : '')}
                     onClose={() => setSelection(undefined)}
                 />
             )}
@@ -550,7 +557,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                 <header><h2 id="finance-list-title">{listTitle}</h2>
                     <button type="button" aria-label="Đóng danh sách" onClick={() => expanded.current?.close()}><X size={20} /></button>
                 </header>
-                {tab === 0 ? table : ledgerList}
+                {!ready ? <p role="alert">Sổ chưa sẵn sàng. Đóng danh sách để kiểm tra và tải lại.</p>
+                    : tab === 0 ? table : ledgerList}
             </dialog>}
         </main>
     )

@@ -7,7 +7,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, aliased
 
 from app.core import clock
-from app.modules.admin.repository import record
+from app.core.activity import record
 from app.modules.classes.repository import assigned_students
 from app.core.enums.user_role import TEACHING_STAFF
 from app.models.assistant_shift import AssistantShift
@@ -98,6 +98,15 @@ class TeacherAttendanceRepository:
                    SessionsTransfer.requires_confirmation.is_(False), replacement.status == "scheduled",
                    original.id != replacement.id)
         ).all()
+
+    def month_sessions(self, start: datetime, end: datetime, now: datetime):
+        query = select(ClassSession).join(Class).where(
+            ClassSession.status == "scheduled", ClassSession.starts_at >= start,
+            ClassSession.starts_at < end, ClassSession.starts_at <= now,
+        )
+        if self.assistant is not None:
+            query = query.where(Class.assistant_id == self.assistant)
+        return self.db.scalars(query).all()
 
     def get_class_sessions(self, class_id: int) -> Sequence[ClassSession]:
         return self.db.scalars(

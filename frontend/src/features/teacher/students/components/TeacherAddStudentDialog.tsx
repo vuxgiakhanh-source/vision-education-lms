@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { GraduationCap, Info, Layers, Phone, Plus, School, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { BirthDateInput, birthDateError, readBirthDate } from '../../../../components/BirthDateInput'
+import { CalendarDays, GraduationCap, Info, Layers, Phone, Plus, School, UserPlus, UserRound, Users, X } from 'lucide-react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { classGrades } from '../../classes/create/types/classSetup'
 import { createStudent, getStudentCreateOptions, type StudentCreateOptions } from '../services/studentCreateService'
@@ -51,6 +52,12 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
         }
         const data = new FormData(event.currentTarget)
         const value = (field: string) => String(data.get(field) ?? '').trim()
+        const dateOfBirth = readBirthDate(data)
+        if (dateOfBirth === undefined) {
+            setError(birthDateError)
+            event.currentTarget.querySelector<HTMLInputElement>('[name="date_of_birth"]')?.focus()
+            return
+        }
         savingRequest.current = true
         setSaving(true)
         setError('')
@@ -59,6 +66,7 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                 name: value('name'),
                 phone: value('phone'),
                 parent: value('guardian') || null,
+                date_of_birth: dateOfBirth,
                 school: value('school'),
                 grade: Number(grade),
                 class_id: classId ? Number(classId) : null,
@@ -110,6 +118,13 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                                     maxLength={255}
                                     placeholder="Nhập họ và tên học sinh"
                                 />
+                            </span>
+                        </label>
+                        <label>
+                            Ngày sinh (không bắt buộc)
+                            <span>
+                                <CalendarDays aria-hidden="true" />
+                                <BirthDateInput clearError={error === birthDateError ? () => setError('') : undefined} />
                             </span>
                         </label>
                         <div className={s.pair}>

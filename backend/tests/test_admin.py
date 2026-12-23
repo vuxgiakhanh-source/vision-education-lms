@@ -33,6 +33,17 @@ def admin(sqlite_engine, monkeypatch):
     yield TestClient(app, headers=auth(1)), factory
 
 
+def test_receipt_date_must_be_searchable(admin):
+    client, _ = admin
+    charges = "/teacher/finance/charges"
+    assert client.post(f"{charges}/2026-12-01", headers=auth(2),
+                       json={"student_id": 4, "amount": 50000}).status_code == 204
+    payment = {"amount": 10000, "method": "cash", "client_key": "45a3f617-3fb0-4727-b4ea-f4fe9c0d8929"}
+    for day, expected in [("1999-12-31", 422), ("2000-01-01", 204)]:
+        response = client.post(f"{charges}/1/receipts", headers=auth(2), json={**payment, "received_on": day})
+        assert response.status_code == expected, response.text
+
+
 def test_assistant_dashboard_excludes_finance(admin):
     client, _ = admin
     for uid, unpaid in ((2, 0), (3, None)):
@@ -56,7 +67,7 @@ def test_assistant_dashboard_excludes_finance(admin):
 
 
 def test_assistant_journal_only_shows_own_non_sensitive_events(admin):
-    from app.modules.admin.repository import record
+    from app.core.activity import record
 
     client, factory = admin
     with factory.begin() as db:
@@ -97,7 +108,7 @@ def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):
     assert set(before) == {"admin_access", "directory", "admin_sessions", "admin_operations", "admin_journal"}
     for uid in (2, 3, 4):
         assert {k for k in snapshot(uid) if k.startswith("admin_")} == ({"admin_access"} if uid != 4 else set())
-    from app.modules.admin.repository import record
+    from app.core.activity import record
     _, factory = admin
     with factory.begin() as db:
         record(db, 2, "teacher", "Lớp học", "Sửa", "Lớp", 200, None)
@@ -206,6 +217,9 @@ def test_admin_settings_version_and_delegation(admin):
     body["data"]["assistant_rights"] = dict(accounts=False, manage=False, journal=True)
     assert client.put("/admin/settings", json=body).status_code == 200
     assert client.get("/admin/accounts", headers=auth(3)).status_code == 403
+    assert client.get("/teacher/access", headers=auth(3)).json() == {"accounts": False, "journal": True}
+    assert client.get("/teacher/access", headers=auth(2)).json() == {"accounts": True, "journal": True}
+    assert client.get("/teacher/access", headers=auth(4)).status_code == 403
     assert client.get("/teacher/students/4/account", headers=auth(3)).status_code == 403
     assert client.post("/teacher/students/4/account/reset-password", headers=auth(3)).status_code == 403
     body = client.get("/admin/settings").json()
@@ -340,6 +354,57 @@ def test_admin_temporary_secret_and_audit(admin):
         assert db.scalar(select(AuditEntry).where(AuditEntry.action == "Đăng xuất")).target == f"Phiên tài khoản #{owner}"
         failed = db.scalar(select(AuditEntry).where(AuditEntry.status == 401))
         assert failed.actor is None and failed.target == f"Tài khoản #{owner}"
+
+
+def test_admin_reset_forces_student_password_change_before_lms_access(admin):
+    client, _ = admin
+    accounts = {row["id"]: row for row in client.get("/admin/accounts").json()}
+    for uid in (2, 3, 4):
+        result = client.post(f"/admin/accounts/{uid}", json={"action": "reset", "version": accounts[uid]["version"]})
+        assert result.status_code == 200
+        secret = result.json()["temporary_password"]
+        if uid != 4:
+            assert secret and secret != "1"
+            continue
+        assert secret == "1"
+
+    credentials = {"phone_number": "0900000004", "password": "1"}
+    login = client.post("/login", json=credentials)
+    assert login.status_code == 200 and login.json()["must_change_password"]
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    assert client.get("/schedule/upcoming", headers=headers).status_code == 403
+    new_password = "example-student-pass"
+    assert client.put("/change-password", headers=headers, json={"new_password": new_password}).status_code == 200
+    assert client.post("/login", json=credentials).status_code == 401
+    login = client.post("/login", json={**credentials, "password": new_password})
+    assert login.status_code == 200 and not login.json()["must_change_password"]
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    assert client.get("/schedule/upcoming", headers=headers).status_code == 200
+
+
+def test_admin_creates_students_with_initial_password_and_staff_with_random(admin):
+    client, _ = admin
+    student = client.post("/admin/accounts", json=dict(name="Mai", phone="0900557777", role="student", grade=10))
+    assistant = client.post("/admin/accounts", json=dict(name="Hà", phone="0900558888", role="teaching_assistant"))
+    assert student.status_code == assistant.status_code == 201
+    assert student.json()["temporary_password"] == "1"
+    assert assistant.json()["temporary_password"] not in (None, "1")
+    for phone, password in (("0900557777", "1"), ("0900558888", assistant.json()["temporary_password"])):
+        login = client.post("/login", json=dict(phone_number=phone, password=password))
+        assert login.status_code == 200 and login.json()["must_change_password"]
+
+
+def test_admin_optional_student_birth_date(admin):
+    client, factory = admin
+    body = dict(name="Mai", phone="0900557777", role="student", grade=10)
+    for invalid in ("2010-02-29", "2999-01-01", 0):
+        assert client.post("/admin/accounts", json={**body, "date_of_birth": invalid}).status_code == 422
+    body["date_of_birth"] = "2012-02-29"
+    assert client.post("/admin/accounts", json={**body, "role": "teaching_assistant"}).status_code == 422
+    created = client.post("/admin/accounts", json=body)
+    assert created.status_code == 201
+    with factory() as db:
+        assert db.get(Student, created.json()["id"]).date_of_birth.isoformat() == body["date_of_birth"]
 
 
 def test_account_lifecycle_and_stale_commands(admin):
