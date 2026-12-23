@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 import zlib
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -22,6 +22,8 @@ else:
 
 CHUNK = 4 * 1024 * 1024
 KEEP = 7
+VIETNAM = timezone(timedelta(hours=7))
+VPS_SCRIPT = "vision-lms-live/ops/daily/vps_daily.py"
 
 
 def digest(data):
@@ -169,9 +171,9 @@ def remote(cfg, *cmd):
                 proc.kill()
 
 
-def capture(cfg, store, previous, today):
+def capture(cfg, store, previous, today, *, command=remote):
     def storage(*args):
-        return remote(cfg, "podman", "exec", "-w", "/data/exam-sources", "vlms-live-api", *args)
+        return command(cfg, "podman", "exec", "-w", "/data/exam-sources", "vlms-live-api", *args)
 
     def index():
         with storage("python", "-c", LIST_FILES) as f:
@@ -188,7 +190,7 @@ def capture(cfg, store, previous, today):
             files[name] = entry
         else:
             missing.append(name)
-    with remote(cfg, "podman", "exec", "vlms-live-db", "sh", "-ec",
+    with command(cfg, "podman", "exec", "vlms-live-db", "sh", "-ec",
                 'test "$MYSQL_DATABASE" = vision_lms; '
                 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction '
                 '--skip-dump-date --no-tablespaces --set-gtid-purged=OFF --hex-blob vision_lms') as f:
@@ -236,6 +238,63 @@ def run(cfg, local, cloud, today):
     return last
 
 
+def verify_snapshot(store, data):
+    for name in data["files"]:
+        check_path(name)
+    if not data["db"]["blocks"]:
+        raise ValueError("Missing SQL")
+    for entry in (data["db"], *data["files"].values()):
+        check = hashlib.sha256()
+        for key in entry["blocks"]:
+            check.update(store.read(key))
+        if check.hexdigest() != entry["sha"]:
+            raise ValueError("Snapshot checksum mismatch")
+
+
+def pull(cfg, local, now, *, command=remote):
+    # Read through SSH. No key, credentials or decrypted backups are copied to disk in transit.
+    with command(cfg, "python3", "-B", VPS_SCRIPT, "list") as stream:
+        catalog = json.load(stream)
+    if not isinstance(catalog, list) or not 1 <= len(catalog) <= KEEP:
+        raise ValueError("Unexpected VPS inventory")
+    days = [item["date"] for item in catalog]
+    if days != sorted(set(days)):
+        raise ValueError("Invalid snapshot order")
+    for item in catalog:
+        day = date.fromisoformat(item["date"])
+        if day.isoformat() != item["date"] or day > now.date() or item["source"] != "vision_lms":
+            raise ValueError("Unexpected snapshot date or source")
+    # Same-day snapshots taken by the older Windows task remain valid. Never overwrite them.
+    existing = {p.stem: p for p in local.snapshots()}
+    wanted = set(sorted(set(existing) | set(days))[-KEEP:])
+    pending = [item for item in catalog if item["date"] in wanted and item["date"] not in existing]
+    retained = [local.load(p) for day, p in existing.items() if day in wanted]
+    missing = sorted({key for data in pending + retained for key in keys(data) if not local.valid(key)})
+    for start in range(0, len(missing), 64):
+        batch = missing[start:start + 64]
+        with command(cfg, "python3", "-B", VPS_SCRIPT, "blocks", *batch) as stream:
+            for key in batch:
+                size = int.from_bytes(stream.read(4), "big")
+                if not 0 < size <= CHUNK:
+                    raise ValueError("Invalid block size")
+                chunk = stream.read(size)
+                if len(chunk) != size or digest(chunk) != key:
+                    raise ValueError("Incomplete or incorrect block")
+                atomic(local.blob(key), local.cipher.encrypt(zlib.compress(chunk)))
+                local.read(key)
+            if stream.read(1):
+                raise ValueError("Unexpected data after transfer")
+    for data in pending + retained:
+        verify_snapshot(local, data)
+    for data in pending:
+        local.publish(data)
+    local.prune()
+    expected = now.date() if now.hour >= 2 else now.date() - timedelta(days=1)
+    if date.fromisoformat(days[-1]) < expected:
+        raise RuntimeError("VPS daily backup not ready yet, last=" + days[-1])
+    return days[-1], [item["date"] for item in pending], len(missing)
+
+
 def main():
     import msvcrt
     parser = argparse.ArgumentParser(description=__doc__)
@@ -267,9 +326,13 @@ def main():
         try:
             if not local.root.is_dir() or (cloud is not None and not cloud.root.parent.is_dir()):
                 raise RuntimeError("Backup location unavailable")
-            data = run(cfg, local, cloud, now.date().isoformat())
-            destination = "local+OneDrive-folder" if cloud is not None else "local-only"
-            result = f'OK captured={data["captured"]} files={len(data["files"])} {destination} verified'
+            if cfg.get("pull_vps"):
+                latest, synced, count = pull(cfg, local, datetime.now(VIETNAM))
+                result = f"OK vps={latest} downloaded={','.join(synced) or '-'} blocks={count} local-only verified"
+            else:
+                data = run(cfg, local, cloud, now.date().isoformat())
+                destination = "local+OneDrive-folder" if cloud is not None else "local-only"
+                result = f'OK captured={data["captured"]} files={len(data["files"])} {destination} verified'
         except Exception as exc:
             result = "FAILED " + type(exc).__name__ + " " + str(exc)[:160]
             raise

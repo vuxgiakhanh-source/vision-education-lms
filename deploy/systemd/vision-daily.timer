@@ -1,0 +1,10 @@
+[Unit]
+Description=Vision LMS daily backup at 02:00 Vietnam time
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Ho_Chi_Minh
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

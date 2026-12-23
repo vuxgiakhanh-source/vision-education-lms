@@ -1,4 +1,6 @@
+import contextlib
 import io
+from datetime import datetime
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +8,8 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from deploy.daily_backup import Store, check_path, run
+from deploy import vps_daily
+from deploy.daily_backup import Store, VIETNAM, check_path, pull, run
 
 
 class DailyBackupTests(unittest.TestCase):
@@ -73,3 +76,57 @@ class DailyBackupTests(unittest.TestCase):
         for name in ("../escape", "x/../y", "/abs", "CON", "D:/outside", "dir\\out"):
             with self.assertRaises(ValueError):
                 check_path(name)
+
+    @contextlib.contextmanager
+    def ssh(self, cfg, python, flag, script, action, *ids):
+        buf = io.BytesIO()
+        vps_daily.export(self.vps, action, ids, buf)
+        buf.seek(0)
+        yield buf
+
+    def seed(self, day):
+        with patch("deploy.daily_backup.capture",
+                   side_effect=lambda *args, **kw: self.capture(*args)):
+            vps_daily.save_day(self.vps, f"2026-12-{day:02}")
+
+    def sync(self, day, hour=3):
+        return pull({}, self.local, datetime(2026, 12, day, hour, tzinfo=VIETNAM), command=self.ssh)
+
+    def test_vps_backfill_and_separate_keys(self):
+        self.vps = Store(self.root / "server", Fernet(Fernet.generate_key()))
+        self.seed(1)
+        self.sync(1)
+        for day in range(2, 5):
+            self.seed(day)
+        self.assertEqual(self.sync(4)[1:], (["2026-12-02", "2026-12-03", "2026-12-04"], 3))
+        self.assertEqual(self.sync(4)[1:], ([], 0))
+        self.seed(4)
+        self.sync(5, 1)
+        with self.assertRaisesRegex(RuntimeError, "not ready"):
+            self.sync(5)
+        for day in range(5, 14):
+            self.seed(day)
+        self.assertEqual(len(self.sync(13)[1]), 7)
+        for store in (self.local, self.vps):
+            self.assertEqual([p.stem for p in store.snapshots()],
+                             [f"2026-12-{d:02}" for d in range(7, 14)])
+            self.assertEqual(len(list((store.root / "blocks").glob("*.bin"))), 8)
+            for p in store.snapshots():
+                store.restore(store.load(p), self.root / (store.root.name + p.stem))
+        with self.assertRaises(InvalidToken):
+            self.local.load(self.vps.snapshots()[0])
+
+    def test_preserve_first_local_day_and_reject_broken_transfer(self):
+        self.vps = self.cloud
+        self.seed(1)
+        legacy = self.capture({}, self.local, {}, "2026-12-01")
+        self.local.publish(legacy)
+        self.sync(1)
+        self.assertEqual(self.local.load(self.local.snapshots()[0]), legacy)
+        self.seed(2)
+        data = self.vps.load(self.vps.snapshots()[-1])
+        self.vps.blob(data["db"]["blocks"][0]).write_bytes(b"broken")
+        self.vps.checked.clear()
+        with self.assertRaises(InvalidToken):
+            self.sync(2)
+        self.assertEqual(len(self.local.snapshots()), 1)
