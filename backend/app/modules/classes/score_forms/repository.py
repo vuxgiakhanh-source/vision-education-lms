@@ -19,7 +19,7 @@ def forms_ready(db):
     return db.info["score_forms_ready"]
 
 
-def posted_scores(viewer_id: int):
+def posted_scores(viewer_id: int, *, archive: bool = False):
     # Negative IDs keep classroom assignments distinct from online exams in existing grade matrices.
     # Only confirmed attendance counts. Corrections to attendance therefore also correct the average.
     # Em đổi ca tạm làm bài ở lớp khác: điểm thuộc buổi gốc, nên vẫn nằm trong bảng điểm và báo cáo của lớp em.
@@ -32,7 +32,7 @@ def posted_scores(viewer_id: int):
     viewer = aliased(User)
     # Quyền tổng hợp theo lớp gốc. Nhận thay một buổi chỉ cấp quyền thao tác phiếu.
     can_read = or_(
-        viewer.role == UserRole.TEACHER,
+        viewer.role.in_([UserRole.TEACHER, UserRole.ADMIN]) if archive else viewer.role == UserRole.TEACHER,
         and_(viewer.role == UserRole.TEACHING_ASSISTANT, home_class.assistant_id == viewer.id),
     )
     title = case((home.class_id != Lesson.class_id, ScoreItem.title.concat(" · ").concat(Class.name)),
@@ -66,6 +66,9 @@ class ScoreFormRepository:
             User.id == uid, User.role == role, User.is_active.is_(True),
             User.must_change_password.is_(False),
         ).with_for_update(read=True))
+
+    def class_assistant(self, sid):
+        return self.db.scalar(select(Class.assistant_id).join(Lesson, Lesson.class_id == Class.id).where(Lesson.id == sid))
 
     def ready(self):
         return forms_ready(self.db)
@@ -155,6 +158,12 @@ class ScoreFormRepository:
         else:
             form.version += 1
         self.db.add_all(ScoreItem(session_id=sid, title=title) for title in titles)
+
+    def item_marked(self, item_id):
+        return self.db.scalar(select(ScoreMark.item_id).where(ScoreMark.item_id == item_id).limit(1)) is not None
+
+    def remove_item(self, item):
+        self.db.delete(item)
 
     def remove(self, sid):
         ids = select(ScoreItem.id).where(ScoreItem.session_id == sid)

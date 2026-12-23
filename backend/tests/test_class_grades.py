@@ -461,7 +461,7 @@ def test_shared_score_form_by_duty(score_form_assistants, monkeypatch, creator, 
     assert response.status_code == 200
     sheet = response.json()
     assert sheet["permissions"] == {
-        "can_add_items": True, "can_edit_scores": True, "can_close": True, "can_delete": editor == 1,
+        "can_add_items": True, "can_edit_scores": True, "can_close": True, "can_delete": editor in (1, 5),
     }
     monkeypatch.setattr("app.core.realtime.TICKS", 0)
     stream = client.get(url + "/stream", headers=headers)
@@ -482,7 +482,7 @@ def test_shared_score_form_by_duty(score_form_assistants, monkeypatch, creator, 
     }).status_code == 204
     closed = client.get(url, headers=headers).json()
     assert closed["permissions"] == {
-        "can_add_items": False, "can_edit_scores": editor == 1, "can_close": False, "can_delete": False,
+        "can_add_items": False, "can_edit_scores": editor in (1, 5), "can_close": False, "can_delete": False,
     }
     stream = client.get(url + "/stream", headers=headers)
     assert json.loads(stream.text.removeprefix("data: ")) == closed
@@ -504,29 +504,42 @@ def test_student_cannot_manage_staff_score_form(score_form_assistants, method, s
     assert response.status_code == 403
 
 
-def test_only_teacher_can_delete_open_assistant_form(score_form_assistants):
+# Trợ giảng phụ trách lớp (5) xóa được như giáo viên; trợ giảng nhận làm thay (6) thì không.
+@pytest.mark.parametrize("helper, allowed", [(5, True), (6, False)])
+def test_cover_assistant_cannot_delete_open_form(score_form_assistants, helper, allowed):
     client, factory = score_form_assistants
     url = "/teacher/score-forms/1"
-    assert client.post(url + "/items", headers=auth(5), json={"version": 0, "titles": ["A"]}).status_code == 204
-    first = client.get(url, headers=auth(5)).json()["items"][0]["id"]
+    if helper == 6:
+        with factory.begin() as db:
+            db.add(AssistantShift(session_id=1, assistant_id=6, kind="cover"))
+    assert client.post(url + "/items", headers=auth(helper), json={"version": 0, "titles": ["A"]}).status_code == 204
+    first = client.get(url, headers=auth(helper)).json()["items"][0]["id"]
     data = {"version": 1, "first_item": first, "confirmed_students": 0}
-    assert client.request("DELETE", url, headers=auth(5), json=data).status_code == 403
-    assert client.request("DELETE", url, headers=auth(1), json=data).status_code == 204
+    assert client.request("DELETE", url, headers=auth(helper), json=data).status_code == (204 if allowed else 403)
+    if not allowed:
+        assert client.request("DELETE", url, headers=auth(1), json=data).status_code == 204
     with factory() as db:
         assert db.get(ScoreForm, 1) is None
 
 
-def test_only_teacher_can_correct_closed_assistant_form(score_form_assistants):
+@pytest.mark.parametrize("helper", [5, 6])
+def test_only_teacher_or_class_assistant_corrects_closed_form(score_form_assistants, helper):
     client, factory = score_form_assistants
     url = "/teacher/score-forms/1"
     with factory.begin() as db:
         db.add(SessionAbsence(session_id=1, student_id=3))
-    assert client.post(url + "/items", headers=auth(5), json={"version": 0, "titles": ["A"]}).status_code == 204
-    first = client.get(url, headers=auth(5)).json()["items"][0]["id"]
+        if helper == 6:
+            db.add(AssistantShift(session_id=1, assistant_id=6, kind="cover"))
+    assert client.post(url + "/items", headers=auth(helper), json={"version": 0, "titles": ["A"]}).status_code == 204
+    first = client.get(url, headers=auth(helper)).json()["items"][0]["id"]
     close = {"version": 1, "first_item": first, "present": [2]}
-    assert client.post(url + "/close", headers=auth(5), json=close).status_code == 204
+    assert client.post(url + "/close", headers=auth(helper), json=close).status_code == 204
     change = {"items": [first], "previous": [0], "scores": [9]}
-    assert client.put(url + "/students/2", headers=auth(5), json=change).status_code == 403
+    if helper == 5:
+        assert client.put(url + "/students/2", headers=auth(5), json=change).status_code == 204
+        assert client.get("/student/score-forms/1", headers=auth(2)).json()["scores"] == [9]
+        return
+    assert client.put(url + "/students/2", headers=auth(6), json=change).status_code == 403
     with factory() as db:
         assert db.get(ScoreMark, (first, 2)) is None
         assert db.get(ScoreForm, 1).version == 2
@@ -930,3 +943,55 @@ def test_report_counts_the_lesson_the_student_swapped_to(swapped_lesson, attende
         return {s["id"]: (s["present"], s["absent"]) for s in rows["current"]["students"]}
     assert counts(1)[2] == ((1, 0) if attended else (0, 1))
     assert 2 not in counts(2)
+
+
+def test_rename_and_remove_empty_score_column(score_form_assistants):
+    # Lát 4.4: đổi tên cột và xóa cột trống không làm mất điểm.
+    client, factory = score_form_assistants
+    url = "/teacher/score-forms/1"
+    with factory.begin() as db:
+        db.add(SessionAbsence(session_id=1, student_id=3))
+    assert client.post(url + "/items", json={"version": 0, "titles": ["A", "B", "C"]}).status_code == 204
+    sheet = client.get(url).json()
+    a, b, c = [item["id"] for item in sheet["items"]]
+    ver = lambda: dict(version=client.get(url).json()["version"], first_item=a)
+    assert client.put(f"{url}/items/{b}", json={**ver(), "title": " a "}).status_code == 409  # Trùng tên.
+    assert client.put(f"{url}/items/{b}", json={"version": 0, "first_item": a, "title": "Bài 2"}).status_code == 409
+    assert client.put(f"{url}/items/{b}", json={**ver(), "title": "Bài 2"}).status_code == 204
+    assert client.put(f"{url}/items/{b}", headers=auth(2), json={**ver(), "title": "X"}).status_code == 403
+    change = {"items": [a, b, c], "previous": [None, None, None], "scores": [8, 7, None]}
+    assert client.put(url + "/students/2", json=change).status_code == 204
+    assert client.request("DELETE", f"{url}/items/{b}", json=ver()).status_code == 409  # Đã có điểm.
+    old = ver()
+    assert client.request("DELETE", f"{url}/items/{c}", json=old).status_code == 204
+    assert client.request("DELETE", f"{url}/items/{c}", json=old).status_code == 409  # Gửi lại: phiếu đã đổi.
+    sheet = client.get(url).json()
+    assert [i["title"] for i in sheet["items"]] == ["A", "Bài 2"]
+    assert sheet["rows"][0]["scores"] == [8, 7]
+    # Học sinh còn giữ danh sách bài cũ thì bị yêu cầu tải lại, không ghi nhầm cột.
+    assert client.put("/student/score-forms/1", headers=auth(2), json=change).status_code == 409
+    close = {"version": sheet["version"], "first_item": a, "present": [2]}
+    assert client.post(url + "/close", headers=auth(5), json=close).status_code == 204
+    closed = ver()
+    assert client.request("DELETE", f"{url}/items/{b}", json=closed).status_code == 409
+    assert client.put(f"{url}/items/{a}", json={**closed, "title": "Bài 1"}).status_code == 204
+    with factory() as db:
+        assert db.get(ScoreMark, (a, 2)).score == 8 and db.get(ScoreMark, (b, 2)).score == 7
+
+
+def test_cover_assistant_cannot_rename_closed_form(score_form_assistants):
+    client, factory = score_form_assistants
+    url = "/teacher/score-forms/1"
+    with factory.begin() as db:
+        db.add(SessionAbsence(session_id=1, student_id=3))
+        db.add(AssistantShift(session_id=1, assistant_id=6, kind="cover"))
+    assert client.post(url + "/items", headers=auth(6), json={"version": 0, "titles": ["A", "B"]}).status_code == 204
+    a, b = [item["id"] for item in client.get(url, headers=auth(6)).json()["items"]]
+    assert client.put(f"{url}/items/{b}", headers=auth(6), json={"version": 1, "first_item": a, "title": "B2"}).status_code == 204
+    assert client.request("DELETE", f"{url}/items/{a}", headers=auth(6), json={"version": 2, "first_item": a}).status_code == 204
+    assert client.request("DELETE", f"{url}/items/{b}", headers=auth(6), json={"version": 3, "first_item": b}).status_code == 409
+    close = {"version": 3, "first_item": b, "present": [2]}
+    assert client.post(url + "/close", headers=auth(6), json=close).status_code == 204
+    body = {"version": 4, "first_item": b, "title": "B3"}
+    assert client.put(f"{url}/items/{b}", headers=auth(6), json=body).status_code == 403
+    assert client.put(f"{url}/items/{b}", json=body).status_code == 204

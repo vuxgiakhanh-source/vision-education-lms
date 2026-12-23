@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { createPortal } from 'react-dom'
-import { ClipboardPenLine, Ellipsis, Plus, Trash2 } from 'lucide-react'
+import { ClipboardPenLine, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
-    addScoreItems, closeScoreForm, deleteScoreForm, getScoreForm, scoreCorrectionUrl, scoreFormLoadError,
+    addScoreItems, closeScoreForm, deleteScoreForm, deleteScoreItem, getScoreForm, renameScoreItem, scoreCorrectionUrl, scoreFormLoadError,
     type ScoreRow, type TeacherSheet,
 } from '../services/teacherScoreFormService'
 import { errorText, ScoreEntry, SheetDialog } from '../../../../score-forms/ScoreEntry'
@@ -27,6 +27,8 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
     const [expanded, setExpanded] = useState(true)
     const [busy, setBusy] = useState(false)
     const [problem, setProblem] = useState('')
+    const [column, setColumn] = useState<{ id: number; version: number }>()
+    const [rename, setRename] = useState('')
     const pendingRequest = useRef<AbortController | null>(null)
     const fallback = useScoreUpdates('/teacher/score-forms/' + sid, data => {
         if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows)) {
@@ -63,6 +65,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
     }, [sid, revision, fallback, sessionRemoved])
     const cancel = () => {
         setEditing(undefined)
+        setColumn(undefined)
         setProblem('')
         setTitles([''])
         setCount(1)
@@ -115,6 +118,13 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
     const keys = [...sheet.items.map(item => item.title), ...names].filter(Boolean).map(v => v.toLocaleLowerCase('vi'))
     const duplicate = new Set(keys).size !== keys.length
     const version = { version: sheet.version, first_item: sheet.items[0]?.id }
+    const columnIndex = column ? sheet.items.findIndex(item => item.id === column.id) : -1
+    const columnStale = !!column && (columnIndex < 0 || sheet.version !== column.version || !canEdit || !!error)
+    const renamed = rename.trim()
+    const renameTaken = !!column && sheet.items.some(item => item.id !== column.id &&
+        item.title.toLocaleLowerCase('vi') === renamed.toLocaleLowerCase('vi'))
+    const columnEmpty = columnIndex >= 0 && sheet.rows.every(row => !row.present || row.scores[columnIndex] === null)
+    const canRemoveColumn = !sheet.closed && sheet.items.length > 1 && columnEmpty
     return <>
         {warning}
         {!error && !exists && permissions?.can_add_items && actions && createPortal(
@@ -148,7 +158,9 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
                     </div>
                 </div>
                 {expanded && <div className={s.scroll}><table>
-                    <thead><tr><th>Học sinh</th>{sheet.items.map(item => <th key={item.id}>{item.title}</th>)}{canEdit && <th>Thao tác</th>}</tr></thead>
+                    <thead><tr><th>Học sinh</th>{sheet.items.map(item => <th key={item.id}>{canEdit && !error ? <button type="button" className={s.columnTitle}
+                        aria-label={'Sửa cột ' + item.title} onClick={() => { setProblem(''); setRename(item.title); setColumn({ id: item.id, version: sheet.version }) }}>
+                        {item.title}<Pencil size={13} aria-hidden="true" /></button> : item.title}</th>)}{canEdit && <th>Thao tác</th>}</tr></thead>
                     <tbody>{sheet.rows.map(row => <tr key={row.id}>
                         <td>{row.name} <small>HS{row.id}</small></td>
                         {row.present ? <>{row.scores.map((score, i) => <td key={i}>{score ?? '—'}</td>)}
@@ -159,6 +171,29 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
                 </table></div>}
             </div>
         )}
+        {column && !editing && <SheetDialog busy={busy} cancel={cancel} title="Sửa cột điểm">
+            <form className={s.fields} onSubmit={e => {
+                e.preventDefault()
+                if (renamed && !renameTaken && !columnStale) void send(() => renameScoreItem(sid, column.id, { ...version, version: column.version, title: renamed }))
+            }}>
+                <label className={s.column}>Tên bài
+                    <input required maxLength={120} value={rename} onChange={e => setRename(e.target.value)} />
+                </label>
+                {renameTaken && <p role="alert">Tên bài không được trùng.</p>}
+                <p>{sheet.closed ? 'Phiếu đã chốt: chỉ đổi được tên bài, điểm giữ nguyên.' : canRemoveColumn
+                    ? 'Bài này chưa có điểm nên xóa được.' : sheet.items.length > 1
+                        ? 'Chỉ xóa được bài chưa có điểm nào.' : 'Phiếu chỉ còn một bài. Muốn bỏ thì xóa cả phiếu.'}</p>
+                <div className={s.actions}>
+                    {canRemoveColumn && <button type="button" className={s.remove} disabled={busy || columnStale}
+                        onClick={() => send(() => deleteScoreItem(sid, column.id, { ...version, version: column.version }))}>
+                        <Trash2 size={16} /> Xóa bài</button>}
+                    <button type="button" disabled={busy} onClick={cancel}>Hủy</button>
+                    <button className={s.primary} disabled={busy || columnStale || !renamed || renameTaken}>Lưu tên</button>
+                </div>
+                {columnStale && <p role="alert">Phiếu đã thay đổi. Đóng và mở lại để kiểm tra trước khi lưu.</p>}
+                {problem && <p role="alert">{problem}</p>}
+            </form>
+        </SheetDialog>}
         {editing && <SheetDialog busy={busy} cancel={cancel} title={editing === 'add' ?
             (exists ? 'Thêm bài' : 'Tạo phiếu nhập điểm') : editing === 'close' ? 'Chốt phiếu nhập điểm' :
             editing === 'delete' || editing === 'confirm' ? 'Xóa phiếu nhập điểm' :
@@ -197,7 +232,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
                 </div>
             </div> : editing === 'close' ? <div className={s.fields}>
                 <p>Còn <b>{incomplete} học sinh</b> chưa nhập đủ điểm. Các ô trống của học sinh có mặt sẽ được tính <b>0 điểm</b>. Học sinh vắng không tính điểm.</p>
-                <p>Sau khi chốt, chỉ giáo viên có thể sửa điểm.</p>
+                <p>Sau khi chốt, chỉ giáo viên hoặc trợ giảng phụ trách lớp có thể sửa điểm.</p>
                 <div className={s.actions}><button disabled={busy} onClick={cancel}>Hủy</button>
                     <button disabled={busy || stale || !!pending || !present.length} className={s.primary} onClick={() => send(() => closeScoreForm(sid, {
                         ...version, present: present.map(row => row.id),

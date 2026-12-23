@@ -43,3 +43,12 @@ export function closeScoreForm(sid: number, data: Version & { present: number[] 
 export function deleteScoreForm(sid: number, data: Version & { confirmed_students: number }) {
     return authenticatedApi.delete(url(sid), { data })
 }
+
+// Lát 4.4: đổi tên cột không đụng điểm; chỉ xóa cột chưa có điểm khi phiếu còn mở.
+export function renameScoreItem(sid: number, item: number, data: Version & { title: string }) {
+    return authenticatedApi.put(url(sid) + '/items/' + item, data)
+}
+
+export function deleteScoreItem(sid: number, item: number, data: Version) {
+    return authenticatedApi.delete(url(sid) + '/items/' + item, { data })
+}

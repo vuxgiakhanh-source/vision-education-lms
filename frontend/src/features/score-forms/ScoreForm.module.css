@@ -29,3 +29,7 @@
 .scroll :is(td,th) { padding:8px 12px; border-bottom:1px solid #eef2f8; }
 .scroll th { position:sticky; top:0; background:#edf4ff; }
 .scroll td small { color:#637896; }
+
+.columnTitle { display:inline-flex; align-items:center; gap:.3rem; font:inherit; font-weight:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer }
+.columnTitle svg { opacity:.55 }
+.columnTitle:hover { text-decoration:underline }

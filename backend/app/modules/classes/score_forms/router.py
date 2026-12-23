@@ -23,7 +23,7 @@ from app.modules.classes.teacher.attendance.router import get_teacher_attendance
 
 from .exceptions import FormConflict, FormForbidden, FormUnavailable
 from .repository import ScoreFormRepository
-from .schemas import Close, DeleteForm, Items, Submission
+from .schemas import Close, DeleteForm, FormVersion, Items, RenameItem, Submission
 from .service import ScoreFormService
 
 
@@ -141,6 +141,16 @@ def remove(sid: int, data: DeleteForm, forms: TeacherService):
 @router.post("/teacher/score-forms/{sid}/items", status_code=204)
 def add(sid: int, teacher: Teacher, data: Items, forms: TeacherService):
     forms.add(sid, teacher, data)
+
+
+@router.put("/teacher/score-forms/{sid}/items/{item_id}", status_code=204)
+def rename_item(sid: int, item_id: int, data: RenameItem, forms: TeacherService):
+    forms.rename_item(sid, item_id, data)
+
+
+@router.delete("/teacher/score-forms/{sid}/items/{item_id}", status_code=204)
+def remove_item(sid: int, item_id: int, data: FormVersion, forms: TeacherService):
+    forms.remove_item(sid, item_id, data)
 
 
 @router.put("/teacher/score-forms/{sid}/students/{uid}", status_code=204)

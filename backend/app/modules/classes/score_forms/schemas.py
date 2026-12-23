@@ -30,3 +30,7 @@ class DeleteForm(FormVersion):
 
 class Close(FormVersion):
     present: list[int]
+
+
+class RenameItem(FormVersion):
+    title: Title

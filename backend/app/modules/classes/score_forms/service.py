@@ -22,6 +22,13 @@ class ScoreFormService:
             raise FormUnavailable("Cần cập nhật cơ sở dữ liệu để dùng phiếu nhập điểm.")
         return self.repo.form(sid)
 
+    def _manages(self, sid):
+        # Trợ giảng phụ trách lớp có quyền như giáo viên (người dùng chốt 23/12); nhận làm thay một buổi thì không.
+        if self.role == UserRole.TEACHER:
+            return True
+        assistant = self.attendance.repository.assistant
+        return assistant is not None and self.repo.class_assistant(sid) == assistant
+
     @staticmethod
     def _values(items, marks, uid, closed):
         return [float(mark.score) if (mark := marks.get((uid, item.id))) else 0 if closed else None
@@ -105,7 +112,7 @@ class ScoreFormService:
                 rows.append(dict(id=row.student_id, name=row.full_name, present=row.present, absent=row.absent,
                                  scores=self._values(items, marks, row.student_id, closed) if row.present else []))
             # Attendance and the submitted version are checked again when closing.
-            is_teacher = self.role == UserRole.TEACHER
+            is_teacher = self._manages(sid)
             permissions = dict(
                 can_add_items=not closed and len(items) < MAX_ITEMS,
                 can_edit_scores=bool(items) and (not closed or is_teacher),
@@ -126,14 +133,49 @@ class ScoreFormService:
     def remove(self, sid, data):
         with self.repo.transaction():
             form = self._load(sid, lock=True)
-            if self.role != UserRole.TEACHER:
-                raise FormForbidden("Chỉ giáo viên được xóa phiếu nhập điểm.")
+            if not self._manages(sid):
+                raise FormForbidden("Chỉ giáo viên hoặc trợ giảng phụ trách lớp được xóa phiếu nhập điểm.")
             if not form or form.closed_at:
                 raise FormConflict("Phiếu đã chốt hoặc không còn tồn tại.")
             self._check_version(sid, form, data)
             if data.confirmed_students != len({uid for uid, _ in self.repo.marks(sid)}):
                 raise FormConflict("Hãy kiểm tra lại số học sinh có điểm trước khi xóa.")
             self.repo.remove(sid)
+
+    def _item(self, sid, item_id, data):
+        form = self._load(sid, lock=True)
+        if not form:
+            raise FormConflict("Phiếu đã thay đổi. Hãy tải lại.")
+        items = self._check_version(sid, form, data)
+        item = next((i for i in items if i.id == item_id), None)
+        if item is None:
+            raise FormConflict("Bài đã thay đổi. Hãy tải lại.")
+        return form, items, item
+
+    def rename_item(self, sid, item_id, data):
+        """Lát 4.4: đổi tên cột không đụng tới điểm. Sau khi chốt chỉ người quản lý lớp được đổi."""
+        with self.repo.transaction():
+            form, items, item = self._item(sid, item_id, data)
+            if form.closed_at and not self._manages(sid):
+                raise FormForbidden("Chỉ giáo viên hoặc trợ giảng phụ trách lớp được sửa phiếu đã chốt.")
+            if any(other.id != item.id and other.title.casefold() == data.title.casefold() for other in items):
+                raise FormConflict("Tên bài không được trùng.")
+            if item.title != data.title:
+                item.title = data.title
+                form.version += 1
+
+    def remove_item(self, sid, item_id, data):
+        """Lát 4.4: chỉ xóa cột chưa có điểm nào, khi phiếu còn mở. Phiếu đã chốt coi ô trống là 0 nên không xóa."""
+        with self.repo.transaction():
+            form, items, item = self._item(sid, item_id, data)
+            if form.closed_at:
+                raise FormConflict("Phiếu đã chốt. Không xóa bài sau khi chốt.")
+            if len(items) == 1:
+                raise FormConflict("Phiếu chỉ còn một bài. Hãy xóa cả phiếu nếu không dùng.")
+            if self.repo.item_marked(item.id):
+                raise FormConflict("Bài đã có điểm. Chỉ xóa được bài chưa có điểm nào.")
+            self.repo.remove_item(item)
+            form.version += 1
 
     def add(self, sid, teacher, data):
         with self.repo.transaction():
@@ -165,8 +207,8 @@ class ScoreFormService:
             if form.closed_at:
                 if self.role == UserRole.STUDENT:
                     raise FormConflict("Cô đã chốt phiếu. Em hãy liên hệ cô để sửa điểm.")
-                if self.role != UserRole.TEACHER:
-                    raise FormForbidden("Chỉ giáo viên được sửa điểm sau khi chốt phiếu.")
+                if not self._manages(sid):
+                    raise FormForbidden("Chỉ giáo viên hoặc trợ giảng phụ trách lớp được sửa điểm sau khi chốt phiếu.")
             items = self.repo.items(sid)
             marks = self.repo.marks(sid, present)
             ids = [item.id for item in items]
