@@ -1842,6 +1842,91 @@ def test_tuition_makeup_actual_month_original_grade_and_independent_lessons(atte
     assert data[regular]["amount"] == 0 and not data[regular]["missing"]
 
 
+def test_tuition_after_paid_month_edits_price_changes_and_withdrawal(attendance_world, monkeypatch):
+    """1.4: chuyển lớp giữa tháng, sửa điểm danh tháng đã thu đủ, đổi đơn giá hồi tố, nghỉ học khi còn nợ hoặc thừa."""
+    from app.models.tuition import AttendanceCharge, TuitionCharge, TuitionRate, TuitionReceipt
+    from app.models.tuition_adjustment import TuitionAdjustment
+
+    client, factory, (teacher, _, _, uid, _, owing), (origin, target, *_), _ = attendance_world
+    headers = auth(teacher)
+    root = "/teacher/finance"
+    url = root + "?period=2026-12-01&received_period=2026-12-01"
+    rates = root + "/rates"
+
+    def rows():
+        return {r["student_id"]: r for r in client.get(url, headers=headers).json()["charges"]}
+
+    def rate(grade, value, **extra):
+        revision = client.get(rates, headers=headers).json()["revision"]
+        body = dict(scope="grade", target=grade, kind="fixed", value=value, starts_on="2026-12-01",
+                    revision=revision, **extra)
+        assert client.put(rates, headers=headers, json=body).status_code == 204
+
+    def pay(student, amount, expected, previous_paid, expected_status=204):
+        body = dict(period="2026-12-01", student_id=student, previous_paid=previous_paid, expected=expected,
+                    amount=amount, received_on="2026-12-08", method="cash", client_key=str(uuid4()))
+        assert client.post(root + "/attendance/receipts", headers=headers, json=body).status_code == expected_status
+
+    def refund(student, amount, expected, previous_paid):
+        body = dict(kind="refund", period="2026-12-01", student_id=student, expected=expected,
+                    previous_paid=previous_paid, amount=amount, method="cash", occurred_on="2026-12-08",
+                    reason="Trả lại tiền thừa khi nghỉ học", client_key=str(uuid4()))
+        return client.post(root + "/adjustments", headers=headers, json=body).status_code
+
+    try:
+        monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+        assert client.put(f"{attendance(origin)}/{uid}/status", headers=headers,
+                          json={"status": "present"}).status_code == 204
+        assert client.put(attendance(origin) + "/close", headers=headers).status_code == 204
+        with factory.begin() as db:
+            # Chuyển lớp giữa tháng: buổi sau học ở lớp khối 11.
+            lesson = db.get(ClassSession, target)
+            db.get(Class, lesson.class_id).grade = 11
+            lesson.attendance_closed_at = lesson.ends_at
+            db.add(SessionAttendance(student_id=uid, session_id=target))
+        rate(12, 220000)
+        rate(11, 200000)
+        data = rows()
+        assert data[uid]["amount"] == 420000 and len(data[uid]["lessons"]) == 2
+        assert data[owing]["amount"] == 220000 and data[owing]["paid"] == 0
+        pay(uid, 420000, 420000, 0)
+
+        # Sửa điểm danh của tháng đã thu đủ: phần đã thu giữ nguyên, sổ hiện tiền thừa.
+        assert client.put(f"{attendance(origin)}/{uid}/status", headers=headers,
+                          json={"status": "absent"}).status_code == 204
+        assert (rows()[uid]["amount"], rows()[uid]["paid"]) == (200000, 420000)
+
+        # Đổi đơn giá hồi tố: số phải thu đổi theo, phiếu cũ không đổi; phiếu gửi theo số cũ bị từ chối.
+        grade11 = next(r["id"] for r in client.get(rates, headers=headers).json()["rates"] if r["target"] == 11)
+        rate(11, 150000, id=grade11)
+        assert (rows()[uid]["amount"], rows()[uid]["paid"]) == (150000, 420000)
+        pay(owing, 100000, 200000, 0, 409)
+        rate(12, 250000, id=next(r["id"] for r in client.get(rates, headers=headers).json()["rates"]
+                                  if r["target"] == 12))
+        assert rows()[owing]["amount"] == 250000
+
+        # Nghỉ học: còn nợ hoặc còn thừa vẫn ở trong sổ để thu tiếp hoặc hoàn lại.
+        with factory.begin() as db:
+            for student in (uid, owing):
+                db.get(Student, student).withdrawn_at = START + timedelta(hours=2)
+        data = rows()
+        assert (data[owing]["amount"], data[owing]["paid"]) == (250000, 0)
+        pay(owing, 100000, 250000, 0)
+        assert rows()[owing]["paid"] == 100000
+        assert refund(uid, 270001, 150000, 420000) == 409
+        assert refund(uid, 270000, 150000, 420000) == 204
+        assert (rows()[uid]["amount"], rows()[uid]["paid"]) == (150000, 150000)
+        assert refund(uid, 1, 150000, 150000) == 409
+    finally:
+        with factory.begin() as db:
+            ids = select(TuitionCharge.id).where(TuitionCharge.teacher_id == teacher)
+            db.execute(delete(TuitionReceipt).where(TuitionReceipt.charge_id.in_(ids)))
+            db.execute(delete(AttendanceCharge).where(AttendanceCharge.charge_id.in_(ids)))
+            db.execute(delete(TuitionAdjustment).where(TuitionAdjustment.teacher_id == teacher))
+            db.execute(delete(TuitionCharge).where(TuitionCharge.teacher_id == teacher))
+            db.execute(delete(TuitionRate).where(TuitionRate.teacher_id == teacher))
+
+
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
 @pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
