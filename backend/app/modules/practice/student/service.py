@@ -200,7 +200,12 @@ class StudentPracticeService:
         items = self.bank(student_id, archived=archived, days_back=days_back)
         return [item for item in [*items, archived] if item.checks or item.singles]
 
-    def bank(self, student_id: int, *, archived: QuestionSummary | None = None, days_back: int = 30) -> list[BankQuestion]:
+    def question_bank(self, student_id: int):
+        nodes = []
+        questions = self.bank(student_id, knowledge=nodes)
+        return {"nodes": nodes, "questions": questions}
+
+    def bank(self, student_id: int, *, knowledge: list | None = None, archived: QuestionSummary | None = None, days_back: int = 30) -> list[BankQuestion]:
         now = clock.center_local_now()
         self._settle_expired(student_id, now)
         grade = self.repo.grade(student_id)
@@ -209,10 +214,10 @@ class StudentPracticeService:
         entries = {}
         by_position = {}
         papers = self.repo.bank_papers(student_id, grade, now)
-        catalogs = self.repo.teacher_question_folders({
-            tags.get("teacher_id", paper.created_by) for paper in papers
-            for tags in (paper.question_classification or {}).values()
-        })
+        nodes = self.repo.knowledge_nodes()
+        if knowledge is not None:
+            knowledge.extend(nodes)
+        catalog = {node["id"]: node for node in nodes}
         for paper in papers:
             owner = "student" if paper.created_by == student_id else "teacher"
             labels = paper.structure.get("classification", {}) if owner == "student" else {}
@@ -226,7 +231,6 @@ class StudentPracticeService:
                 key = _question_identity(paper, question) if owner == "student" else position
                 if key not in entries:
                     tags = (paper.question_classification or {}).get(question["id"], {})
-                    catalog = catalogs.get(tags.get("teacher_id", paper.created_by), {})
                     lesson = catalog.get(tags.get("knowledge_id")) or {}
                     chapter = catalog.get(lesson.get("parent") or tags.get("chapter_id")) or {}
                     if chapter.get("parent") not in ("10", "11", "12") or chapter.get("kind") != "folder":
@@ -238,7 +242,7 @@ class StudentPracticeService:
                         paper_id=paper.id, title=text.strip() or f"{paper.title} · Câu {question['number']}",
                         grade=int(chapter["parent"]) if chapter else labels.get("grade", grade), owner=owner, kind=paper.kind, question=question,
                         chapter=chapter.get("name") or labels.get("chapter", "").strip(),
-                        lesson=lesson.get("name", ""),
+                        lesson=lesson.get("name", ""), shared_classification=bool(chapter),
                         exercise_type=exercise_type.get("name", ""),
                         topic=(paper.question_topics or {}).get(question["id"], labels.get("topic", "").strip()),
                         difficulty=(paper.question_difficulties or {}).get(question["id"]),
@@ -264,7 +268,7 @@ class StudentPracticeService:
                 continue
             if event.action == "remove":
                 hidden.add((item.paper_id, item.question.id))
-            elif event.action == "tag":
+            elif event.action == "tag" and not item.shared_classification:
                 item.chapter, item.topic = event.data["chapter"], event.data["topic"]
             elif event.action == "answer":
                 status = event.data.get("status")
@@ -435,6 +439,8 @@ class StudentPracticeService:
             return replay(previous)
         data = {}
         if request.action == "tag":
+            if (paper.question_classification or {}).get(qid):
+                raise InvalidAnswers("Câu này đã được phân loại theo cây kiến thức chung.")
             data = {"chapter": request.chapter.strip(), "topic": request.topic.strip()}
             if data["topic"] and not data["chapter"]:
                 raise InvalidAnswers("Hãy chọn chương cho dạng bài.")
@@ -549,12 +555,14 @@ class StudentPracticeService:
                 statuses[student_id].setdefault(paper_id, "attempted")
 
         labels = defaultdict(dict)
-        for student_id, paper_id, qid, data in self.repo.chapter_labels(members):
-            labels[student_id].setdefault(paper_id, {})[qid] = data["chapter"]
+        for student_id, paper_id, qid, data, shared in self.repo.chapter_labels(members):
+            if not (shared or {}).get(qid):
+                labels[student_id].setdefault(paper_id, {})[qid] = data["chapter"]
 
         personal = defaultdict(list)
-        for owner, paper_id, title, kind, structure in self.repo.personal_papers(members):
+        for owner, paper_id, title, kind, structure, bank_labels in self.repo.personal_papers(members):
             personal[owner].append(PersonalPracticePaper(
+                grade=(bank_labels or {}).get("grade"), category=(bank_labels or {}).get("category"),
                 id=paper_id, title=title, kind=kind, question_count=count_questions(structure),
                 duration_minutes=None, status="unattempted",
             ))
@@ -570,18 +578,23 @@ class StudentPracticeService:
             ))
 
         assigned = defaultdict(dict)
-        for uid, pid, title, kind, structure, minutes, grade, tags in self.repo.assigned_papers(members, now):
+        for row in self.repo.assigned_papers(members, now):
+            uid, pid, title, kind, structure, minutes, practice_grade, tags, bank_labels, visibility = row
+            # Private assignments have their own content grade. Bank labels never grant access.
+            content_grade = (bank_labels or {}).get("grade") if visibility == "bank" else practice_grade
             assigned[uid].setdefault(pid, PracticePaper(
                 id=pid, title=title, kind=kind, question_count=count_questions(structure),
-                duration_minutes=minutes, status="unattempted", grade=grade, chapters=tags or [],
+                duration_minutes=minutes, status="unattempted", grade=content_grade, chapters=tags or [],
+                category=(bank_labels or {}).get("category"),
             ))
         by_grade = {}
         for student_id, grade in grades.items():
             if grade not in by_grade:
                 by_grade[grade] = [
                     PracticePaper(id=paper_id, title=title, kind=kind, question_count=count_questions(structure),
-                                  duration_minutes=duration, status="unattempted")
-                    for paper_id, title, kind, structure, duration in self.repo.teacher_papers(grade, now)
+                                  duration_minutes=duration, status="unattempted",
+                                  grade=(bank_labels or {}).get("grade"), category=(bank_labels or {}).get("category"))
+                    for paper_id, title, kind, structure, duration, bank_labels in self.repo.teacher_papers(grade, now)
                 ]
             papers = []
             shared = [paper for paper in by_grade[grade] if paper.id not in assigned[student_id]]

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
@@ -16,6 +17,7 @@ from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
+from app.models.material import GradeMaterial
 from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance
 from app.models.student import Student
 from app.models.user import User
@@ -86,6 +88,9 @@ def test_release_results_updates_all_three_student_views(api, monkeypatch, sched
         db.add(Exam(id=1, title="Kiểm tra", kind="exam", created_by=1, status="published", paper_id=1,
                     created_at=start, opens_at=start, closes_at=start + timedelta(hours=1),
                     duration_minutes=30, show_correct_answers=False))
+        from app.modules.exams.teacher.papers.repository import PaperRepository
+        db.flush()
+        PaperRepository(db).freeze_key(1, db.get(ExamAnswerKey, 1))
         db.add(ExamParticipant(exam_id=1, student_id=2, class_id=1, added_via="class"))
         db.add(ExamAttempt(exam_id=1, student_id=2, started_at=start, deadline_at=start + timedelta(minutes=30),
                            submitted_at=start + timedelta(minutes=10), status="submitted", score=10, max_score=10,
@@ -447,6 +452,15 @@ def test_promotion_moves_one_grade_once_per_round(api, monkeypatch):
     assert client.post(PROMOTION, json=selection(2, version=1)).json() == {"promoted": 1}
 
 
+def close_class(client, class_id, outcome="unplaced"):
+    url = f"/teacher/classes/{class_id}/end"
+    plan = client.get(url + "-preview")
+    assert plan.status_code == 200, plan.text
+    data = plan.json()
+    return client.put(url, json=dict(reason="finished" if outcome == "finished" else "merge",
+                      revision=data["revision"], decisions=[dict(id=s["id"], outcome=outcome) for s in data["students"]]))
+
+
 def test_promoted_student_starts_at_lesson_one_and_keeps_old_lessons(api, monkeypatch):
     client, factory = api
     old_days = [datetime(2027, 5, day, 18) for day in (10, 17, 24)]
@@ -456,7 +470,7 @@ def test_promoted_student_starts_at_lesson_one_and_keeps_old_lessons(api, monkey
                                 ends_at=day + timedelta(hours=3), attendance_closed_at=day + timedelta(hours=4)))
             db.flush()
             db.add(SessionAttendance(session_id=week, student_id=5))
-    assert client.put("/teacher/classes/1/end").status_code == 200
+    assert close_class(client, 1).status_code == 200
     assert client.post(PROMOTION, json=selection(5, version=1)).json() == {"promoted": 1}
     created = client.post("/teacher/classes", json={
         "assistant_id": 99, "title": "11A", "grade": 11, "capacity": 5, "first_date": "2027-06-14", "last_date": "2027-07-05",
@@ -511,7 +525,7 @@ def test_promotion_resets_metrics_without_erasing_class_or_individual_history(ap
         return next(row for row in client.get("/teacher/students").json() if row["id"] == 5)
 
     assert student()["attendance"]["absence_warning"] and student()["score_warning"]
-    assert client.put("/teacher/classes/1/end").status_code == 200
+    assert close_class(client, 1).status_code == 200
     assert student()["needs_attention"]
     assert client.post(PROMOTION, json=selection(5, version=1)).json() == {"promoted": 1}
     row = student()
@@ -569,7 +583,7 @@ def test_promotion_midweek_keeps_old_and_new_lessons_on_the_same_calendar(api, m
         db.flush()
         db.add(SessionAttendance(session_id=1, student_id=5))
 
-    assert client.put("/teacher/classes/1/end").status_code == 200
+    assert close_class(client, 1).status_code == 200
     assert client.post(PROMOTION, json=selection(5, version=1)).json() == {"promoted": 1}
 
     def week():
@@ -604,7 +618,7 @@ def test_promotion_midweek_keeps_old_and_new_lessons_on_the_same_calendar(api, m
 
     # A later promotion replaces promoted_at, but the old enrollment periods still reconstruct this week.
     monkeypatch.setattr(clock, "center_local_now", lambda: NOW + timedelta(days=365))
-    assert client.put(f"/teacher/classes/{class_id}/end").status_code == 200
+    assert close_class(client, class_id).status_code == 200
     assert client.post(PROMOTION, json=selection(5, version=4)).json() == {"promoted": 1}
     assert_both_lessons()
 
@@ -633,7 +647,7 @@ def test_grade_12_shows_finished_after_the_class_ends(api, monkeypatch):
 
     assert finished() == set()
     for class_id in (1, 2):
-        assert client.put(f"/teacher/classes/{class_id}/end").status_code == 200
+        assert close_class(client, class_id, "finished" if class_id == 2 else "unplaced").status_code == 200
     assert finished() == {4}  # Em 5 khối 10 về Chưa xếp lớp.
     # Cô kết thúc lớp để gộp: xếp em sang lớp 12 khác thì em học tiếp bình thường.
     monkeypatch.setattr(clock, "center_local_now", lambda: NOW + timedelta(hours=1))
@@ -682,6 +696,15 @@ def test_grade_12_finishes_at_effective_end_without_waiting_for_sweep(api, monke
         rows = db.scalars(select(ClassEnrollment).where(ClassEnrollment.student_id == 4)
                           .order_by(ClassEnrollment.id)).all()
         assert [(row.class_id, row.ends_at) for row in rows] == [(2, last_lesson_end), (3, None)]
+
+
+EDITABLE = ("name", "grade", "kind", "teaching_week", "topic", "is_reference", "description")
+
+
+def edit(item, **changes):
+    """Body for PUT /teacher/materials/{id}: the values the editor opened with, plus the changes."""
+    previous = {key: item[key] for key in EDITABLE}
+    return {**previous, **changes, "previous": previous}
 
 
 def upload(client, content=PDF, name="Đạo hàm.pdf", headers=None, **fields):
@@ -823,9 +846,9 @@ def test_material_change_stream_tracks_only_successful_writes(api, monkeypatch):
     url = f"{MATERIALS}/{item['id']}"
     added = version()
     assert added != initial
-    assert client.put(url, json={"description": "new", "previous_description": "stale"}).status_code == 409
+    assert client.put(url, json=edit({**item, "description": "stale"}, description="new")).status_code == 409
     assert version() == added
-    assert client.put(url, json={"description": "new", "previous_description": item["description"]}).status_code == 204
+    assert client.put(url, json=edit(item, description="new")).status_code == 204
     changed = version()
     assert changed != added
     assert client.delete(url).status_code == 204
@@ -892,14 +915,166 @@ def test_material_lifecycle(api):
     url = f"{MATERIALS}/{item['id']}"
     content = client.get(url + "/content")
     assert content.content == PDF and content.headers["content-disposition"].startswith("attachment")
-    change = {"description": "Mới", "previous_description": "Bài giảng"}
+    change = edit(item, description="Mới")
     assert client.put(url, json=change).status_code == 204
     assert client.put(url, json=change).status_code == 204
-    assert client.put(url, json={"description": "Khác", "previous_description": "Bài giảng"}).status_code == 409
+    assert client.put(url, json=edit(item, description="Khác")).status_code == 409
     assert client.delete(url).status_code == 204
     assert client.delete(url).status_code == 204
     assert client.get(url + "/content").status_code == 404
     assert stored(settings.material_storage_root) == []
+
+
+def test_material_edit_renames_and_reclassifies_without_notifying(api):
+    client, _ = api
+    item = upload(client, teaching_week="3", topic="Đạo hàm", is_reference="true", description="Bản đầu").json()
+    url = f"{MATERIALS}/{item['id']}"
+    notices = len(client.get("/notifications", headers=auth(4)).json()["items"])
+    change = edit(item, name="Bài 1 – Cực trị.pdf", kind="exercise", teaching_week=4, topic="  ",
+                  is_reference=False, description=" Đã sửa ")
+    assert client.put(url, json=change).status_code == 204
+    saved = client.get(MATERIALS, params={"grade": 12}).json()[0]
+    assert {key: saved[key] for key in EDITABLE} == dict(
+        name="Bài 1 – Cực trị.pdf", grade=12, kind="exercise", teaching_week=4, topic=None, is_reference=False,
+        description="Đã sửa")
+    # Gửi lại đúng yêu cầu đã lưu (mạng rớt sau khi lưu) không báo xung đột.
+    assert client.put(url, json=change).status_code == 204
+    # Tab mở trước lần sửa trên giữ giá trị cũ: phải tải lại, không ghi đè.
+    assert client.put(url, json=edit(item, description="Tab cũ")).status_code == 409
+    assert client.get(url + "/content").headers["content-disposition"].endswith(quote("Bài 1 – Cực trị.pdf"))
+    assert len(client.get("/notifications", headers=auth(4)).json()["items"]) == notices
+
+
+@pytest.mark.parametrize("name", ["Đạo hàm.docx", ".pdf", "  .pdf", "a/b.pdf", "a\\b.pdf", "c:d.pdf", "x\x07.pdf", "x\x7f.pdf",
+                                  "fdp.exe\u202e.pdf", "Đạo hàm"])
+def test_material_edit_keeps_extension_and_rejects_unsafe_names(api, name):
+    client, _ = api
+    item = upload(client).json()
+    assert client.put(f"{MATERIALS}/{item['id']}", json=edit(item, name=name)).status_code == 422
+    assert client.get(MATERIALS, params={"grade": 12}).json()[0]["name"] == "Đạo hàm.pdf"
+
+
+def test_material_edit_rejects_fields_outside_the_contract(api):
+    client, _ = api
+    item = upload(client).json()
+    url = f"{MATERIALS}/{item['id']}"
+    for change in (edit(item, grade=9), edit(item, kind="video"), edit(item, teaching_week=0),
+                   edit(item, topic="x" * 101), {**edit(item), "storage_path": "../x"},
+                   {key: value for key, value in edit(item).items() if key != "previous"}):
+        assert client.put(url, json=change).status_code == 422
+    assert client.put(MATERIALS + "/999", json=edit(item, description="x")).status_code == 404
+    assert client.put(url, headers=auth(4), json=edit(item, description="x")).status_code == 403
+    # Đổi hoa thường của đuôi vẫn giữ đúng loại tệp.
+    assert client.put(url, json=edit(item, name="Đạo hàm.PDF")).status_code == 204
+
+
+def test_material_edit_accepts_rows_saved_before_trimming(api):
+    client, factory = api
+    item = upload(client).json()
+    with factory.begin() as db:
+        row = db.get(GradeMaterial, item["id"])
+        row.topic, row.description = "", " Cũ "
+    opened = client.get(MATERIALS, params={"grade": 12}).json()[0]
+    assert client.put(f"{MATERIALS}/{item['id']}", json=edit(opened, kind="review")).status_code == 204
+    assert client.get(MATERIALS, params={"grade": 12}).json()[0]["kind"] == "review"
+
+
+def test_material_grade_change_leaves_the_old_grade_folder(api):
+    client, _ = api
+    item = upload(client, teaching_week="2", topic="Đạo hàm").json()
+    key = str(item["id"])
+    url = MATERIALS + "/folders/documents"
+    node = dict(id="f-" + str(uuid4()), name="Chương 1", parent="12", kind="folder")
+    version = client.get(url).json()["version"]
+    assert client.put(url, json=dict(version=version, nodes=[node], assignments={key: node["id"]})).status_code == 200
+    stale = dict(version=version + 1, nodes=[node], assignments={key: node["id"]})
+
+    change = edit(item, grade=11, teaching_week=None, topic=None)
+    assert client.put(f"{MATERIALS}/{key}", json=change).status_code == 204
+    tree = client.get(url).json()
+    # Giữ phiên bản: tạo đề từ Ngân hàng câu hỏi cũng so phiên bản này, không được báo xung đột giả.
+    assert tree["assignments"] == {} and tree["version"] == version + 1
+    # Cây mở trước khi đổi khối không gắn lại tài liệu vào thư mục của khối cũ.
+    assert client.put(url, json=stale).status_code == 422
+    assert client.get(url).json()["assignments"] == {}
+    assert client.get(MATERIALS, params={"grade": 12}).json() == []
+    assert [row["id"] for row in client.get(MATERIALS, params={"grade": 11}).json()] == [item["id"]]
+    # Đổi về khối 12 không tự gắn lại thư mục cũ.
+    moved = client.get(MATERIALS, params={"grade": 11}).json()[0]
+    assert client.put(f"{MATERIALS}/{key}", json=edit(moved, grade=12)).status_code == 204
+    assert client.get(url).json()["assignments"] == {}
+
+
+DOCX = b"PK\x03\x04 ban sua"
+
+
+def replace(client, item, content=DOCX, name="Bản sửa.docx", upload_id=None, headers=None, previous=None):
+    data = {"upload_id": upload_id or str(uuid4()), "previous_updated_at": previous or item["updated_at"]}
+    return client.put(f"{MATERIALS}/{item['id']}/content", data=data, files={"file": (name, content)}, headers=headers)
+
+
+def test_material_replace_keeps_links_and_removes_the_old_file(api, monkeypatch):
+    client, factory = api
+    item = upload(client, teaching_week="3", topic="Đạo hàm", is_reference="true", description="Bản đầu").json()
+    key = str(item["id"])
+    tree_url = MATERIALS + "/folders/documents"
+    node = dict(id="f-" + str(uuid4()), name="Chương 1", parent="12", kind="folder")
+    version = client.get(tree_url).json()["version"]
+    assert client.put(tree_url, json=dict(version=version, nodes=[node], assignments={key: node["id"]})).status_code == 200
+    with factory.begin() as db:
+        created = db.get(GradeMaterial, item["id"]).created_at
+    notices = len(client.get("/notifications", headers=auth(4)).json()["items"])
+    monkeypatch.setattr(clock, "center_local_now", lambda: NOW + timedelta(minutes=5))
+
+    upload_id = str(uuid4())
+    response = replace(client, item, upload_id=upload_id)
+    assert response.status_code == 200
+    saved = response.json()
+    # Giữ phần chữ của tên, đuôi theo tệp mới; phân loại và mô tả giữ nguyên.
+    assert (saved["id"], saved["name"], saved["size_bytes"]) == (item["id"], "Đạo hàm.docx", len(DOCX))
+    assert {key: saved[key] for key in EDITABLE if key != "name"} == {key: item[key] for key in EDITABLE if key != "name"}
+    assert saved["updated_at"] != item["updated_at"]
+    content = client.get(f"{MATERIALS}/{key}/content")
+    assert content.content == DOCX and content.headers["content-disposition"].endswith(quote("Đạo hàm.docx"))
+    assert [path.read_bytes() for path in stored(settings.material_storage_root)] == [DOCX]
+    assert client.get(tree_url).json()["assignments"] == {key: node["id"]}
+    with factory.begin() as db:
+        assert db.get(GradeMaterial, item["id"]).created_at == created
+    assert client.get(f"/student/materials/{key}/content", headers=auth(4)).content == DOCX
+    assert len(client.get("/notifications", headers=auth(4)).json()["items"]) == notices
+
+    # Gửi lại đúng lượt thay (mạng rớt sau khi lưu) không thay thêm lần nữa.
+    again = replace(client, item, content=PDF, name="khác.pdf", upload_id=upload_id)
+    assert again.status_code == 200 and again.json() == saved
+    assert [path.read_bytes() for path in stored(settings.material_storage_root)] == [DOCX]
+    # Tab mở trước lần thay giữ thời điểm cũ: phải tải lại, không ghi đè tệp vừa thay.
+    assert replace(client, item, content=PDF, name="x.pdf").status_code == 409
+    assert [path.read_bytes() for path in stored(settings.material_storage_root)] == [DOCX]
+    # Sau khi thay, sửa tên theo bản trả về vẫn qua kiểm tra xung đột của lát 2.1.
+    assert client.put(f"{MATERIALS}/{key}", json=edit(saved, name="Đạo hàm mới.docx")).status_code == 204
+
+
+def test_material_replace_rejects_bad_files_without_touching_the_old_one(api):
+    client, _ = api
+    item = upload(client).json()
+    for name, content, status in [("x.exe", b"MZ", 415), ("x.pdf", b"not pdf", 415), ("x.docx", PDF, 415), ("", PDF, 422)]:
+        assert replace(client, item, content=content, name=name).status_code in (status, 422), name
+    assert replace(client, {**item, "id": 999}).status_code == 404
+    assert replace(client, item, headers=auth(4)).status_code == 403
+    assert client.put(f"{MATERIALS}/{item['id']}/content", data={"upload_id": str(uuid4())},
+                      files={"file": ("x.pdf", PDF)}).status_code == 422
+    assert client.get(MATERIALS, params={"grade": 12}).json()[0] == item
+    assert [path.read_bytes() for path in stored(settings.material_storage_root)] == [PDF]
+    # Trợ giảng thay được như khi tải lên.
+    assert replace(client, item, headers=auth(99)).status_code == 200
+
+
+def test_material_replace_keeps_a_name_without_extension_within_the_limit(api):
+    client, factory = api
+    item = upload(client, name="a" * 251 + ".pdf").json()
+    assert replace(client, item, name="b.docx").status_code == 422
+    assert client.get(f"{MATERIALS}/{item['id']}/content").content == PDF
+    assert len(stored(settings.material_storage_root)) == 1
 
 
 def test_assistant_manages_shared_materials_without_class_assignment(api):
@@ -914,7 +1089,7 @@ def test_assistant_manages_shared_materials_without_class_assignment(api):
     url = f"{MATERIALS}/{item['id']}"
     assert client.get(MATERIALS, params={"grade": 10}, headers=assistant).json() == [item]
     assert client.get(url + "/content", headers=assistant).content == PDF
-    change = {"description": "Đã sửa", "previous_description": "Bản đầu"}
+    change = edit(item, description="Đã sửa")
     assert client.put(url, headers=assistant, json=change).status_code == 204
 
     def materials(uid):
@@ -1020,7 +1195,17 @@ def test_student_can_reopen_materials_from_their_past_class_period(api):
         db.get(GradeMaterial, earlier["id"]).created_at = NOW - timedelta(days=350)
 
     url = "/student/materials"
-    rows = client.get(url, headers=auth(2)).json()["materials"]
+    parent, child, hidden = ["f-" + str(uuid4()) for _ in range(3)]
+    tree = dict(version=0, nodes=[
+        dict(id=parent, name="Khối cũ", parent="11"),
+        dict(id=child, name="Đã học", parent=parent),
+        dict(id=hidden, name="Khóa sau", parent=parent),
+    ], assignments={str(archive["id"]): child, str(later["id"]): hidden})
+    assert client.put(MATERIALS + "/folders/documents", json=tree).status_code == 200
+    library = client.get(url, headers=auth(2)).json()
+    assert [node["id"] for node in library["folders"]] == [parent, child]
+    assert library["assignments"] == {str(archive["id"]): child}
+    rows = library["materials"]
     assert {row["id"] for row in rows if row["grade"] == 11} == {archive["id"]}
     assert client.get(f"{url}/{archive['id']}/content", headers=auth(2)).status_code == 200
     assert client.get(f"{url}/{later['id']}/content", headers=auth(2)).status_code == 404
@@ -1300,6 +1485,40 @@ def test_event_scan_runs_after_commit_and_never_wakes_itself(api, monkeypatch):
     assert sent == [("notices-1",)]
 
 
+def test_staff_share_document_tree_students_read_only_visible_grade(api):
+    client, _ = api
+    url = MATERIALS + "/folders/documents"
+    key = str(upload(client).json()["id"])
+    root, child, other = ["f-" + str(uuid4()) for _ in range(3)]
+    draft = dict(version=0, nodes=[
+        dict(id=root, name="Đạo hàm", parent="12"),
+        dict(id=child, name="Cực trị", parent=root),
+        dict(id=other, name="Khối khác", parent="11"),
+    ], assignments={key: child})
+    first = client.put(url, json=draft).json()
+    assert first["version"] == 1
+    assert client.get(url, headers=auth(99)).json() == first
+    assert client.put(url, headers=auth(99), json=draft).status_code == 409
+    first["nodes"][1]["name"] = "Đơn điệu"
+    second = client.put(url, headers=auth(99), json=first).json()
+    assert second["version"] == 2
+    assert client.get(url).json() == second
+    assert client.put(url, json=first).status_code == 409
+    assert client.put(url, headers=auth(4), json=second).status_code == 403
+    library = client.get("/student/materials", headers=auth(4)).json()
+    assert library["folders"] == [draft["nodes"][0], dict(id=child, name="Đơn điệu", parent=root)]
+    assert library["assignments"] == {key: child}
+    for uid in (2, 6):
+        data = client.get("/student/materials", headers=auth(uid)).json()
+        assert "folders" not in data and "assignments" not in data
+    assert client.put(url, json=dict(version=2, nodes=[], assignments={})).status_code == 422
+    assert client.put(url, json=dict(second, assignments={})).is_success
+    assert client.put(url, json=dict(version=3, nodes=[], assignments={})).is_success
+    remaining = client.get("/student/materials", headers=auth(4)).json()
+    assert "assignments" not in remaining and "folders" not in remaining
+    assert str(remaining["materials"][0]["id"]) == key
+
+
 def test_teacher_folders(api):
     client, _ = api
     url = MATERIALS + "/folders/"
@@ -1315,7 +1534,7 @@ def test_teacher_folders(api):
     assert client.put(docs, json=draft).status_code == 422
     assert client.put(questions, json=draft).status_code == 200
     assert client.put(questions, json=draft).status_code == 409
-    assert client.get(docs).json()["nodes"] == []
+    assert client.get(docs).json()["nodes"] == [parent, child]
     draft["version"] = 1
     assert client.get(questions).json() == draft
     parent["parent"] = parent["id"]
@@ -1334,14 +1553,121 @@ def test_folder_assignment_and_removal(api):
             data = dict(grade="12", topic="A", level="Nhận biết", content="1+1", answer="2", version=0)
             assert client.put("/teacher/questions/" + key, json=data).status_code == 200
         node = dict(id="f-" + str(uuid4()), name="A", parent="11", kind="folder")
-        draft = dict(version=0, nodes=[node], assignments={key: node["id"]})
+        version = client.get(url).json()["version"]
+        draft = dict(version=version, nodes=[node], assignments={key: node["id"]})
         assert client.put(url, json=draft).status_code == 422
         node["parent"] = "12"
         assert client.put(url, json=draft).status_code == 200
         assert client.get(url).json()["assignments"] == draft["assignments"]
-        assert client.put(url, json=dict(version=1, nodes=[], assignments={})).status_code == 200
+        assert client.put(url, json=dict(version=version+1, nodes=[], assignments={})).status_code == 422
+        assert client.put(url, json=dict(version=version+1, nodes=[node], assignments={})).is_success
+        assert client.put(url, json=dict(version=version+2, nodes=[], assignments={})).is_success
         items = client.get(MATERIALS + "?grade=12" if scope == "documents" else "/teacher/questions")
         assert key in {str(item["id"]) for item in items.json()}
+
+
+def test_shared_categories_staff_edit_students_read_only(api):
+    client, factory = api
+    url = "/teacher/exam-bank/categories"
+    initial = client.get(url).json()
+    assert client.put(url, headers=auth(4), json=dict(version=0, name="Ôn tập")).status_code == 403
+    draft = dict(version=initial["version"], name="Ôn tập")
+    first = client.put(url, headers=auth(99), json=draft).json()
+    assert first["names"][-1] == "Ôn tập"
+    assert client.put(url, json=draft).status_code == 409
+    with factory.begin() as db:
+        for uid in [1, 4]:
+            db.add(ExamPaper(id=uid, created_by=uid, title="Toán", kind="structured", structure={},
+                             structure_hash="abc", created_at=NOW, visibility="bank",
+                             bank_labels=dict(grade=11, category="Ôn tập")))
+    edit = dict(version=first["version"], previous="Ôn tập")
+    assert client.put(url, json=edit).status_code == 409
+    assert client.put(url, json=dict(edit, name="TỔNG ÔN")).status_code == 409
+    renamed = client.put(url, json=dict(edit, name="Ôn tổng hợp")).json()
+    assert client.get(url, headers=auth(99)).json() == renamed
+    with factory() as db:
+        for uid in [1, 4]:
+            assert db.get(ExamPaper, uid).bank_labels == dict(grade=11, category="Ôn tổng hợp")
+    assert "Ôn tổng hợp" in client.get("/student/practice/imports/word-prompt", headers=auth(4)).json()["prompt"]
+
+
+def test_knowledge_migration_merges_only_matching_paths(monkeypatch):
+    from pathlib import Path
+    from runpy import run_path
+
+    import sqlalchemy as sa
+    from alembic import op
+
+    migration = run_path(str(Path(__file__).parents[1] / "alembic/versions/b61ef2c3a458_shared_knowledge.py"))
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as db:
+        monkeypatch.setattr(op, "get_bind", lambda: db)
+        db.exec_driver_sql("CREATE TABLE document_folder_tree (id INTEGER PRIMARY KEY, version INTEGER, nodes JSON, assignments JSON)")
+        db.exec_driver_sql("CREATE TABLE teacher_folder_trees (teacher_id INTEGER, scope TEXT, version INTEGER, nodes JSON, assignments JSON)")
+        db.exec_driver_sql("CREATE TABLE exam_papers (id INTEGER PRIMARY KEY, created_by INTEGER, question_classification JSON)")
+        meta = sa.MetaData()
+        meta.reflect(db)
+        docs, staff, papers = (meta.tables[name] for name in ("document_folder_tree", "teacher_folder_trees", "exam_papers"))
+        def node(key, parent, name, kind="folder"):
+            return dict(id=key, parent=parent, name=name, kind=kind)
+        db.execute(docs.insert(), dict(id=1, version=1, nodes=[node("a", "12", "Hàm số"), node("b", "a", "Cực trị")],
+                                       assignments={"1": "b"}))
+        db.execute(staff.insert(), [
+            dict(teacher_id=1, scope="questions", version=4, assignments={"q": "y"},
+                 nodes=[node("y", "x", "CỰC TRỊ"), node("x", "12", "Hàm số"), node("z", "y", "Tìm", "type")]),
+            dict(teacher_id=2, scope="questions", version=2, assignments={"r": "f"},
+                 nodes=[node("d", "12", "Hàm số"), node("e", "d", "Cực trị"), node("f", "e", "Tìm", "type"),
+                        node("g", "11", "Hàm số")]),
+        ])
+        db.execute(papers.insert(), dict(id=1, created_by=4, question_classification={
+            "1": dict(teacher_id=2, knowledge_id="e", type_id="f")
+        }))
+        migration["upgrade"]()
+        shared = db.execute(sa.select(docs)).one()
+        assert shared.version == 5 and shared.assignments == {"1": "b"}
+        assert [n["id"] for n in shared.nodes] == ["a", "b", "z", "g"]
+        assert shared.nodes[2]["parent"] == "b"
+        assert list(db.scalars(sa.select(staff.c.assignments).order_by(staff.c.teacher_id))) == [{"q": "b"}, {"r": "z"}]
+        assert db.scalar(sa.select(papers.c.question_classification))["1"] == dict(teacher_id=2, knowledge_id="b", type_id="z")
+
+
+def test_shared_knowledge_private_assignments_and_stale_edits(api):
+    client, _ = api
+    docs = MATERIALS + "/folders/documents"
+    bank = MATERIALS + "/folders/questions"
+    practice = "/student/practice/question-bank"
+    file_id = str(upload(client).json()["id"])
+    chapter, lesson, exercise = ["f-" + str(uuid4()) for _ in range(3)]
+    nodes = [dict(id=chapter, name="Đạo hàm", parent="12", kind="folder"),
+             dict(id=lesson, name="Cực trị", parent=chapter, kind="folder")]
+    first = client.put(docs, json=dict(version=0, nodes=nodes, assignments={file_id: lesson})).json()
+    teacher = client.get(bank).json()
+    assert teacher == dict(version=1, nodes=nodes, assignments={})
+    qid = str(uuid4())
+    data = dict(grade="12", topic="A", level="Nhận biết", content="1+1", answer="2", version=0)
+    assert client.put("/teacher/questions/" + qid, json=data).is_success
+    teacher["nodes"].append(dict(id=exercise, name="Tìm cực trị", parent=lesson, kind="type"))
+    teacher["assignments"] = {qid: exercise}
+    assert client.put(bank, json=teacher).is_success
+    assert client.put(docs, json=first, headers=auth(99)).status_code == 409
+    assistant = client.get(bank, headers=auth(99)).json()
+    assert assistant["assignments"] == {} and assistant["nodes"] == teacher["nodes"]
+    assert client.put(bank, headers=auth(99), json=dict(assistant, nodes=nodes)).status_code == 422
+    assert client.put(bank, headers=auth(99), json=assistant).is_success
+    current = client.get(docs, headers=auth(99)).json()
+    assert current["nodes"] == nodes and current["assignments"] == {file_id: lesson}
+    assert client.put(docs, json=dict(current, nodes=nodes[:1], assignments={})).status_code == 422
+    current["nodes"][1]["name"] = "Cực trị hàm số"
+    assert client.put(docs, json=current, headers=auth(99)).is_success
+    final = client.get(bank).json()
+    assert final["assignments"] == {qid: exercise}
+    assert final["nodes"][1]["name"] == "Cực trị hàm số"
+    assert final["nodes"][2]["id"] == exercise
+    assert client.get(practice, headers=auth(4)).json() == dict(nodes=final["nodes"], questions=[])
+    assert client.get(bank, headers=auth(4)).status_code == 403
+    student = client.get("/student/materials", headers=auth(4)).json()
+    assert [n["id"] for n in student["folders"]] == [chapter, lesson]
+    assert student["assignments"] == {file_id: lesson}
 
 
 def test_word_to_bank_to_graded_practice(api, tmp_path, monkeypatch):
@@ -1379,6 +1705,16 @@ def test_word_to_bank_to_graded_practice(api, tmp_path, monkeypatch):
     assert not client.get("/student/practice/questions", headers=auth(3)).json()
     [item] = client.get("/student/practice/questions", headers=auth(4)).json()
     assert item["exercise_type"] == "Cộng" and "answer" not in item["question"]
+    assert item["shared_classification"]
+    tag = {"action": "tag", "client_key": str(uuid4()), "chapter": "Khác"}
+    assert client.post(f"/student/practice/questions/{pid}/1.1", headers=auth(4), json=tag).status_code == 422
+    docs = MATERIALS + "/folders/documents"
+    updated = client.get(docs).json()
+    updated["nodes"][1]["name"] = "Phép toán"
+    assert client.put(docs, json=updated).is_success
+    [item] = client.get("/student/practice/question-bank", headers=auth(4)).json()["questions"]
+    assert (item["chapter"], item["lesson"], item["exercise_type"]) == ("Số học", "Phép toán", "Cộng")
+    assert client.put(MATERIALS + "/folders/questions", json=dict(version=2, nodes=[], assignments={})).status_code == 422
     attempt = client.post(f"/student/practice/papers/{pid}/attempts?duration=20", headers=auth(4)).json()
     submitted = client.post(f"/student/practice/attempts/{attempt['attempt_id']}/submit", headers=auth(4),
                             json={"version": 0, "answers": {"1.1": "B"}})

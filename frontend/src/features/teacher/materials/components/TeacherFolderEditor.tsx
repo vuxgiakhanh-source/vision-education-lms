@@ -20,7 +20,7 @@ import { folderIndex, type Folder, type Scope, type Tree } from '../services/tea
 import s from './TeacherFolderEditor.module.css'
 
 const help = [
-    [Plus, 'Thêm thư mục', 'Chọn thư mục cha, rồi bấm Thêm thư mục.'],
+    [Plus, 'Thêm thư mục', 'Chọn khối để thêm chương, chọn chương để thêm bài.'],
     [Pencil, 'Sửa tên', 'Bấm bút chì, nhập tên rồi nhấn Enter.'],
     [Trash2, 'Xóa thư mục', 'Nội dung vẫn được giữ trong kho.'],
     [GripVertical, 'Kéo thả', 'Kéo vào thư mục để chuyển vào trong, hoặc kéo tới mép dòng để đổi thứ tự.'],
@@ -53,7 +53,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
     const questions = scope === 'questions'
     const parentDepth = paths.get(parent)?.length ?? 0
     const addKind = questions && parentDepth === 2 ? 'type' : 'folder'
-    const addLabel = !questions ? 'Thêm thư mục' : ['Thêm chương', 'Thêm bài', 'Thêm dạng bài'][parentDepth]
+    const addLabel = ['Thêm chương', 'Thêm bài', questions ? 'Thêm dạng bài' : undefined][parentDepth]
     const editingDepth = editing ? (paths.get(editing.parent)?.length ?? 0) + 1 : 0
 
     useEffect(() => {
@@ -113,16 +113,14 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
             setMessage('Không thể chuyển vào thư mục con hoặc tạo quá 12 cấp.')
             return false
         }
-        if (questions) {
-            for (const [id, path] of all) {
-                const before = paths.get(id)
-                if (before?.length === path.length && before.every((node, i) => node.id === path[i].id)) continue
-                const depth = path.length
-                const kind = path[depth - 1].kind
-                if ((kind === 'type' && depth !== 3) || (kind === 'folder' && depth > 2)) {
-                    setMessage('Mỗi khối có chương, mỗi chương có bài, và dạng bài nằm ngay dưới bài.')
-                    return false
-                }
+        for (const [id, path] of all) {
+            const before = paths.get(id)
+            if (before?.length === path.length && before.every((node, i) => node.id === path[i].id)) continue
+            const depth = path.length
+            const kind = path[depth - 1].kind
+            if ((kind === 'type' && depth !== 3) || (kind === 'folder' && depth > 2)) {
+                setMessage('Mỗi khối có chương, mỗi chương có bài, và dạng bài nằm ngay dưới bài.')
+                return false
             }
         }
         setMessage('')
@@ -155,7 +153,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                     n.name +
                     '”' +
                     (ids.size > 1 ? ' và ' + (ids.size - 1) + ' thư mục con' : '') +
-                    '? Nội dung vẫn còn trong kho.',
+                    '? Thay đổi áp dụng cho cả ba kho. Hãy chuyển nội dung trước khi xóa.',
                 'Xóa thư mục', true,
             )
         )
@@ -177,7 +175,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                     }}
                     maxLength={80}
                     aria-label="Tên mới"
-                    placeholder={editing.kind === 'type' ? 'Tên dạng bài' : questions && editingDepth <= 2 ? (editingDepth === 1 ? 'Tên chương' : 'Tên bài') : 'Tên thư mục'}
+                    placeholder={editing.kind === 'type' ? 'Tên dạng bài' : editingDepth <= 2 ? (editingDepth === 1 ? 'Tên chương' : 'Tên bài') : 'Tên thư mục'}
                     value={editing.name}
                     onChange={(e) => {
                         edit({ ...editing, name: e.target.value })
@@ -292,7 +290,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                                 <Kind />
                                 <span>{name}</span>
                                 {node?.kind === 'type' && <small>Dạng bài</small>}
-                                {questions && node?.kind === 'folder' && depth <= 3 && <small>{depth === 2 ? 'Chương' : 'Bài'}</small>}
+                                {node?.kind === 'folder' && depth <= 3 && <small>{depth === 2 ? 'Chương' : 'Bài'}</small>}
                             </button>
                             {node && !editing && (
                                 <>
@@ -347,8 +345,8 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                     <h2 id="folder-title">Chỉnh sửa cây thư mục</h2>
                     <p>
                         {questions
-                            ? 'Sắp xếp kiến thức và dạng bài theo khối.'
-                            : 'Sắp xếp, thêm, sửa hoặc xóa thư mục tài liệu.'}
+                            ? 'Chương và bài dùng chung với Tài liệu giảng dạy và Tự luyện.'
+                            : 'Chương và bài dùng chung với Ngân hàng câu hỏi và Tự luyện.'}
                     </p>
                 </div>
                 <button disabled={busy} aria-label="Đóng" onClick={close}>
@@ -360,7 +358,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                     <div className={s.bar}>
                         <button disabled={!!editing || !addLabel} onClick={() => add(addKind)}>
                             <Plus />
-                            {addLabel ?? 'Chọn chương hoặc bài'}
+                            {addLabel ?? 'Chọn khối hoặc chương'}
                         </button>
                         <button
                             aria-label="Lên"
@@ -382,7 +380,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                     <div className={s.scroll}>{branch('root', 'Tất cả khối', 0)}</div>
                     {!nodes.length && !editing && (
                         <p className={s.hint}>
-                            Chọn khối rồi bấm <b>{questions ? 'Thêm chương' : 'Thêm thư mục'}</b> để bắt đầu.
+                            Chọn khối rồi bấm <b>Thêm chương</b> để bắt đầu.
                         </p>
                     )}
                 </fieldset>
@@ -399,7 +397,7 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                                 <Symbol />
                             </span>
                             <div>
-                                <b>{questions && title === 'Thêm thư mục' ? 'Thêm chương, bài, dạng' : title}</b>
+                                <b>{title === 'Thêm thư mục' ? (questions ? 'Thêm chương, bài, dạng' : 'Thêm chương, bài') : title}</b>
                                 <p>{questions && title === 'Thêm thư mục'
                                     ? 'Chọn cấp trong cây để thêm mục bên dưới. Bài có thể để trống phần dạng.'
                                     : detail}</p>

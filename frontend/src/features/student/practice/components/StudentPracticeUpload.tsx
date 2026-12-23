@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Save } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { TeacherDocxBlocks } from '../../../teacher/exams/imports/review/docx/components/TeacherDocxBlocks'
 import type { UploadedExamSource } from '../../../teacher/exams/imports/services/sourceFileService'
-import { practiceError, previewPractice, savePracticePreview, type PreviewSection } from '../services/studentPracticeService'
+import { practiceError, previewPractice, savePracticePreview, type PreviewSection, type PracticeLabels } from '../services/studentPracticeService'
 import { TeacherReviewQuestionStrip } from '../../../teacher/exams/imports/review/components/TeacherReviewQuestionStrip'
 import '../../../teacher/exams/TeacherExamForm.css'
 import '../../../teacher/exams/imports/review/components/TeacherExamReview.css'
@@ -18,6 +18,8 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
   onSaved: () => void
 }) {
   const [sections, setSections] = useState<PreviewSection[]>()
+  const [categories, setCategories] = useState<string[]>([])
+  const [edits, setEdits] = useState<Record<number, PracticeLabels>>({})
   const [selectedExam, setExam] = useState<number>()
   const [index, setIndex] = useState(0)
   const [error, setError] = useState('')
@@ -27,7 +29,10 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
   useEffect(() => {
     const controller = new AbortController()
     previewPractice(source, controller.signal).then(result => {
-      if (!controller.signal.aborted) setSections(result)
+      if (!controller.signal.aborted) {
+        setSections(result.sections)
+        setCategories(result.categories)
+      }
     }).catch(reason => {
       if (!controller.signal.aborted) setError(practiceError(reason).detail.message || 'Không đọc được đề. Em hãy chọn lại tệp.')
     })
@@ -38,6 +43,10 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
   const exam = selectedExam ?? exams[0]
   const parts = sections?.filter(s => s.exam === exam) ?? []
   const questions = parts.flatMap((section, part) => section.questions.map(q => ({ ...q, part })))
+  const paperLabels = edits[exam] ?? parts[0]?.paper_labels ?? { grade: null, category: null }
+  function updateLabels(patch: Partial<PracticeLabels>) {
+    setEdits(previous => ({ ...previous, [exam]: { ...paperLabels, ...patch } }))
+  }
   const active = questions[index]
   const count = questions.filter(q => q.has_answer).length
   const title = (filename.replace(/\.(docx|pdf)$/i, '').trim().slice(0, 230) || 'Đề tự luyện') +
@@ -52,7 +61,7 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
     try {
       const key = keys.current.get(exam) ?? randomUuid()
       keys.current.set(exam, key)
-      await savePracticePreview(source, exam, title, key)
+      await savePracticePreview(source, exam, title, key, paperLabels)
       onSaved()
     } catch (reason) {
       setError(practiceError(reason).detail.message || 'Chưa lưu được đề. Em hãy thử lại.')
@@ -87,6 +96,23 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
             setIndex(0)
             setError('')
           }}>{exams.map(n => <option key={n} value={n}>Đề {n}</option>)}</select>}
+          <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={saving}>
+            <legend className="mb-2 text-sm font-semibold">Phân loại cả đề (không bắt buộc)</legend>
+            <label className="grid min-w-0 gap-1 text-sm">Khối
+              <select aria-label="Khối của đề" value={paperLabels.grade ?? ''}
+                onChange={event => updateLabels({ grade: Number(event.target.value) || null })}>
+                <option value="">Chưa chọn khối</option>
+                {[10, 11, 12].map(n => <option key={n} value={n}>Khối {n}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm">Loại đề
+              <select aria-label="Loại đề" value={paperLabels.category ?? ''}
+                onChange={event => updateLabels({ category: event.target.value || null })}>
+                <option value="">Chưa phân loại</option>
+                {categories.map(value => <option key={value}>{value}</option>)}
+              </select>
+            </label>
+          </fieldset>
           <div className={styles.controls}>
             <select aria-label="Chọn phần" value={active.part} onChange={event =>
               setIndex(questions.findIndex(q => q.part === Number(event.target.value)))}>

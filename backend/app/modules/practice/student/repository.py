@@ -11,7 +11,8 @@ from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_paper import ExamAnswerKey, ExamPaper
 from app.models.exam_source import ExamSourceFile
-from app.models.material import TeacherFolderTree
+from app.models.material import DocumentFolderTree
+from app.modules.exams.teacher.exam_bank.repository import ExamBankRepository
 from app.models.practice import (
     PracticeAttempt,
     PracticeCollection,
@@ -32,7 +33,8 @@ class StudentPracticeRepository:
     def assigned_papers(self, student_ids, now):
         return self.db.execute(
             select(ExamParticipant.student_id, ExamPaper.id, Exam.title, ExamPaper.kind, ExamPaper.structure,
-                   Exam.duration_minutes, Exam.practice_grade, Exam.practice_tags)
+                   Exam.duration_minutes, Exam.practice_grade, Exam.practice_tags, ExamPaper.bank_labels,
+                   ExamPaper.visibility)
             .select_from(ExamPaper).join(Exam, Exam.paper_id == ExamPaper.id)
             .join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
             .where(ExamParticipant.student_id.in_(student_ids), Exam.status == "published", Exam.kind == "practice",
@@ -40,10 +42,11 @@ class StudentPracticeRepository:
             .order_by(Exam.opens_at.desc(), Exam.id.desc())
         )
 
-    def teacher_papers(self, grade: int, now: datetime) -> list[tuple[int, str, str, Any, int | None]]:
+    def teacher_papers(self, grade: int, now: datetime) -> list[tuple[int, str, str, Any, int | None, dict | None]]:
         last_closed_at = _last_published(Exam.closes_at)
         rows = self.db.execute(
-            select(ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.structure, _last_published(Exam.duration_minutes))
+            select(ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.structure,
+                   _last_published(Exam.duration_minutes), ExamPaper.bank_labels)
             .where(*_open_for_practice(grade, now))
             .order_by(last_closed_at.desc(), ExamPaper.id.desc())
         )
@@ -58,21 +61,14 @@ class StudentPracticeRepository:
             .order_by(ExamPaper.id.desc())
         ).all()
 
-    def active_question_trees(self):
-        with self.db.begin():
-            return self.db.execute(
-                select(TeacherFolderTree.teacher_id, TeacherFolderTree.nodes)
-                .join(User, User.id == TeacherFolderTree.teacher_id)
-                .where(TeacherFolderTree.scope == "questions", User.role.in_(TEACHING_STAFF), User.is_active.is_(True))
-            ).all()
+    def knowledge_nodes(self):
+        return self.db.scalar(select(DocumentFolderTree.nodes).where(DocumentFolderTree.id == 1)) or []
 
-    def teacher_question_folders(self, owner_ids):
-        if not owner_ids:
-            return {}
-        rows = self.db.execute(select(TeacherFolderTree.teacher_id, TeacherFolderTree.nodes).where(
-            TeacherFolderTree.teacher_id.in_(owner_ids), TeacherFolderTree.scope == "questions",
-        ))
-        return {owner: {node["id"]: node for node in nodes} for owner, nodes in rows}
+    def import_catalog(self):
+        with self.db.begin():
+            categories = ExamBankRepository(self.db).categories()
+            # Materialize JSON before commit so reading it cannot autobegin the save transaction.
+            return self.knowledge_nodes(), categories.names if categories else None
 
     def bank_attempts(self, student_id: int):
         return self.db.execute(
@@ -156,14 +152,15 @@ class StudentPracticeRepository:
     def chapter_labels(self, student_ids: set[int]):
         return self.db.execute(
             select(PracticeQuestionEvent.student_id, PracticeQuestionEvent.paper_id,
-                   PracticeQuestionEvent.question_id, PracticeQuestionEvent.data)
+                   PracticeQuestionEvent.question_id, PracticeQuestionEvent.data, ExamPaper.question_classification)
+            .join(ExamPaper, ExamPaper.id == PracticeQuestionEvent.paper_id)
             .where(PracticeQuestionEvent.student_id.in_(student_ids), PracticeQuestionEvent.action == "tag")
             .order_by(PracticeQuestionEvent.id)
         )
 
     def personal_papers(self, student_ids: set[int]):
         return self.db.execute(
-            select(ExamPaper.created_by, ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.structure)
+            select(ExamPaper.created_by, ExamPaper.id, ExamPaper.title, ExamPaper.kind, ExamPaper.structure, ExamPaper.bank_labels)
             .where(ExamPaper.created_by.in_(student_ids), ExamPaper.visibility == "bank")
             .order_by(ExamPaper.id.desc())
         ).all()
@@ -238,6 +235,7 @@ class StudentPracticeRepository:
     def paper_structure(self, paper_id: int) -> Row | None:
         return self.db.execute(
             select(ExamPaper.created_by, ExamPaper.kind, ExamPaper.title, ExamPaper.structure, ExamPaper.source_file_id,
+                   ExamPaper.question_classification,
                    ExamSourceFile.kind.label("source_kind"), ExamSourceFile.owner_id, ExamSourceFile.storage_path,
                    ExamSourceFile.sha256)
             .outerjoin(ExamSourceFile, ExamSourceFile.id == ExamPaper.source_file_id)

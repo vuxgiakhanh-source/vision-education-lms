@@ -11,12 +11,13 @@ import { searchText } from '../../../lib/text'
 import { MathFormula } from '../../../lib/math'
 import { questionEditText } from '../../../components/exams/ExamQuestionText'
 import controls from '../../../components/LearningLibrary.module.css'
+import { folderIndex } from '../../../components/materials/folderIndex'
 import { KnowledgeFilter, type KnowledgeNode } from '../../../components/KnowledgeFilter'
 import { LearningLibrarySearch } from '../../../components/LearningLibrarySearch'
 import { StudentRandomPractice } from './components/StudentRandomPractice'
 import { StudentAddQuestion, StudentPracticeQuestion } from './components/StudentPracticeQuestion'
 import { getWordPrompt, saveCollection, removeCollection, getPracticeQuestions, getStudentPracticePapers, practiceError, removePracticePaper, startStudentPractice } from './services/studentPracticeService'
-import type { SavedCollection, BankQuestion, StudentPracticePaper } from './types/studentPracticeTypes'
+import type { SavedCollection, KnowledgeFolder, BankQuestion, StudentPracticePaper } from './types/studentPracticeTypes'
 import styles from './StudentPractice.module.css'
 
 
@@ -31,8 +32,8 @@ export type PracticeQuestionFilter = { grade?: number; lesson?: string; chapter?
 type Owner = Exclude<PracticeSource, 'all'>
 type PaperStatus = 'unattempted' | 'in-progress' | 'attempted'
 type Entry = {
-  id: string; title: string; owner: Owner; grade: number; chapters: string[]; count: number;
-  type?: string; lesson?: string; bank?: BankQuestion; paperStatus?: PaperStatus
+  id: string; title: string; owner: Owner; grade?: number; chapters: string[]; count: number;
+  category?: string; type?: string; lesson?: string; bank?: BankQuestion; paperStatus?: PaperStatus
   durationMinutes?: number | null; paperId?: number; collection?: SavedCollection
 }
 
@@ -110,10 +111,12 @@ const paperFilters = [{ value: 'all', label: 'Tất cả' }, ...Object.entries(p
   ([value, label]) => ({ value: value as PaperStatus, label }),
 )] as const
 
-function paperEntry(paper: StudentPracticePaper, grade: number): Entry {
+const unclassified = 'Chưa phân loại'
+
+function paperEntry(paper: StudentPracticePaper): Entry {
   return {
-    id: `paper-${paper.id}`, title: paper.title, owner: paper.owner ?? 'teacher', grade: paper.grade ?? grade, chapters: paper.chapters ?? [], count: paper.question_count,
-    durationMinutes: paper.duration_minutes, paperId: paper.id, paperStatus: paper.status,
+    id: `paper-${paper.id}`, title: paper.title, owner: paper.owner ?? 'teacher', grade: paper.grade, chapters: paper.chapters ?? [], count: paper.question_count,
+    category: paper.category ?? unclassified, durationMinutes: paper.duration_minutes, paperId: paper.id, paperStatus: paper.status,
   }
 }
 
@@ -153,8 +156,8 @@ function matchesAttempt(entry: Entry, filter: AttemptFilter) {
   return filter === 'attempted' ? status !== 'unattempted' : status === filter
 }
 
-type Filters = { query: string; source: PracticeSource; grade: number; chapters: string[]; type: string; formats: string[]; difficulties: string[]; attempt: AttemptFilter; paperStatus: PaperStatus | 'all' }
-const emptyFilters: Filters = { query: '', source: 'all', grade: 0, chapters: [], type: '', formats: [], difficulties: [], attempt: 'all', paperStatus: 'all' }
+type Filters = { query: string; source: PracticeSource; grade: number; chapters: string[]; categories: string[]; type: string; formats: string[]; difficulties: string[]; attempt: AttemptFilter; paperStatus: PaperStatus | 'all' }
+const emptyFilters: Filters = { query: '', source: 'all', grade: 0, chapters: [], categories: [], type: '', formats: [], difficulties: [], attempt: 'all', paperStatus: 'all' }
 type Sort = { field: 'title' | 'count'; ascending: boolean }
 type Panel = { kind: 'random'; collection?: SavedCollection } | { kind: 'compose'; key: string } | { kind: 'duration'; entry: Entry } | { kind: 'add' } | { kind: 'entry'; entry: Entry } | { kind: 'practice'; entries: Entry[] }
 
@@ -181,8 +184,8 @@ function PaperCards({ entries, openEntry, paperStart }: { entries: Entry[]; open
             </div>
             <div className={styles.paperBody}>
               <div className={styles.paperTags}>
-                <span>Khối {entry.grade}</span>
-                {entry.chapters.map(tag => <span key={tag} data-chapter>{tag}</span>)}
+                {entry.grade && <span>Khối {entry.grade}</span>}
+                <span data-chapter>{entry.category}</span>
               </div>
               <h3>{entry.title}</h3>
               <div className={styles.paperMeta}>
@@ -273,10 +276,11 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   const [panel, setPanel] = useState<Panel>()
   const { confirmAction, inputDialog } = useInputDialog()
   const needsBank = questions || panel?.kind === 'random'
+  const [knowledge, setKnowledge] = useState<KnowledgeFolder[]>([])
   const [bank, setBank] = useState<Entry[]>()
   const [bankFailed, setBankFailed] = useState(false)
   const [bankRevision, setBankRevision] = useState(0)
-  const live = useLiveRevision(true, 'practice', 'exams', 'personal', 'class_catalog')
+  const live = useLiveRevision(true, 'practice', 'exams', 'personal', 'class_catalog', 'materials')
   const [index, setIndex] = useState(0)
   function refreshBank() {
     setPapers(undefined)
@@ -285,8 +289,9 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   useEffect(() => {
     if (!needsBank) return
     const controller = new AbortController()
-    getPracticeQuestions(controller.signal).then(items => {
+    getPracticeQuestions(controller.signal).then(({ nodes, questions: items }) => {
       if (controller.signal.aborted) return
+      setKnowledge(nodes)
       setBank(items.map(item => ({
         id: `${item.paper_id}-${item.question.id}`, title: item.title, grade: item.grade, owner: item.owner,
         chapters: item.chapter ? [item.chapter] : [], type: item.exercise_type || (item.owner === 'student' && !item.lesson ? item.topic : ''), lesson: item.lesson, count: 1, bank: item,
@@ -410,9 +415,14 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
         if (controller.signal.aborted) return
         const saved = collections.map((collection): Entry => ({
           id: 'collection-' + collection.id, title: collection.title, grade: collection.grade,
-          count: collection.questions.length, owner: 'student', chapters: [], paperStatus: collection.status, collection,
+          count: collection.questions.length, owner: 'student', chapters: [], category: unclassified, paperStatus: collection.status, collection,
         }))
-        setPapers(grade === null ? [] : [...saved, ...papers.map(paper => paperEntry(paper, grade))])
+        const next = grade === null ? [] : [...saved, ...papers.map(paperEntry)]
+        setPapers(next)
+        const available = new Set(next.map(entry => entry.category))
+        setFilters(old => old.categories.length
+          ? { ...old, categories: old.categories.filter(name => available.has(name)) }
+          : old)
         setPapersFailed(false)
       })
       .catch(() => { if (!controller.signal.aborted) setPapersFailed(true) })
@@ -421,42 +431,78 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
 
   const entries = (questions ? bank : papers) ?? []
   const gradeEntries = entries.filter(entry => !filters.grade || entry.grade === filters.grade)
-  const chapters = [...new Set(gradeEntries.flatMap(entry => entry.chapters))]
-  const chapterEntries = gradeEntries.filter(entry => !filters.chapters.length || entry.chapters.some(chapter => filters.chapters.includes(chapter)))
-  const chapterOptions = [...chapters].sort((a, b) => a.localeCompare(b, 'vi'))
-  const chapterNodes = chapterOptions.map(chapter => ({
-    id: chapter, parent: 'chapters', name: chapter, label: chapter, ancestorIds: [],
-  }))
+  const categories = [...new Set((papers ?? []).map(entry => entry.category ?? unclassified))]
+    .sort((a, b) => a.localeCompare(b, 'vi'))
+  // Shared folders stay selectable even before their first question. Personal
+  // labels are fallback options only and cannot rename a shared path.
+  const paths = folderIndex(questions ? knowledge : []).paths
+  const byName = new Map<string, string>()
+  const chapterNodes: KnowledgeNode[] = []
   const groups = new Map<string, string>()
   const branchNodes = new Map<string, KnowledgeNode>()
-  for (const entry of chapterEntries) {
-    const chapter = entry.chapters[0] ?? ''
-    const root = 'chapter:' + chapter
-    groups.set(root, chapter || 'Chưa có chương')
-    const lesson = entry.lesson ? JSON.stringify([chapter, entry.lesson]) : ''
-    if (entry.lesson) branchNodes.set(lesson, {
-      id: lesson, parent: root, name: entry.lesson,
-      label: [chapter, entry.lesson].filter(Boolean).join(' / '), ancestorIds: [],
-    })
-    if (entry.type) {
-      const id = JSON.stringify([chapter, entry.lesson ?? '', entry.type])
-      branchNodes.set(id, {
-        id, parent: lesson || root, name: entry.type,
-        label: [chapter, entry.lesson, entry.type].filter(Boolean).join(' / '), ancestorIds: lesson ? [lesson] : [],
-      })
+  const selectedChapter = filters.chapters[0]
+  const selectedPath = paths.get(selectedChapter)
+  const chapterEntries = gradeEntries.filter(entry => {
+    if (!questions) return !filters.categories.length || filters.categories.includes(entry.category ?? unclassified)
+    if (selectedPath) return entry.grade === Number(selectedPath[0].parent) && entry.chapters[0] === selectedPath[0].name
+    return !selectedChapter || entry.chapters[0] === selectedChapter
+  })
+  const chapterGroups = new Map<string, string>()
+  for (const [id, path] of paths) {
+    const [chapter, lesson] = path
+    if (filters.grade && Number(chapter.parent) !== filters.grade) continue
+    const grade = 'grade:' + chapter.parent
+    const label = 'Khối ' + chapter.parent
+    byName.set(JSON.stringify([Number(chapter.parent), ...path.map(n => n.name)]), id)
+    if (!lesson) {
+      chapterGroups.set(grade, label)
+      chapterNodes.push({ id, parent: grade, name: chapter.name, label: label + ' / ' + chapter.name, ancestorIds: [] })
+      continue
     }
+    if (selectedChapter && selectedChapter !== chapter.id && selectedChapter !== chapter.name) continue
+    groups.set(chapter.id, (filters.grade ? '' : label + ' / ') + chapter.name)
+    const node = path[path.length - 1]
+    branchNodes.set(id, {
+      id, parent: node.parent, name: node.name, label: [label, ...path.map(n => n.name)].join(' / '),
+      ancestorIds: path.slice(1, -1).map(n => n.id),
+    })
+  }
+  const personal = new Set<string>()
+  for (const entry of questions ? gradeEntries : []) {
+    const chapter = entry.chapters[0]
+    if (!chapter || byName.has(JSON.stringify([entry.grade, chapter])) || personal.has(chapter)) continue
+    personal.add(chapter)
+    chapterGroups.set('other', 'Phân loại khác')
+    chapterNodes.push({ id: chapter, parent: 'other', name: chapter, label: chapter, ancestorIds: [] })
+  }
+  for (const entry of questions ? chapterEntries : []) {
+    if (entry.bank?.shared_classification || !entry.type) continue
+    const chapter = entry.chapters[0] ?? ''
+    const root = byName.get(JSON.stringify([entry.grade, chapter])) ?? 'chapter:' + chapter
+    if (!groups.has(root)) groups.set(root, chapter || 'Chưa có chương')
+    const id = JSON.stringify([chapter, '', entry.type])
+    branchNodes.set(id, { id, parent: root, name: entry.type, label: [chapter, entry.type].filter(Boolean).join(' / '), ancestorIds: [] })
+  }
+  const selectedBranch = paths.get(filters.type)
+  function matchesBranch(entry: Entry) {
+    if (!filters.type) return true
+    if (selectedBranch) {
+      const [chapter, lesson, type] = selectedBranch
+      return Number(chapter.parent) === entry.grade && chapter.name === entry.chapters[0] &&
+        lesson?.name === entry.lesson && (!type || type.name === entry.type)
+    }
+    return questionBranch(entry) === filters.type || entry.type === filters.type ||
+      JSON.stringify([entry.chapters[0] ?? '', entry.lesson ?? '', entry.type]) === filters.type
   }
   const difficulties = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
   const query = searchText(filters.query)
   const results = chapterEntries.filter(entry =>
     (filters.source === 'all' || entry.owner === filters.source) &&
-    (!filters.type || questionBranch(entry) === filters.type || entry.type === filters.type ||
-      (entry.lesson && JSON.stringify([entry.chapters[0] ?? '', entry.lesson]) === filters.type) ||
-      JSON.stringify([entry.chapters[0] ?? '', entry.lesson ?? '', entry.type]) === filters.type) &&
+    matchesBranch(entry) &&
     (!questions || ((!filters.formats.length || filters.formats.includes(entry.bank?.question.type ?? '')) &&
       (!filters.difficulties.length || filters.difficulties.includes(entry.bank?.difficulty ?? '')))) &&
     (questions ? matchesAttempt(entry, filters.attempt) : filters.paperStatus === 'all' || (entry.paperStatus ?? 'unattempted') === filters.paperStatus) &&
-    searchText([entry.title, ...entry.chapters, entry.lesson, entry.type, entry.bank?.topic].join(' ')).includes(query),
+    searchText([entry.title, questions ? entry.chapters[0] : entry.category, entry.lesson, entry.type, entry.bank?.topic].join(' ')).includes(query),
   )
   if (sort) results.sort((first, second) => {
     const order = sort.field === 'title' ? first.title.localeCompare(second.title, 'vi') : first.count - second.count
@@ -572,14 +618,16 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
             <fieldset className={styles.filterGroup}>
               <legend>Chương</legend>
               <KnowledgeFilter label="Chương" searchLabel="Tìm chương" clearLabel="Mọi chương"
-                groups={[{ id: 'chapters', label: 'Chương đang có' }]} value={filters.chapters[0] ?? ''}
+                groups={[...chapterGroups].map(([id, label]) => ({ id, label }))}
+                value={byName.get(JSON.stringify([filters.grade, selectedChapter])) ?? selectedChapter ?? ''}
                 options={chapterNodes} change={chapter => updateFilters({ chapters: chapter ? [chapter] : [], type: '' })} />
             </fieldset>
             <fieldset className={styles.filterGroup}>
               <legend>Bài / Dạng bài</legend>
               <KnowledgeFilter label="Bài / Dạng bài" searchLabel="Tìm bài hoặc dạng" clearLabel="Mọi bài và dạng"
                 groups={[...groups].map(([id, label]) => ({ id, label }))}
-                options={[...branchNodes.values()]} value={filters.type} change={type => updateFilters({ type })} />
+                options={[...branchNodes.values()]} value={branchNodes.has(filters.type) ? filters.type :
+                  [...branchNodes.keys()].find(id => JSON.stringify(paths.get(id)?.map(node => node.name)) === filters.type) ?? filters.type} change={type => updateFilters({ type })} />
             </fieldset>
             <fieldset className={styles.filterGroup}>
               <legend>Mức độ</legend>
@@ -593,21 +641,10 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
                 change={formats => updateFilters({ formats })} />
             </fieldset>
           </> : <fieldset className={styles.filterGroup}>
-            <legend>Thẻ phân loại</legend>
-            <details className={styles.chapterPicker}>
-              <summary>
-                <span>{filters.chapters.length ? filters.chapters.join(', ') : 'Tất cả thẻ'}</span>
-                <ChevronDown size={15} aria-hidden="true" />
-              </summary>
-              <div className={styles.chapterOptions}>
-                <label className={styles.chapterOption}><input type="checkbox" checked={!filters.chapters.length} onChange={() => updateFilters({ chapters: [], type: '' })} /> Tất cả thẻ</label>
-                {chapters.map(chapter => <label className={styles.chapterOption} key={chapter}>
-                  <input type="checkbox" checked={filters.chapters.includes(chapter)} onChange={event => updateFilters({
-                    chapters: event.target.checked ? [...filters.chapters, chapter] : filters.chapters.filter(item => item !== chapter), type: '',
-                  })} /> {chapter}
-                </label>)}
-              </div>
-            </details>
+            <legend>Loại đề</legend>
+            <StudentBankFilter label="Tất cả loại đề" selected={filters.categories}
+              choices={Object.fromEntries(categories.map(name => [name, name]))}
+              change={categories => updateFilters({ categories })} />
           </fieldset>}
           <fieldset className={styles.filterGroup}>
             <legend>{questions ? 'Nguồn câu hỏi' : 'Nguồn đề'}</legend>
@@ -692,6 +729,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
                   : <td><div className={styles.libraryEntry}>
                   <span className={styles.symbol}><FileText size={19} aria-hidden="true" /></span>
                   <div className="min-w-0"><strong>{entry.title}</strong>
+                    <div className="text-xs text-slate-600 break-words">{entry.grade && `Khối ${entry.grade} · `}{entry.category}</div>
                   </div>
                 </div></td>}
                 <td><span className={styles.libraryBadge} data-owner={entry.owner}>

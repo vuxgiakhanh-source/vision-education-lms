@@ -29,6 +29,7 @@ from .exceptions import (
 from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
+    PracticeBank,
     CollectionRequest,
     PendingRandom,
     PracticeAttemptState,
@@ -128,6 +129,12 @@ def start_draw(request: RandomDraw, student_id: StudentId, service: Service) -> 
 @router.delete("/papers/{paper_id}", status_code=204)
 def remove_personal_paper(paper_id: Annotated[int, Path(gt=0)], student_id: StudentId, service: Service) -> None:
     service.remove_paper(student_id, paper_id)
+
+
+@router.get("/question-bank")
+def question_bank(student_id: StudentId, service: Service, response: Response) -> PracticeBank:
+    response.headers["Cache-Control"] = "no-store"
+    return service.question_bank(student_id)
 
 
 @router.get("/questions")

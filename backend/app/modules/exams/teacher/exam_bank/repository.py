@@ -4,7 +4,7 @@ from sqlalchemy import Row, select
 from sqlalchemy.orm import Session
 
 from app.models.exam import Exam
-from app.models.exam_paper import ExamPaper
+from app.models.exam_paper import ExamPaper, PaperCategories
 from app.models.exam_source import ExamSourceFile
 from app.models.practice import PracticeAttempt
 
@@ -23,6 +23,23 @@ class ExamBankRepository:
 
     def transaction(self):
         return self.db.begin()
+
+    def categories(self, *, lock=False):
+        return self.db.get(PaperCategories, 1, with_for_update=lock, populate_existing=True)
+
+    def store_categories(self, row, names):
+        if row is None:
+            row = PaperCategories(id=1, version=0)
+            self.db.add(row)
+        row.names = names
+        row.version += 1
+        return row
+
+    def papers_using(self, category):
+        rows = self.db.scalars(select(ExamPaper).where(
+            ExamPaper.bank_labels["category"].as_string() == category
+        ).order_by(ExamPaper.id).with_for_update())
+        return [paper for paper in rows if paper.bank_labels.get("category") == category]
 
     def lock_bank_paper(self, owner: int, paper_id: int):
         return self.db.scalar(select(ExamPaper).where(

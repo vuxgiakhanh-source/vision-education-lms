@@ -130,6 +130,50 @@ def test_only_finished_grade_papers_are_listed(api):
     assert c == {"id": 3, "title": "C", "kind": "pdf", "question_count": 3, "duration_minutes": 50, "status": "unattempted"}
 
 
+def test_student_papers_follow_bank_grade_and_category_on_edit_and_clear(api):
+    factory = app.dependency_overrides[get_session_factory]()
+    with factory.begin() as db:
+        exam = db.get(Exam, 8)
+        exam.kind = "practice"
+        exam.practice_grade = 12
+        exam.practice_tags = ["Thẻ cũ"]
+        db.add(ExamParticipant(exam_id=8, student_id=STUDENT, added_via="class", class_id=GRADE_12))
+        add_paper(db, 100, "Tự tạo", created_by=STUDENT)
+    categories = "/teacher/exam-bank/categories"
+    version = api.get(categories, headers=auth(TEACHER)).json()["version"]
+    assert api.put(categories, headers=auth(TEACHER), json=dict(version=version, name="Đề riêng của cô")).is_success
+    for pid in (3, 8):
+        previous = None
+        for grade, category in ((11, "Tổng ôn"), (10, "Đề riêng của cô"), (None, None)):
+            labels = dict(grade=grade, category=category, areas=[]) if category else None
+            result = api.put(f"/teacher/exam-bank/papers/{pid}/labels", headers=auth(TEACHER),
+                             json=dict(previous=previous, labels=labels))
+            assert result.is_success, result.text
+            previous = labels
+            papers = {p["id"]: p for p in api.get(URL, headers=auth(STUDENT)).json()["papers"]}
+            assert papers[pid].get("grade") == grade
+            assert papers[pid].get("category") == category
+            assert "grade" not in papers[100] and "category" not in papers[100]
+            assert "bank_labels" not in papers[pid]
+            if pid == 8:
+                assert papers[pid]["chapters"] == ["Thẻ cũ"]
+
+
+def test_bank_grade_changes_filter_metadata_but_not_practice_access(api):
+    factory = app.dependency_overrides[get_session_factory]()
+    with factory.begin() as db:
+        db.get(Student, OTHER).grade = 11
+        paper = db.get(ExamPaper, 3)
+        paper.practice_grade = 12
+        paper.bank_labels = {"grade": 11, "category": "Tổng ôn"}
+    allowed = api.get(URL, headers=auth(STUDENT)).json()
+    assert allowed["grade"] == 12
+    assert next(p for p in allowed["papers"] if p["id"] == 3)["grade"] == 11
+    assert 3 not in {p["id"] for p in api.get(URL, headers=auth(OTHER)).json()["papers"]}
+    assert api.post(URL + "/3/attempts", headers=auth(OTHER)).status_code == 404
+    assert api.post(URL + "/3/attempts", headers=auth(STUDENT)).is_success
+
+
 def test_response_never_carries_structure_or_answer_key(api):
     text = api.get(URL, headers=auth(STUDENT)).text.lower()
 

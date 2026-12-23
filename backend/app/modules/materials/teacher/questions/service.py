@@ -79,7 +79,7 @@ class QuestionService:
         })
         # Resolve folder assignments and recheck question versions inside the paper/key transaction.
         def bank_tags():
-            tree = self.repo.locked_tree(owner)
+            tree, assignments = self.repo.locked_tree(owner)
             if request.folder_version is not None and request.folder_version != (tree.version if tree else 0):
                 raise QuestionConflict("Cây kiến thức đã thay đổi. Hãy chọn lại câu theo phân loại mới.")
             current = self.repo.selected(owner, ids, lock=True)
@@ -90,7 +90,7 @@ class QuestionService:
             nodes = {node["id"]: node for node in tree.nodes}
             tags = {}
             for index, q in enumerate(ordered, 1):
-                node = nodes.get(tree.assignments.get(q.id))
+                node = nodes.get(assignments.get(q.id))
                 if not node:
                     continue
                 if node["kind"] == "folder" and node["parent"] == q.grade:

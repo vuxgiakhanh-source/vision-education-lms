@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from ..schemas import MaterialInfo, MaterialKind
 from .exceptions import (
     InvalidFolder,
     InvalidMaterialFile,
+    InvalidMaterialInfo,
     MaterialConflict,
     MaterialTooLarge,
 )
@@ -25,7 +27,8 @@ from .service import MaterialService
 router = APIRouter(
     prefix="/teacher/materials", dependencies=[Depends(require_teacher_access)],
     route_class=mapped_error_route({
-        InvalidFolder: 422, MaterialNotFound: 404, MaterialConflict: 409, MaterialTooLarge: 413, InvalidMaterialFile: 415,
+        InvalidFolder: 422, InvalidMaterialInfo: 422, MaterialNotFound: 404, MaterialConflict: 409,
+        MaterialTooLarge: 413, InvalidMaterialFile: 415,
     }),
 )
 
@@ -80,6 +83,23 @@ def upload_material(
     return service.upload(
         teacher_id, file.file, file.filename, upload_id=upload_id, grade=int(grade), kind=kind, description=description,
         teaching_week=teaching_week, topic=topic, is_reference=is_reference,
+    )
+
+
+@router.put("/{material_id}/content")
+def replace_material_file(
+    material_id: MaterialId,
+    service: Service,
+    file: Annotated[UploadFile, File()],
+    upload_id: Annotated[UUID, Form()],
+    previous_updated_at: Annotated[datetime, Form()],
+) -> MaterialInfo:
+    with service.repo.transaction():
+        limit = options(service.repo.db).material_mb
+    if file.size is not None and file.size > limit * 1_000_000:
+        raise MaterialTooLarge(f"Tài liệu vượt quá giới hạn {limit} MB.")
+    return service.replace(
+        material_id, file.file, file.filename, upload_id=upload_id, previous_updated_at=previous_updated_at,
     )
 
 

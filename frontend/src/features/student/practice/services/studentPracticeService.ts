@@ -1,3 +1,4 @@
+import type { KnowledgeFolder } from '../types/studentPracticeTypes'
 import type { DocxReviewBlock, PdfQuestionKind, UploadedExamSource } from '../../../teacher/exams/imports/services/sourceFileService'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
@@ -89,7 +90,7 @@ export async function removePracticePaper(paperId: number) {
 }
 
 export async function getPracticeQuestions(signal: AbortSignal) {
-    return (await authenticatedApi.get<BankQuestion[]>(`${practice}/questions`, { signal })).data
+    return (await authenticatedApi.get<{ nodes: KnowledgeFolder[]; questions: BankQuestion[] }>(`${practice}/question-bank`, { signal })).data
 }
 
 export async function getQuestionSummary(signal: AbortSignal, days = 30) {
@@ -155,7 +156,9 @@ export async function getWordPrompt() {
   return (await authenticatedApi.get<{ prompt: string }>(`${practice}/imports/word-prompt`)).data.prompt
 }
 
+export type PracticeLabels = { grade: number | null; category: string | null }
 export type PreviewSection = {
+  paper_labels?: PracticeLabels
   exam: number
   questions: {
     number: number
@@ -173,12 +176,12 @@ function sourceUrl(source: UploadedExamSource) {
 
 export async function previewPractice(source: UploadedExamSource, signal: AbortSignal) {
   const path = source.kind === 'docx' ? 'docx-review' : 'review'
-  const response = await authenticatedApi.get<{ sections: PreviewSection[] }>(`${sourceUrl(source)}/${path}`, { signal, timeout: 30000 })
-  return response.data.sections
+  const response = await authenticatedApi.get<{ sections: PreviewSection[]; categories: string[] }>(`${sourceUrl(source)}/${path}`, { signal, timeout: 30000 })
+  return response.data
 }
 
-export async function savePracticePreview(source: UploadedExamSource, exam: number, title: string, key: string) {
+export async function savePracticePreview(source: UploadedExamSource, exam: number, title: string, key: string, labels: PracticeLabels) {
   await authenticatedApi.post(`${sourceUrl(source)}/save`, null, {
-    params: { exam, title, kind: source.kind, client_key: key }, timeout: 35000,
+    params: { ...labels, exam, title, kind: source.kind, client_key: key }, timeout: 35000,
   })
 }

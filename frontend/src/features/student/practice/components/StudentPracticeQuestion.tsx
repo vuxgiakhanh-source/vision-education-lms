@@ -91,7 +91,7 @@ export function StudentPracticeQuestion({ item, refresh, close, onChecked, progr
           }
         }}>Xác nhận đáp án</button>
       </details>}
-    {!onChecked && !review && <form className="flex flex-wrap gap-2" onSubmit={event => {
+    {!onChecked && !review && !item.shared_classification && <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
       void save({ action: 'tag', chapter: String(form.get('chapter')), topic: String(form.get('topic')) })

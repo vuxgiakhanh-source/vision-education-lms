@@ -17,6 +17,8 @@ export type StudentMaterial = {
 export type StudentMaterialLibrary = {
     grade: number | null
     materials: StudentMaterial[]
+    folders?: { id: string; name: string; parent: string }[]
+    assignments?: Record<string, string>
 }
 
 const url = '/student/materials'

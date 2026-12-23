@@ -2,12 +2,47 @@ from app.core.clock import to_center_iso
 
 from .exceptions import BankLabelConflict, BankPaperMissing
 from .repository import ExamBankRepository
-from .schemas import BankLabels, BankPaper, EditLabels, ExamPaperChoice
+from .schemas import BankLabels, BankPaper, CategoryEdit, CategoryList, EditLabels, ExamPaperChoice
+
+DEFAULT_CATEGORIES = ["Luyện chuyên đề","Kiểm tra thường xuyên","Giữa kỳ I","Cuối kỳ I","Giữa kỳ II","Cuối kỳ II","Thi thử tốt nghiệp THPT","Tổng ôn","Khác"]
 
 
 class ExamBankService:
     def __init__(self, repository: ExamBankRepository) -> None:
         self.repository = repository
+
+    def categories(self):
+        row = self.repository.categories()
+        return CategoryList(version=row.version, names=row.names) if row else CategoryList(version=0, names=DEFAULT_CATEGORIES)
+
+    def edit_category(self, change: CategoryEdit):
+        with self.repository.transaction():
+            row = self.repository.categories(lock=True)
+            if change.version != (row.version if row else 0):
+                raise BankLabelConflict("Danh sách loại đề đã thay đổi. Hãy mở lại.")
+            names = list(row.names if row else DEFAULT_CATEGORIES)
+            old, new = change.previous, change.name
+            if old is None and new is None:
+                raise BankLabelConflict("Hãy nhập tên loại đề.")
+            if new and (new.casefold() == "chưa phân loại" or any(c in new for c in "|[]")
+                        or any(n != old and n.casefold() == new.casefold() for n in names)):
+                raise BankLabelConflict("Tên loại đề trùng, dành riêng hoặc chứa ký tự | [ ].")
+            if old is None:
+                names.append(new)
+            else:
+                if old not in names:
+                    raise BankLabelConflict("Loại đề không còn tồn tại.")
+                papers = self.repository.papers_using(old)
+                if new is None:
+                    if papers:
+                        raise BankLabelConflict("Loại này đang được dùng. Hãy đổi tên hoặc chuyển đề trước khi xóa.")
+                    names.remove(old)
+                else:
+                    names[names.index(old)] = new
+                    for paper in papers:
+                        paper.bank_labels = {**paper.bank_labels, "category": new}
+            saved = self.repository.store_categories(row, names)
+            return CategoryList(version=saved.version, names=names)
 
     def list_paper_choices(self, teacher_id: int) -> list[ExamPaperChoice]:
         return [
@@ -17,12 +52,15 @@ class ExamBankService:
 
     def classify(self, owner: int, paper_id: int, change: EditLabels) -> ExamPaperChoice:
         with self.repository.transaction():
+            catalog = self.repository.categories(lock=True)
             paper = self.repository.lock_bank_paper(owner, paper_id)
             if not paper:
                 raise BankPaperMissing("Đề không còn trong kho.")
             current = BankLabels.model_validate(paper.bank_labels) if paper.bank_labels else None
             if current != change.previous and current != change.labels:
                 raise BankLabelConflict("Phân loại đã thay đổi. Đóng và mở lại để xem bản mới.")
+            if change.labels and change.labels.category not in (catalog.names if catalog else DEFAULT_CATEGORIES):
+                raise BankLabelConflict("Loại đề chưa có trong danh sách. Hãy thêm loại đề trước.")
             paper.bank_labels = change.labels.model_dump(mode="json") if change.labels else None
             return ExamPaperChoice(paper_id=paper.id, title=paper.title, labels=change.labels)
 

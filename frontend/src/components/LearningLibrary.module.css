@@ -50,13 +50,13 @@
   min-height: 2.5rem;
   padding: .48rem 1rem;
   border-radius: .62rem;
-  background: #074edb;
+  background: var(--dashboard-action-fill);
   color: white;
   font-weight: 700;
 }
 
 .primary:hover {
-  background: #0745bc;
+  background: #174f91;
   color: white;
 }
 

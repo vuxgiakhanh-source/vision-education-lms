@@ -337,13 +337,13 @@
     min-height: 48px;
 }
 .modal footer button:last-child {
-    background: #0454ed;
+    background: var(--dashboard-action-fill);
     color: white;
     min-width: 178px;
     border-color: transparent;
 }
 .modal footer button:last-child:enabled:hover {
-    background: #003ec4;
+    background: #174f91;
     color: white;
 }
 .modal footer p {

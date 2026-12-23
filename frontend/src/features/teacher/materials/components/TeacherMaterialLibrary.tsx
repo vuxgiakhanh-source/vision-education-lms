@@ -89,7 +89,8 @@ export function TeacherMaterialLibrary({ initialQuery, referenceOnly = false }: 
                 grades: grades.map(id => ({ id, count: libraryFiles?.filter(file => file.grade === id).length })),
                 onSelectGrade: selectGrade,
                 editor: !referenceOnly && folders.control,
-                custom: grade && !referenceOnly ? folders.options : [],
+                custom: referenceOnly ? [] : folders.options.map(item => !grade && item.depth === 1
+                    ? { ...item, name: `Khối ${item.grade} · ${item.name}` } : item),
                 referenceOnly,
             }}
             assign={(ids, done) => {

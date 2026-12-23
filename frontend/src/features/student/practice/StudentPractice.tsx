@@ -102,7 +102,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
   const showHistory = overview || stats
-  const live = useLiveRevision(showHistory, 'practice', 'exams', 'personal', 'class_catalog')
+  const live = useLiveRevision(showHistory, 'practice', 'exams', 'personal', 'class_catalog', 'materials')
   useEffect(() => {
     if (!showHistory) return
     const controller = new AbortController()

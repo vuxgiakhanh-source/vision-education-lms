@@ -128,7 +128,7 @@
   :is(#class-panel-files,.material-file-browser) .files-tools .class-search { flex:1 1 12.2rem; min-inline-size:9rem; margin:0; }
   :is(#teacher-classes-view,.teacher-material-files,.student-material-files) :is(#class-panel-files,.material-file-browser) .class-search input { color:#091a38; font:400 .9rem/1.5 var(--teacher-reference-font); letter-spacing:-.035em; }
   :is(#class-panel-files,.material-file-browser) .class-search input::placeholder { color:#526a8b; opacity:1; }
-  :is(#class-panel-files,.material-file-browser) .files-toolbar .class-primary { background:linear-gradient(115deg,#102b50,#174273); }
+  :is(#class-panel-files,.material-file-browser) .files-toolbar .class-primary { background:var(--dashboard-action-fill); }
   :is(#class-panel-files,.material-file-browser) .files-toolbar .class-primary:hover { background:#174f91; }
   :is(#class-panel-files,.material-file-browser) .files-selection { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-block-size:2.25rem; color:#314a70; font-size:.82rem; }
   :is(#class-panel-files,.material-file-browser) .files-table-wrap { overflow:auto; max-inline-size:100%; border-radius:.7rem; }
@@ -197,6 +197,21 @@
   }
 
 .files-error { color: #a5232b; }
+.files-grade-notice { margin:.65rem 0 0; padding:.6rem .75rem; text-align:start; border-radius:.6rem; background:#fff7e6; color:#8a4b00; font-size:.82rem; line-height:1.45; }
+/* .files-fields p và trạng thái chung của trang Tài liệu (canh giữa, chữ xám) không được đè lời nhắc và lỗi trong hộp thoại. */
+:is(#class-panel-files,.material-file-browser) .files-fields .files-grade-notice { margin:0; padding:.6rem .75rem; text-align:start; color:#8a4b00; }
+:is(#class-panel-files,.material-file-browser) .files-fields .files-error { color:#a5232b; text-align:start; padding:0; }
+/* Thay tệp trong hộp Sửa tài liệu (lát 2.2). */
+:is(#class-panel-files,.material-file-browser) .files-replace { display:grid; gap:.35rem; }
+:is(#class-panel-files,.material-file-browser) .files-replace > span:first-child { font-weight:750; }
+.files-replace-card { display:flex; align-items:center; gap:.65rem; padding:.6rem .75rem; border:1px solid #d7e1ef; border-radius:.75rem; background:#f6f8fc; }
+.files-replace-text { display:grid; flex:1; min-inline-size:0; }
+.files-replace-text b { overflow-wrap:anywhere; }
+.files-replace-text small { color:#5b6b85; font-size:.8rem; overflow-wrap:anywhere; }
+.files-replace-card .class-button { flex:none; white-space:nowrap; }
+.files-name { display:flex; align-items:center; gap:.5rem; }
+.files-name input { flex:1; min-inline-size:0; }
+.files-name span { flex:none; color:#5b6b85; font-size:.85rem; }
 .files-remove { margin-inline-end: auto; color: #b42318; }
 
 :is(.teacher-material-files,.student-material-files) { container:class-workspace / inline-size; min-inline-size:0; }

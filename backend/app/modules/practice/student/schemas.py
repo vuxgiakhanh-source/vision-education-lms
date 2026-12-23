@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_serializer, model_validator
 from app.core.clock import to_center_iso
 from app.modules.exams.student.room.schemas import PaperQuestion, StudentPaper
 from app.modules.exams.teacher.papers.schemas import CreatePaperRequest
+from app.modules.materials.schemas import FolderNode
 
 
 class StandaloneQuestion(CreatePaperRequest):
@@ -24,6 +25,7 @@ class StandaloneQuestion(CreatePaperRequest):
 
 
 class PracticePaper(BaseModel):
+    category: str | None = Field(default=None, exclude_if=lambda value: value is None)
     grade: int | None = Field(default=None, exclude_if=lambda value: value is None)
     id: int
     title: str
@@ -157,6 +159,7 @@ BankDifficulty = Literal["Nhận biết", "Thông hiểu", "Vận dụng", "Vậ
 
 
 class BankQuestion(QuestionSummary):
+    shared_classification: bool = False
     difficulty: BankDifficulty | None = None
     paper_id: int
     title: str
@@ -165,6 +168,11 @@ class BankQuestion(QuestionSummary):
     kind: Literal["structured", "pdf"]
     question: PaperQuestion
     status: Literal["correct", "incorrect", "pending", "unattempted"] = "unattempted"
+
+
+class PracticeBank(BaseModel):
+    nodes: list[FolderNode]
+    questions: list[BankQuestion]
 
 
 class RandomDraw(BaseModel):

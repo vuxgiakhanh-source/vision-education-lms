@@ -15,21 +15,19 @@ from app.modules.exams.teacher.papers.schemas import CreatePaperRequest
 class WordCatalog:
     levels = {"1": "Nhận biết", "2": "Thông hiểu", "3": "Vận dụng", "4": "Vận dụng cao"}
 
-    def __init__(self, trees):
+    def __init__(self, nodes, categories):
+        self.categories = categories
         self.lessons = {}
-        for owner, nodes in trees:
-            folders = {n["id"]: n for n in nodes if n["kind"] == "folder"}
-            types = {}
-            for node in nodes:
-                if node["kind"] == "type":
-                    types.setdefault(node["parent"], {})[node["id"]] = node["name"]
-            for code, lesson in folders.items():
-                chapter = folders.get(lesson["parent"])
-                if chapter and chapter["parent"] in ("10", "11", "12"):
-                    # Never guess the owner of a duplicate lesson code.
-                    self.lessons[code] = None if code in self.lessons else (
-                        owner, [f"Khối {chapter['parent']}", chapter["name"], lesson["name"]], types.get(code, {})
-                    )
+        folders = {n["id"]: n for n in nodes if n["kind"] == "folder"}
+        types = {}
+        for node in nodes:
+            if node["kind"] == "type":
+                types.setdefault(node["parent"], {})[node["id"]] = node["name"]
+        for code, lesson in folders.items():
+            chapter = folders.get(lesson["parent"])
+            if chapter and chapter["parent"] in ("10", "11", "12"):
+                path = [f"Khối {chapter['parent']}", chapter["name"], lesson["name"]]
+                self.lessons[code] = (path, types.get(code, {}))
 
     def prompt(self):
         lines = [
@@ -41,16 +39,29 @@ class WordCatalog:
             "Trả lời ngắn dùng «Đáp án: 12» (chỉ ghi kết quả, tối đa 50 ký tự).",
             "Nếu chưa chắc thì bỏ dòng đáp án. Không đoán. Không đưa dấu « » vào file.",
             "Gắn đúng một thẻ ngay sau số câu như Câu 1. [[LMS:MÃ_BÀI|MÃ_DẠNG|2]] Nội dung.",
+            "Riêng câu đầu tiên của mỗi đề, thêm hai mục vào cùng thẻ để phân loại toàn đề.",
+            "Ví dụ [[LMS:MÃ_BÀI|MÃ_DẠNG|2|12|Tổng ôn]]. Hai mục cuối là khối 10, 11 hoặc 12 và loại đề.",
+            "Dựa trên toàn đề. Nếu chưa rõ khối hoặc loại đề, dùng dấu - tại mục đó.",
+            "Chỉ chọn loại đề trong danh sách sau. " + ", ".join(self.categories),
             "Chỉ dùng mã trong danh mục, dạng thuộc đúng bài. Thay mục chưa rõ bằng dấu -.",
             "Mức độ 1 Nhận biết, 2 Thông hiểu, 3 Vận dụng, 4 Vận dụng cao.",
             "Trả lại file DOCX. Danh mục bài và dạng của cô",
         ]
         for code, entry in self.lessons.items():
             if entry:
-                _, path, types = entry
+                path, types = entry
                 lines.append(" / ".join(path) + " · Mã bài " + code)
                 lines.extend(f"  {name} · Mã dạng {key}" for key, name in types.items())
         return "\n".join(lines)
+
+    def paper_labels(self, fields):
+        fields = fields or {}
+        grade = fields.get("grade")
+        category = fields.get("category")
+        return {
+            "grade": int(grade) if grade in ("10", "11", "12") else None,
+            "category": next((name for name in self.categories if name.casefold() == (category or "").casefold()), None),
+        }
 
     def classify(self, q):
         fields = q.import_tags
@@ -62,9 +73,9 @@ class WordCatalog:
         entry = self.lessons.get(code)
         labels, issues, tags = [], [], None
         if entry:
-            owner, path, types = entry
+            path, types = entry
             labels.extend(path)
-            tags = {"teacher_id": owner, "knowledge_id": code, "type_id": None}
+            tags = {"knowledge_id": code, "type_id": None}
             if kind in types:
                 labels.append(types[kind])
                 tags["type_id"] = kind
@@ -135,7 +146,10 @@ def practice_sections(raw: dict, kind: str, *, for_save: bool = False, catalog: 
                 item["has_answer"] = key is not None
             questions.append(item)
         if questions:
-            sections.append({"exam": section.exam, "questions": questions})
+            output = {"exam": section.exam, "questions": questions}
+            if word and catalog and not for_save and not any(s["exam"] == section.exam for s in sections):
+                output["paper_labels"] = catalog.paper_labels(section.questions[0].import_tags)
+            sections.append(output)
     return sections
 
 
@@ -155,8 +169,8 @@ def imported_paper(raw: dict, kind: str, source_id: int, exam: int, title: str, 
                 levels[f"{i}.{j}"] = level
     try:
         return CreatePaperRequest(
-            question_levels=levels,
+            question_levels=levels, question_classification=tags,
             source_file_id=source_id, client_key=client_key, visibility="bank", title=title, sections=sections,
-        ), tags
+        )
     except ValidationError as exc:
         raise SourceFileReadError("Chưa đọc đủ cấu trúc đề. Hãy kiểm tra lại tệp.") from exc

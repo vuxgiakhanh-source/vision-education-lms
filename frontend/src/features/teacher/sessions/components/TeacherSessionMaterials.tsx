@@ -3,7 +3,7 @@ import { Folder, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { fileSize, kinds } from '../../materials/gradeFiles'
-import { getGradeMaterials, gradeMaterialActions, materialFileTypes } from '../../materials/services/teacherMaterialService'
+import { getGradeMaterials, gradeMaterialActions, materialFileTypes, materialInfo } from '../../materials/services/teacherMaterialService'
 import type { GradeFilePreview } from '../../materials/types/gradeFilePreview'
 import styles from './TeacherSessionDialog.module.css'
 
@@ -86,7 +86,7 @@ export function TeacherSessionMaterials({ grade, week, disabled }: { grade: numb
                 <button type="button" disabled={busy || disabled} onClick={async () => {
                     const text = await ask({ title: 'Sửa mô tả tài liệu', label: 'Dùng chung cho ' + scope,
                         initial: file.description, optional: true, maxLength: 250, submit: 'Lưu mô tả' })
-                    if (text !== null && text.trim() !== file.description) void run(() => actions.save(file, text.trim()))
+                    if (text !== null && text.trim() !== file.description) void run(() => actions.save(file, { ...materialInfo(file, grade), description: text.trim() }))
                 }}>Sửa</button>
                 <button type="button" disabled={busy || disabled} onClick={async () => {
                     if (await confirmAction(`Xóa “${file.name}” khỏi kho khối ${grade} và mọi buổi dùng tệp này?`, 'Xóa tài liệu', true)) void run(() => actions.remove(file))

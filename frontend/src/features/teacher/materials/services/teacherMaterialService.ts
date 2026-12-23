@@ -7,6 +7,7 @@ import { materialFolders } from '../../../../components/materials/materialFormat
 
 type MaterialResponse = {
     id: number
+    grade: number
     name: string
     description: string
     kind: string
@@ -23,6 +24,22 @@ export type MaterialFields = {
     week: string
     topic: string
     reference: boolean
+}
+
+/** Thông tin sửa được sau khi tải lên, đúng hợp đồng PUT /teacher/materials/{id}. */
+export type MaterialInfo = Pick<MaterialResponse, 'name' | 'description' | 'kind' | 'teaching_week' | 'topic' | 'is_reference'> & {
+    grade: number
+}
+
+/** Đọc lại phân loại từ thư mục hệ thống (week:, topic:, reference) của một tài liệu. */
+export function materialInfo(doc: GradeFilePreview, grade: number): MaterialInfo {
+    const week = doc.folders.find(id => id.startsWith('week:'))
+    return {
+        name: doc.name, grade: doc.grade ?? grade, kind: doc.kind, description: doc.description,
+        teaching_week: week ? Number(week.slice(5)) : null,
+        topic: doc.folders.find(id => id.startsWith('topic:'))?.slice(6) ?? null,
+        is_reference: doc.folders.includes('reference'),
+    }
 }
 
 const url = '/teacher/materials'
@@ -62,14 +79,41 @@ export async function uploadMaterial(grade: number, file: File, fields: Material
         if (!attempt.descriptions.has(data.description)) {
             throw new UploadDescriptionConflict('Mô tả đã được sửa ở nơi khác. Mở tài liệu trong kho để kiểm tra trước khi sửa tiếp.')
         }
-        await saveMaterialDescription(String(data.id), description, data.description)
+        const saved: MaterialInfo = {
+            name: data.name, grade, kind: data.kind, description: data.description,
+            teaching_week: data.teaching_week, topic: data.topic, is_reference: data.is_reference,
+        }
+        await saveMaterial(String(data.id), { ...saved, description }, saved)
     }
     attempt.descriptions.clear()
     attempt.descriptions.add(description)
 }
 
-export async function saveMaterialDescription(id: string, description: string, previous: string) {
-    await authenticatedApi.put(`${url}/${id}`, { description, previous_description: previous })
+export async function saveMaterial(id: string, next: MaterialInfo, previous: MaterialInfo) {
+    await authenticatedApi.put(`${url}/${id}`, { ...next, previous })
+}
+
+// Gửi lại đúng mã khi chưa biết lượt thay trước đã lưu hay chưa, để máy chủ không thay hai lần.
+const replaceAttempts = new WeakMap<File, string>()
+
+/** Giờ Việt Nam không kèm múi giờ, đúng dạng updated_at máy chủ trả. */
+function centerTime(date: Date) {
+    return new Date(date.getTime() + 7 * 3_600_000).toISOString().slice(0, 19)
+}
+
+/** Thay tệp, giữ id tài liệu. Trả thông tin mới để bước sửa tên dùng làm bản trước. */
+export async function replaceMaterialFile(doc: GradeFilePreview, file: File): Promise<MaterialInfo> {
+    const uploadId = replaceAttempts.get(file) ?? randomUuid()
+    replaceAttempts.set(file, uploadId)
+    const body = new FormData()
+    body.set('file', file)
+    body.set('upload_id', uploadId)
+    body.set('previous_updated_at', centerTime(doc.updatedAt))
+    const { data } = await authenticatedApi.putForm<MaterialResponse>(`${url}/${doc.id}/content`, body, { timeout: 300_000 })
+    return {
+        name: data.name, grade: data.grade, kind: data.kind, description: data.description,
+        teaching_week: data.teaching_week, topic: data.topic, is_reference: data.is_reference,
+    }
 }
 
 export async function deleteMaterial(id: string) {
@@ -84,6 +128,7 @@ export async function downloadMaterial(doc: GradeFilePreview) {
 export function materialError(error: unknown, fallback: string) {
     if (error instanceof UploadDescriptionConflict) return error.message
     const detail = isAxiosError(error) ? error.response?.data?.detail : null
+    if (Array.isArray(detail)) return 'Thông tin chưa hợp lệ. Kiểm tra lại các ô rồi lưu.'
     return typeof detail === 'string' ? detail : fallback
 }
 
@@ -103,12 +148,18 @@ export function gradeMaterialActions(grade: number, refresh: () => void) {
                 if (done) refresh()
             }
         },
-        async save(doc: GradeFilePreview, description: string) {
+        /** Có tệp mới thì thay tệp trước, rồi lưu tên và phân loại so với bản máy chủ vừa trả. */
+        async save(doc: GradeFilePreview, next: MaterialInfo, file?: File) {
+            let replaced = false
             try {
-                await saveMaterialDescription(doc.id, description, doc.description)
+                const previous = file ? await replaceMaterialFile(doc, file) : materialInfo(doc, grade)
+                replaced = Boolean(file)
+                await saveMaterial(doc.id, next, previous)
                 refresh()
             } catch (error) {
-                return materialError(error, 'Chưa lưu được mô tả. Kiểm tra kết nối rồi thử lại.')
+                if (replaced) refresh()
+                const reason = materialError(error, 'Chưa lưu được tài liệu. Kiểm tra kết nối rồi thử lại.')
+                return replaced ? `Đã thay tệp nhưng chưa lưu tên và phân loại: ${reason}` : reason
             }
         },
         async remove(doc: GradeFilePreview) {

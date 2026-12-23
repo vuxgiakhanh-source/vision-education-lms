@@ -13,12 +13,17 @@
     color: #163361;
     justify-content: flex-start;
 }
-.knowledgeTrigger span,
-.knowledgeChoice span {
+.knowledgeTrigger span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.knowledgeChoice span {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
 }
 .knowledgeTrigger svg:last-child,
 .knowledgeChoice svg:last-child:not(:first-child) {
@@ -41,6 +46,7 @@
 }
 .knowledgeTree {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
     max-height: min(290px, 42dvh);
     overflow: auto;
@@ -64,13 +70,16 @@
     min-height: 34px;
     flex: none;
 }
-.knowledgeChoice {
+.knowledgeTree .knowledgeChoice {
     width: 100%;
     min-height: 34px;
     min-width: 0;
     padding: 4px 8px;
     text-align: start;
     justify-content: flex-start;
+}
+.knowledgeRow .knowledgeChoice {
+    flex: 1 1 0;
 }
 .knowledgeChoice:hover,
 .knowledgeChoice[aria-pressed='true'] {

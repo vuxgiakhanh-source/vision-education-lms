@@ -2,8 +2,9 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.material import TeacherFolderTree
 from app.models.question import TeacherQuestion
+
+from ...repository import MaterialRepository
 
 
 class QuestionRepository:
@@ -21,7 +22,8 @@ class QuestionRepository:
         ))
 
     def locked_tree(self, owner):
-        return self.db.get(TeacherFolderTree, (owner, "questions"), with_for_update=True, populate_existing=True)
+        repo = MaterialRepository(self.db)
+        return repo.folder_tree(lock=True), repo.question_assignments(owner)
 
     def selected(self, owner, ids, *, lock=False):
         statement = select(TeacherQuestion).where(

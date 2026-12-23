@@ -44,7 +44,7 @@ export function MaterialFilesTable<File extends MaterialRow>({
                 <td className="files-actions-cell"><div className="files-actions">
                     <button type="button" className="files-icon-button" aria-label={`Xem ${file.name}`} onClick={() => onPreview(file)}><Eye aria-hidden="true" /></button>
                     <button type="button" className="files-icon-button" aria-label={`Tải ${file.name}`} disabled={downloading !== undefined} aria-busy={downloading === file.id} onClick={() => onDownload(file)}><Download aria-hidden="true" /></button>
-                    {onEdit && <button type="button" className="files-icon-button" aria-label={`Sửa mô tả ${file.name}`} onClick={() => onEdit(file)}><Ellipsis aria-hidden="true" /></button>}
+                    {onEdit && <button type="button" className="files-icon-button" aria-label={`Sửa tài liệu ${file.name}`} onClick={() => onEdit(file)}><Ellipsis aria-hidden="true" /></button>}
                 </div></td>
             </tr>)}</tbody>
         </table>

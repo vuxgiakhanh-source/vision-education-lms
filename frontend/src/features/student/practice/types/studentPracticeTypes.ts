@@ -3,6 +3,7 @@ import type { ExamAnswer, ExamAnswers, ExamPaper, ExamQuestion } from '../../../
 export type StudentPracticePaper = {
     owner?: 'student'
     grade?: number
+    category?: string
     chapters?: string[]
     id: number
     title: string
@@ -90,7 +91,10 @@ export type QuestionSummary = {
     singles: [string, number, boolean | null][]
 }
 
+export type KnowledgeFolder = { id: string; parent: string; name: string; kind: 'folder' | 'type' }
+
 export type BankQuestion = QuestionSummary & {
+    shared_classification: boolean
     difficulty?: 'Nhận biết' | 'Thông hiểu' | 'Vận dụng' | 'Vận dụng cao' | null
     paper_id: number
     title: string

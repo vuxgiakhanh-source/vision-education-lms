@@ -6,7 +6,9 @@ import { Bookmark, BookOpen, Download, FileText, Folder, FolderOpen, Search, X }
 import { useEffect, useRef, useState } from 'react'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
 import { MaterialFilesTable } from '../../../../components/materials/MaterialFilesTable'
-import { MaterialFolders } from '../../../../components/materials/MaterialFolders'
+import { DocumentFolders } from '../../../../components/materials/DocumentFolders'
+import { folderIndex } from '../../../../components/materials/folderIndex'
+import folderStyles from '../../../../components/materials/DocumentFolders.module.css'
 import { fileSize, kinds, materialFolders, updatedDate } from '../../../../components/materials/materialFormatting'
 import { parseCenterDateTime } from '../../../../lib/date'
 import { searchText } from '../../../../lib/text'
@@ -21,7 +23,7 @@ const tabs = [
 
 type MaterialTab = (typeof tabs)[number][0]
 
-function folderName(folder: string) {
+function standardFolderName(folder: string) {
     if (folder === 'all') return 'Tất cả tài liệu'
     if (folder === 'reference') return 'Tài liệu tham khảo'
     if (folder === 'unassigned') return 'Chưa gắn buổi'
@@ -29,11 +31,11 @@ function folderName(folder: string) {
     return folder.slice(6)
 }
 
-function fileRow(material: StudentMaterial) {
+function fileRow(material: StudentMaterial, ancestors: string[]) {
     return {
         id: String(material.id), name: material.name, description: material.description,
         kind: material.kind, size: material.size_bytes, updatedAt: new Date(parseCenterDateTime(material.updated_at)),
-        folders: materialFolders(material.teaching_week, material.topic, material.is_reference),
+        folders: [...materialFolders(material.teaching_week, material.topic, material.is_reference), ...ancestors],
         material,
     }
 }
@@ -54,7 +56,7 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
     const [folder, setFolder] = useState(week ? 'week:' + week : 'all')
     const [query, setQuery] = useState('')
     const [kind, setKind] = useState('')
-    const [topic, setTopic] = useState('')
+    const [collapsed, setCollapsed] = useState(false)
     const [newestFirst, setNewestFirst] = useState(true)
     const [checked, setChecked] = useState<string[]>([])
     const [preview, setPreview] = useState<StudentFile>()
@@ -64,19 +66,28 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
 
     const libraryFiles = library.materials.filter(file => !referenceOnly || file.is_reference)
     const availableGrades = libraryGrades(library.grade)
-    const files = libraryFiles.filter(file => !grade || file.grade === grade).map(fileRow)
+    const { paths } = folderIndex(referenceOnly ? [] : library.folders ?? [])
+    const custom = [...paths.values()].filter(path => !grade || path[0].parent === String(grade)).map(path => ({
+        ...path[path.length - 1], depth: path.length,
+    }))
+    function folderName(id: string) {
+        const path = paths.get(id)
+        if (!path) return standardFolderName(id)
+        const name = path[path.length - 1].name
+        return !grade && path.length === 1 ? `Khối ${path[0].parent} · ${name}` : name
+    }
+    const files = libraryFiles.filter(file => !grade || file.grade === grade).map(file => {
+        const path = paths.get(library.assignments?.[file.id] ?? '')
+        return fileRow(file, path?.map(node => node.id) ?? [])
+    })
     const folders = [...new Set(files.flatMap(file => file.folders))]
-    const weeks = folders.filter(id => id.startsWith('week:')).map(id => Number(id.slice(5))).sort((a, b) => a - b)
-    const topics = folders.filter(id => id.startsWith('topic:')).map(id => id.slice(6)).sort((a, b) => a.localeCompare(b, 'vi'))
-    const currentFolder = folder === 'unassigned' || folders.includes(folder) ? folder : 'all'
-    const currentTopic = topics.includes(topic) ? topic : ''
+    const currentFolder = folder === 'unassigned' || folders.includes(folder) || custom.some(node => node.id === folder) ? folder : 'all'
     const heading = referenceOnly ? 'Tài liệu tham khảo' : folderName(currentFolder)
     const inFolder = files.filter(file => currentFolder === 'all' || (currentFolder === 'unassigned'
         ? file.material.teaching_week === null
         : file.folders.includes(currentFolder)))
     const term = searchText(query)
     const visible = inFolder.filter(file => (!kind || file.kind === kind) &&
-        (!currentTopic || file.material.topic === currentTopic) &&
         searchText([file.name, file.description, ...file.folders.map(folderName)].join(' ')).includes(term))
         .sort((a, b) => (newestFirst ? 1 : -1) * (b.updatedAt.getTime() - a.updatedAt.getTime()))
     const latest = inFolder.length ? Math.max(...inFolder.map(file => file.updatedAt.getTime())) : undefined
@@ -107,14 +118,11 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
 
     return (
         <div className="material-file-browser">
-            <div className="files-workspace">
-                <MaterialFolders grade={grade} active folder={currentFolder} files={files}
-                    library={availableGrades.length ? {
-                        grades: availableGrades.map(id => ({ id, count: libraryFiles.filter(file => file.grade === id).length })),
-                        onSelectGrade: onGrade, referenceOnly, listWeeks: true,
-                    } : undefined}
-                    weeks={weeks} topics={topics} folderName={id => referenceOnly && id === 'all' ? heading : folderName(id)}
-                    referenceOnly={referenceOnly} hideReferenceFolder showUnassigned onSelect={id => { setFolder(id); setChecked([]) }} />
+            <div className={folderStyles.workspace} data-collapsed={collapsed}>
+                <DocumentFolders custom={custom} referenceOnly={referenceOnly} grade={grade} grades={availableGrades} onGrade={onGrade}
+                    folder={currentFolder} files={files} folderName={folderName}
+                    collapsed={collapsed} onToggle={() => setCollapsed(value => !value)}
+                    onSelect={id => { setFolder(id); setChecked([]) }} />
                 <section className="class-card files-card" aria-labelledby="student-materials-title">
                     <header className="files-toolbar">
                         <div className="files-heading">
@@ -125,16 +133,11 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
                             <label className="class-search"><Search aria-hidden="true" /><input type="search" aria-label="Tìm trong thư mục"
                                 placeholder={currentFolder === 'all' ? 'Tìm tài liệu…' : 'Tìm trong ' + folderName(currentFolder) + '…'} value={query}
                                 onChange={event => { setQuery(event.target.value); setChecked([]) }} /></label>
-                            {referenceOnly && <select className="class-button" aria-label="Chủ đề" value={currentTopic}
-                                onChange={event => { setTopic(event.target.value); setChecked([]) }}>
-                                <option value="">Tất cả chủ đề</option>
-                                {topics.map(item => <option key={item} value={item}>{item}</option>)}
-                            </select>}
-                            <select className="class-button" aria-label="Loại tài liệu" value={kind}
+                            {!referenceOnly && <select className="class-button" aria-label="Loại tài liệu" value={kind}
                                 onChange={event => { setKind(event.target.value); setChecked([]) }}>
                                 <option value="">Mọi loại tài liệu</option>
                                 {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                            </select>
+                            </select>}
                         </div>
                     </header>
                     {downloadError && <p className="files-error" role="alert">{downloadError}</p>}
@@ -146,7 +149,7 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
                     <MaterialFilesTable headingId="student-materials-title" files={visible} checked={checked} newestFirst={newestFirst}
                         onChecked={setChecked} onSort={() => setNewestFirst(value => !value)} onPreview={setPreview}
                         onDownload={file => void download([file])} downloading={downloading} />
-                    {visible.length === 0 && <p className="class-empty">{term || kind || currentTopic
+                    {visible.length === 0 && <p className="class-empty">{term || kind
                         ? 'Không tìm thấy tài liệu phù hợp.'
                         : library.grade === null ? 'Chưa có kho tài liệu dành cho tài khoản này.' : grade && grade !== library.grade && !files.length ? 'Chưa có tài liệu khối này theo lịch sử lớp của em.' : 'Thư mục này chưa có tài liệu.'}</p>}
                 </section>
@@ -172,7 +175,7 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
 export function StudentMaterialsPage({ tab, week }: { tab: MaterialTab; week?: string }) {
     const [library, setLibrary] = useState<StudentMaterialLibrary>()
     const [selectedGrade, setSelectedGrade] = useState<number>()
-    const grade = selectedGrade !== undefined && (selectedGrade === 0 || libraryGrades(library?.grade).includes(selectedGrade))
+    const grade = selectedGrade !== undefined && ((tab === 'documents' && selectedGrade === 0) || libraryGrades(library?.grade).includes(selectedGrade))
         ? selectedGrade : library?.grade ?? 0
     const live = useLiveRevision(true, 'materials', 'classes')
     const [loadFailed, setLoadFailed] = useState(false)
@@ -224,7 +227,7 @@ export function StudentMaterialsPage({ tab, week }: { tab: MaterialTab; week?: s
                 </p>}
                 {!library && !loadFailed && <p className="class-card" role="status">Đang tải tài liệu…</p>}
                 {library && <StudentMaterialFiles key={tab + grade + (week ?? '')}
-                    week={grade === library.grade ? week : undefined} grade={grade} onGrade={setSelectedGrade}
+                    week={tab === 'documents' && selectedGrade === undefined ? week : undefined} grade={grade} onGrade={setSelectedGrade}
                     library={library} referenceOnly={tab === 'reference'} />}
             </div>
         </div>

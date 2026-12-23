@@ -8,7 +8,7 @@ from app.database.database import DbSession
 
 from .exceptions import BankLabelConflict, BankPaperMissing
 from .repository import ExamBankRepository
-from .schemas import BankPaper, EditLabels, ExamPaperChoice
+from .schemas import BankPaper, CategoryEdit, CategoryList, EditLabels, ExamPaperChoice
 from .service import ExamBankService
 
 exam_bank_router = APIRouter(prefix="/teacher/exam-bank", route_class=mapped_error_route({
@@ -18,6 +18,22 @@ exam_bank_router = APIRouter(prefix="/teacher/exam-bank", route_class=mapped_err
 
 def get_exam_bank_service(db: DbSession) -> ExamBankService:
     return ExamBankService(ExamBankRepository(db))
+
+
+@exam_bank_router.get("/categories")
+def categories(
+    teacher_id: Annotated[int, Depends(require_teacher_access)],
+    service: Annotated[ExamBankService, Depends(get_exam_bank_service)],
+) -> CategoryList:
+    return service.categories()
+
+
+@exam_bank_router.put("/categories")
+def edit_category(
+    change: CategoryEdit, teacher_id: Annotated[int, Depends(require_teacher_access)],
+    service: Annotated[ExamBankService, Depends(get_exam_bank_service)],
+) -> CategoryList:
+    return service.edit_category(change)
 
 
 @exam_bank_router.get("/papers", response_model_exclude_none=True)
