@@ -254,3 +254,151 @@ def test_stale_swap_does_not_change_either_side(shifts):
         db.get(ClassSession, 2).starts_at += timedelta(minutes=10)
     assert client.put(URL + "/1", headers=auth(3), json={"action": "accept"}).status_code == 409
     assert [s["id"] for s in client.get(URL + "/month").json()["shifts"]] == [1, 3, 4]
+
+
+PAY = "/teacher/finance/payroll"
+
+
+def test_salary_dates_rate_change_unpriced_and_cancelled(shifts):
+    c, now, factory = shifts
+    h = auth(1)
+    with factory.begin() as db:
+        for sid, day in [(6, datetime(2026, 12, 15)), (7, datetime(2027, 1, 1))]:
+            db.add(ClassSession(id=sid, class_id=1, topic="Bù", starts_at=day, ends_at=day + timedelta(hours=2)))
+    assert c.get(PAY + "?month=2026-12").status_code == 403
+    assert c.get(PAY + "?month=2026-13", headers=h).status_code == 422
+    assert c.get(PAY + "?month=2026-12", headers=h).json()["completed"] == 0
+    now[0] = datetime(2027, 1, 3)
+    data = c.get(PAY + "?month=2026-12", headers=h).json()
+    assert not data["ready"] and data["completed"] == 5 and data["subtotal"] == 0
+    for day, amount in [("2026-12-01", 150000), ("2026-12-15", 180000)]:
+        body = dict(starts_on=day, amount=amount, version=0)
+        assert c.put(PAY + "/rate", json=body).status_code == 403
+        assert c.put(PAY + "/rate", headers=h, json=body).status_code == 204
+        assert c.put(PAY + "/rate", headers=h, json=body).status_code == 409
+    data = c.get(PAY + "?month=2026-12", headers=h).json()
+    assert data["ready"] and data["subtotal"] == 780000
+    assert c.get(PAY + "?month=2027-01", headers=h).json()["subtotal"] == 180000
+    assert c.get(URL + "/month?month=2026-12").json()["completed"] == 4
+    assert c.get(URL + "/month?month=2026-11").json()["completed"] == 0
+
+
+@pytest.mark.parametrize("admin_lock", [False, True])
+def test_lock_intervals_and_review(shifts, admin_lock):
+    c, now, factory = shifts
+    with factory.begin() as db:
+        db.add(User(id=6, full_name="Admin", role=UserRole.ADMIN, phone_number="0999111222",
+                    hashed_password="x", must_change_password=False))
+    h = auth(1)
+    now[0] = START + timedelta(minutes=20)
+    path = "/teacher/assistants/2/lock?version=0"
+    assert c.put(path).status_code == 403
+    assert c.put(path.replace("/2/", "/5/"), headers=h).status_code == 403
+    if admin_lock:
+        assert c.post("/admin/accounts/2", headers=auth(6), json=dict(action="lock", version=0)).status_code == 200
+    else:
+        assert c.put(path, headers=h).status_code == 204
+    assert c.get(URL + "/month").status_code == 403
+    now[0] = START + timedelta(hours=10)
+    assert c.post("/admin/accounts/2", headers=auth(6), json=dict(action="unlock", version=1)).status_code == 200
+    def payroll():
+        return c.get(PAY + "?month=2026-12", headers=h).json()
+    assert [r["session_id"] for r in payroll()["pending"]] == [3, 4]
+    assert payroll()["completed"] == 2
+    body = dict(assistant_id=4, scheduled_id=2, reason="Dạy thay", version=0)
+    url = PAY + "/sessions/3"
+    assert c.put(url, headers=auth(4), json=body).status_code == 403
+    assert c.put(url, headers=h, json={**body, "reason": " "}).status_code == 422
+    assert c.put(url, headers=h, json=body).status_code == 204
+    assert c.put(url, headers=h, json=body).status_code == 409
+    assert c.put(PAY + "/sessions/4", headers=h, json={**body, "assistant_id": None}).status_code == 204
+    assert c.put(PAY + "/sessions/5", headers=h, json=body).status_code == 404
+    data = payroll()
+    assert not data["pending"] and data["completed"] == 3 and len(data["excluded"]) == 1
+    assert c.get(URL + "/month", headers=auth(4)).json()["completed"] == 1
+
+
+def test_single_lesson_assignment_only_changes_one_and_return_is_primary(shifts):
+    c, now, factory = shifts
+    h = auth(1)
+    url = URL + "/session/1"
+    def duties():
+        return c.get(URL + "/class/1", headers=h).json()["sessions"]
+    rows = duties()
+    body = dict(previous_id=2, assistant_id=4, starts_at=rows["1"]["start"], ends_at=rows["1"]["end"])
+    assert c.put(url, json=body).status_code == 403
+    assert c.put(url, headers=h, json={**body, "previous_id": None}).status_code == 409
+    assert c.put(url, headers=h, json=body).status_code == 204
+    assert duties()["1"]["actual"] == 4 and duties()["3"]["actual"] == 2
+    assert c.put(url, headers=h, json=body).status_code == 409
+    assert c.post(URL, headers=auth(4), json=dict(session_id=1, recipient_id=2)).status_code == 204
+    assert c.put(URL + "/1", json=dict(action="accept")).status_code == 204
+    assert duties()["1"]["kind"] == "primary"
+    now[0] = START + timedelta(minutes=10)
+    assert c.put(url, headers=h, json=body).status_code == 204
+    now[0] = START + timedelta(hours=1)
+    assert c.put(url, headers=h, json=body).status_code == 409
+    assert duties()["1"]["ended"] and duties()["1"]["actual"] == 4
+
+
+def test_unassigned_work_is_not_lost(shifts):
+    c, now, factory = shifts
+    with factory.begin() as db:
+        db.get(Class, 1).assistant_id = None
+    now[0] = START + timedelta(hours=1)
+    h = auth(1)
+    url = PAY + "/sessions/1"
+    body = dict(assistant_id=3, scheduled_id=None, version=0, reason="Dạy buổi đầu")
+    assert c.put(PAY + "/sessions/3", headers=h, json=body).status_code == 409
+    assert c.get(PAY + "?month=2026-12", headers=h).json()["pending"][0]["issue"] == "unassigned"
+    assert c.put(url, headers=h, json=body).status_code == 204
+    assert c.get(URL + "/month", headers=auth(3)).json()["completed"] == 1
+
+
+def test_class_settings_atomic_assistant_with_lesson_override(shifts):
+    client, now, factory = shifts
+    h = auth(1)
+    lesson = client.get(URL + "/class/1", headers=h).json()["sessions"]["3"]
+    body = dict(assistant_id=4, previous_id=2, starts_at=lesson["start"], ends_at=lesson["end"])
+    assert client.put(URL + "/session/3", json=body, headers=h).status_code == 204
+    now[0] = START + timedelta(minutes=15)
+    payload = dict(previous_title="12A1", previous_capacity=85, title="12Z", capacity=50,
+                   assistant_id=3, previous_assistant_id=2)
+    assert client.put("/teacher/classes/1", json={**payload, "previous_assistant_id": 4}, headers=h).status_code == 409
+    with factory() as db:
+        assert db.get(Class, 1).name == "12A1" and db.get(Class, 1).assistant_id == 2
+    assert client.put("/teacher/classes/1", json=payload, headers=h).status_code == 204
+    assert client.put("/teacher/classes/1", json=payload, headers=h).status_code == 204
+    rows = client.get(URL + "/class/1", headers=h).json()["sessions"]
+    assert [rows[k]["owner"] for k in ["1", "3", "4"]] == [2, 4, 3]
+    with factory() as db:
+        assert db.get(Class, 1).name == "12Z" and db.get(Class, 1).default_capacity == 50
+
+
+def test_payroll_personal_expiry_payment_and_repricing(shifts):
+    c, now, factory = shifts
+    now[0] = datetime(2027, 1, 1)
+    with factory.begin() as db:
+        db.add(ClassSession(id=6, class_id=1, topic="Bù", starts_at=datetime(2026, 12, 2, 8),
+                            ends_at=datetime(2026, 12, 2, 10)))
+    h = auth(1)
+    path = PAY + "/assistants/2"
+    def person():
+        return c.get(PAY + "?month=2026-12", headers=h).json()["assistants"][0]
+    base = dict(starts_on="2026-12-01", amount=150000, version=0)
+    assert c.put(PAY + "/rate", headers=h, json=base).status_code == 204
+    special = dict(base, amount=180000, ends_on="2026-12-01")
+    assert c.put(path + "/rate", json=special).status_code == 403
+    assert c.put(path + "/rate", headers=h, json=dict(special, ends_on="2026-11-30")).status_code == 422
+    assert c.put(path + "/rate", headers=h, json=special).status_code == 204
+    assert c.put(path + "/rate", headers=h, json=special).status_code == 409
+    assert person()["amount"] == 690000
+    pay = dict(month="2026-12", total=690000, version=0, undo=False)
+    assert c.put(path + "/payment", json=pay).status_code == 403
+    assert c.put(path + "/payment", headers=h, json=dict(pay, total=600000)).status_code == 409
+    assert c.put(path + "/payment", headers=h, json=pay).status_code == 204
+    assert c.put(path + "/payment", headers=h, json=pay).status_code == 409
+    assert c.put(path + "/rate", headers=h, json=dict(base, version=1, amount=None)).status_code == 204
+    assert person()["paid"] == 690000 and person()["amount"] == 600000
+    assert c.put(path + "/payment", headers=h, json=dict(pay, version=1, total=600000, undo=True)).status_code == 204
+    assert person()["paid"] == 0

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { methods, type Receipt } from '../types/receipt'
+import { receiptStatus, methods, type Receipt } from '../types/receipt'
 import { money, period, showDate, type Balance } from '../finance'
 import s from '../TeacherFinance.module.css'
 
@@ -12,6 +12,7 @@ export function TeacherReceiptDialog({
     today,
     onClose,
     onSave,
+    onEdit,
     unavailable = false,
     busy = false,
     receiptCancelled = false,
@@ -21,6 +22,7 @@ export function TeacherReceiptDialog({
     month: string
     today: string
     onClose: () => void
+    onEdit: () => void
     onSave: (entry: Receipt) => void
     unavailable?: boolean
     busy?: boolean
@@ -29,6 +31,7 @@ export function TeacherReceiptDialog({
 }) {
     const ref = useRef<HTMLDialogElement>(null)
     const { student, receipt } = selection
+    const editable = receipt && !receipt.cancellation && receipt.kind !== 'carry' && receipt.kind !== 'refund'
     const [cancelling, setCancelling] = useState(false)
     const [amount, setAmount] = useState(String(student.due))
     const value = Number(amount)
@@ -64,9 +67,9 @@ export function TeacherReceiptDialog({
                 }}
             >
                 <header>
-                    <h2 id="receipt-title">
+                    <h2 id="receipt-title" title={String(receipt?.id ?? "")}>
                         {receiptCancelled ? 'Phiếu thu đã hủy' : receipt
-                            ? (cancelling ? 'Hủy phiếu thu #' : 'Phiếu thu #') + receipt.id
+                            ? (cancelling ? 'Hủy phiếu thu #' : receipt.kind === 'carry' ? 'Chuyển dư #' : receipt.kind === 'refund' ? 'Hoàn tiền #' : 'Phiếu thu #') + String(receipt.id).slice(0, 8)
                             : 'Xác nhận thu học phí'}
                     </h2>
                     <button type="button" aria-label="Đóng" disabled={busy} onClick={onClose}>
@@ -89,26 +92,26 @@ export function TeacherReceiptDialog({
                 ) : receipt && !cancelling ? (
                     <>
                         <div className={s.details}>
+                            <span className={s.tag}>{receiptStatus(receipt)}</span>
                             <strong>{money(receipt.amount)}</strong>
                             <p>
                                 {showDate(receipt.date)} · {receipt.method}
                             </p>
-                            {receipt.note && <p>Ghi chú: {receipt.note}</p>}
+                            {receipt.note && <p style={{overflowWrap: 'anywhere'}}>{receipt.note}</p>}
                             {receipt.cancellation && (
                                 <p>
-                                    Đã hủy ngày {showDate(receipt.cancellation.date)} · {receipt.cancellation.reason}
+                                    {receipt.replacement ? 'Đã sửa' : 'Đã hủy'} ngày {showDate(receipt.cancellation.date)} · {receipt.cancellation.reason}
                                 </p>
                             )}
                         </div>
                         <footer>
-                            {!receipt.cancellation && (
+                            {editable && (
                                 <button className={s.cancel} type="button" onClick={() => setCancelling(true)}>
                                     Hủy phiếu
                                 </button>
                             )}
-                            <button className={s.primary} type="button" onClick={onClose}>
-                                Đóng
-                            </button>
+                            <button type="button" onClick={onClose}>Đóng</button>
+                            {editable && <button type="button" className={s.primary} disabled={unavailable} onClick={onEdit}>Sửa phiếu</button>}
                         </footer>
                     </>
                 ) : (

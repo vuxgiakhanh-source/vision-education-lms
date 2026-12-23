@@ -1,0 +1,249 @@
+import { useEffect, useRef, useState } from 'react'
+import { isAxiosError } from 'axios'
+import { CalendarDays, CalendarCheck, Clock3, Coins, Download, Eye, Pencil, Users, Wallet, X } from 'lucide-react'
+import { money, period, showDate } from '../finance'
+import {
+    decideWork, payroll, recordPayment, saveSalary,
+    type Lesson, type Person, type Report,
+} from '../services/teacherPayrollService'
+import s from './TeacherPayroll.module.css'
+
+type Panel = { mode: 'rate'; person?: Person } | { mode: 'detail'; person: Person } |
+    { mode: 'pending' } | { mode: 'work'; lesson: Lesson }
+type Save = (request: () => Promise<unknown>) => void
+const day = (lesson: Lesson) => lesson.starts_at.slice(0, 10)
+const due = (p: Person) => Math.max(0, p.amount - p.paid)
+const canPay = (p: Person) => !p.missing_rates && due(p) > 0
+function status(p: Person) {
+    if (p.missing_rates) return 'Thiếu đơn giá'
+    if (p.paid > p.amount) return 'Trả dư ' + money(p.paid - p.amount)
+    if (!p.amount) return 'Chưa có công'
+    return !due(p) ? 'Đã thanh toán' : p.paid ? 'Còn ' + money(due(p)) : 'Chưa thanh toán'
+}
+function unit(p: Person) {
+    const values = new Set(p.lessons.map(l => l.amount))
+    if (p.missing_rates) return '—'
+    return values.size > 1 ? 'Nhiều mức' : p.count ? money(p.lessons[0].amount!) : '—'
+}
+async function download(data: Report, people: Person[]) {
+    const { default: write } = await import('write-excel-file/browser')
+    const headers = ['Trợ giảng', 'Số buổi', 'Đơn giá', 'Tạm tính', 'Đã trả', 'Còn lại', 'Trạng thái']
+    await write([{
+        sheet: 'Lương ' + data.month, stickyRowsCount: 1, columns: headers.map(() => ({ width: 24 })),
+        data: [headers.map(value => ({ value, fontWeight: 'bold' as const })),
+            ...people.map(p => [p.name, p.count, unit(p), p.amount, p.paid, due(p), status(p)]),
+            ['Chờ xác nhận', data.pending.length]],
+    }]).toFile('Luong-tro-giang-' + data.month + '.xlsx')
+}
+
+export function TeacherPayroll({ today }: { today: string }) {
+    const [month, setMonth] = useState(today.slice(0, 7))
+    const [report, setReport] = useState<Report>()
+    const [reload, setReload] = useState(0)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [panel, setPanel] = useState<Panel>()
+    const dialog = useRef<HTMLDialogElement>(null)
+    const saving = useRef(false)
+    useEffect(() => {
+        const controller = new AbortController()
+        payroll(month, controller.signal).then(r => {
+            if (!controller.signal.aborted) setReport(r)
+        }).catch(() => {
+            if (!controller.signal.aborted) setError('Chưa tải được bảng lương.')
+        })
+        return () => controller.abort()
+    }, [month, reload])
+    useEffect(() => {
+        if (panel) dialog.current?.showModal()
+    }, [panel])
+    function refresh() {
+        setPanel(undefined)
+        setError('')
+        setReport(undefined)
+        setReload(n => n + 1)
+    }
+    async function save(request: () => Promise<unknown>) {
+        if (saving.current) return
+        saving.current = true
+        setBusy(true)
+        setError('')
+        try {
+            await request()
+            refresh()
+        } catch (err) {
+            const detail = isAxiosError(err) && err.response?.data?.detail
+            setError(typeof detail === 'string' ? detail : 'Chưa xác nhận được kết quả. Hãy tải lại bảng lương.')
+        } finally {
+            saving.current = false
+            setBusy(false)
+        }
+    }
+    const warning = error && <p className={s.warning} role="alert">{error} <button onClick={refresh} type="button">Tải lại</button></p>
+    if (!report) return warning || <p role="status">Đang tải bảng lương…</p>
+    const people = report.assistants.filter(p => p.active || p.count || p.paid)
+    const unpaid = people.reduce((sum, p) => sum + due(p), 0)
+    const pending = report.pending.length
+    const missing = people.some(p => p.missing_rates > 0)
+    const stats = [
+        ['Số trợ giảng', people.length, Users, 'blue'],
+        ['Đã tính công', report.completed + ' buổi', CalendarCheck, 'green'],
+        ['Tổng lương tạm tính', missing ? 'Thiếu đơn giá' : money(report.subtotal), Wallet, 'purple'],
+        ['Chờ xác nhận', pending + ' buổi', Clock3, pending ? 'orange' : 'green'],
+        ['Chưa thanh toán', missing ? 'Chưa xác định' : money(unpaid), Coins, 'orange'],
+    ] as const
+    const person = panel?.mode === 'detail' ? panel.person : undefined
+    function payment(p: Person, undo: boolean) {
+        if (saving.current) return
+        const message = undo ? 'Hủy ghi nhận toàn bộ ' + money(p.paid) : 'Ghi nhận đã trả thêm ' + money(due(p))
+        if (window.confirm(message + ' cho ' + p.name + ' · tháng ' + period(month) + '? Chỉ cập nhật sổ, không chuyển tiền.')) {
+            void save(() => recordPayment(p, month, undo))
+        }
+    }
+    return <section className={s.root}>
+        <div className={s.stats}>
+            {stats.map(([title, value, Icon, color]) => {
+                const content = <><span><Icon size={22}/></span><div>{title}<strong>{value}</strong></div></>
+                return title === 'Chờ xác nhận'
+                    ? <button key={title} className={s[color]} onClick={() => setPanel({ mode: 'pending' })}>{content}</button>
+                    : <div key={title} className={s[color]}>{content}</div>
+            })}
+        </div>
+        <div className={s.card}>
+            <div className={s.bar}>
+                <h2><Users size={21}/> Bảng lương trợ giảng</h2>
+                <label className={s.month}><CalendarDays size={17}/> Tháng {period(month)}
+                <input type="month" aria-label="Tháng tính lương" min="2000-01" max="2100-12" value={month}
+                    onChange={e => {
+                        if (e.target.value && e.target.validity.valid && e.target.value !== month) {
+                            setMonth(e.target.value)
+                            refresh()
+                        }
+                    }}/></label>
+                <button onClick={() => setPanel({ mode: 'rate' })}><Pencil/> Mức lương chung</button>
+                <button className={s.primary} onClick={() => download(report, people).catch(() => setError('Không thể xuất bảng lương.'))}>
+                    <Download/> Xuất bảng lương</button>
+            </div>
+            {!panel && warning}
+            {missing && <p className={s.warning}>Chọn mức lương có hiệu lực vào ngày dạy để tính đủ các buổi.</p>}
+            <div className={s.row + ' ' + s.head}><span>Trợ giảng</span><span>Số buổi</span><span>Đơn giá / buổi</span>
+                <span>Thành tiền</span><span>Trạng thái</span><span>Thao tác</span></div>
+            {people.map(p => {
+                const words = p.name.trim().split(/\s+/)
+                const initials = (words[0].charAt(0) + (words.length > 1 ? words.at(-1)!.charAt(0) : '')).toLocaleUpperCase('vi')
+                return <div className={s.row} key={p.id}>
+                    <strong className={s.name}><span aria-hidden="true">{initials}</span>{p.name}</strong>
+                    <span>{p.count} buổi</span>
+                    <span>{unit(p)}{p.lessons.some(l => l.personal) && <small>Có mức riêng</small>}</span>
+                    <strong>{p.missing_rates ? '—' : money(p.amount)}</strong>
+                    <span className={s.pill} data-paid={p.amount > 0 && !p.missing_rates && p.paid === p.amount}>{status(p)}</span>
+                    <div className={s.actions}>
+                        <button aria-label={'Chi tiết ' + p.name} onClick={() => setPanel({ mode: 'detail', person: p })}><Eye/></button>
+                        <button aria-label={'Chỉnh lương ' + p.name} onClick={() => setPanel({ mode: 'rate', person: p })}><Pencil/></button>
+                        {canPay(p) && <button type="button" className={s.primary} disabled={busy}
+                            aria-label={'Trả lương cho ' + p.name} onClick={() => payment(p, false)}>Trả lương</button>}
+                    </div>
+                </div>
+            })}
+            {!people.length && <p>Chưa có trợ giảng trong tháng này.</p>}
+        </div>
+        {panel && <dialog ref={dialog} className={s.dialog} onCancel={e => {
+            if (busy) e.preventDefault()
+            else { setPanel(undefined); setError('') }
+        }}>
+            <div className={s.bar}><h2>{person?.name ?? (panel.mode === 'rate' ?
+                panel.person ? 'Chỉnh lương trợ giảng' : 'Mức lương chung' :
+                panel.mode === 'work' ? 'Xác nhận công' : 'Chờ xác nhận')} </h2>
+                <button disabled={busy} aria-label="Đóng" onClick={() => { setPanel(undefined); setError('') }}><X/></button></div>
+            <fieldset disabled={busy}>
+                {panel.mode === 'rate' && <RateEditor person={panel.person} report={report} today={today} save={save}/>}
+                {panel.mode === 'work' && <WorkEditor lesson={panel.lesson} report={report} save={save}/>}
+                {panel.mode === 'pending' && !pending && <p>Tháng {period(month)} không có buổi chờ xác nhận.</p>}
+                {person && <p>Tháng {period(month)} · {person.count} buổi · Đã trả {money(person.paid)}</p>}
+                {(panel.mode === 'pending' ? [...report.pending, ...report.excluded] : person?.lessons ?? []).map(l =>
+                    <button className={s.lesson} key={l.session_id} onClick={() => setPanel({ mode: 'work', lesson: l })}>
+                        <span>{l.name} · {showDate(day(l))} · {l.starts_at.slice(11,16)}<small>{l.reason}</small></span>
+                        {l.issue === 'locked' ? 'Tài khoản bị khóa' : l.issue ? 'Chưa phân công' :
+                            l.amount === undefined ? 'Đã bỏ công' : l.amount ? money(l.amount) : 'Thiếu đơn giá'} <Pencil/>
+                    </button>)}
+                {person && <>
+                    {!!person.paid && <button onClick={() => payment(person, true)}>Hủy ghi nhận đã trả</button>}
+                    {canPay(person) && <button className={s.primary} onClick={() => payment(person, false)}>
+                        Ghi nhận đã trả {money(due(person))}</button>}
+                </>}
+            </fieldset>
+            {warning}
+        </dialog>}
+    </section>
+}
+
+function WorkEditor({ lesson, report, save }: { lesson: Lesson; report: Report; save: Save }) {
+    const [who, setWho] = useState('')
+    const [reason, setReason] = useState('')
+    return <form onSubmit={e => {
+        e.preventDefault()
+        if (who && reason.trim()) save(() => decideWork(lesson, who === 'skip' ? null : Number(who), reason.trim()))
+    }}>
+        <strong>{lesson.name} · {showDate(day(lesson))} · {lesson.starts_at.slice(11,16)}</strong>
+        <label>Người thực dạy<select value={who} required onChange={e => setWho(e.target.value)}>
+            <option value="">Chọn trợ giảng</option>
+            {report.assistants.map(p => <option value={p.id} key={p.id}>{p.name} · #{p.id}{!p.active && ' (đã khóa)'}</option>)}
+            <option value="skip">Bỏ công</option>
+        </select></label>
+        <label>Lý do<input value={reason} required maxLength={250} onChange={e => setReason(e.target.value)}/></label>
+        <button className={s.primary} disabled={!who || !reason.trim()}>{who === 'skip' ? 'Bỏ công' : 'Xác nhận công'}</button>
+    </form>
+}
+
+function RateEditor({ person, report, today, save }: { person?: Person; report: Report; today: string; save: Save }) {
+    const rates = person?.rates ?? report.rates
+    const [start, setStart] = useState(rates.length && report.month === today.slice(0,7) ? today : report.month + '-01')
+    const current = rates.filter(r => r.starts_on <= start).at(-1)
+    const existing = current?.starts_on === start ? current : undefined
+    const [draft, setDraft] = useState<{ amount: string; end: string; common: boolean }>()
+    const { amount, end, common } = draft ?? {
+        amount: String(current?.amount ?? ''), end: existing?.ends_on ?? '',
+        common: !!person && !!current && (!current.amount || !!current.ends_on && current.ends_on < start),
+    }
+    const next = rates.find(r => r.starts_on > start)
+    const base = report.rates.filter(r => r.starts_on <= start).at(-1)?.amount
+    const preview = person?.lessons.map(l => {
+        if (day(l) < start || next && day(l) >= next.starts_on) return l.amount
+        return common || end && day(l) > end ? l.common : Number(amount)
+    })
+    const total = preview?.reduce<number>((sum, value) => sum + (value ?? 0), 0) ?? 0
+    function select(date: string) {
+        setStart(date)
+        setDraft(undefined)
+    }
+    return <form onSubmit={e => {
+        e.preventDefault()
+        save(() => saveSalary({ starts_on: start, version: existing?.version ?? 0, amount: common ? null : Number(amount),
+            ...(person ? { ends_on: common || !end ? null : end } : {}) }, person))
+    }}>
+        {person && <>
+            <strong>{person.name} · {base ? 'Mức chung ' + money(base) + '/buổi' : 'Chưa có mức chung'}</strong>
+            <div className={s.actions}>{['Dùng mức chung', 'Đặt mức riêng'].map((text, i) =>
+                <button type="button" key={text} aria-pressed={common === (i === 0)}
+                    onClick={() => setDraft({ common: i === 0, amount, end })}>{text}</button>)}</div>
+        </>}
+        {!common && <label>Tiền mỗi buổi (đồng)<input type="number" min="1" max="100000000" required value={amount}
+            onChange={e => setDraft({ common, amount: e.target.value, end })}/></label>}
+        <label>Từ ngày<input required type="date" min="2000-01-01" max="2100-12-31" value={start} onChange={e => {
+            setDraft({ common, end, amount })
+            setStart(e.target.value)
+        }}/></label>
+        {person && !common && <label>Đến ngày (tùy chọn)<input type="date" min={start} max="2100-12-31" value={end}
+            onChange={e => setDraft({ common, amount, end: e.target.value })}/></label>}
+        {next && <small>Từ {showDate(next.starts_on)} sẽ áp dụng mốc lương kế tiếp.</small>}
+        {person && preview && <strong>Tháng {period(report.month)} · {person.count} buổi · {preview.every(Boolean)
+            ? money(total) + (!person.missing_rates && total !== person.amount ? ' (' + (total > person.amount ? '+' : '') + money(total - person.amount) + ')' : '')
+            : 'Chưa đủ đơn giá'}</strong>}
+        {existing && <small>Bạn đang sửa mức đã lưu ngày {showDate(start)}. Các buổi liên quan sẽ được tính lại.</small>}
+        <button className={s.primary}>Lưu mức lương</button>
+        {!!rates.length && <details><summary>Các mốc lương ({rates.length})</summary>
+            {rates.slice().reverse().map(r => <button className={s.lesson} type="button" key={r.starts_on} onClick={() => select(r.starts_on)}>
+                {showDate(r.starts_on)}{r.ends_on && ' – ' + showDate(r.ends_on)} · {r.amount ? money(r.amount) : 'Mức chung'} <Pencil/>
+            </button>)}</details>}
+    </form>
+}

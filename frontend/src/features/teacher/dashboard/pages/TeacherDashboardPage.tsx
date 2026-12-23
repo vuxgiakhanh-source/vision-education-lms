@@ -82,7 +82,7 @@ export function TeacherDashboardPage({ preview }: { preview: boolean }) {
             return end <= now ? Math.max(latest, end) : latest
         }, 0) : 0
     const reportRevision = useLiveRevision(!preview, 'reports')
-    const taskRevision = useLiveRevision(!skipTasks, 'materials', 'finance')
+    const taskRevision = useLiveRevision(!skipTasks, 'materials', 'finance', 'reports')
     const tasks = useTeacherScheduleData(skipTasks, today, loadTasks, taskRevision)
     const attendance = useTeacherScheduleData(preview, today, loadAttendance, `${latestEnd}:${reportRevision}`)
     const weeklyAttendance = attendance.data

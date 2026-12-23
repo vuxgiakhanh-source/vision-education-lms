@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { monthlyAttendance } from '../services/teacherTuitionService'
-import { type totals, period, money, type Balance } from '../finance'
+import { period, money, type Balance } from '../finance'
 import s from '../TeacherFinance.module.css'
 
 type Props = {
     rows: Balance[]
-    total: ReturnType<typeof totals>
     trend: { key: string; paid: number }[] | null
     month: string
     showTrend: boolean
@@ -42,24 +41,25 @@ function AttendanceChart({ month, switchTab }: Pick<Props, 'month' | 'switchTab'
 }
 
 export function TeacherFinanceCharts({
-    rows, total, trend, month, showTrend, setShowTrend, setMonth, switchTab, setStatus,
+    rows, trend, month, showTrend, setShowTrend, setMonth, switchTab, setStatus,
 }: Props) {
     const parts = [
-        { label: 'Đã đóng đủ', count: total.count - total.unpaid, color: '#1757b4' },
-        { label: 'Đóng một phần', count: rows.filter((r) => r.paid && r.due).length, color: '#eaa12d' },
-        { label: 'Chưa đóng', count: rows.filter((r) => !r.paid).length, color: '#dc6175' },
+        { label: 'Đã đóng đủ', count: rows.filter(r => r.expected > 0 && !r.missing && r.paid >= r.expected).length, color: '#1757b4' },
+        { label: 'Đóng một phần', count: rows.filter(r => r.status === 'Đóng một phần').length, color: '#eaa12d' },
+        { label: 'Chưa đóng', count: rows.filter(r => r.status === 'Chưa đóng').length, color: '#dc6175' },
     ]
-    const ratio = (count: number) => total.count ? (100 * count) / total.count : 0
+    const billed = parts.reduce((n, part) => n + part.count, 0)
+    const ratio = (count: number) => billed ? (100 * count) / billed : 0
     const pct = (n: number) => n.toFixed(1).replace('.', ',') + '%'
     const paidEnd = ratio(parts[0].count)
     const partialEnd = paidEnd + ratio(parts[1].count)
-    const scale = Math.max(1, ...(trend ?? []).map((item) => item.paid))
+    const scale = Math.max(1, ...(trend ?? []).map((item) => Math.abs(item.paid)))
 
     return (
         <div className={s.charts}>
             <section className={s.card}>
                 <h2>
-                    {showTrend ? 'Doanh thu theo kỳ (triệu đồng)' : 'Chuyên cần tháng ' + period(month)}
+                    {showTrend ? 'Thực thu theo tháng (triệu đồng)' : 'Chuyên cần tháng ' + period(month)}
                     <button className={s.toggle} onClick={() => setShowTrend(!showTrend)}>
                         {showTrend ? 'Xem chuyên cần' : 'Xem doanh thu'}
                     </button>
@@ -75,7 +75,7 @@ export function TeacherFinanceCharts({
                                     aria-pressed={item.key === month}
                                     onClick={() => setMonth(item.key)}
                                 >
-                                    <i style={{ height: (item.paid / scale) * 100 + '%' }}>
+                                    <i style={{ height: (Math.abs(item.paid) / scale) * 100 + '%', background: item.paid < 0 ? '#b94040' : undefined }}>
                                         <strong>
                                             {(item.paid / 1000000).toLocaleString('vi-VN', {
                                                 maximumFractionDigits: 1,
@@ -99,11 +99,11 @@ export function TeacherFinanceCharts({
                     <div
                         className={s.ring}
                         style={{
-                            background: `conic-gradient(${parts[0].color} 0 ${paidEnd}%,${parts[1].color} ${paidEnd}% ${partialEnd}%,${parts[2].color} ${partialEnd}% 100%)`,
+                            background: !billed ? '#eaf1fb' : `conic-gradient(${parts[0].color} 0 ${paidEnd}%,${parts[1].color} ${paidEnd}% ${partialEnd}%,${parts[2].color} ${partialEnd}% 100%)`,
                         }}
                     >
                         <div>
-                            <strong>{total.count}</strong>học sinh
+                            <strong>{billed}</strong>học sinh
                         </div>
                     </div>
                     <div className={s.legend}>
@@ -112,7 +112,7 @@ export function TeacherFinanceCharts({
                                 key={part.label}
                                 onClick={() => {
                                     switchTab(1)
-                                    setStatus(part.label)
+                                    setStatus(part.label === 'Đã đóng đủ' ? 'Đã đóng đủ hoặc thừa' : part.label)
                                 }}
                             >
                                 <i style={{ background: part.color }} />

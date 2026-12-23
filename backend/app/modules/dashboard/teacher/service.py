@@ -3,6 +3,7 @@ from hashlib import sha256
 
 from app.core import clock
 from app.modules.finance.teacher.repository import TuitionRepository
+from app.modules.finance.teacher.service import TuitionService
 from app.modules.students.teacher.attention import reminder_key
 
 from .repository import DashboardRepository
@@ -58,8 +59,8 @@ class DashboardService:
     def tasks(self, teacher_id, *, include_finance=True):
         now = clock.center_local_now()
         period = (now.date().replace(day=1) - timedelta(days=1)).replace(day=1)
-        charges = TuitionRepository(self.repository.db).charges(teacher_id, period) if include_finance else []
-        unpaid = {r["student_id"] for r in charges if r["paid"] < r["amount"]}
+        charges = TuitionService(TuitionRepository(self.repository.db)).monthly_charges(teacher_id, period) if include_finance else []
+        unpaid = {r["student_id"] for r in charges if not r["missing"] and r["paid"] < r["amount"]}
         materials = {}
         for sid, grade, week, start in self.repository.missing_materials(now):
             materials.setdefault((grade, week), MaterialTask(session_id=sid, grade=grade, week=week, date=start.date()))

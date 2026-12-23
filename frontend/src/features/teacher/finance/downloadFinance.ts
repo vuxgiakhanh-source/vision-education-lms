@@ -1,3 +1,4 @@
+import { cashAmount, receiptStatus } from './types/receipt'
 import { period, showDate, summary, type Balance } from './finance'
 import type { HistoryReceipt } from './components/TeacherFinanceRows'
 
@@ -34,12 +35,14 @@ export async function downloadFinance(
                 'Lớp',
                 'Mã HS',
                 'Học sinh',
+                'Số buổi',
                 'Phải thu',
                 'Đã thu',
                 'Còn thiếu',
                 'Trạng thái',
+                'Đóng thừa',
             ],
-            rows.map((r) => [period(month), r.group, r.id, r.name, r.expected, r.paid, r.due, r.status]),
+            rows.map((r) => [period(month), r.group, r.id, r.name, r.lessons?.length ?? 0, r.missing ? "Thiếu đơn giá" : r.expected, r.paid, r.missing ? "—" : r.due, r.status, r.missing ? "—" : Math.max(0, r.paid - r.expected)]),
         ),
         sheet(
             'Lịch sử thu',
@@ -51,6 +54,7 @@ export async function downloadFinance(
                 'Mã HS',
                 'Học sinh',
                 'Số tiền',
+                'Thực thu',
                 'Hình thức',
                 'Ghi chú',
                 'Trạng thái',
@@ -65,9 +69,10 @@ export async function downloadFinance(
                 r.studentId,
                 r.student.name,
                 r.amount,
+                cashAmount(r),
                 r.method,
                 r.note,
-                r.cancellation ? 'Đã hủy' : 'Đã thu',
+                receiptStatus(r),
                 r.cancellation?.date ? showDate(r.cancellation.date) : '',
                 r.cancellation?.reason ?? '',
             ]),

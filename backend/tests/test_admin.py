@@ -489,3 +489,151 @@ def test_browser_allowlist_and_trace_privacy(admin, monkeypatch):
     assert all("private-" not in r["message"] for r in records)
     with factory() as db:
         assert db.scalar(select(AuditEntry)) is None
+
+
+def test_teacher_grade_prices_and_concurrent_edits(admin):
+    client, _ = admin
+    url = "/teacher/finance/rates"
+    price = dict(scope="grade", target=12, kind="fixed", value=220000, starts_on="2026-09-01", revision=0)
+    for uid in [1, 3, 4]:
+        assert client.get(url, headers=auth(uid)).status_code == 403
+        assert client.put(url, headers=auth(uid), json=price).status_code == 403
+    h = auth(2)
+    assert client.get(url, headers=h).json()["rates"] == []
+    for changes in [dict(kind="discount"), dict(value=0), dict(target=9), dict(ends_on="2026-12-01"),
+                    dict(value=True), dict(value=-1), dict(unknown=5)]:
+        assert client.put(url, headers=h, json=price | changes).status_code == 422
+    assert client.put(url, headers=h, json=price).status_code == 204
+    assert client.put(url, headers=h, json=price | dict(value=300000)).status_code == 409
+    assert client.put(url, headers=h, json=price | dict(revision=1)).status_code == 409
+    new = price | dict(revision=1, starts_on="2027-01-01", value=240000)
+    assert client.put(url, headers=h, json=new).status_code == 204
+    data = client.get(url, headers=h).json()
+    assert [r["value"] for r in data["rates"]] == [240000, 220000]
+    assert client.put(url, headers=h, json=new | dict(id=data["rates"][0]["id"], revision=2,
+                                                     value=230000)).status_code == 204
+    assert client.get(url, headers=h).json()["rates"][0]["value"] == 230000
+
+
+def test_tuition_rates_lowest_without_stacking(admin):
+    from datetime import date, datetime
+    from app.models.classroom import Class
+    from app.models.schedule import ClassSession
+    from app.models.tuition import TuitionCharge, TuitionRate
+    from app.modules.finance.teacher.service import lesson_price
+
+    client, factory = admin
+    with factory.begin() as db:
+        db.add(Class(id=1, name="12A", grade=12, starts_at=datetime(2026, 9, 1)))
+        db.flush()
+        db.add(ClassSession(id=1, class_id=1, topic="Toán", starts_at=datetime(2026, 12, 10, 8),
+                            ends_at=datetime(2026, 12, 10, 10)))
+    url = "/teacher/finance/rates"
+    h = auth(2)
+
+    def put(revision, scope, target, kind, value, start="2026-12-01", end=None, **extra):
+        return client.put(url, headers=h, json=dict(revision=revision, scope=scope, target=target, kind=kind,
+                                                     value=value, starts_on=start, ends_on=end, **extra)).status_code
+
+    assert put(0, "grade", 12, "fixed", 220000) == 204
+    assert put(1, "student", 4, "percent", 101) == 422
+    assert put(1, "student", 77, "discount", 20000) == 409
+    assert put(1, "student", 4, "percent", 20) == 422
+    assert put(1, "session", 1, "percent", 20, "2026-12-10", "2026-12-10") == 422
+    # Existing rates still determine historical tuition, even though new writes are disabled.
+    with factory.begin() as db:
+        db.add(TuitionRate(teacher_id=2, scope="student", target=4, kind="percent", value=20,
+                           starts_on=date(2026, 12, 1), ends_on=date(2026, 12, 10)))
+    assert put(2, "student", 4, "fixed", 0, start="2026-12-10") == 409
+    assert put(2, "session", 1, "fixed", 150000) == 409
+    assert put(2, "session", 1, "fixed", 150000, "2026-12-10", "2026-12-10") == 204
+    assert put(3, "student", 4, "discount", 50000, "2026-12-12", "2026-12-13") == 204
+    assert put(4, "student", 4, "fixed", 0, "2026-12-14") == 204
+    with factory.begin() as db:
+        rates = db.query(TuitionRate).all()
+        assert lesson_price(rates, 11, 4, 2, date(2026, 12, 9)) is None
+        assert lesson_price(rates, 12, 4, 2, date(2026, 11, 30)) is None
+        for day, expected in [(9, 176000), (10, 150000), (11, 220000), (12, 170000), (14, 0)]:
+            assert lesson_price(rates, 12, 4, 1 if day == 10 else 2, date(2026, 12, day)) == expected
+        assert db.query(TuitionCharge).count() == 0
+
+
+def test_receipt_correction_credit_and_refund(admin):
+    from uuid import uuid4
+
+    client, _ = admin
+    root = "/teacher/finance"
+    dec, jan = "2025-12-01", "2026-01-01"
+    def post(path, data, expected=204, actor=2):
+        response = client.post(root + path, headers=auth(actor), json=data)
+        assert response.status_code == expected, response.text
+
+    def ledger(period):
+        return client.get(root, headers=auth(2), params={"period": period, "received_period": dec}).json()
+
+    post("/charges/" + dec, dict(student_id=4, amount=500))
+    post("/charges/" + jan, dict(student_id=4, amount=100))
+    path = "/charges/1/receipts"
+    pay = dict(amount=300, received_on=dec, method="cash", client_key=str(uuid4()))
+    post(path, pay)
+    edit = path + "/" + pay["client_key"] + "/correct"
+    data = dict(pay, reason="Nhầm số tiền", student_id=4, period=dec, source_paid=300,
+                source_expected=500, expected=500, previous_paid=300, amount=800, client_key=str(uuid4()))
+    post(edit, data, 403, 3)
+    post(edit, dict(data, source_paid=200), 409)
+    post(edit, data)
+    post(edit, data)
+    post(edit, dict(data, client_key=str(uuid4())), 409)
+    assert {r["replacement_id"] for r in ledger(dec)["receipts"]} == {None, data["client_key"]}
+    carry = dict(kind="carry", student_id=4, period=dec, expected=500, previous_paid=800,
+                 amount=150, client_key=str(uuid4()))
+    post("/adjustments", carry, 403, 3)
+    post("/adjustments", dict(carry, amount=301), 409)
+    post("/adjustments", carry)
+    post("/adjustments", carry)
+    post("/adjustments", dict(carry, client_key=str(uuid4())), 409)
+    assert ledger(jan)["charges"][0]["paid"] == 150
+    post("/charges/2/receipts", dict(pay, amount=1, client_key=str(uuid4())), 409)
+    refund = dict(carry, kind="refund", previous_paid=650, method="cash", occurred_on=dec, client_key=str(uuid4()))
+    post("/adjustments", refund, 422)
+    post("/adjustments", dict(refund, reason="Trả lại tiền thừa"))
+    assert ledger(dec)["charges"][0]["paid"] == 500
+    assert len(ledger(dec)["receipts"]) == 3
+    current = center_local_now().date().replace(day=1).isoformat()
+    history = client.get(root, headers=auth(2), params={"period": dec, "received_period": current}).json()
+    assert [r["id"] for r in history["receipts"] if r["kind"] == "carry"] == [carry["client_key"]]
+    assert client.put(root + path + "/" + data["client_key"] + "/cancel", headers=auth(2),
+                      json={"reason": "Sai"}).status_code == 409
+
+
+def test_move_payment_between_students_preserves_receipt_and_cash(admin):
+    from uuid import uuid4
+
+    client, factory = admin
+    with factory.begin() as db:
+        db.add(User(id=5, full_name="Ngọc Mai", phone_number="0900000005",
+                    hashed_password="private", role=UserRole.STUDENT))
+        db.flush()
+        db.add(Student(user_id=5, grade=11))
+    root = "/teacher/finance"
+    headers = auth(2)
+    dec, jan = "2025-12-01", "2026-01-01"
+    def ledger(month):
+        return client.get(root, headers=headers, params={"period": month, "received_period": dec}).json()
+
+    for uid, month in [(4, dec), (5, jan)]:
+        assert client.post(root + "/charges/" + month, headers=headers,
+                           json=dict(student_id=uid, amount=500)).status_code == 204
+    first = ledger(dec)["charges"][0]
+    path = root + f"/charges/{first['id']}/receipts"
+    pay = dict(amount=200, received_on=dec, method="cash", client_key=str(uuid4()))
+    assert client.post(path, headers=headers, json=pay).status_code == 204
+    edit = path + "/" + pay["client_key"] + "/correct"
+    data = dict(pay, reason="Nhầm học sinh", student_id=5, period=jan, source_paid=200,
+                source_expected=500, expected=500, previous_paid=0, client_key=str(uuid4()))
+    assert client.post(edit, headers=headers, json=dict(data, previous_paid=100)).status_code == 409
+    assert ledger(dec)["charges"][0]["paid"] == 200
+    assert client.post(edit, headers=headers, json=data).status_code == 204
+    assert ledger(dec)["charges"][0]["paid"] == 0
+    assert ledger(jan)["charges"][0]["paid"] == 200
+    assert sum(r["amount"] for r in ledger(dec)["receipts"] if not r["cancelled_at"]) == 200

@@ -1,14 +1,17 @@
+import { TeacherLessonFees } from './TeacherLessonFees'
 import { CircleCheck, ChevronRight } from 'lucide-react'
 import { period, money, showDate, type Balance } from '../finance'
-import { type Receipt } from '../types/receipt'
+import { receiptStatus, type Receipt } from '../types/receipt'
 import type { Selection } from './TeacherReceiptDialog'
 import s from '../TeacherFinance.module.css'
 
 type SelectReceipt = (selection: Selection) => void
 
-export function TeacherTuitionRow({ student, setSelection, disabled }: {
+export function TeacherTuitionRow({ month, student, setSelection, onSurplus, disabled }: {
+    month: string
     student: Balance
     setSelection: SelectReceipt
+    onSurplus: () => void
     disabled: boolean
 }) {
     return (
@@ -19,21 +22,25 @@ export function TeacherTuitionRow({ student, setSelection, disabled }: {
                     {student.id} · {student.group === 'Chưa xếp lớp' ? student.group : 'Lớp ' + student.group}
                 </small>
             </td>
-            <td data-label="Phải thu">{money(student.expected)}</td>
-            <td data-label="Đã thu">{money(student.paid)}</td>
+            <td className={s.lessons}><TeacherLessonFees month={month} student={student}/></td>
+            <td data-label="Phải thu">{student.missing ? '—' : money(student.expected)}</td>
+            <td data-label="Đã thu">{money(student.paid)}
+                {!!student.credit && <small>Tháng trước +{money(student.credit)}</small>}
+                {!!student.outgoing && <small>Đã xử lý −{money(student.outgoing)}</small>}</td>
             <td data-label="Còn thiếu" className={student.due ? s.due : undefined}>
-                <strong>{money(student.due)}</strong>
+                <strong>{student.missing ? '—' : money(student.due)}</strong>
             </td>
             <td>
                 <span
                     className={s.tag}
-                    data-state={!student.due ? 'paid' : student.paid ? 'partial' : 'open'}
+                    data-state={student.missing || student.paid > student.expected ? 'partial' : !student.due ? 'paid' : student.paid ? 'partial' : 'open'}
                 >
-                    {student.status}
+                    {student.status}{!student.missing && student.paid > student.expected && ' ' + money(student.paid - student.expected)}
                 </span>
             </td>
             <td>
-                {student.due ? (
+                {student.missing ? '—' : student.paid > student.expected ?
+                    <button className={s.collect} disabled={disabled} onClick={onSurplus}>Xử lý dư</button> : student.due ? (
                     <button
                         type="button"
                         className={s.collect}
@@ -67,7 +74,7 @@ export function TeacherHistoryRow({ receipt, onView }: HistoryProps) {
         <tr>
             <td>
                 <strong>{showDate(receipt.date)}</strong>
-                <small>Phiếu #{receipt.id}</small>
+                <small title={String(receipt.id)}>#{String(receipt.id).slice(0, 8)}</small>
             </td>
             <td className={s.person}>
                 <strong>{receipt.student.name}</strong>
@@ -80,13 +87,13 @@ export function TeacherHistoryRow({ receipt, onView }: HistoryProps) {
                 {receipt.cancellation ? (
                     <del>{money(receipt.amount)}</del>
                 ) : (
-                    <strong>{money(receipt.amount)}</strong>
+                    <strong>{receipt.kind === 'refund' && '−'}{money(receipt.amount)}</strong>
                 )}
             </td>
             <td data-label="Hình thức">{receipt.method}</td>
             <td>
                 <span className={s.tag} data-state={receipt.cancellation ? 'open' : 'paid'}>
-                    {receipt.cancellation ? 'Đã hủy' : 'Đã thu'}
+                    {receiptStatus(receipt)}
                 </span>
             </td>
             <td>
