@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { CalendarDays, CalendarCheck, Clock3, Coins, Download, Eye, Pencil, Users, Wallet, X } from 'lucide-react'
+import { CalendarDays, CalendarCheck, Clock3, Coins, Download, Eye, Lock, Pencil, Users, Wallet, X } from 'lucide-react'
 import { money, period, showDate } from '../finance'
 import {
-    decideWork, payroll, recordPayment, saveSalary,
-    type Lesson, type Person, type Report,
+    decideWork, lockAssistant, lockInfo, payroll, recordPayment, saveSalary,
+    type Lesson, type LockInfo, type Person, type Report,
 } from '../services/teacherPayrollService'
 import s from './TeacherPayroll.module.css'
 
-type Panel = { mode: 'rate'; person?: Person } | { mode: 'detail'; person: Person } |
+type Panel = { mode: 'rate'; person?: Person } | { mode: 'detail'; person: Person } | { mode: 'lock'; person: Person } |
     { mode: 'pending' } | { mode: 'work'; lesson: Lesson }
 type Save = (request: () => Promise<unknown>) => void
 const day = (lesson: Lesson) => lesson.starts_at.slice(0, 10)
@@ -151,13 +151,15 @@ export function TeacherPayroll({ today }: { today: string }) {
             if (busy) e.preventDefault()
             else { setPanel(undefined); setError('') }
         }}>
-            <div className={s.bar}><h2>{person?.name ?? (panel.mode === 'rate' ?
+            <div className={s.bar}><h2>{panel.mode === 'lock' ? 'Khóa tài khoản · ' + panel.person.name : person?.name ?? (panel.mode === 'rate' ?
                 panel.person ? 'Chỉnh lương trợ giảng' : 'Mức lương chung' :
                 panel.mode === 'work' ? 'Xác nhận công' : 'Chờ xác nhận')} </h2>
                 <button disabled={busy} aria-label="Đóng" onClick={() => { setPanel(undefined); setError('') }}><X/></button></div>
             <fieldset disabled={busy}>
                 {panel.mode === 'rate' && <RateEditor person={panel.person} report={report} today={today} save={save}/>}
                 {panel.mode === 'work' && <WorkEditor lesson={panel.lesson} report={report} save={save}/>}
+                {panel.mode === 'lock' && <LockEditor person={panel.person} month={today.slice(0, 7)} save={save}
+                    back={() => { setError(''); setPanel({ mode: 'detail', person: panel.person }) }}/>}
                 {panel.mode === 'pending' && !pending && <p>Tháng {period(month)} không có buổi chờ xác nhận.</p>}
                 {person && <p>Tháng {period(month)} · {person.count} buổi · Đã trả {money(person.paid)}</p>}
                 {(panel.mode === 'pending' ? [...report.pending, ...report.excluded] : person?.lessons ?? []).map(l =>
@@ -170,11 +172,40 @@ export function TeacherPayroll({ today }: { today: string }) {
                     {!!person.paid && <button onClick={() => payment(person, true)}>Hủy ghi nhận đã trả</button>}
                     {canPay(person) && <button className={s.primary} onClick={() => payment(person, false)}>
                         Ghi nhận đã trả {money(due(person))}</button>}
+                    {person.active ? <button type="button" className={s.lock} onClick={() => setPanel({ mode: 'lock', person })}>
+                        <Lock/> Khóa tài khoản</button> : <p className={s.note}>Tài khoản đã khóa. Chỉ admin mở khóa lại được.</p>}
                 </>}
             </fieldset>
             {warning}
         </dialog>}
     </section>
+}
+
+function LockEditor({ person, month, save, back }: { person: Person; month: string; save: Save; back: () => void }) {
+    const [info, setInfo] = useState<LockInfo | null>()
+    useEffect(() => {
+        const controller = new AbortController()
+        lockInfo(person.id, controller.signal).then(data => { if (!controller.signal.aborted) setInfo(data) })
+            .catch(() => { if (!controller.signal.aborted) setInfo(null) })
+        return () => controller.abort()
+    }, [person.id])
+    if (info === undefined) return <p role="status">Đang kiểm tra việc đang giao…</p>
+    if (info === null) return <p className={s.warning} role="alert">Chưa tải được thông tin trợ giảng. <button type="button" onClick={back}>Quay lại</button></p>
+    if (!info.active) return <p className={s.note}>Tài khoản đã khóa. Chỉ admin mở khóa lại được.</p>
+    return <>
+        <p>{info.name} sẽ bị đăng xuất khỏi mọi thiết bị và không đăng nhập được nữa. Chỉ admin mở khóa lại được.</p>
+        <p>Bảng lương tháng {period(month)} vẫn có {info.name} để trả nốt công. Từ tháng sau không còn hiện.</p>
+        {(info.classes.length > 0 || info.upcoming > 0) && <div className={s.warning} role="note">
+            <p>Khóa không tự gỡ việc đang giao. {info.name} đang {info.classes.length > 0 && <>phụ trách {info.classes.map((c, i) =>
+                <span key={c.id}>{i > 0 && ', '}<a href={'/teacher-classes#lop-hoc/db-' + c.id}>{c.name}</a></span>)}</>}
+                {info.classes.length > 0 && info.upcoming > 0 && ' và '}{info.upcoming > 0 && <>giữ {info.upcoming} buổi sắp tới</>}.</p>
+            <p>Sau khi khóa, hãy đổi trợ giảng phụ trách ở Cài đặt lớp và phân công lại các buổi này.</p>
+        </div>}
+        <div className={s.lockActions}>
+            <button type="button" onClick={back}>Quay lại</button>
+            <button type="button" className={s.lock} onClick={() => save(() => lockAssistant(info, person.id))}><Lock/> Khóa tài khoản</button>
+        </div>
+    </>
 }
 
 function WorkEditor({ lesson, report, save }: { lesson: Lesson; report: Report; save: Save }) {

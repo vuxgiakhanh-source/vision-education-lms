@@ -12,7 +12,7 @@ type Props = {
     groupOf: (id: number) => string | undefined; data: Adjustment; today: string; busy: boolean; error: string; close: () => void
     save: (action: () => Promise<void>, message: string) => void
 }
-const debt = (value: number) => value < 0 ? 'Dư ' + money(-value) : money(value)
+const debt = (value: number) => value < 0 ? 'Thu thừa ' + money(-value) : money(value)
 
 export function TeacherAdjustmentDialog({ data, groupOf, today, busy, error, close, save }: Props) {
     const { student, receipt, month } = data

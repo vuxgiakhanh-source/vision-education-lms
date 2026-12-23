@@ -1,5 +1,6 @@
 'use client'
 
+import { TeacherExcelButton } from '../../../../components/TeacherListControls'
 import { randomUuid } from '../../../../lib/randomUuid'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
@@ -427,14 +428,11 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                             </select>}
                     </label>
                     {tab !== 0 && (
-                        <button
-                            className={s.primary}
-                            disabled={busy || !ready || !(tab === 1 ? visible.length : history.length)}
+                        <TeacherExcelButton
+                            busy={busy}
+                            disabled={!ready || !(tab === 1 ? visible.length : history.length)}
                             onClick={exportList}
-                        >
-                            <Download size={17} />
-                            {busy ? 'Đang xuất…' : 'Xuất Excel'}
-                        </button>
+                        />
                     )}
                 </div>
             </div>
@@ -513,9 +511,9 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                                 </label>
                             ))}
                         </fieldset>
-                        <button
-                            className={s.primary}
-                            disabled={busy || !exportRows.length || !selected.length}
+                        <TeacherExcelButton
+                            busy={busy}
+                            disabled={!exportRows.length || !selected.length}
                             onClick={async () => {
                                 setActionError('')
                                 setBusy(true)
@@ -531,10 +529,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                                     setBusy(false)
                                 }
                             }}
-                        >
-                            <Download size={17} />
-                            {busy ? 'Đang xuất…' : 'Xuất Excel'}
-                        </button>
+                        />
                     </aside>
                 </div>
             )}

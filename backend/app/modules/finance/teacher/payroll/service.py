@@ -76,6 +76,14 @@ class PayrollService:
                     total["amount"] += item["amount"]
                 else:
                     total["missing_rates"] += 1
+        # Người dùng chốt 24/12: trợ giảng bị khóa vẫn hiện trong tháng bị khóa, từ tháng sau thì ẩn.
+        # Claude chọn: tháng sau còn công hoặc tiền đã trả thì vẫn hiện để không mất số liệu.
+        locked = self.repo.locked_since()
+        for uid, person in list(result.items()):
+            since = locked.get(uid)
+            if (not person["active"] and since is not None and since < start
+                    and not person["lessons"] and not person["paid"]):
+                del result[uid]
         return dict(month=month, assistants=list(result.values()), pending=pending, excluded=excluded,
                     rates=[dict(starts_on=r.starts_on, amount=r.amount, version=r.version) for r in rates],
                     completed=sum(r["count"] for r in result.values()),
@@ -108,7 +116,9 @@ class PayrollService:
                 raise InvalidTuition("Hãy chọn trợ giảng.")
             payment = self.repo.payment(uid, data.month)
             report = self._report(people, data.month)
-            person = next(p for p in report["assistants"] if p["id"] == uid)
+            person = next((p for p in report["assistants"] if p["id"] == uid), None)
+            if person is None:
+                raise InvalidTuition("Trợ giảng đã khóa từ tháng trước, không có lương tháng này.")
             before = person["paid"]
             if data.version != person["payment_version"] or data.total != person["amount"]:
                 raise TuitionConflict("Bảng lương đã thay đổi. Hãy tải lại.")

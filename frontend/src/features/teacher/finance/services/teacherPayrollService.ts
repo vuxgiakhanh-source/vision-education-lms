@@ -31,3 +31,12 @@ export function recordPayment(person: Person, month: string, undo: boolean) {
         month, undo, total: person.amount, version: person.payment_version,
     })
 }
+
+// Khóa trợ giảng nằm ở module admin; trang Lương chỉ là nơi giáo viên thấy từng trợ giảng.
+export type LockInfo = { name: string; version: number; active: boolean; classes: { id: number; name: string }[]; upcoming: number }
+export async function lockInfo(id: number, signal: AbortSignal) {
+    return (await authenticatedApi.get<LockInfo>('/teacher/assistants/' + id + '/lock', { signal })).data
+}
+export function lockAssistant(info: LockInfo, id: number) {
+    return authenticatedApi.put('/teacher/assistants/' + id + '/lock', null, { params: { version: info.version } })
+}

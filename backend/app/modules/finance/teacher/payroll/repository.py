@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app.core.enums.user_role import UserRole
-from app.models.payroll import AssistantRate, SalaryPayment, SalaryRate, WorkDecision
+from app.models.payroll import AssistantLock, AssistantRate, SalaryPayment, SalaryRate, WorkDecision
 from app.models.schedule import ClassSession
 from app.models.user import User
 from app.modules.schedule.teacher.shift_transfers.repository import ShiftRepository
@@ -19,6 +19,11 @@ class PayrollRepository:
         if lock:
             query = query.with_for_update()
         return {r.id: r for r in self.db.execute(query)}
+
+    def locked_since(self):
+        """Ngày bắt đầu lần khóa đang có hiệu lực của từng trợ giảng."""
+        return dict(self.db.execute(select(AssistantLock.assistant_id, AssistantLock.since)
+                                    .where(AssistantLock.until.is_(None))).all())
 
     def rates(self):
         return self.db.scalars(select(SalaryRate).order_by(SalaryRate.starts_on)).all()
