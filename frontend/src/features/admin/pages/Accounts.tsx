@@ -25,6 +25,11 @@ import { adminApi, message, useRead } from '../services/admin'
 import { names, type Account, type Access } from '../types/admin'
 import { date, Load, Modal, Pages, Stat, Title } from '../components/Widgets'
 
+function domesticPhone(value: string) {
+    const compact = value.replace(/[\s.-]/g, '').replace(/^(?:\(\+84\)|\+84)(?:\(0\))?/, '0')
+    return /^0[0-9]{9}$/.test(compact) ? compact : value.trim()
+}
+
 const normalize = (s: string) =>
     s
         .toLowerCase()
@@ -194,7 +199,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
         const person = {
             ...(creatingStudent && { date_of_birth: dateOfBirth }),
             name: String(fields.get('name')).trim(),
-            phone: String(fields.get('phone')).trim(),
+            phone: domesticPhone(String(fields.get('phone'))),
             role: fields.get('role'),
             grade: Number(fields.get('grade')) || null,
         }
@@ -600,7 +605,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         show(undefined)
                     }}
                 >
-                    <form className="fields" noValidate onSubmit={submit}>
+                    <form className="fields" autoComplete="off" noValidate onSubmit={submit}>
                         <label>
                             Họ và tên
                             <input name="name" maxLength={150} defaultValue={edit === 'new' ? '' : edit.name} />
@@ -609,8 +614,15 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             Số điện thoại
                             <input
                                 name="phone"
-                                type="tel"
-                                maxLength={10}
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                placeholder="10 chữ số bắt đầu bằng 0"
+                                onChange={({ currentTarget }) => {
+                                    const phone = domesticPhone(currentTarget.value)
+                                    if (/^0[0-9]{9}$/.test(phone) && phone !== currentTarget.value)
+                                        currentTarget.value = phone
+                                }}
                                 defaultValue={edit === 'new' ? '' : edit.phone}
                             />
                         </label>
