@@ -16,6 +16,7 @@ export type DirectoryEntry = {
     classroom_grade: number | null
     withdrawn_at: string | null
     finished?: boolean
+    is_active?: boolean
     average_score: number | null
     needs_attention: boolean
     score_warning: boolean
@@ -23,9 +24,11 @@ export type DirectoryEntry = {
     grade: number
 }
 
-export async function directory(signal: AbortSignal): Promise<Row[]> {
+export async function directory(signal: AbortSignal, activeOnly = false): Promise<Row[]> {
     const { data } = await authenticatedApi.get<DirectoryEntry[]>(url, { signal })
-    return directoryRows(data)
+    return directoryRows(activeOnly
+        ? data.filter(student => student.is_active !== false && !student.finished && !student.withdrawn_at)
+        : data)
 }
 
 export function directoryRows(data: DirectoryEntry[]) {

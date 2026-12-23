@@ -1,4 +1,4 @@
-import { Check, Star, TriangleAlert } from 'lucide-react'
+import { Check, LockKeyhole, Star, TriangleAlert } from 'lucide-react'
 
 export function previewStatus(student: { alert: boolean; score: string }) {
     if (student.alert) return 'Cần theo dõi'
@@ -8,6 +8,7 @@ export function previewStatus(student: { alert: boolean; score: string }) {
 }
 
 const labels = {
+    'Đã khóa': [LockKeyhole, 'bg-amber-50 text-amber-800'],
     'Đang học': [Check, 'bg-green-50 text-green-800'],
     'Chưa xếp lớp': [null, 'bg-amber-50 text-amber-800'],
     'Đã học xong': [Check, 'bg-blue-50 text-blue-800'],

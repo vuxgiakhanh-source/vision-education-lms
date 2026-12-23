@@ -20,5 +20,7 @@ class StudentDirectoryService:
         summaries = self.attendance.directory_summaries(now, students)
         for student in students:
             student.pop("promoted_at")
+            student.pop("access_version", None)
+            student.pop("enrollment_version", None)
             student["attendance"] = summaries.get(student["id"])
         return self.results.enrich_directory(teacher_id, students, now=now)

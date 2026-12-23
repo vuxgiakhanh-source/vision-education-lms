@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession
 from app.models.student import Student
+from app.models.user import FORMER_STUDENT, User
 from app.modules.classes.repository import assigned_students, class_ends_at, class_open_at
 from app.modules.schedule.student.permanent_transfers.repository import (
     PermanentTransferRepository,
@@ -25,8 +26,12 @@ class EnrollmentRepository:
         return self.db.begin()
 
     def student(self, student_id, lock=False):
-        query = select(Student).where(Student.user_id == student_id)
+        query = select(Student).where(Student.user_id == student_id, Student.user_id.in_(
+            select(User.id).where(~User.phone_number.startswith(FORMER_STUDENT))))
         return self.db.scalar(query.with_for_update() if lock else query)
+
+    def active_account(self, student_id):
+        return self.db.scalar(select(User.is_active).where(User.id == student_id).with_for_update(read=True))
 
     def manages_student(self, assistant, student_id, now):
         return self.db.scalar(assigned_students(assistant, now).where(ClassEnrollment.student_id == student_id)) is not None

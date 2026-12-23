@@ -5,7 +5,7 @@ from app.core.enums.user_role import UserRole
 from app.models.admin import AdminSettings
 from app.core.system_settings import Options
 from app.models.student import Student
-from app.models.user import User
+from app.models.user import FORMER_STUDENT, User
 
 
 class StudentAccountRepository:
@@ -33,7 +33,7 @@ class StudentAccountRepository:
 
     def find(self, student_id: int, *, lock: bool = False) -> User | None:
         query = select(User).join(Student, Student.user_id == User.id).where(
-            User.id == student_id, User.role == UserRole.STUDENT,
+            User.id == student_id, User.role == UserRole.STUDENT, ~User.phone_number.startswith(FORMER_STUDENT),
         )
         return self.db.scalar(query.with_for_update() if lock else query)
 

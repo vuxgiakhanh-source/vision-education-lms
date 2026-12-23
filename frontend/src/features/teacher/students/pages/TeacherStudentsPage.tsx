@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTeacherAccess } from '../../../../components/layout/teacher/TeacherAccess'
 import { TeacherStudentAccount } from '../components/TeacherStudentAccount'
 import { TeacherImportDialog } from '../components/TeacherImportDialog'
+import { TeacherListBanner, TeacherListSearch } from '../../../../components/TeacherListControls'
 import { rosterIdentities } from '../../../../components/TeacherRosterIdentity'
 import { directory } from '../services/studentDirectoryService'
 import { TeacherAddStudentDialog } from '../components/TeacherAddStudentDialog'
@@ -18,7 +19,6 @@ import {
     KeyRound,
     MessageSquareMore,
     Plus,
-    Search,
     TriangleAlert,
     Upload,
     Users,
@@ -76,7 +76,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
     const [loadFailed, setLoadFailed] = useState(false)
     useEffect(() => {
         const controller = new AbortController()
-        directory(controller.signal).then(data => {
+        directory(controller.signal, true).then(data => {
             if (controller.signal.aborted) return
             setSaved(data)
             setLoadFailed(false)
@@ -202,10 +202,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                 </form>
                 {accountId && <TeacherStudentAccount key={accountId} studentId={accountId} />}
             </dialog>}
-            <header className={s.banner}>
-                <Users size={36} className="rounded-xl bg-white/15 p-1.5" />
-                <h1>Học sinh</h1>
-            </header>
+            <TeacherListBanner icon={Users} title="Học sinh" />
             <section className={s.metrics} aria-label="Thống kê học sinh">
                 {metrics.map(([Icon, label, value, color], i) => {
                     const content = (
@@ -292,25 +289,14 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                                 }}
                             >
                                 <option value="">Tất cả</option>
-                                {['Đang học', 'Chưa xếp lớp', 'Đã học xong', 'Đã nghỉ học'].map((t) => (
+                                {['Đang học', 'Chưa xếp lớp'].map((t) => (
                                     <option key={t}>{t}</option>
                                 ))}
                             </select>
                         </label>
                     )}
-                    <label>
-                        <Search size={18} />
-                        <input
-                            type="search"
-                            aria-label="Tìm học sinh"
-                            placeholder="Tìm kiếm theo tên, mã học sinh..."
-                            value={query}
-                            onChange={(e) => {
-                                setQuery(e.target.value)
-                                scroll.current?.scrollTo(0, 0)
-                            }}
-                        />
-                    </label>
+                    <TeacherListSearch label="Tìm học sinh" placeholder="Tìm kiếm theo tên, mã học sinh..."
+                        value={query} change={v => { setQuery(v); scroll.current?.scrollTo(0, 0) }} />
                 </div>
                 {loadFailed && <p role="alert" className="p-4">
                     {saved ? 'Không cập nhật được học sinh. Đang hiển thị danh sách đã tải trước đó.' : 'Không tải được học sinh.'}{' '}

@@ -81,6 +81,8 @@ class EnrollmentService:
             student = self.repo.student(student_id, lock=True)
             if student is None:
                 raise StudentGradeNotFoundException()
+            if data.action in ("assign", "resume") and not self.repo.active_account(student_id):
+                raise EnrollmentConflict("Mở khóa tài khoản học sinh trước khi cho học lại hoặc xếp lớp.")
             # The student row serializes changes for one student. Lock the class before
             # the first snapshot read, without taking gap locks for absent enrollments.
             assigning = data.action == "assign"

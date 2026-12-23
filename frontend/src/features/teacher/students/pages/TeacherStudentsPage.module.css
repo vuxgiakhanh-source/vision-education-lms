@@ -1,19 +1,8 @@
 .page { display:grid; gap:1.1rem; color:#101f45; font-size:.88rem; grid-template-columns:minmax(0,1fr); }
 .page button:not(:disabled), .page select { cursor:pointer; }
-.banner,.toolbar,.tabs,.buttons,.filters,.filters label,.name,.actions,.panel footer,.modal header { display:flex; align-items:center; gap:.65rem; }
+.toolbar,.tabs,.buttons,.filters,.filters label,.name,.actions,.panel footer,.modal header { display:flex; align-items:center; gap:.65rem; }
 .page:global(.teacher-reference-main) { padding-block-start:4px; max-width:1660px; padding-inline:calc(27 * var(--u)) calc(20 * var(--u)); }
-.banner {
-    min-height:4rem;
-    padding:.85rem 1rem .65rem;
-    border-radius:1.35rem;
-    color:white;
-    background:linear-gradient(151deg, transparent 43%, #3e84c130 43.2%, transparent 74%),
-        linear-gradient(100deg, #12294b, #1b3e6d 58%, #24558d);
-}
-.banner svg { width:2rem; height:2rem; background:#ffffff1f; }
-.banner h1 { font-weight:700; font-size:21px; line-height:1.3; letter-spacing:-.025em; white-space:nowrap; }
 @media(max-width:47rem) { .page:global(.teacher-reference-main) { padding-inline:clamp(.77rem, 2.4vw, 1rem); } }
-@media(max-width:639px) { .banner h1 { font-size:19px; } }
 @media(max-width:480px) { .page:global(.teacher-reference-main) { padding-block-start:12px; } }
 .metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:1rem; }
 .metrics > *, .panel { background:#ffffffbf; border:1px solid #e4ebfa; border-radius:1.35rem; box-shadow:0 5px 16px #243e830a; }
