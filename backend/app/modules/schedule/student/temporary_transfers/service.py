@@ -162,6 +162,7 @@ class TemporaryTransferService:
                 request = requests[row.user_id]
                 if (row.user_id not in attended and row.original_id == original_id and row.current_id == current_id and
                         row.enrollment_id == request.expected_enrollment_id and
+                        request.expected_week in (None, original.teaching_week) and
                         target.starts_at == request.expected_target_starts_at and
                         target.ends_at == request.expected_target_ends_at):
                     accepted.append(row.user_id)
@@ -203,6 +204,7 @@ class TemporaryTransferService:
                 assignment is None
                 or assignment.enrollment_id != request.expected_enrollment_id
                 or assignment.original.id != original_session_id
+                or request.expected_week not in (None, assignment.original.teaching_week)
                 or assignment.current.id != current_session_id
             ):
                 raise TemporaryTransferConflict(TemporaryTransferConflictDetail(code="SOURCE_CHANGED"))

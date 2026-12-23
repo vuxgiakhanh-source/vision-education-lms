@@ -1,16 +1,16 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import PositiveInt
 
-from app.core.dependencies import LoginIdentity, get_login_identity
+from app.core.dependencies import LoginIdentity, get_login_identity, require_class_teacher
 from app.core.enums.user_role import UserRole
 from app.core.http_errors import mapped_error_route
 from app.database.database import DbSession
 
 from .exceptions import ShiftConflict, ShiftDenied
 from .repository import ShiftRepository
-from .schemas import Assignment, Decision, Offer
+from .schemas import Assignment, Decision, LessonAssignment, Offer
 from .service import ShiftService
 
 router = APIRouter(prefix="/schedule/shifts", route_class=mapped_error_route({
@@ -50,8 +50,9 @@ def assign(class_id: PositiveInt, data: Assignment, svc: Service):
 
 
 @router.get("/month")
-def month(uid: Assistant, svc: Service):
-    return svc.monthly(uid)
+def month(uid: Assistant, svc: Service,
+          month: Annotated[str | None, Query(pattern=r"^(20[0-9]{2}|2100)-(0[1-9]|1[0-2])$")] = None):
+    return svc.monthly(uid, month)
 
 
 @router.get("")
@@ -67,3 +68,13 @@ def offer(uid: Assistant, data: Offer, svc: Service):
 @router.put("/{request_id}", status_code=204)
 def decide(uid: Assistant, request_id: PositiveInt, data: Decision, svc: Service):
     svc.decide(uid, request_id, data.action)
+
+
+@router.get("/class/{class_id}", dependencies=[Depends(teacher)])
+def class_duties(class_id: PositiveInt, svc: Service):
+    return svc.class_duties(class_id)
+
+
+@router.put("/session/{sid}", status_code=204)
+def assign_lesson(sid: PositiveInt, data: LessonAssignment, svc: Service, uid: Annotated[int, Depends(require_class_teacher)]):
+    svc.assign_lesson(uid, sid, data)

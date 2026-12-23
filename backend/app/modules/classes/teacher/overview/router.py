@@ -1,4 +1,5 @@
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import PositiveInt
@@ -10,12 +11,15 @@ from app.database.database import DbSession
 from .exceptions import ClassConflict, ClassNotFound, InvalidSchedule
 from .repository import ClassOverviewRepository
 from .schemas import (
+    AddSessions,
     AddSessionsResult,
+    InsertLesson,
+    SlotOption,
     ClassOverview,
     CreateClass,
+    EndClassRequest,
     EndClassResult,
     UpdateClass,
-    WeeklySchedule,
 )
 from .service import ClassOverviewService
 
@@ -48,11 +52,29 @@ def update_class(class_id: PositiveInt, request: UpdateClass, service: Service) 
     service.update(class_id, request)
 
 
+@router.get("/slot/options", dependencies=[Depends(require_class_teacher)])
+def slot_options(day: date, shift: Literal["morning", "afternoon", "evening"], service: Service,
+                 response: Response) -> list[SlotOption]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.slot_options(day, shift)
+
+
+@router.post("/{class_id}/sessions/insert", dependencies=[Depends(require_class_teacher)])
+def insert_lesson(class_id: PositiveInt, request: InsertLesson, service: Service) -> AddSessionsResult:
+    return service.insert_lesson(class_id, request)
+
+
 @router.post("/{class_id}/sessions", dependencies=[Depends(require_class_teacher)])
-def add_sessions(class_id: PositiveInt, request: WeeklySchedule, service: Service) -> AddSessionsResult:
+def add_sessions(class_id: PositiveInt, request: AddSessions, service: Service) -> AddSessionsResult:
     return service.add_sessions(class_id, request)
 
 
+@router.get("/{class_id}/end-preview", dependencies=[Depends(require_class_teacher)])
+def preview_end(class_id: PositiveInt, service: Service, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.preview_end(class_id)
+
+
 @router.put("/{class_id}/end", dependencies=[Depends(require_class_teacher)])
-def end_class(class_id: PositiveInt, service: Service) -> EndClassResult:
-    return service.end(class_id)
+def end_class(class_id: PositiveInt, service: Service, request: EndClassRequest | None = None) -> EndClassResult:
+    return service.end(class_id, request)

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -82,7 +83,7 @@ def test_no_end_and_late_conflict_leave_no_partial_rows(api):
     dict(title="  "), dict(grade=9), dict(capacity=0), dict(weekly_slots=[]),
     dict(weekly_slots=SETUP["weekly_slots"] * 2), dict(first_date="2027-01-05"),
     dict(first_date="2026-12-28"), dict(last_date="2027-01-03"), dict(last_date="2027-01-05"),
-    dict(last_date="9999-12-31"),
+    dict(last_date="9999-12-31"), dict(first_date="2029-01-08", last_date=None),
 ])
 def test_invalid_class(api, change):
     client, _ = api
@@ -237,7 +238,10 @@ def test_end_class_cancels_upcoming_and_releases_students(api, monkeypatch):
 
     end = datetime(2027, 1, 4, 12, 0, 0, 900_000)
     monkeypatch.setattr(clock, "center_local_now", lambda: end)
-    assert client.put(url).json() == {"cancelled_sessions": 3, "released_students": 1, "returned_transfers": 1}
+    assert client.put(url).status_code == 409  # Older tab must not silently close a populated class.
+    payload = dict(reason="merge", revision=client.get(url + "-preview").json()["revision"],
+                   decisions=[dict(id=2, outcome="unplaced")])
+    assert client.put(url, json=payload).json() == {"cancelled_sessions": 3, "released_students": 1, "returned_transfers": 1}
     assert client.put(url).json() == {"cancelled_sessions": 0, "released_students": 0, "returned_transfers": 0}
 
     rows = client.get(URL).json()
@@ -358,14 +362,16 @@ def test_change_fixed_slot_from_chosen_week(api, monkeypatch):
     url = f"/teacher/sessions/{chosen['id']}/fixed-slot"
     assert client.put(url, headers=auth(2), json=fixed_slot(chosen, 0, "morning")).status_code == 403
     assert client.put(url, json=fixed_slot(chosen, 7, "morning")).status_code == 422
-    busy = client.put(url, json=fixed_slot(chosen, 3, "afternoon"))
-    assert busy.status_code == 409 and "27/01/2027" in busy.json()["detail"]
-    assert lessons(cid)[3]["starts_at"] == chosen["starts_at"]  # Trùng một ngày thì không buổi nào đổi.
+    busy = client.put(url, json=fixed_slot(chosen, 3, "afternoon"))  # Trùng lớp 12B ngày 27/01: hỏi có tráo không.
+    assert busy.status_code == 409 and busy.json()["detail"]["code"] == "FIXED_SLOT_TAKEN"
+    assert busy.json()["detail"]["other"] == {"class_id": other, "class_name": "[TEST] 12B",
+                                              "sessions": 1, "first_date": "2027-01-27"}
+    assert lessons(cid)[3]["starts_at"] == chosen["starts_at"]  # Chưa xác nhận tráo thì không buổi nào đổi.
     assert client.put(url, json=fixed_slot(sessions[1], 0, "morning")).status_code == 409  # Giờ cô thấy đã cũ.
 
     # Sang sáng Chủ nhật: tuần tính từ thứ 2 nên là 17/01 và 31/01.
-    assert client.put(url, json=fixed_slot(chosen, 0, "morning")).json() == {"changed_sessions": 2}
-    assert client.put(url, json=fixed_slot(chosen, 0, "morning")).json() == {"changed_sessions": 0}
+    assert client.put(url, json=fixed_slot(chosen, 0, "morning")).json() == {"changed_sessions": 2, "swapped_sessions": 0}
+    assert client.put(url, json=fixed_slot(chosen, 0, "morning")).json() == {"changed_sessions": 0, "swapped_sessions": 0}
     rows = sorted(lessons(cid), key=lambda row: row["starts_at"])
     assert [row["starts_at"][:16] for row in rows] == [
         "2027-01-04T07:30", "2027-01-07T18:00", "2027-01-11T07:30", "2027-01-17T07:30",
@@ -382,17 +388,77 @@ def test_change_fixed_slot_from_chosen_week(api, monkeypatch):
     assert past.status_code == 409 and "đã qua" in past.json()["detail"]
 
 
+@pytest.mark.parametrize("blocker", [None, "attendance", "third_class", "two_classes"])
+def test_change_fixed_slot_swaps_with_other_class(api, blocker):
+    client, factory = api
+
+    def starts(class_id):
+        return [row["starts_at"][:16] for row in client.get(f"{URL}/{class_id}/attendance/sessions").json()["sessions"]]
+
+    cid = client.post(URL, json=dict(SETUP, last_date="2027-01-28")).json()["id"]  # Thứ 2 sáng, thứ 5 tối.
+    chosen = client.get(f"{URL}/{cid}/attendance/sessions").json()["sessions"][3]  # Tối thứ 5, 14/01.
+    other = client.post(URL, json=dict(SETUP, title="[TEST] 12B", first_date="2027-01-20", last_date="2027-02-10",
+                                       weekly_slots=[dict(weekday=3, shift="afternoon")])).json()["id"]
+    other_before = starts(other)
+    if blocker == "attendance":
+        with factory.begin() as db:
+            lesson = db.scalars(select(ClassSession).where(ClassSession.class_id == other)
+                                .order_by(ClassSession.starts_at)).all()[1]
+            db.add(SessionAttendance(session_id=lesson.id, student_id=2))
+    elif blocker == "third_class":  # Khung cũ tuần 01/02 đã có lớp thứ ba.
+        client.post(URL, json=dict(SETUP, title="[TEST] 12C", first_date="2027-02-04", last_date="2027-02-04",
+                                   weekly_slots=[dict(weekday=4, shift="evening")]))
+    elif blocker == "two_classes":  # Khung mới tuần 11/01 là của lớp khác 12B.
+        client.post(URL, json=dict(SETUP, title="[TEST] 12D", first_date="2027-01-13", last_date="2027-01-13",
+                                   weekly_slots=[dict(weekday=3, shift="afternoon")]))
+
+    url = f"/teacher/sessions/{chosen['id']}/fixed-slot"
+    body = fixed_slot(chosen, 3, "afternoon")
+    ours_before = starts(cid)
+    asked = client.put(url, json=body)
+    assert asked.status_code == 409
+    if blocker is None:
+        assert asked.json()["detail"]["other"] == {"class_id": other, "class_name": "[TEST] 12B",
+                                                   "sessions": 4, "first_date": "2027-01-20"}
+        assert client.put(url, json=dict(body, swap_with_class_id=other + 100)).json()["detail"]["code"] == "FIXED_SLOT_TAKEN"
+        assert starts(cid) == ours_before and starts(other) == other_before
+        done = client.put(url, json=dict(body, swap_with_class_id=other))
+        assert done.json() == {"changed_sessions": 3, "swapped_sessions": 4}
+        assert client.put(url, json=dict(body, swap_with_class_id=other)).json()["changed_sessions"] == 0
+        assert starts(cid) == ["2027-01-04T07:30", "2027-01-07T18:00", "2027-01-11T07:30", "2027-01-13T14:00",
+                               "2027-01-18T07:30", "2027-01-20T14:00", "2027-01-25T07:30", "2027-01-27T14:00"]
+        # Lịch cố định của 12B chuyển sang tối thứ 5 từ tuần 18/01, kể cả các tuần sau khi lớp kia đã hết.
+        assert starts(other) == ["2027-01-21T18:00", "2027-01-28T18:00", "2027-02-04T18:00", "2027-02-11T18:00"]
+        with factory() as db:
+            assert {row.schedule_kind for row in db.scalars(
+                select(ClassSession).where(ClassSession.class_id == other))} == {"weekly"}
+            assert db.get(Class, other).ends_at == datetime(2027, 2, 11, 23, 59, 59)
+        return
+
+    detail = asked.json()["detail"]
+    assert isinstance(detail, str)
+    if blocker == "attendance":
+        assert "Không tráo được" in detail and "27/01/2027" in detail
+    elif blocker == "third_class":
+        assert "Không tráo được" in detail and "03/02/2027" in detail
+    else:
+        assert "trùng giờ với buổi dạy khác" in detail
+    assert client.put(url, json=dict(body, swap_with_class_id=other)).status_code == 409
+    assert starts(cid) == ours_before and starts(other) == other_before
+
+
 def test_add_sessions_continues_numbering_and_extends_class(api, monkeypatch):
     client, factory = api
     cid = client.post(URL, json=SETUP).json()["id"]  # Bốn buổi, buổi cuối tối 14/01.
     url = f"{URL}/{cid}/sessions"
     with factory.begin() as db:  # Buổi 4 đã nghỉ: số 4 vẫn để dành cho buổi bù.
         db.scalars(select(ClassSession).order_by(ClassSession.starts_at.desc())).first().status = "cancelled"
-    more = dict(first_date="2027-01-18", last_date="2027-01-28", weekly_slots=SETUP["weekly_slots"])
+    more = dict(first_date="2027-01-18", last_date="2027-01-28", weekly_slots=SETUP["weekly_slots"], request_id=str(uuid4()))
     assert client.post(url, headers=auth(2), json=more).status_code == 403
     assert client.post(f"{URL}/999/sessions", json=more).status_code == 404
     assert client.post(url, json=dict(more, first_date="2027-01-19")).status_code == 422
-    early = client.post(url, json=dict(first_date="2027-01-08", weekly_slots=[dict(weekday=5, shift="morning")]))
+    early = client.post(url, json=dict(first_date="2027-01-08", weekly_slots=[dict(weekday=5, shift="morning")],
+                                       request_id=str(uuid4())))
     assert early.status_code == 422 and "11/01/2027" in early.json()["detail"]
 
     other = dict(SETUP, title="[TEST] 12B", first_date="2027-01-28", last_date=None,
@@ -404,19 +470,20 @@ def test_add_sessions_continues_numbering_and_extends_class(api, monkeypatch):
 
     more["last_date"] = "2027-01-25"
     assert client.post(url, json=more).json() == {"added_sessions": 3}
-    assert client.post(url, json=more).json() == {"added_sessions": 0}  # Mất phản hồi rồi gửi lại.
+    assert client.post(url, json=more).json() == {"added_sessions": 3}  # Mất phản hồi rồi gửi lại.
+    assert client.post(url, json=dict(more, request_id=str(uuid4()))).json() == {"added_sessions": 0}
     rows = client.get(f"{URL}/{cid}/attendance/sessions").json()["sessions"]
     assert [(row["teaching_week"], row["starts_at"][:16]) for row in rows[3:]] == [
         (5, "2027-01-18T07:30"), (6, "2027-01-21T18:00"), (7, "2027-01-25T07:30"),
     ]
-    single = dict(first_date="2027-02-04", weekly_slots=[dict(weekday=4, shift="evening")])
+    single = dict(first_date="2027-02-04", weekly_slots=[dict(weekday=4, shift="evening")], request_id=str(uuid4()))
     assert client.post(f"{URL}/{other_id}/sessions", json=single).json() == {"added_sessions": 1}
     with factory() as db:
         assert db.get(Class, cid).ends_at == datetime(2027, 1, 25, 23, 59, 59)
         assert db.get(Class, other_id).ends_at is None  # Lớp chưa đặt ngày kết thúc thì vẫn để mở.
 
     assert client.put(f"{URL}/{cid}/end").status_code == 200
-    late = dict(first_date="2027-03-01", weekly_slots=[dict(weekday=1, shift="morning")])
+    late = dict(first_date="2027-03-01", weekly_slots=[dict(weekday=1, shift="morning")], request_id=str(uuid4()))
     assert client.post(url, json=late).status_code == 409
 
 
@@ -478,3 +545,433 @@ def test_directory_query_count_does_not_grow_with_unclosed_sessions(api, sqlite_
     assert absent == 2
     add(3, 27)
     assert measure() == (few, 26)
+
+
+def test_click_free_slot_inserts_only_one_and_preserves_existing_lessons(api):
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    path = f"{URL}/{cid}/sessions/insert"
+    options = URL + "/slot/options"
+    slot = dict(day="2027-01-06", shift="afternoon")
+    body = dict(**slot, expected_week=2, shifts_later=True, request_id=str(uuid4()))
+    for actor in [99, 2]:
+        assert client.get(options, headers=auth(actor), params=slot).status_code == 403
+        assert client.post(path, headers=auth(actor), json=body).status_code == 403
+    choice, = client.get(options, params=slot).json()
+    assert (choice["id"], choice["week"], choice["shifts_later"]) == (cid, 2, True)
+    assert client.post(path, json=dict(body, expected_week=3)).status_code == 409
+    assert client.post(path, json=dict(body, day="2027-01-01", shift="morning")).status_code == 422
+    assert client.get(options, params=dict(day="2027-01-07", shift="evening")).status_code == 409
+    with factory.begin() as db:
+        rows = db.query(ClassSession).order_by(ClassSession.starts_at).all()
+        rows[1].topic = "Đạo hàm"
+        before = [(s.id, s.starts_at, s.ends_at) for s in rows]
+    assert client.post(path, json=body).json() == {"added_sessions": 1}
+    assert client.post(path, json=body).json() == {"added_sessions": 1}  # Gửi lại cùng mã.
+    assert client.post(path, json=dict(body, request_id=str(uuid4()))).json() == {"added_sessions": 0}
+    assert client.get(options, params=slot).status_code == 409
+    with factory() as db:
+        rows = db.query(ClassSession).order_by(ClassSession.starts_at).all()
+        assert [s.teaching_week for s in rows] == [1, 2, 3, 4, 5]
+        added = rows.pop(1)
+        assert added.starts_at == datetime(2027, 1, 6, 14) and added.ends_at == datetime(2027, 1, 6, 17)
+        assert [(s.id, s.starts_at, s.ends_at) for s in rows] == before
+        assert added.topic == "Đạo hàm"
+        assert rows[1].topic == "Chưa cập nhật nội dung"
+        assert db.get(Class, cid).assistant_id == 99
+    assert client.post(path, json=dict(body, day="2027-01-08", request_id=str(uuid4()))).status_code == 409
+
+
+def test_far_dates_never_stretch_the_class(api):
+    # Hôm nay 01/01/2027: chỉ xếp tới 01/01/2029.
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    with factory() as db:
+        ends_at = db.get(Class, cid).ends_at
+        lesson = db.scalars(select(ClassSession).order_by(ClassSession.starts_at)).first()
+        expected = dict(starts_at=lesson.starts_at.isoformat(), ends_at=lesson.ends_at.isoformat())
+    far = client.post(f"{URL}/{cid}/sessions", json=dict(
+        first_date="2029-01-02", weekly_slots=[dict(weekday=2, shift="morning")], request_id=str(uuid4())))
+    assert far.status_code == 422 and "2 năm" in far.json()["detail"]
+    assert client.post(f"{URL}/{cid}/sessions", json=dict(first_date="2027-02-01", last_date="2029-01-08",
+        weekly_slots=[dict(weekday=1, shift="morning")], request_id=str(uuid4()))).status_code == 422
+    assert client.post(f"{URL}/{cid}/sessions/insert", json=dict(day="2029-01-02", shift="morning",
+        expected_week=5, shifts_later=False, request_id=str(uuid4()))).status_code == 422
+    for day in ("9999-12-20", "2029-01-02"):
+        moved = client.put(f"/teacher/sessions/{lesson.id}/move", json=dict(
+            expected_time=expected, target_date=day, target_shift="morning"))
+        assert moved.status_code == 422, moved.text
+    assert client.put(f"/teacher/sessions/{lesson.id}/move", json=dict(
+        expected_time=expected, target_date="2029-01-01", target_shift="morning")).status_code == 204
+    with factory() as db:
+        assert db.get(Class, cid).ends_at == datetime(2029, 1, 1, 23, 59, 59) != ends_at
+
+
+def test_resent_insert_after_cancel_does_not_add_again(api):
+    # P09: chèn 06/01, cho nghỉ lùi sang 13/01, gửi lại yêu cầu cũ: ca 06/01 trống nhưng không được thêm buổi nữa.
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    body = dict(day="2027-01-06", shift="afternoon", expected_week=2, shifts_later=True, request_id=str(uuid4()))
+    assert client.post(f"{URL}/{cid}/sessions/insert", json=body).json() == {"added_sessions": 1}
+    with factory() as db:
+        added = db.scalars(select(ClassSession).where(ClassSession.starts_at == datetime(2027, 1, 6, 14))).one()
+        before = db.query(ClassSession).count()
+    expected = dict(starts_at="2027-01-06T14:00:00", ends_at="2027-01-06T17:00:00")
+    assert client.put(f"/teacher/sessions/{added.id}/cancel", json=dict(expected_time=expected)).status_code == 200
+    assert client.post(f"{URL}/{cid}/sessions/insert", json=body).json() == {"added_sessions": 1}
+    more = dict(first_date="2027-02-01", weekly_slots=[dict(weekday=1, shift="morning")], request_id=str(uuid4()))
+    assert client.post(f"{URL}/{cid}/sessions", json=more).json() == {"added_sessions": 1}
+    with factory.begin() as db:
+        appended = db.scalars(select(ClassSession).where(ClassSession.starts_at == datetime(2027, 2, 1, 7, 30))).one()
+        appended.starts_at += timedelta(days=1)
+        appended.ends_at += timedelta(days=1)
+    assert client.post(f"{URL}/{cid}/sessions", json=more).json() == {"added_sessions": 1}
+    with factory() as db:
+        assert db.query(ClassSession).count() == before + 1
+        assert db.scalar(select(ClassSession.starts_at).where(ClassSession.id == added.id)) == datetime(2027, 1, 13, 14)
+
+
+def test_insert_keeps_cancelled_and_makeup_together_and_protects_transfers(api):
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    path = f"{URL}/{cid}/sessions/insert"
+    body = dict(day="2027-01-06", shift="morning", expected_week=2, shifts_later=True, request_id=str(uuid4()))
+    with factory.begin() as db:
+        first, second, third, last = db.query(ClassSession).order_by(ClassSession.starts_at).all()
+        second.status = "cancelled"
+        db.add(ClassSession(class_id=cid, teaching_week=2, topic="Học bù", makeup_for_session_id=second.id,
+                            starts_at=datetime(2027, 1, 8, 14), ends_at=datetime(2027, 1, 8, 17)))
+        db.add(SessionsTransfer(student_id=2, original_session_id=third.id, replacement_sessions_id=last.id))
+    assert client.post(path, json=body).status_code == 409
+    with factory.begin() as db:
+        db.query(SessionsTransfer).one().superseded_at = NOW
+    assert client.post(path, json=body).json() == {"added_sessions": 1}
+    with factory() as db:
+        assert [s.teaching_week for s in db.query(ClassSession).order_by(ClassSession.starts_at)] == [1, 2, 3, 3, 4, 5]
+
+
+def test_insert_notice_is_atomic_and_only_goes_to_the_new_lesson_roster(api, monkeypatch):
+    from app.models.notification import Notification
+    from app.modules.notifications.repository import NotificationRepository
+
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    path = f"{URL}/{cid}/sessions/insert"
+    body = dict(day="2027-01-06", shift="afternoon", expected_week=2, shifts_later=True, request_id=str(uuid4()))
+    with factory.begin() as db:
+        db.add(ClassEnrollment(student_id=2, class_id=cid, starts_at=NOW))
+        for uid in (3, 4, 5, 6):
+            db.add(User(id=uid, full_name="Minh", role=UserRole.STUDENT, is_active=uid != 5,
+                        phone_number=str(uid), hashed_password="unused", must_change_password=False))
+            db.flush()
+            db.add(Student(user_id=uid, grade=12))
+            db.flush()
+            if uid != 3:
+                db.add(ClassEnrollment(student_id=uid, class_id=cid, starts_at=NOW,
+                                       ends_at=datetime(2027, 1, 5) if uid == 4 else None))
+        other = Class(name="12B", grade=12, starts_at=NOW)
+        db.add(other)
+        db.flush()
+        db.add(ClassEnrollment(student_id=3, class_id=other.id, starts_at=NOW))
+        attended = ClassSession(class_id=other.id, teaching_week=2, topic="Đạo hàm",
+                                starts_at=NOW - timedelta(hours=4), ends_at=NOW - timedelta(hours=1))
+        db.add(attended)
+        db.flush()
+        db.add(SessionAttendance(session_id=attended.id, student_id=6))
+
+    def fail(*args):
+        raise RuntimeError("notification failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(NotificationRepository, "teacher_messages", fail)
+        assert client.post(path, json=body).status_code == 500
+    with factory() as db:
+        assert db.query(ClassSession).filter_by(class_id=cid).count() == 4
+        assert not db.scalar(select(Notification.id).where(Notification.user_id == 2))
+    assert client.post(path, json=body).json()["added_sessions"] == 1
+    assert client.post(path, json=body).json()["added_sessions"] == 1  # Gửi lại cùng mã không gửi thông báo lần nữa.
+    with factory() as db:
+        sid = db.scalar(select(ClassSession.id).where(ClassSession.class_id == cid, ClassSession.teaching_week == 2))
+        rows = db.scalars(select(Notification).where(Notification.event_key == f"inserted-lesson:{sid}")).all()
+        assert sorted(r.user_id for r in rows) == [2, 99]
+    for uid, link in [(2, "/student-schedule?date=2027-01-06"),
+                      (99, f"/teacher-schedule?session={sid}&date=2027-01-06")]:
+        history = client.get("/notifications", headers=auth(uid)).json()
+        notice, = [row for row in history["items"] if row["href"] == link]
+        assert not notice["is_read"] and "Tuần 2" in notice["body"] and "14:00 – 17:00" in notice["body"]
+
+def test_weekly_append_stops_at_two_years(api):
+    client, _ = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    path = f"{URL}/{cid}/weekly"
+    revision = client.get(path).json()["revision"]
+    change = dict(mode="append", revision=revision, first="2027-01-15", last="2029-01-20",
+                  slots=[dict(weekday=5, shift="afternoon")])
+    far = client.post(path + "/preview", json=change)
+    assert far.status_code == 422 and "2 năm" in far.json()["detail"]
+    assert client.post(path + "/preview", json=dict(change, last="2028-12-29")).status_code == 200
+
+
+def test_weekly_both_entry_points(api):
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    path = f"{URL}/{cid}/weekly"
+    with factory.begin() as db:
+        db.add(ClassEnrollment(student_id=2, class_id=cid, starts_at=NOW))
+    state = client.get(path).json()
+    assert len(state["slots"]) == 2
+    change = dict(mode="append", revision=state["revision"], first="2027-01-06", last="2027-01-14",
+                  slots=[dict(weekday=3, shift="afternoon")])
+    for uid in (2, 99):
+        assert client.get(path, headers=auth(uid)).status_code == 403
+        assert client.put(path, headers=auth(uid), json=change).status_code == 403
+    preview = client.post(path+"/preview", json=change)
+    assert preview.json()["added"] == 2
+    assert client.get(path).json() == state
+    assert client.put(path, json=change).json() == preview.json()
+    assert client.put(path, json=change).status_code == 409
+    state = client.get(path).json()
+    assert len(state["slots"]) == 3
+    with factory() as db:
+        rows = db.scalars(select(ClassSession).order_by(ClassSession.starts_at)).all()
+        assert [r.teaching_week for r in rows] == list(range(1, 7))
+        mid = rows[1].id
+    slots = [{k: s[k] for k in ("weekday", "shift", "source")} for s in state["slots"]]
+    slots[1]["weekday"] = 2
+    change.update(mode="edit", revision=state["revision"], slots=slots, first="2027-01-04")
+    result = client.put(path, json=change)
+    assert result.json()["moved"] == 2, result.text
+    with factory() as db:
+        assert db.get(ClassSession, mid).starts_at == datetime(2027, 1, 5, 14)
+    change.update(revision=client.get(path).json()["revision"], slots=slots[::2])
+    result = client.put(path, json=change)
+    assert result.json()["removed"] == 2, result.text
+    assert len(client.get(path).json()["slots"]) == 2
+
+
+def test_weekly_keeps_exceptions_and_rechecks_calendar(api):
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    path = f"{URL}/{cid}/weekly"
+    with factory.begin() as db:
+        rows = db.scalars(select(ClassSession).order_by(ClassSession.starts_at)).all()
+        rows[0].schedule_kind = "single"
+        rows[1].schedule_kind = "exception"
+        rows[2].makeup_for_session_id = rows[0].id
+    state = client.get(path).json()
+    assert state["exceptions"] == 3
+    assert len(state["slots"]) == 1
+    change = dict(mode="edit", first="2027-01-04", last="2027-01-14",
+                  revision=state["revision"], slots=[])
+    assert client.post(path+"/preview", json=change).json()["removed"] == 1
+    change.update(mode="append", first="2027-01-06", slots=[dict(weekday=3, shift="afternoon")])
+    assert client.post(path+"/preview", json=change).json()["added"] == 2
+    other = dict(SETUP, title="11C", first_date="2027-01-13", weekly_slots=change["slots"])
+    assert client.post(URL, json=other).status_code == 201
+    conflict = client.put(path, json=change)
+    assert conflict.status_code == 409 and "13/01" in conflict.text
+    assert client.get(path).json() == state
+
+
+def test_grade_topic_is_shared_with_existing_and_later_classes(api):
+    client, factory = api
+    first = client.post(URL, json=SETUP).json()["id"]
+    def create(name, grade, shift):
+        return client.post(URL, json=dict(SETUP, grade=grade, title=name,
+            weekly_slots=[dict(weekday=1, shift=shift)])).json()["id"]
+    second = create("12B", 12, "evening")
+    with factory.begin() as db:
+        a, b = db.scalars(select(ClassSession).where(ClassSession.teaching_week == 1)
+                          .order_by(ClassSession.id)).all()
+        a.topic, b.topic = "Cũ A", "Cũ B"
+        sid, other = a.id, b.id
+        db.add(Class(id=90, grade=12, name="Đã kết thúc", starts_at=NOW-timedelta(days=30), ends_at=NOW))
+        db.flush()
+        db.add(ClassSession(class_id=90, teaching_week=1, topic="Giữ lịch sử",
+                            starts_at=NOW-timedelta(days=3), ends_at=NOW-timedelta(days=2)))
+    body = dict(previous_topic="Cũ A", topic="Đạo hàm", expected_week=1)
+    path = f"/teacher/sessions/{sid}/topic"
+    assert client.put(path, json=body, headers=auth(99)).status_code == 403
+    assert client.put(path, json=body).status_code == 204
+    assert client.put(f"/teacher/sessions/{other}/topic", json=dict(body, previous_topic="Cũ B", topic="Ghi đè")).status_code == 409
+    third = create("12C", 12, "afternoon")
+    with factory() as db:
+        assert dict(db.execute(select(ClassSession.class_id, ClassSession.topic)
+            .where(ClassSession.teaching_week == 1)).all()) == {
+                first: "Đạo hàm", second: "Đạo hàm", third: "Đạo hàm", 90: "Giữ lịch sử"}
+
+@pytest.mark.parametrize("weekly", [False, True])
+def test_insert_keeps_grade_content_and_rejects_stale_editor(api, weekly):
+    client, factory = api
+    cid = client.post(URL, json=SETUP).json()["id"]
+    with factory.begin() as db:
+        rows = db.scalars(select(ClassSession).order_by(ClassSession.starts_at)).all()
+        rows[1].topic, rows[2].topic = "Đạo hàm", "Tích phân"
+        old = rows[1].id
+        db.add(Class(id=80, grade=12, name="12B", starts_at=NOW))
+        db.flush()
+        for n, title in [(2, "Tên cũ"), (3, "Tích phân"), (5, "Ôn tập")]:
+            start = datetime(2027, 1, n+11, 11)
+            db.add(ClassSession(class_id=80, teaching_week=n, topic=title,
+                                starts_at=start, ends_at=start+timedelta(hours=1)))
+    if weekly:
+        path = f"{URL}/{cid}/weekly"
+        change = dict(mode="append", revision=client.get(path).json()["revision"],
+                      first="2027-01-06", last="2027-01-06", slots=[dict(weekday=3, shift="afternoon")])
+        assert client.post(path+"/preview", json=change).json()["added"] == 1
+        with factory() as db:
+            assert db.scalar(select(ClassSession.topic).where(ClassSession.class_id == 80,
+                             ClassSession.teaching_week == 2)) == "Tên cũ"
+        assert client.put(path, json=change).status_code == 200
+    else:
+        assert client.post(f"{URL}/{cid}/sessions/insert", json=dict(day="2027-01-06",
+            shift="afternoon", expected_week=2, shifts_later=True, request_id=str(uuid4()))).status_code == 200
+    with factory() as db:
+        assert db.get(ClassSession, old).teaching_week == 3
+        assert db.get(ClassSession, old).topic == "Tích phân"
+        assert db.scalars(select(ClassSession.topic).where(ClassSession.teaching_week == 2)).all() == ["Đạo hàm"] * 2
+        assert db.scalars(select(ClassSession.topic).where(ClassSession.teaching_week == 5)).all() == ["Ôn tập"] * 2
+    assert client.put(f"/teacher/sessions/{old}/topic", json=dict(previous_topic="Tích phân",
+                      topic="Sai tuần", expected_week=2)).status_code == 409
+
+
+def test_close_mixed_outcomes_and_retry_preserve_history(api, monkeypatch):
+    from app.models.notification import Notification
+    from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
+    from app.models.tuition import TuitionCharge, TuitionReceipt
+    from app.modules.students.teacher.enrollment.repository import EnrollmentRepository
+
+    client, factory = api
+    source, target = two_classes(client)
+    now = datetime(2027, 1, 6, 12)
+    monkeypatch.setattr(clock, "center_local_now", lambda: now)
+    with factory.begin() as db:
+        old = db.scalar(select(ClassSession).where(ClassSession.class_id == source, ClassSession.ends_at < now))
+        sid = old.id
+        old.attendance_closed_at = now
+        db.add(ClassEnrollment(student_id=2, class_id=source, starts_at=NOW))
+        for uid in (3, 4):
+            add_student(db, uid, source)
+        db.add(SessionAttendance(session_id=sid, student_id=2))
+        db.add(ScoreForm(session_id=sid, teacher_id=1, closed_at=now))
+        db.add(TuitionCharge(id=1, teacher_id=1, student_id=2, period=NOW.date(), amount=200000))
+        db.flush()
+        db.add(ScoreItem(id=1, session_id=sid, title="Quiz"))
+        db.add(TuitionReceipt(id="r", charge_id=1, received_on=now.date(), amount=150000, method="cash"))
+        db.flush()
+        db.add(ScoreMark(item_id=1, student_id=2, score=9))
+    url = f"{URL}/{source}/end"
+    preview = client.get(url + "-preview").json()
+    payload = dict(reason="finished", revision=preview["revision"], decisions=[
+        dict(id=2, outcome="transfer", target=target), dict(id=3, outcome="finished"), dict(id=4, outcome="unplaced")])
+    for uid in (2, 99):
+        assert client.get(url + "-preview", headers=auth(uid)).status_code == 403
+        assert client.put(url, json=payload, headers=auth(uid)).status_code == 403
+    result = client.put(url, json=payload)
+    assert result.status_code == 200, result.text
+    assert result.json()["cancelled_sessions"] == preview["upcoming"]
+    assert client.put(url, json=payload).json()["released_students"] == 0
+    assert client.put(url, json=dict(payload, reason="merge")).status_code == 409
+    with factory() as db:
+        assert EnrollmentRepository(db).finished_ids(now) == {3}
+        assert db.get(Class, source).end_reason == "finished"
+        entry = db.scalars(select(ClassEnrollment).where(ClassEnrollment.ends_at.is_(None))).one()
+        assert (entry.student_id, entry.class_id, entry.starts_at) == (2, target, now)
+        assert entry.completed_through_teaching_week == 1
+        assert db.get(ClassSession, entry.entry_session_id).teaching_week > 1
+        assert db.get(SessionAttendance, (sid, 2))
+        assert db.get(ScoreMark, (1, 2)).score == 9
+        assert db.get(TuitionCharge, 1).amount == 200000
+        assert db.get(TuitionReceipt, "r").amount == 150000
+        assert sorted(db.scalars(select(Notification.user_id).where(
+            Notification.event_key == f"class-ended:{source}"))) == [2, 3, 4]
+
+
+@pytest.mark.parametrize("case", ["full", "reserved", "roster", "changed", "same", "grade", "expired", "duplicate", "missing"])
+def test_close_rejects_invalid_plan_atomically(api, case):
+    client, factory = api
+    source, target = two_classes(client)
+    with factory.begin() as db:
+        db.get(Class, target).starts_at = NOW
+        add_student(db, 3, source)
+        add_student(db, 4, source)
+        if case == "full":
+            db.get(Class, target).default_capacity = 1
+        if case == "reserved":
+            db.get(Class, target).default_capacity = 2
+            db.add(ClassEnrollment(student_id=2, class_id=target, starts_at=NOW + timedelta(days=2)))
+    url = f"{URL}/{source}/end"
+    preview = client.get(url + "-preview").json()
+    decisions = [dict(id=i, outcome="transfer", target=target) for i in (3, 4)]
+    with factory.begin() as db:
+        if case == "roster":
+            add_student(db, 5, source)
+        elif case == "changed":
+            db.get(Class, target).default_capacity = 30
+        elif case == "same":
+            decisions[1]["target"] = source
+        elif case == "grade":
+            db.get(Class, target).grade = 11
+        elif case == "expired":
+            db.get(Class, target).ends_at = NOW
+        elif case == "duplicate":
+            decisions[1]["id"] = 3
+        elif case == "missing":
+            decisions.pop()
+    result = client.put(url, json=dict(reason="merge", revision=preview["revision"], decisions=decisions))
+    assert result.status_code == 409, result.text
+    with factory() as db:
+        assert db.get(Class, source).ends_at > NOW
+        assert all(e.class_id == source and e.ends_at is None for e in db.scalars(
+            select(ClassEnrollment).where(ClassEnrollment.student_id.in_([3, 4]))))
+        assert all(s.status == "scheduled" for s in db.scalars(select(ClassSession)))
+
+
+def test_finish_grade_ten_and_reenroll(api):
+    from app.modules.students.teacher.enrollment.repository import EnrollmentRepository
+
+    client, factory = api
+    source, target = two_classes(client)
+    with factory.begin() as db:
+        db.get(Student, 2).grade = 10
+        for cid in (source, target):
+            db.get(Class, cid).grade = 10
+            db.get(Class, cid).starts_at = NOW
+        db.add(ClassEnrollment(student_id=2, class_id=source, starts_at=NOW))
+    url = f"{URL}/{source}/end"
+    revision = client.get(url + "-preview").json()["revision"]
+    result = client.put(url, json=dict(reason="finished", revision=revision, decisions=[dict(id=2, outcome="finished")]))
+    assert result.status_code == 200, result.text
+    with factory.begin() as db:
+        assert EnrollmentRepository(db).finished_ids(NOW) == {2}
+        db.add(ClassEnrollment(student_id=2, class_id=target, starts_at=NOW))
+        db.flush()
+        assert not EnrollmentRepository(db).finished_ids(NOW)
+
+
+def test_close_rolls_back_all_moves_if_notifications_fail(api, monkeypatch):
+    from app.modules.notifications.repository import NotificationRepository
+
+    client, factory = api
+    source, target = two_classes(client)
+    with factory.begin() as db:
+        db.get(Class, target).starts_at = NOW
+        for uid in (3, 4):
+            add_student(db, uid, source)
+    url = f"{URL}/{source}/end"
+    plan = client.get(url + "-preview").json()
+    payload = dict(reason="merge", revision=plan["revision"],
+                   decisions=[dict(id=i, outcome="transfer", target=target) for i in (3, 4)])
+
+    def fail(*args):
+        raise RuntimeError("notification failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(NotificationRepository, "student_messages", fail)
+        assert client.put(url, json=payload).status_code == 500
+    assert client.get(url + "-preview").json() == plan
+    with factory() as db:
+        assert db.get(Class, source).end_reason is None
+        assert all(e.class_id == source and e.exit_kind is None and e.ends_at is None
+                   for e in db.scalars(select(ClassEnrollment)))
+    assert client.put(url, json=payload).status_code == 200

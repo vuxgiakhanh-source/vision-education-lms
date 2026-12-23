@@ -13,7 +13,7 @@ export type Enrollment = {
         options: { class_id: number; class_name: string; is_full: boolean; first_session: Session | null }[]
     }
     temporary: {
-        source: { original_session_id: number; current_session_id: number; enrollment_id: number; starts_at: string; topic: string } | null
+        source: { teaching_week: number | null; original_session_id: number; current_session_id: number; enrollment_id: number; starts_at: string; topic: string } | null
         options: Session[]
     } | null
     session_classes: Record<number, string>
@@ -32,6 +32,7 @@ export async function changeEnrollment(id: number, data: Enrollment, action: Act
         const session = data.temporary?.options.find(s => s.session_id === target)
         if (!source || !session) throw new Error()
         return authenticatedApi.put(`${url(id)}/temporary/${source.original_session_id}`, {
+            expected_week: source.teaching_week,
             expected_enrollment_id: source.enrollment_id, expected_current_session_id: source.current_session_id,
             target_session_id: target, expected_target_starts_at: session.starts_at, expected_target_ends_at: session.ends_at,
         })

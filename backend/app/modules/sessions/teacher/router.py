@@ -24,7 +24,7 @@ from .schemas import (
     MakeupSessionResponse,
     MoveSessionRequest,
     SwapSessionsRequest,
-    TeachingSessionDetailResponse,
+    TeachingSessionResponse,
     UpdateSessionTopicRequest,
 )
 from .service import SessionAdjustmentService, TeachingSessionService
@@ -65,14 +65,14 @@ def list_cancelled_sessions(class_id: Annotated[int, Query(gt=0)], service: Adju
 
 
 @teaching_session_router.get("/{session_id}")
-def get_session(session_id: SessionId, service: Sessions, response: Response) -> TeachingSessionDetailResponse:
+def get_session(session_id: SessionId, service: Sessions, response: Response) -> TeachingSessionResponse:
     response.headers["Cache-Control"] = "no-store"
     return service.get_session_detail(session_id)
 
 
 @teaching_session_router.put("/{session_id}/topic", status_code=status.HTTP_204_NO_CONTENT)
 def update_session_topic(teacher: Annotated[int, Depends(require_class_teacher)], session_id: SessionId, request: UpdateSessionTopicRequest, service: Sessions) -> None:
-    service.update_topic(session_id, request)
+    service.update_topic(session_id, request, teacher)
 
 
 @teaching_session_router.put("/{session_id}/move", status_code=status.HTTP_204_NO_CONTENT)

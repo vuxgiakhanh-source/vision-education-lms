@@ -1,13 +1,21 @@
 from collections.abc import Sequence
 from datetime import date, datetime, time
 
-from sqlalchemy import Row, exists, select, update
+from sqlalchemy import Row, delete, exists, or_, select, update
 from sqlalchemy.orm import Session, SessionTransaction, aliased
 
 from app.models.assistant_shift import AssistantShift
 from app.models.classroom import Class
 from app.modules.schedule.teacher.shift_transfers.repository import duty_owner
-from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfer
+from app.models.payroll import WorkDecision
+from app.models.schedule import (
+    ClassSession,
+    SessionAbsence,
+    SessionAttendance,
+    SessionAttendanceNote,
+    SessionsTransfer,
+)
+from app.models.score_form import ScoreItem, ScoreMark
 from app.models.user import User
 
 
@@ -20,6 +28,7 @@ class TeachingSessionRepository:
         query = (
             select(
                 ClassSession.id,
+                ClassSession.class_id,
                 Class.name.label("class_name"),
                 Class.grade,
                 ClassSession.teaching_week,
@@ -54,11 +63,30 @@ class TeachingSessionRepository:
         return self.db.execute(statement).one_or_none()
 
     def get_session(self, session_id: int) -> Row | None:
-        statement = self._scheduled_sessions().add_columns(ClassSession.class_id).where(ClassSession.id == session_id)
+        statement = self._scheduled_sessions().where(ClassSession.id == session_id)
         return self.db.execute(statement).one_or_none()
 
     def transaction(self) -> SessionTransaction:
         return self.db.begin()
+
+    def lock_topic_writer(self, teacher_id):
+        # Serialize against timetable writers before looking up the possibly renumbered session.
+        self.db.scalar(select(User.id).where(User.id == teacher_id).with_for_update())
+
+    def grade_lessons(self, grade, weeks, now, *, lock=False):
+        if not weeks:
+            return []
+        query = (select(ClassSession, Class.name).join(Class, Class.id == ClassSession.class_id)
+                 .where(Class.grade == grade, ClassSession.teaching_week.in_(weeks),
+                        or_(Class.ends_at.is_(None), Class.ends_at > now))
+                 .order_by(ClassSession.id))
+        if lock:
+            query = query.with_for_update()
+        return self.db.execute(query).all()
+
+    def active_grade(self, cid, now):
+        return self.db.scalar(select(Class.grade).where(
+            Class.id == cid, or_(Class.ends_at.is_(None), Class.ends_at > now)))
 
     def lock_scheduled_session(self, session_id: int) -> ClassSession | None:
         return self.db.scalar(
@@ -133,6 +161,22 @@ class ScheduleAdjustmentRepository:
     def has_attendance(self, session_id: int) -> bool:
         return self.any_attendance([session_id])
 
+    def has_lesson_records(self, session_id: int) -> bool:
+        """Buổi đã thật sự dạy: có học sinh có mặt, ghi chú học sinh hoặc đã có điểm.
+
+        Phiếu điểm chỉ mới có đầu điểm thì đi theo buổi sang ngày mới, không chặn.
+        """
+        return self.has_attendance(session_id) or bool(self.db.scalar(select(or_(
+            exists().where(SessionAttendanceNote.session_id == session_id),
+            exists().where(ScoreMark.item_id == ScoreItem.id, ScoreItem.session_id == session_id),
+        ))))
+
+    def reopen_untaught(self, session: ClassSession) -> None:
+        """Buổi chưa dạy được dời hoặc cho nghỉ: bỏ vắng tự ghi và công của buổi đó."""
+        self.db.execute(delete(SessionAbsence).where(SessionAbsence.session_id == session.id))
+        self.db.execute(delete(WorkDecision).where(WorkDecision.session_id == session.id))
+        session.attendance_closed_at = None
+
     def any_attendance(self, session_ids: Sequence[int]) -> bool:
         return self.db.scalar(
             select(SessionAttendance.session_id)
@@ -158,6 +202,16 @@ class ScheduleAdjustmentRepository:
             )
             .values(requires_confirmation=True)
         )
+
+    def overlapping(self, starts_at: datetime, ends_at: datetime, excluded_ids: Sequence[int]):
+        return self.db.execute(
+            select(ClassSession.id, ClassSession.class_id, Class.name.label("class_name"),
+                   ClassSession.starts_at, ClassSession.ends_at)
+            .join(Class, Class.id == ClassSession.class_id)
+            .where(ClassSession.status == "scheduled", ClassSession.id.not_in(excluded_ids),
+                   ClassSession.starts_at < ends_at, ClassSession.ends_at > starts_at)
+            .limit(2)
+        ).all()
 
     def has_overlap(
         self, starts_at: datetime, ends_at: datetime, excluded_ids: Sequence[int]

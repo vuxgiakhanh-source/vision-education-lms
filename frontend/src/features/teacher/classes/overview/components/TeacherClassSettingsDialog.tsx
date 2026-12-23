@@ -1,9 +1,14 @@
+import { TeacherAssistantSelect } from '../../../schedule/shift_transfers/TeacherAssistantSelect'
+import { TeacherWeeklyEditor } from '../../components/TeacherWeeklyEditor'
+import ui from '../../components/TeacherWeeklyEditor.module.css'
 import { Settings } from 'lucide-react'
 import { isAxiosError } from 'axios'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { loadAssignment } from '../../../schedule/shift_transfers/shiftService'
 import buttons from '../../components/TeacherClassesPage.module.css'
 import styles from '../../create/components/TeacherCreateClassDialog.module.css'
-import { endTeacherClass, updateTeacherClass, type ClassOverview, type EndClassResult } from '../services/teacherClassesService'
+import { TeacherEndClass } from './TeacherEndClass'
+import { updateTeacherClass, type ClassOverview, type EndClassResult } from '../services/teacherClassesService'
 
 export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
     classroom: ClassOverview
@@ -12,6 +17,7 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
 }) {
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
+    const [weekly, setWeekly] = useState(false)
     const [confirmingEnd, setConfirmingEnd] = useState(false)
     const [previous, setPrevious] = useState<{ title: string; capacity: number }>()
     const [titleDraft, setTitleDraft] = useState('')
@@ -19,6 +25,19 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
     const dialog = useRef<HTMLDialogElement>(null)
     const saving = useRef(false)
     const opened = previous !== undefined
+    const [assignment, setAssignment] = useState<Awaited<ReturnType<typeof loadAssignment>> | null>()
+    const [assistant, setAssistant] = useState('')
+    useEffect(() => {
+        if (!opened) return
+        const controller = new AbortController()
+        loadAssignment(String(classroom.id), controller.signal).then(data => {
+            if (!controller.signal.aborted) {
+                setAssignment(data)
+                setAssistant(String(data.current ?? ''))
+            }
+        }).catch(() => { if (!controller.signal.aborted) setAssignment(null) })
+        return () => controller.abort()
+    }, [opened, classroom.id])
     const changed = previous && (previous.title !== classroom.name || previous.capacity !== classroom.capacity)
 
     useEffect(() => {
@@ -26,6 +45,9 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
     }, [opened])
 
     function open() {
+        setWeekly(false)
+        setAssignment(undefined)
+        setAssistant('')
         setTitleDraft(classroom.name)
         setCapacityDraft(String(classroom.capacity))
         setPrevious({ title: classroom.name, capacity: classroom.capacity })
@@ -43,30 +65,14 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
         saving.current = true
         setBusy(true)
         try {
-            await updateTeacherClass(classroom.id, { title, capacity }, previous)
+            const change = assignment && assistant && Number(assistant) !== assignment.current
+                ? { assistant_id: Number(assistant), previous_assistant_id: assignment.current } : {}
+            await updateTeacherClass(classroom.id, { title, capacity, ...change }, previous)
             dialog.current?.close()
             onSaved()
         } catch (failure) {
             const detail = isAxiosError(failure) ? failure.response?.data?.detail : null
             setError(typeof detail === 'string' ? detail : 'Chưa lưu được. Kiểm tra kết nối rồi thử lại.')
-        } finally {
-            saving.current = false
-            setBusy(false)
-        }
-    }
-
-    async function endClass() {
-        if (saving.current) return
-        saving.current = true
-        setBusy(true)
-        setError('')
-        try {
-            const result = await endTeacherClass(classroom.id)
-            dialog.current?.close()
-            onEnded(result)
-        } catch (failure) {
-            const detail = isAxiosError(failure) ? failure.response?.data?.detail : null
-            setError(typeof detail === 'string' ? detail : 'Chưa xác nhận được kết quả. Kiểm tra kết nối rồi thử lại.')
         } finally {
             saving.current = false
             setBusy(false)
@@ -81,26 +87,21 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
         <dialog className={styles.dialog} ref={dialog} aria-labelledby="teacher-class-settings-title" onCancel={event => {
             if (saving.current) event.preventDefault()
         }} onClose={() => { setPrevious(undefined); setError(''); setConfirmingEnd(false) }}>
+            {confirmingEnd && opened ? <TeacherEndClass id={classroom.id}
+                onBusy={value => { saving.current = value; setBusy(value) }}
+                onBack={() => setConfirmingEnd(false)}
+                onEnded={result => { dialog.current?.close(); onEnded(result) }} /> : <>
             <header className={styles.dialogHead}>
                 <span className={styles.dialogIcon}><Settings size={26} aria-hidden="true" /></span>
-                <div><h2 id="teacher-class-settings-title">{confirmingEnd ? `Kết thúc ${classroom.name}?` : 'Cài đặt lớp'}</h2><p>Khối {classroom.grade} · Đang có {classroom.students} học sinh</p></div>
+                <div><h2 id="teacher-class-settings-title">Cài đặt lớp</h2><p>Khối {classroom.grade} · Đang có {classroom.students} học sinh</p></div>
             </header>
-            {confirmingEnd ? <>
-                <div className={styles.fields}>
-                    <ul className={styles.endNotes}>
-                        <li>Các buổi chưa học bị hủy khỏi lịch của cô và học sinh.</li>
-                        <li>{classroom.students} học sinh của lớp {classroom.grade === 12 ? 'chuyển sang Đã học xong' : 'về Chưa xếp lớp'}. Tài khoản vẫn dùng bình thường.</li>
-                        <li>Học sinh lớp khác đang đổi buổi sang lớp này được trả về buổi gốc.</li>
-                        <li>Điểm danh, điểm số và danh sách lớp được giữ để xem lại.</li>
-                        <li><strong>Không hoàn tác được.</strong></li>
-                    </ul>
-                    {error && <p className={styles.error} role="alert">{error}</p>}
-                </div>
-                <footer className={styles.dialogFooter}>
-                    <button type="button" autoFocus disabled={busy} className={buttons.button} onClick={() => { setError(''); setConfirmingEnd(false) }}>Quay lại</button>
-                    <button type="button" disabled={busy} className={`${buttons.button} ${buttons.danger}`} onClick={endClass}>{busy ? 'Đang kết thúc…' : 'Xác nhận kết thúc lớp'}</button>
-                </footer>
-            </> :
+            <div className={ui.tabs}>
+                <button type="button" disabled={busy} aria-pressed={!weekly} onClick={() => setWeekly(false)}>Thông tin lớp</button>
+                <button type="button" disabled={busy} aria-pressed={weekly} onClick={() => setWeekly(true)}>Lịch học hằng tuần</button>
+            </div>
+            {weekly && opened ? <TeacherWeeklyEditor key={classroom.id} id={classroom.id}
+                onClose={() => dialog.current?.close()} onBusy={value => { saving.current = value; setBusy(value) }}
+                onSaved={() => { dialog.current?.close(); onSaved() }} /> :
             <form onSubmit={submit} onChange={() => setError('')}>
                 <div className={styles.fields} inert={busy}>
                     <fieldset>
@@ -111,6 +112,12 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
                             <label>Sĩ số tối đa<input name="capacity" type="number" required min={Math.max(1, classroom.students)}
                                 max={2147483647} value={capacityDraft}
                                 onChange={event => setCapacityDraft(event.target.value)} /></label>
+                            <label style={{ gridColumn: '1 / -1' }}>Trợ giảng phụ trách
+                                <TeacherAssistantSelect value={assistant} disabled={!assignment} onChange={event => setAssistant(event.target.value)}
+                                    staff={Object.entries(assignment?.staff ?? {})}
+                                    placeholder={assignment === undefined ? 'Đang tải…' : assignment === null ? 'Không tải được phân công' : 'Chưa phân công'} />
+                                <small className="font-medium text-slate-600">Áp dụng cho các buổi sắp tới chưa có phân công riêng.</small>
+                            </label>
                         </div>
                     </fieldset>
                     {changed && <p className={styles.error} role="status">Tên lớp hoặc sĩ số đã được cập nhật ở phiên khác. Bản nháp vẫn ở đây. Mở lại Cài đặt lớp để lấy dữ liệu mới nhất.</p>}
@@ -122,6 +129,7 @@ export function TeacherClassSettingsDialog({ classroom, onSaved, onEnded }: {
                     <button type="submit" disabled={busy} className={`${buttons.button} ${buttons.primary}`}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
                 </footer>
             </form>}
+            </>}
         </dialog>
     </>)
 }

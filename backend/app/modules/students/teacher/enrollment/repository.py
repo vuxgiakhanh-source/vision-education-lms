@@ -44,14 +44,16 @@ class EnrollmentRepository:
         return self.db.scalars(query.with_for_update() if lock else query).all()
 
     def finished_ids(self, now, student_id=None):
-        """Em khối 12 học tới lúc lớp kết thúc và chưa vào lớp khác. Em rời lớp giữa chừng không tính."""
+        """Explicit outcomes take precedence. Legacy and expired classes keep the grade 12 rule."""
         latest = (select(ClassEnrollment.id).where(ClassEnrollment.student_id == Student.user_id)
                   .order_by(ClassEnrollment.starts_at.desc(), ClassEnrollment.id.desc())
                   .correlate(Student).limit(1).scalar_subquery())
         class_end = class_ends_at()
         query = (select(Student.user_id).join(ClassEnrollment, ClassEnrollment.id == latest)
                  .join(Class, Class.id == ClassEnrollment.class_id)
-                 .where(Student.grade == 12, Class.grade == 12, Student.withdrawn_at.is_(None),
+                 .where(Student.grade == Class.grade, Student.withdrawn_at.is_(None),
+                          or_(ClassEnrollment.exit_kind == "finished",
+                              (ClassEnrollment.exit_kind.is_(None) & (Class.grade == 12))),
                         Class.ends_at <= now, class_end <= now, ClassEnrollment.starts_at <= class_end,
                         or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at >= class_end)))
         if student_id is not None:

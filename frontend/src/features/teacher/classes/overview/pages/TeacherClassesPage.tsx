@@ -7,7 +7,6 @@ import { isAxiosError } from 'axios'
 import { useTeacherClassList } from '../useTeacherClassList'
 import { createTeacherClass, type EndClassResult } from '../services/teacherClassesService'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
-import { TeacherAssistantAssignment } from '../../../schedule/shift_transfers/TeacherAssistantAssignment'
 import { TeacherClassDetail } from '../../components/TeacherClassDetail'
 import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
 import { useTeacherStudentPreview } from '../../../students/components/TeacherStudentPreviewProvider'
@@ -162,11 +161,10 @@ export function TeacherClassesPage({ attendanceTarget }: {
             )}
             {realClass && endedNotice?.classId === realClass.id && (
                 <p className="class-card" role="status">
-                    Đã kết thúc lớp. Hủy {endedNotice.result.cancelled_sessions} buổi chưa học, {endedNotice.result.released_students} học sinh {realClass.grade === 12 ? 'chuyển sang Đã học xong' : 'về Chưa xếp lớp'}
+                    Đã kết thúc lớp. Đã hủy {endedNotice.result.cancelled_sessions} buổi chưa học và cập nhật trạng thái cho {endedNotice.result.released_students} học sinh
                     {endedNotice.result.returned_transfers > 0 && `, trả ${endedNotice.result.returned_transfers} lượt đổi buổi của lớp khác về buổi gốc`}.
                 </p>
             )}
-            {canManage && realClass && realClass.status !== 'ended' && <TeacherAssistantAssignment key={realClass.id} classId={realClass.id} />}
             {selectedClass ? (
                 <TeacherClassDetail key={`${selectedClass.id}:${targetSession?.id ?? ''}:${realClass?.status === 'ended'}`} classId={selectedClass.id} title={selectedClass.title} grade={selectedClass.grade}
                     onRosterChange={refreshClasses}

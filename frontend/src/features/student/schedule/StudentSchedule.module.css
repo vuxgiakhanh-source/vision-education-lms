@@ -124,9 +124,6 @@
 .day[aria-current="date"] .dayDate { color: #fff; }
 
 .shift {
-    position: sticky;
-    left: 0;
-    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -145,7 +142,6 @@
 .shiftIcon { width: calc(1.625 * var(--student-unit)); height: calc(1.625 * var(--student-unit)); flex: none; }
 .shiftLabel { font-size: clamp(calc(.75 * var(--student-unit)), 1.25cqi, calc(.9 * var(--student-unit))); line-height: 1.375; font-weight: 800; }
 .slot { min-width: 0; background: #f6f8fc; }
-.slot[data-today] { background: var(--dashboard-soft-blue); }
 
 .upcoming {
     position: relative;

@@ -35,6 +35,7 @@ export type TeacherSessionRecord = TeacherSessionDetails & {
 export type TeachingSessionResponse = {
     duty?: TeacherSessionRecord['duty']
     id: number
+    class_id: number
     class_name: string
     grade?: number
     topic: string

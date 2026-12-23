@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios'
 import { CalendarPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { formatCenterDate, formatLocalTimeRange, getSessionShift } from '../../../../../lib/date'
+import { formatCenterDate, formatLocalTimeRange, getSessionShift, scheduleHorizon } from '../../../../../lib/date'
 import { formatLessonDate, TeacherSessionDialog } from '../../../sessions/components/TeacherSessionDialog'
 import { addMakeupSession } from '../../../sessions/makeup_session/services/makeupSessionService'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
@@ -65,7 +65,7 @@ export function TeacherMakeupSessionDialog({ lesson, upcoming, onClose, onSaved 
                         <p className="text-sm text-slate-700">Buổi bù học bài: <strong>{lesson.topic}</strong></p>
                         <div className={styles['reschedule-date']}>
                             <label htmlFor="teacher-makeup-date">Ngày học bù</label>
-                            <input id="teacher-makeup-date" type="date" required min={today} max="9999-12-26" value={date} onChange={event => setDate(event.target.value)} />
+                            <input id="teacher-makeup-date" type="date" required min={today} max={scheduleHorizon()} value={date} onChange={event => setDate(event.target.value)} />
                         </div>
                         <fieldset className={styles['reschedule-shifts']}>
                             <legend>Ca học bù</legend>

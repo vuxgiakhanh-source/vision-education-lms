@@ -1,12 +1,15 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { CalendarDays, ChevronRight, Plus } from 'lucide-react'
+import { CalendarDays, ChevronRight, Plus, UserRound } from 'lucide-react'
+import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
+import { useTeacherScheduleData } from '../../../schedule/services/useTeacherScheduleData'
+import { loadClassDuties } from '../../../schedule/shift_transfers/shiftService'
+import { TeacherDutyDialog, dutyName, type DutySelection } from './TeacherDutyDialog'
 import { searchText } from '../../../../../lib/text'
 import { formatLessonDate, TeacherSessionDialog } from '../../../sessions/components/TeacherSessionDialog'
 import { TeacherSessionAdjustmentDialog, type AdjustmentPreview } from '../../../sessions/components/TeacherSessionAdjustmentDialog'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
-import { updateTeacherSessionTopic } from '../../../sessions/update_topic/services/updateTopicService'
 import { teachingShifts } from '../../../sessions/types/teacherSessionTypes'
 import { classSessionRecords } from '../mock/teacherClassSessions.mock'
 import { TeacherAddSessionsDialog } from './TeacherAddSessionsDialog'
@@ -29,6 +32,9 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
     /** Lớp thật: dời hoặc hoán đổi bằng API rồi tải lại danh sách. Không truyền thì là bản demo hoặc chỉ xem. */
     onChanged?: () => void
 }) {
+    const teacher = useAuthProfile()?.role === 'teacher'
+    const assignments = useTeacherScheduleData(!teacher || !onChanged, classId.replace(/^db-/, ''), loadClassDuties)
+    const [editingDuty, setEditingDuty] = useState<DutySelection>()
     const [status, setStatus] = useState('')
     const [query, setQuery] = useState('')
     const [selected, setSelected] = useState<TeacherSessionRecord>()
@@ -80,21 +86,31 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                             </button>
                         </div>
                     </header>
+                    {assignments.failed && <p role="alert">Chưa tải được phân công. <button onClick={assignments.retry}>Thử lại</button></p>}
                     <ul className={layout.sessionList}>
                         {matches.map(session => {
                             const { week, topic, date, timeRange, state } = session
+                            const data = teacher && state !== 'cancelled' ? assignments.data : undefined
+                            const duty = data?.sessions[session.id]
+                            const label = duty && data ? dutyName(duty, data.staff) : ''
+                            const tag = duty && { primary: '', cover: 'Làm thay', swap: 'Đổi ca', confirmed: 'Đã xác nhận', pending: 'Chờ xác nhận', excluded: '' }[duty.kind]
                             return (
-                                <li key={`${state}-${session.id}`}>
-                                    <button type="button" className={layout.sessionRow} onClick={event => {
+                                <li key={`${state}-${session.id}`} className={layout.sessionRow}>
+                                    <span className={layout.sessionWeek}>{week}</span>
+                                    <button type="button" className={layout.sessionCopy} aria-label={`${week} · ${topic} · ${date} · ${timeRange}`} onClick={event => {
                                         trigger.current = event.currentTarget
                                         if (state === 'cancelled') setMakeup(session)
                                         else setSelected(session)
                                     }}>
-                                        <span className={layout.sessionWeek}>{week}</span>
-                                        <span className={layout.sessionCopy}><strong>{topic}</strong><small>{formatLessonDate(date)} · {timeRange}</small></span>
-                                        <span className={styles.sessionStatus} data-state={state}>{sessionLabels[state]}</span>
-                                        <ChevronRight size={16} aria-hidden="true" />
+                                        <strong>{topic}</strong><small>{formatLessonDate(date)} · {timeRange}</small>
                                     </button>
+                                    {duty && data && <button className={layout.duty} type="button"
+                                        aria-label={`${week} · ${duty.ended ? 'Xác nhận công' : 'Đổi trợ giảng'} · ${label}`}
+                                        onClick={() => setEditingDuty({ session, duty, staff: data.staff })}>
+                                        <UserRound size={16} aria-hidden="true" />{label}{tag && <em>{tag}</em>}
+                                    </button>}
+                                    <span className={styles.sessionStatus} data-state={state}>{sessionLabels[state]}</span>
+                                    <ChevronRight size={16} aria-hidden="true" />
                                 </li>
                             )
                         })}
@@ -102,6 +118,14 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                     </ul>
                 {notice && <p role="status" className={styles.empty}>{notice}</p>}
             </div>
+            {editingDuty && <TeacherDutyDialog {...editingDuty} close={saved => {
+                setEditingDuty(undefined)
+                assignments.retry()
+                if (saved) {
+                    setNotice(editingDuty.duty.ended ? 'Đã cập nhật công.' : 'Đã lưu phân công cho buổi này.')
+                    onChanged?.()
+                }
+            }} />}
             {adding && addToClassId !== undefined && onChanged && (
                 <TeacherAddSessionsDialog classId={addToClassId} lessons={sessions} onClose={() => setAdding(false)} onAdded={message => {
                     setNotice(message)
@@ -121,37 +145,25 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                 />
             )}
             {selected && (onChanged ? (
-                // Lớp thật: chỉ buổi chưa diễn ra mới dời hoặc hoán đổi được (backend cũng chặn buổi đã bắt đầu hay đã điểm danh).
-                sessions.find(item => item.id === selected.id)?.state !== 'upcoming'
-                    // Buổi đã qua hoặc đang diễn ra vẫn sửa được nội dung để ghi lại bài đã dạy.
-                    ? <TeacherSessionDialog session={selected} onClose={() => setSelected(undefined)} showClassDetails={false}
-                        onTopicSave={async topic => {
-                            await updateTeacherSessionTopic(selected, topic)
-                            setSelected(undefined)
-                            setNotice('Đã lưu nội dung buổi học.')
-                            onChanged()
-                        }}
-                        onReload={() => {
-                            setSelected(undefined)
-                            onChanged()
-                        }} />
-                    : <TeacherSessionAdjustmentDialog
-                        session={selected}
-                        sessions={sessions.filter(item => item.state === 'upcoming')}
-                        onClose={() => setSelected(undefined)}
-                        onSaved={message => {
-                            setSelected(undefined)
-                            setNotice(message)
-                            onChanged()
-                        }}
-                        onReload={() => {
-                            setSelected(undefined)
-                            onChanged()
-                        }}
-                    />
+                // Lớp thật: buổi sắp tới đủ bốn thao tác. Buổi đang diễn ra hoặc vừa qua chỉ dời hoặc cho nghỉ khi chưa ai có mặt
+                // (backend kiểm), và vẫn sửa được nội dung để ghi lại bài đã dạy.
+                <TeacherSessionAdjustmentDialog
+                    session={selected}
+                    showClassDetails={false}
+                    onClose={() => setSelected(undefined)}
+                    onSaved={message => {
+                        setSelected(undefined)
+                        setNotice(message)
+                        onChanged()
+                    }}
+                    onReload={() => {
+                        setSelected(undefined)
+                        onChanged()
+                    }}
+                />
             ) : readOnly ? <TeacherSessionDialog session={selected} onClose={() => setSelected(undefined)} showClassDetails={false} /> : <TeacherSessionAdjustmentDialog
                 session={selected}
-                sessions={allSessions}
+                showClassDetails={false}
                 onClose={() => setSelected(undefined)}
                 onSaved={message => {
                     setSelected(undefined)

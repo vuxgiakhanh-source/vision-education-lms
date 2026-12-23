@@ -1,28 +1,19 @@
 import { isAxiosError } from 'axios'
 import { CalendarPlus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { addCalendarDays, formatCenterDate, formatDayMonthYear, getSessionShift } from '../../../../../lib/date'
+import { addCalendarDays, formatCenterDate, formatDayMonthYear } from '../../../../../lib/date'
 import buttons from '../../components/TeacherClassesPage.module.css'
 import { readWeeklySchedule, TeacherWeeklyScheduleFields, type WeeklySlot } from '../../components/TeacherWeeklyScheduleFields'
 import styles from '../../create/components/TeacherCreateClassDialog.module.css'
-import { addClassSessions } from '../../overview/services/teacherClassesService'
+import { addClassSessions, readWeekly } from '../../overview/services/teacherClassesService'
 
 type Lesson = { date: string; startsAt: string }
 
 const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
 
-/** Gợi ý nối tiếp: lấy các khung của 7 ngày học cuối, bắt đầu ngay sau buổi cuối. */
-function suggestSchedule(lessons: Lesson[], today: string) {
+function suggestSchedule(lessons: Lesson[], today: string, weeklySlots: WeeklySlot[]) {
     const last = lessons.reduce((latest, lesson) => lesson.date > latest ? lesson.date : latest, '')
-    if (!last) return { minDate: today }
-    const weekStart = addCalendarDays(last, -6)
-    const slots = new Map<string, WeeklySlot>()
-    for (const { date, startsAt } of lessons) {
-        if (date < weekStart) continue
-        const slot = { weekday: weekdayOf(date), shift: getSessionShift(startsAt) }
-        slots.set(`${slot.weekday}:${slot.shift}`, slot)
-    }
-    const weeklySlots = [...slots.values()].sort((first, second) => (first.weekday || 7) - (second.weekday || 7))
+    if (!last || !weeklySlots.length) return { minDate: last > today ? last : today, last }
     const minDate = last > today ? last : today
     let firstDate = addCalendarDays(minDate, 1)
     while (!weeklySlots.some(slot => slot.weekday === weekdayOf(firstDate))) firstDate = addCalendarDays(firstDate, 1)
@@ -37,7 +28,16 @@ export function TeacherAddSessionsDialog({ classId, lessons, onClose, onAdded }:
 }) {
     const dialog = useRef<HTMLDialogElement>(null)
     const saving = useRef(false)
-    const [suggested] = useState(() => suggestSchedule(lessons, formatCenterDate(new Date())))
+    const requests = useRef(new Map<string, string>())
+    const [slots, setSlots] = useState<WeeklySlot[]>()
+    useEffect(() => {
+        const controller = new AbortController()
+        readWeekly(classId, controller.signal).then(data => {
+            if (!controller.signal.aborted) setSlots(data.slots)
+        }).catch(() => { if (!controller.signal.aborted) setSlots([]) })
+        return () => controller.abort()
+    }, [classId])
+    const suggested = suggestSchedule(lessons, formatCenterDate(new Date()), slots ?? [])
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
 
@@ -55,7 +55,7 @@ export function TeacherAddSessionsDialog({ classId, lessons, onClose, onAdded }:
         setBusy(true)
         setError('')
         try {
-            const added = await addClassSessions(classId, schedule)
+            const added = await addClassSessions(classId, schedule, requests.current)
             dialog.current?.close()
             onAdded(added ? `Đã thêm ${added} buổi học.` : 'Các buổi này đã có trong lịch của lớp.')
         } catch (failure) {
@@ -79,12 +79,12 @@ export function TeacherAddSessionsDialog({ classId, lessons, onClose, onAdded }:
             </header>
             <form onSubmit={submit} onChange={() => setError('')}>
                 <div className={styles.fields} inert={busy}>
-                    <TeacherWeeklyScheduleFields minDate={suggested.minDate} slots={suggested.slots} firstDate={suggested.firstDate} onEdit={() => setError('')} />
+                    {slots ? <TeacherWeeklyScheduleFields minDate={suggested.minDate} slots={suggested.slots} firstDate={suggested.firstDate} onEdit={() => setError('')} /> : <p>Đang tải lịch…</p>}
                     {error && <p className={styles.error} role="alert">{error}</p>}
                 </div>
                 <footer className={styles.dialogFooter}>
                     <button type="button" disabled={busy} className={buttons.button} onClick={() => dialog.current?.close()}>Hủy</button>
-                    <button type="submit" disabled={busy} className={`${buttons.button} ${buttons.primary}`}>{busy ? 'Đang thêm…' : 'Thêm buổi'}</button>
+                    <button type="submit" disabled={busy || !slots} className={`${buttons.button} ${buttons.primary}`}>{busy ? 'Đang thêm…' : 'Thêm buổi'}</button>
                 </footer>
             </form>
         </dialog>

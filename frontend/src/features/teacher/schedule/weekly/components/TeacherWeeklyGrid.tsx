@@ -1,8 +1,8 @@
-import { CalendarDays, ChevronLeft, ChevronRight, MoveHorizontal } from 'lucide-react'
+import { CalendarPlus, CalendarDays, ChevronLeft, ChevronRight, MoveHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { addCalendarDays, formatDayMonth, formatWeekLabel } from '../../../../../lib/date'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
-import { teachingShiftIds, teachingShifts } from '../../../sessions/types/teacherSessionTypes'
+import { type TeachingSlot, teachingShiftIds, teachingShifts } from '../../../sessions/types/teacherSessionTypes'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
 import { TeacherWeeklySessionCard } from './TeacherWeeklySessionCard'
 import styles from '../../components/TeacherSchedule.module.css'
@@ -37,11 +37,12 @@ type TeacherWeeklyGridProps = {
     sessions: TeacherSession[]
     modeSwitch?: ReactNode
     notice?: ReactNode
+    onAddSlot?: (slot: TeachingSlot) => void
     onWeekChange: (weekStart: string) => void
     onSelectSession: (session: TeacherSession) => void
 }
 
-export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSwitch, notice, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
+export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSwitch, notice, onAddSlot, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
     const assistant = useAuthProfile()?.role === 'teaching_assistant'
     const dates = weekdays.map((day, index) => ({ day, date: addCalendarDays(weekStart, index) }))
     const sessionsBySlot = new Map<string, TeacherSession[]>()
@@ -102,9 +103,17 @@ export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSw
                                         </div>
                                     </th>
                                     {dates.map(({ day, date }) => {
+                                        const future = new Date(date + 'T' + teachingShifts[shift].hours[0] + ':00+07:00').getTime() > Date.now()
                                         const slotSessions = sessionsBySlot.get(`${date}:${shift}`) ?? []
                                         return (
                                             <td key={date} className={styles.slot}>
+                                                {!slotSessions.length && future && onAddSlot && (
+                                                    <button type="button" className={styles.emptySlot}
+                                                        aria-label={`Thêm buổi học ${day} ${formatDayMonth(date)}, ${teachingShifts[shift].label}`}
+                                                        onClick={() => onAddSlot({ date, shift })}>
+                                                        <CalendarPlus size={18} aria-hidden="true"/>
+                                                    </button>
+                                                )}
                                                 {slotSessions.length > 0 && (
                                                     <div className={styles.slotSessions}>
                                                         {slotSessions.map(session => (

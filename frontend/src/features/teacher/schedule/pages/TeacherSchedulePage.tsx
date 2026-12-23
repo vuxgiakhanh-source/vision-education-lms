@@ -16,6 +16,8 @@ import { toScheduledTeacherSession } from '../services/teacherScheduleSession'
 import type { TeacherSession } from '../types/teacherScheduleTypes'
 import { TeacherUpcomingSessionCard } from '../upcoming/components/TeacherUpcomingSessionCard'
 import { getTeacherUpcomingSession } from '../upcoming/services/teacherUpcomingSessionService'
+import type { TeachingSlot } from '../../sessions/types/teacherSessionTypes'
+import { TeacherInsertLessonDialog } from '../../classes/sessions/components/TeacherInsertLessonDialog'
 import { TeacherWeeklyGrid } from '../weekly/components/TeacherWeeklyGrid'
 import { getTeacherWeeklySchedule, type TeacherWeeklySchedule } from '../weekly/services/teacherWeeklyScheduleService'
 import styles from '../components/TeacherSchedule.module.css'
@@ -41,6 +43,7 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
 }) {
     const today = preview?.today ?? formatCenterDate(new Date())
     const { classes } = useTeacherClassPreview()
+    const [slot, setSlot] = useState<TeachingSlot>()
     const [chosenWeek, setWeekStart] = useState<string>()
     const newestClassDate = preview ? classes.findLast(entry => entry.schedule?.length)?.schedule?.[0]?.date : undefined
     const firstWeekDate = initialDate ?? newestClassDate
@@ -149,10 +152,13 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
                 sessions={sessions}
                 notice={notice}
                 onWeekChange={changeWeek}
+                onAddSlot={!preview && !assistant && displayedWeek && !weekly.failed ? setSlot : undefined}
                 onSelectSession={session => {
                     if (session.id !== selectedId) selectSession(session.id)
                 }}
             />
+            {slot && <TeacherInsertLessonDialog slot={slot} onClose={() => setSlot(undefined)}
+                onAdded={message => { setSlot(undefined); reloadSchedule(message) }}/>}
             <div className={styles.rail}>
                 <TeacherUpcomingSessionCard session={preview ? preview.upcoming : upcoming.data} loadError={upcoming.failed} onRetry={upcoming.retry} />
                 {assistant && <AssistantShiftDialog />}
@@ -168,7 +174,6 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
                 <TeacherSessionAdjustmentDialog
                     key={selected.id + ':' + selected.startsAt + ':' + selected.timeRange}
                     session={selected}
-                    sessions={sessions}
                     onClose={() => selectSession(null)}
                     onSaved={reloadSchedule}
                     onReload={reloadSchedule}

@@ -16,7 +16,8 @@ from app.database.database import engine as local_engine
 from app.database.database import get_session_factory
 from app.main import app
 from app.models.classroom import Class, ClassEnrollment
-from app.models.schedule import ClassSession, SessionAttendance, SessionsTransfer
+from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionAttendanceNote, SessionsTransfer
+from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
 from app.models.student import Student
 from app.models.user import User
 
@@ -201,15 +202,18 @@ def test_swap_rejects_stale_or_attended_target_without_partial_update(adjustment
         assert db.get(ClassSession, 6).starts_at == OTHER_START
 
 
-def test_swap_within_same_class_preserves_week_order(adjustment_api):
+def test_swap_within_same_class_is_rejected(adjustment_api):
+    # Buổi cùng lớp luôn dạy theo thứ tự bài nên hoán đổi không đổi gì; báo lỗi thay vì "Đã lưu".
     client, session_factory = adjustment_api
+    assert [client.get(f"/teacher/sessions/{session_id}", headers=authorization()).json()["class_id"]
+            for session_id in (5, 6)] == [1, 2]
     with session_factory.begin() as db:
         other = db.get(ClassSession, 6)
         other.class_id = 1
         other.teaching_week = 18
 
     response = client.put(f"{ADJUSTMENT_URL}/5/swap", headers=authorization(), json=swap_body())
-    assert response.status_code == 204
+    assert response.status_code == 422 and "Dời buổi" in str(response.json()["detail"])
     with session_factory() as db:
         assert db.get(ClassSession, 5).starts_at == SOURCE_START
         assert db.get(ClassSession, 6).starts_at == OTHER_START
@@ -305,15 +309,17 @@ def test_adjustment_routes_enforce_teacher_role_and_start_time(adjustment_api, m
     assert client.put(move_url, headers=authorization(2), json=move_body()).status_code == 403
     assert client.put(swap_url, headers=authorization(2), json=swap_body()).status_code == 403
     monkeypatch.setattr(clock, "center_local_now", lambda: SOURCE_START)
-    assert client.put(move_url, headers=authorization(), json=move_body()).status_code == 409
+    # Hoán đổi vẫn chỉ cho buổi chưa diễn ra; dời buổi đã tới giờ nhưng chưa dạy thì được (xem test riêng).
     assert client.put(swap_url, headers=authorization(), json=swap_body()).status_code == 409
 
 
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
 @pytest.mark.parametrize("operation", ["move", "cancel"])
-def test_mysql_concurrent_moves_and_double_cancel(operation):
+def test_mysql_concurrent_moves_and_double_cancel(operation, monkeypatch):
     unique = uuid4().hex
     future = datetime(2099, 7, 6, 14) + timedelta(days=int(unique[:4], 16) % 1_000)
+    # Keep the isolated fixture dates within the two-year scheduling window.
+    monkeypatch.setattr(clock, "center_local_now", lambda: future - timedelta(days=7))
     with Session(local_engine, expire_on_commit=False) as db, db.begin():
         teacher = User(
             full_name="Teacher concurrency fixture", phone_number=unique, hashed_password="unused",
@@ -348,6 +354,10 @@ def test_mysql_concurrent_moves_and_double_cancel(operation):
 
             if operation == "move":
                 assert sorted(executor.map(move, snapshots)) == [204, 409]
+                with Session(local_engine) as check:
+                    starts = [check.get(ClassSession, sid).starts_at for sid, _ in snapshots]
+                    assert sum(start.date().isoformat() == target for start in starts) == 1
+                    assert sum(start == old for start, (_, old) in zip(starts, snapshots)) == 1
             else:
                 assert list(executor.map(move, [snapshots[0]] * 2)) == [200, 200]
                 with Session(local_engine) as check:
@@ -434,11 +444,109 @@ def test_cancel_rejects_stale_started_attended_and_wrong_role(adjustment_api, mo
     assert client.put(url, headers=authorization(), json=cancel_body(SOURCE_START)).status_code == 409
 
     monkeypatch.setattr(clock, "center_local_now", lambda: OTHER_START)
+    with session_factory.begin() as db:
+        db.add(SessionAttendance(session_id=6, student_id=2))
     started = client.put(f"{ADJUSTMENT_URL}/6/cancel", headers=authorization(), json=cancel_body(OTHER_START))
-    assert started.status_code == 409
+    assert started.status_code == 409 and "có mặt" in started.json()["detail"]
     with session_factory() as db:
         assert db.get(ClassSession, 5).status == db.get(ClassSession, 6).status == "scheduled"
         assert db.get(SessionsTransfer, (2, 5)).superseded_at is None
+
+
+def test_move_into_other_class_slot_offers_swap(adjustment_api):
+    client, session_factory = adjustment_api
+    url = f"{ADJUSTMENT_URL}/5/move"
+    taken = client.put(url, headers=authorization(), json=move_body("2026-11-25", "evening"))
+    assert taken.status_code == 409
+    detail = taken.json()["detail"]
+    assert detail["code"] == "SLOT_TAKEN" and detail["other"]["session_id"] == 6
+    assert detail["other"]["starts_at"] == OTHER_START.isoformat()
+    # Cô đồng ý tráo: giao diện gọi hoán đổi với buổi đó.
+    assert client.put(f"{ADJUSTMENT_URL}/5/swap", headers=authorization(), json=swap_body()).status_code == 204
+    with session_factory.begin() as db:
+        assert db.get(ClassSession, 5).starts_at == OTHER_START
+        db.get(ClassSession, 6).class_id = 1
+        db.get(ClassSession, 6).teaching_week = 18
+    same_class = client.put(url, headers=authorization(), json={
+        "expected_time": session_time(OTHER_START), "target_date": "2026-11-24", "target_shift": "afternoon"})
+    assert same_class.status_code == 409 and not isinstance(same_class.json()["detail"], dict)
+
+
+def close_untaught_source(session_factory):
+    # Buổi 5 đã kết thúc 17:00 thứ Ba, không ai có mặt: hệ thống đã tự ghi vắng.
+    with session_factory.begin() as db:
+        db.get(ClassSession, 5).attendance_closed_at = SOURCE_START + timedelta(hours=3)
+        db.add(SessionAbsence(session_id=5, student_id=2))
+        db.add(ClassSession(id=7, class_id=1, topic="Buổi 18", teaching_week=18,
+                            starts_at=MONDAY + timedelta(days=3, hours=14), ends_at=MONDAY + timedelta(days=3, hours=17)))
+
+
+def test_ended_untaught_lesson_moves_to_future_in_lesson_order(adjustment_api, monkeypatch):
+    client, session_factory = adjustment_api
+    close_untaught_source(session_factory)
+    monkeypatch.setattr(clock, "center_local_now", lambda: SOURCE_START + timedelta(hours=4))
+    moved = client.put(f"{ADJUSTMENT_URL}/5/move", headers=authorization(), json=move_body("2026-11-27", "afternoon"))
+    assert moved.status_code == 204, moved.text
+    with session_factory() as db:
+        lesson_17, lesson_18 = db.get(ClassSession, 5), db.get(ClassSession, 7)
+        # Bài 17 học trước: nhận ca thứ Năm của bài 18, bài 18 sang ca thứ Sáu vừa chọn.
+        assert lesson_17.starts_at == MONDAY + timedelta(days=3, hours=14)
+        assert lesson_18.starts_at == datetime(2026, 11, 27, 14)
+        assert lesson_17.attendance_closed_at is None
+        assert db.get(SessionAbsence, (5, 2)) is None
+
+
+def test_ended_untaught_lesson_can_be_cancelled_within_a_week(adjustment_api, monkeypatch):
+    client, session_factory = adjustment_api
+    close_untaught_source(session_factory)
+    with session_factory.begin() as db:
+        add_score_form(db, mark=False)  # Phiếu mới có đầu điểm đi theo bài sang tuần sau.
+    monkeypatch.setattr(clock, "center_local_now", lambda: SOURCE_START + timedelta(days=7))
+    late = client.put(f"{ADJUSTMENT_URL}/5/cancel", headers=authorization(), json=cancel_body(SOURCE_START))
+    assert late.status_code == 409 and "1 tuần" in late.json()["detail"]
+    monkeypatch.setattr(clock, "center_local_now", lambda: SOURCE_START + timedelta(hours=4))
+    assert client.put(f"{ADJUSTMENT_URL}/5/cancel", headers=authorization(), json=cancel_body(SOURCE_START)).status_code == 200
+    with session_factory() as db:
+        assert db.get(ClassSession, 5).starts_at == SOURCE_START + timedelta(days=7)
+        assert db.get(ClassSession, 7).starts_at == MONDAY + timedelta(days=10, hours=14)
+        assert db.get(ClassSession, 5).attendance_closed_at is None
+        assert db.get(SessionAbsence, (5, 2)) is None
+
+
+def add_score_form(db, mark):
+    db.add(ScoreForm(session_id=5, teacher_id=1))
+    db.flush()
+    item = ScoreItem(session_id=5, title="Kiểm tra 15 phút")
+    db.add(item)
+    db.flush()
+    if mark:
+        db.add(ScoreMark(item_id=item.id, student_id=2, score=8))
+
+
+@pytest.mark.parametrize("record", ["presence", "note", "score"])
+def test_taught_or_ended_class_lesson_stays_in_history(adjustment_api, monkeypatch, record):
+    client, session_factory = adjustment_api
+    close_untaught_source(session_factory)
+    with session_factory.begin() as db:
+        db.delete(db.get(SessionAbsence, (5, 2)))
+        if record == "score":
+            add_score_form(db, mark=True)
+        else:
+            db.add(SessionAttendance(session_id=5, student_id=2) if record == "presence"
+                   else SessionAttendanceNote(session_id=5, student_id=2, note="Làm bài tốt"))
+    monkeypatch.setattr(clock, "center_local_now", lambda: SOURCE_START + timedelta(hours=4))
+    for action, body in (("move", move_body("2026-11-27", "afternoon")), ("cancel", cancel_body(SOURCE_START))):
+        response = client.put(f"{ADJUSTMENT_URL}/5/{action}", headers=authorization(), json=body)
+        assert response.status_code == 409 and "có mặt" in response.json()["detail"]
+    with session_factory.begin() as db:
+        db.query(SessionAttendance).delete()
+        db.query(SessionAttendanceNote).delete()
+        db.query(ScoreMark).delete()
+        db.get(Class, 1).ends_at = SOURCE_START + timedelta(hours=3)
+    ended = client.put(f"{ADJUSTMENT_URL}/5/move", headers=authorization(), json=move_body("2026-11-27", "afternoon"))
+    assert ended.status_code == 409 and "kết thúc" in ended.json()["detail"]
+    with session_factory() as db:
+        assert db.get(ClassSession, 5).starts_at == SOURCE_START
 
 
 def makeup_body(target_date, target_shift="afternoon"):

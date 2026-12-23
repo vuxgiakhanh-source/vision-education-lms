@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 
 from app.core import clock
 from app.models.schedule import ClassSession
-from app.modules.exams.homework import refresh_lesson_deadlines
+from app.modules.exams.homework import bind_makeup_homework, refresh_lesson_deadlines
 from app.modules.schedule.teacher.shift_transfers.repository import ShiftRepository
 from app.modules.schedule.teacher.shift_transfers.service import ShiftService
 from app.modules.notifications.student import (
@@ -13,11 +13,13 @@ from app.modules.notifications.student import (
 )
 
 from .exceptions import (
+    FixedSlotTakenError,
     InvalidScheduleChangeError,
     ScheduleChangeConflictError,
     SessionNotFoundError,
     SessionTimeChangedError,
     SessionTopicChangedError,
+    SlotTakenError,
 )
 from .repository import ScheduleAdjustmentRepository, TeachingSessionRepository
 from .schemas import (
@@ -31,7 +33,7 @@ from .schemas import (
     MoveSessionRequest,
     SessionTime,
     SwapSessionsRequest,
-    TeachingSessionDetailResponse,
+    TeachingSessionResponse,
     UpdateSessionTopicRequest,
 )
 
@@ -40,6 +42,18 @@ TEACHING_HOURS = {
     "afternoon": (time(14), time(17)),
     "evening": (time(18), time(21)),
 }
+
+# Lịch chỉ xếp trong 2 năm tới. Ngày nhập nhầm như năm 9999 không được kéo dài ngày kết thúc lớp.
+HORIZON_MESSAGE = "Chỉ xếp lịch trong vòng 2 năm tính từ hôm nay."
+
+
+def beyond_horizon(day: date, now: datetime) -> bool:
+    today = now.date()
+    try:
+        limit = today.replace(year=today.year + 2)
+    except ValueError:  # 29/02 -> 28/02 hai năm sau.
+        limit = today.replace(year=today.year + 2, day=28)
+    return day > limit
 
 
 def shift_slot(day: date, shift: str) -> SessionTime:
@@ -51,24 +65,32 @@ class TeachingSessionService:
     def __init__(self, repository: TeachingSessionRepository):
         self.repository = repository
 
-    def get_session_detail(self, session_id: int) -> TeachingSessionDetailResponse:
+    def get_session_detail(self, session_id: int) -> TeachingSessionResponse:
         session = self.repository.get_session(session_id)
         if session is None:
             raise SessionNotFoundError("Không tìm thấy buổi dạy")
-        return TeachingSessionDetailResponse.model_validate(session)
+        return TeachingSessionResponse.model_validate(session)
 
-    def update_topic(self, session_id: int, request: UpdateSessionTopicRequest) -> None:
+    def update_topic(self, session_id: int, request: UpdateSessionTopicRequest, teacher_id: int) -> None:
         with self.repository.transaction():
+            self.repository.lock_topic_writer(teacher_id)
             session = self.repository.lock_scheduled_session(session_id)
             if session is None:
                 raise SessionNotFoundError("Buổi dạy không còn trong lịch.")
             current = (session.topic or "").strip()
-            if current == request.topic:
-                return  # Gửi lại cùng nội dung: coi như đã lưu.
-            # Nội dung trống thì không có gì để ghi đè nên không cần đối chiếu.
-            if current and current != request.previous_topic:
+            if "expected_week" in request.model_fields_set and request.expected_week != session.teaching_week:
                 raise SessionTopicChangedError()
-            session.topic = request.topic
+            if current not in (request.previous_topic, request.topic):
+                raise SessionTopicChangedError()
+            now = clock.center_local_now()
+            grade = self.repository.active_grade(session.class_id, now)
+            if not grade or session.teaching_week is None:
+                session.topic = request.topic
+                return
+            peers = self.repository.grade_lessons(grade, [session.teaching_week], now, lock=True)
+            # An explicit edit resolves legacy differences in favor of the selected class.
+            for lesson, _ in peers:
+                lesson.topic = request.topic
 
 
 class SessionAdjustmentService:
@@ -87,13 +109,28 @@ class SessionAdjustmentService:
                 return
 
             now = clock.center_local_now()
-            require_adjustable(self.repository, session, request.expected_time, now)
+            started = require_untaught(self.repository, session, request.expected_time, now)
             if target.starts_at <= now:
                 raise ScheduleChangeConflictError("Chọn một ca dạy chưa bắt đầu.")
-            if self.repository.has_overlap(target.starts_at, target.ends_at, [session.id]):
+            if beyond_horizon(request.target_date, now):
+                raise InvalidScheduleChangeError(HORIZON_MESSAGE)
+            taken = self.repository.overlapping(target.starts_at, target.ends_at, [session.id])
+            if taken:
+                other = taken[0]
+                # Chỉ đề nghị tráo khi đúng một buổi lớp khác chiếm ca và cả hai buổi còn đổi được.
+                if (len(taken) == 1 and not started and other.class_id != session.class_id
+                        and other.starts_at > now and not self.repository.has_attendance(other.id)):
+                    raise SlotTakenError({
+                        "session_id": other.id, "class_name": other.class_name,
+                        "starts_at": other.starts_at.isoformat(), "ends_at": other.ends_at.isoformat(),
+                    })
                 raise ScheduleChangeConflictError("Ca mới trùng giờ với một buổi dạy khác.")
 
-            apply_schedule_change(self.repository, sessions, {session.id: target}, now)
+            released = set()
+            if started:
+                self.repository.reopen_untaught(session)
+                released.add(session.id)
+            apply_schedule_change(self.repository, sessions, {session.id: target}, now, released=released)
 
     def swap_sessions(self, teacher_id: int, session_id: int, request: SwapSessionsRequest) -> None:
         other_id = request.other_session_id
@@ -106,6 +143,10 @@ class SessionAdjustmentService:
             sessions = self.repository.lock_affected_class_sessions(session_ids)
             source = scheduled_session(sessions, session_id)
             other = scheduled_session(sessions, other_id)
+            if source.class_id == other.class_id:
+                # Buổi trong một lớp luôn theo thứ tự bài; đổi giờ cho nhau rồi xếp lại thì không có gì thay đổi.
+                raise InvalidScheduleChangeError(
+                    "Hai buổi cùng lớp luôn dạy theo thứ tự bài nên không hoán đổi được. Dùng Dời buổi để đổi ngày.")
             if matches_time(source, request.expected_other_time) and matches_time(other, request.expected_time):
                 return
 
@@ -152,20 +193,64 @@ class SessionAdjustmentService:
             targets = {
                 item.id: target(item) for item in sessions.values()
                 if item.starts_at >= session.starts_at and slot_of(item) == slot_of(session)
+                and (item.id == session.id or (item.schedule_kind not in ("single", "exception")
+                                               and item.makeup_for_session_id is None))
             }
             if targets[session.id].starts_at <= now:
                 raise ScheduleChangeConflictError("Khung mới của tuần này đã qua. Chọn áp dụng từ buổi của tuần sau.")
-            busy = sorted(
-                slot.starts_at for slot in targets.values()
-                if self.repository.has_overlap(slot.starts_at, slot.ends_at, list(targets))
-            )
-            if busy:
-                days = ", ".join(f"{day:%d/%m/%Y}" for day in busy[:3])
-                more = f" và {len(busy) - 3} ngày khác" if len(busy) > 3 else ""
+            blockers = {
+                row.id: row for slot in targets.values()
+                for row in self.repository.overlapping(slot.starts_at, slot.ends_at, list(targets))
+            }
+            if not blockers:
+                apply_schedule_change(self.repository, sessions, targets, now, fixed=True)
+                return ChangeFixedSlotResponse(changed_sessions=len(targets))
+
+            busy = sorted({row.starts_at for row in blockers.values()})
+            days = ", ".join(f"{day:%d/%m/%Y}" for day in busy[:3])
+            more = f" và {len(busy) - 3} ngày khác" if len(busy) > 3 else ""
+            other_classes = {row.class_id for row in blockers.values()}
+            if len(other_classes) != 1 or session.class_id in other_classes:
                 raise ScheduleChangeConflictError(f"Khung mới trùng giờ với buổi dạy khác vào {days}{more}.")
 
-            apply_schedule_change(self.repository, sessions, targets, now)
-            return ChangeFixedSlotResponse(changed_sessions=len(targets))
+            # Tráo: lịch cố định của lớp kia chuyển sang khung cũ trong cùng tuần, từ buổi đầu tiên bị trùng.
+            first = min(blockers.values(), key=lambda row: row.starts_at)
+            sessions = self.repository.lock_affected_class_sessions([session.id, first.id])
+            first_lesson = sessions[first.id]
+
+            def old_slot(item: ClassSession) -> SessionTime:
+                monday = item.starts_at.date() - timedelta(days=item.starts_at.weekday())
+                day = monday + timedelta(days=session.starts_at.weekday())
+                return SessionTime(starts_at=datetime.combine(day, session.starts_at.time()),
+                                   ends_at=datetime.combine(day, session.ends_at.time()))
+
+            swapped = {
+                item.id: old_slot(item) for item in sessions.values()
+                if item.class_id == first.class_id and (item.id in blockers or (
+                    item.starts_at >= first_lesson.starts_at and slot_of(item) == slot_of(first_lesson)
+                    and item.schedule_kind not in ("single", "exception") and item.makeup_for_session_id is None))
+            }
+            moved = [*targets, *swapped]
+            stuck = sorted(
+                sessions[item_id].starts_at for item_id, slot in swapped.items()
+                if sessions[item_id].starts_at <= now or self.repository.has_attendance(item_id)
+                or slot.starts_at <= now or self.repository.has_overlap(slot.starts_at, slot.ends_at, moved)
+            )
+            if stuck:
+                stuck_days = ", ".join(f"{day:%d/%m/%Y}" for day in stuck[:3])
+                stuck_more = f" và {len(stuck) - 3} ngày khác" if len(stuck) > 3 else ""
+                raise ScheduleChangeConflictError(
+                    f"Khung mới trùng lịch lớp {first.class_name} vào {days}{more}. Không tráo được vì buổi"
+                    f" {stuck_days}{stuck_more} của lớp {first.class_name} đã bắt đầu, đã điểm danh"
+                    " hoặc khung cũ tuần đó đã có buổi khác.")
+            if request.swap_with_class_id != first.class_id:
+                raise FixedSlotTakenError({
+                    "class_id": first.class_id, "class_name": first.class_name,
+                    "sessions": len(swapped), "first_date": first.starts_at.date().isoformat(),
+                })
+
+            apply_schedule_change(self.repository, sessions, {**targets, **swapped}, now, fixed=True)
+            return ChangeFixedSlotResponse(changed_sessions=len(targets), swapped_sessions=len(swapped))
 
     def cancel_session(self, teacher_id: int, session_id: int, request: CancelSessionRequest) -> CancelSessionResponse:
         """Nghỉ một tuần từ buổi được chọn, giữ nguyên mã buổi và thứ tự bài."""
@@ -184,8 +269,12 @@ class SessionAdjustmentService:
             lessons = sorted((s for s in sessions.values() if s.starts_at >= session.starts_at),
                              key=lambda s: s.starts_at)
             ids = [s.id for s in lessons]
-            if (session.starts_at <= now or any(s.attendance_closed_at is not None for s in lessons)
-                    or self.repository.any_attendance(ids)):
+            started = require_untaught(self.repository, session, expected, now)
+            if started and session.starts_at + week <= now:
+                raise ScheduleChangeConflictError("Buổi này đã qua hơn 1 tuần. Dùng Dời buổi để chọn ca mới.")
+            later = [s for s in lessons if s.id != session.id]
+            if (any(s.starts_at <= now or s.attendance_closed_at is not None for s in later)
+                    or self.repository.any_attendance([s.id for s in later])):
                 raise ScheduleChangeConflictError("Không thể dồn lịch vì có buổi đã bắt đầu hoặc đã điểm danh.")
             if max(s.ends_at for s in lessons) > datetime.max - week:
                 raise ScheduleChangeConflictError("Ngày học mới vượt quá giới hạn cho phép.")
@@ -202,6 +291,8 @@ class SessionAdjustmentService:
                 if other and other.starts_at < lesson.ends_at + week:
                     raise ScheduleChangeConflictError(f"Trùng lịch dạy ngày {start:%d/%m/%Y} lúc {start:%H:%M}.")
 
+            if started:
+                self.repository.reopen_untaught(session)
             schedule_changes(self.repository.db, {s.id: (s.starts_at, s.starts_at + week) for s in lessons},
                              now, postponed=True)
             returned = self.repository.release_transfers_into([session.id], now)
@@ -253,6 +344,8 @@ class SessionAdjustmentService:
 
             if target.starts_at <= now:
                 raise ScheduleChangeConflictError("Chọn một ca dạy chưa bắt đầu.")
+            if beyond_horizon(request.target_date, now):
+                raise InvalidScheduleChangeError(HORIZON_MESSAGE)
             if self.repository.has_overlap(target.starts_at, target.ends_at, []):
                 raise ScheduleChangeConflictError("Khung giờ này đã có buổi dạy khác.")
 
@@ -269,6 +362,7 @@ class SessionAdjustmentService:
             self.repository.move_transfers_from(cancelled.id, makeup.id)
             # Giữ đúng thứ tự bài như khi dời buổi: buổi bù muộn hơn bài sau thì các bài chưa dạy đổi khung cho nhau.
             apply_schedule_change(self.repository, sessions, {makeup.id: target}, now)
+            bind_makeup_homework(self.repository.db, cancelled.id, makeup, now)
             recipients = assignments(self.repository.db, [makeup.id], now)
             schedule_notice(self.repository.db, recipients[makeup.id], "Có buổi học bù",
                             f"Buổi bù bắt đầu lúc {makeup.starts_at:%H:%M ngày %d/%m}.", makeup.starts_at)
@@ -298,6 +392,28 @@ def require_adjustable(
     require_upcoming(repository, session, now)
 
 
+TAUGHT_MESSAGE = "Buổi đã có học sinh có mặt, ghi chú hoặc điểm nên không dời hay cho nghỉ được."
+
+
+def require_untaught(
+    repository: ScheduleAdjustmentRepository, session: ClassSession, expected: SessionTime, now: datetime
+) -> bool:
+    """Dời hoặc cho nghỉ: buổi đã tới giờ, kể cả đã kết thúc, vẫn đổi được nếu thực tế chưa dạy.
+
+    Trả True khi buổi đã bắt đầu; khi đó người gọi phải bỏ vắng tự ghi của buổi.
+    """
+    if not matches_time(session, expected):
+        raise SessionTimeChangedError()
+    if session.starts_at > now:
+        require_upcoming(repository, session, now)
+        return False
+    if repository.class_ended(session.class_id, now):
+        raise ScheduleChangeConflictError("Lớp đã kết thúc nên không đổi lịch được.")
+    if repository.has_lesson_records(session.id):
+        raise ScheduleChangeConflictError(TAUGHT_MESSAGE)
+    return True
+
+
 def require_upcoming(repository: ScheduleAdjustmentRepository, session: ClassSession, now: datetime) -> None:
     if session.starts_at <= now or repository.has_attendance(session.id):
         raise ScheduleChangeConflictError("Buổi dạy đã bắt đầu hoặc đã có điểm danh.")
@@ -308,7 +424,9 @@ def apply_schedule_change(
     sessions: dict[int, ClassSession],
     requested_slots: dict[int, SessionTime],
     now: datetime,
+    *, fixed: bool = False, released: set[int] = frozenset(),
 ) -> None:
+    """`released`: buổi đã tới giờ nhưng chưa dạy, được dời ra tương lai cùng các buổi chưa diễn ra."""
     # Session IDs identify lesson content and are referenced by transfers and attendance.
     slots = dict(requested_slots)
     affected_classes = {sessions[session_id].class_id for session_id in requested_slots}
@@ -316,7 +434,8 @@ def apply_schedule_change(
     for session in sessions.values():
         # Buổi đã bắt đầu giữ nguyên giờ; chỉ xếp lại thứ tự các buổi chưa diễn ra.
         # Nhờ vậy buổi bù xếp sau một buổi đã dạy không chặn các lần dời về sau.
-        if session.class_id in affected_classes and session.teaching_week is not None and session.starts_at > now:
+        if (session.class_id in affected_classes and session.teaching_week is not None
+                and (session.starts_at > now or session.id in released)):
             lessons_by_class[session.class_id].append(session)
 
     for lessons in lessons_by_class.values():
@@ -330,12 +449,18 @@ def apply_schedule_change(
 
     changed = [session_id for session_id, slot in slots.items() if not matches_time(sessions[session_id], slot)]
     for session_id in changed:
-        require_upcoming(repository, sessions[session_id], now)
+        if session_id not in released:
+            require_upcoming(repository, sessions[session_id], now)
         if slots[session_id].starts_at <= now:
             raise ScheduleChangeConflictError("Lịch mới ảnh hưởng đến buổi dạy đã bắt đầu.")
 
     schedule_changes(repository.db, {sid: (sessions[sid].starts_at, slots[sid].starts_at) for sid in changed}, now)
     for session_id in changed:
+        lesson = sessions[session_id]
+        if not fixed or session_id not in requested_slots:
+            lesson.schedule_kind = "exception"
+        elif lesson.schedule_kind not in ("single", "exception"):
+            lesson.schedule_kind = "weekly"
         sessions[session_id].starts_at = slots[session_id].starts_at
         sessions[session_id].ends_at = slots[session_id].ends_at
     if changed:

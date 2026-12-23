@@ -1742,3 +1742,209 @@ def test_assistant_session_lock_follows_class_edit_order(attendance_world, lock_
             db.get(Class, class_id).assistant_id = None
             db.execute(delete(User).where(User.id == assistant_id))
     assert errors == []
+
+
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="local MySQL")),
+], indirect=True)
+def test_closed_tuition_first_receipt_and_correction(attendance_world, monkeypatch):
+    from app.models.tuition import AttendanceCharge, TuitionCharge, TuitionRate, TuitionReceipt
+
+    client, factory, (teacher, _, _, uid, *_), (origin, *_), _ = attendance_world
+    headers = auth(teacher)
+    root = "/teacher/finance"
+    url = root + "?period=2026-12-01&received_period=2026-12-01"
+    path = f"{attendance(origin)}/{uid}/status"
+
+    def row():
+        return next(r for r in client.get(url, headers=headers).json()["charges"] if r["student_id"] == uid)
+
+    def mark(status):
+        assert client.put(path, headers=headers, json={"status": status}).status_code == 204
+
+    try:
+        mark("present")
+        assert not any(r["student_id"] == uid for r in client.get(url, headers=headers).json()["charges"])
+        monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+        for _ in range(2):
+            assert client.put(attendance(origin) + "/close", headers=headers).status_code == 204
+        assert row()["missing"] and row()["lessons"][0]["amount"] is None
+        with factory.begin() as db:
+            db.add(TuitionRate(teacher_id=teacher, scope="grade", target=12, kind="fixed",
+                               value=220000, starts_on=date(2026, 12, 1)))
+        assert row()["amount"] == 220000 and row()["id"] is None
+        body = dict(period="2026-12-01", student_id=uid, previous_paid=0, expected=220000,
+                    amount=220000, received_on="2026-12-08", method="cash", client_key=str(uuid4()))
+        endpoint = root + "/attendance/receipts"
+        assert client.post(endpoint, headers=auth(uid), json=body).status_code == 403
+        assert client.post(endpoint, headers=headers, json=dict(body, expected=210000)).status_code == 409
+        if factory.kw["bind"].dialect.name == "mysql":
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                codes = list(pool.map(lambda data: client.post(endpoint, headers=headers, json=data).status_code,
+                                      [body, dict(body, client_key=str(uuid4()))]))
+            assert sorted(codes) == [204, 409]
+            if codes[0] != 204:
+                body["client_key"] = client.get(url, headers=headers).json()["receipts"][0]["id"]
+        assert client.post(endpoint, headers=headers, json=body).status_code == 204
+        assert client.post(endpoint, headers=headers, json=body).status_code == 204
+        assert row()["paid"] == 220000
+        assert client.put(root + f"/charges/{row()['id']}", headers=headers,
+                          json={"previous_amount": 220000, "amount": 250000}).status_code == 409
+        for status in ("absent", "pending"):
+            mark(status)
+            assert row()["amount"] == 0 and row()["paid"] == 220000 and row()["lessons"] == []
+        mark("present")
+        assert row()["amount"] == row()["paid"] == 220000
+        cancel = root + f"/charges/{row()['id']}/receipts/{body['client_key']}/cancel"
+        assert client.put(cancel, headers=headers, json={"reason": "Nhầm phiếu"}).status_code == 204
+        assert row()["paid"] == 0
+        assert client.post(endpoint, headers=headers, json=body).status_code == 409
+    finally:
+        with factory.begin() as db:
+            ids = select(TuitionCharge.id).where(TuitionCharge.teacher_id == teacher)
+            db.execute(delete(TuitionReceipt).where(TuitionReceipt.charge_id.in_(ids)))
+            db.execute(delete(AttendanceCharge).where(AttendanceCharge.charge_id.in_(ids)))
+            db.execute(delete(TuitionCharge).where(TuitionCharge.teacher_id == teacher))
+            db.execute(delete(TuitionRate).where(TuitionRate.teacher_id == teacher))
+
+
+def test_tuition_makeup_actual_month_original_grade_and_independent_lessons(attendance_world):
+    from app.models.tuition import TuitionRate
+
+    client, factory, (teacher, moved, _, regular, *_), (origin, target, future, cancelled), _ = attendance_world
+    with factory.begin() as db:
+        source = db.get(ClassSession, origin)
+        source.starts_at = datetime(2026, 11, 30, 17)
+        source.ends_at = source.starts_at + timedelta(hours=2)
+        db.get(Class, db.get(ClassSession, target).class_id).grade = 11
+        for sid in (origin, target, future, cancelled):
+            lesson = db.get(ClassSession, sid)
+            lesson.attendance_closed_at = lesson.ends_at
+            db.add(SessionAttendance(student_id=moved, session_id=sid))
+        db.add(SessionAttendance(student_id=regular, session_id=target))
+        for scope, key, value in [("grade", 12, 220000), ("grade", 11, 200000), ("student", regular, 0)]:
+            db.add(TuitionRate(teacher_id=teacher, scope=scope, target=key, kind="fixed",
+                               value=value, starts_on=date(2026, 12, 1)))
+
+    def month(m):
+        url = f"/teacher/finance?period=2026-{m}-01&received_period=2026-{m}-01"
+        return {r["student_id"]: r for r in client.get(url, headers=auth(teacher)).json()["charges"]}
+
+    assert moved not in month(11)
+    data = month(12)
+    assert data[moved]["amount"] == 420000 and len(data[moved]["lessons"]) == 2
+    assert data[moved]["lessons"][0]["original_day"] == "2026-11-30"
+    assert data[regular]["amount"] == 0 and not data[regular]["missing"]
+
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_concurrent_insert_between_week_19_and_20(attendance_world):
+    client, factory, (teacher, *_), (origin, *_), _ = attendance_world
+    with factory.begin() as db:
+        cid = db.get(ClassSession, origin).class_id
+        for week, day in [(19, 10), (20, 12), (21, 13)]:
+            start = datetime(2026, 12, day, 14)
+            db.add(ClassSession(class_id=cid, teaching_week=week, topic=f"Bài {week}",
+                                starts_at=start, ends_at=start + timedelta(hours=3)))
+    headers = auth(teacher)
+    slot = dict(day="2026-12-11", shift="afternoon")
+    choices = client.get("/teacher/classes/slot/options", params=slot, headers=headers).json()
+    assert next(r for r in choices if r["id"] == cid)["week"] == 20
+    url = f"/teacher/classes/{cid}/sessions/insert"
+    # Hai lần bấm khác nhau cùng lúc: lần sau thấy ca đã có buổi nên không thêm.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(url, headers=headers, json=dict(
+            slot, expected_week=20, shifts_later=True, request_id=str(uuid4()))), range(2)))
+    assert all(r.status_code == 200 for r in results), [r.text for r in results]
+    assert sorted(r.json()["added_sessions"] for r in results) == [0, 1]
+    with factory() as db:
+        rows = db.scalars(select(ClassSession).where(ClassSession.class_id == cid,
+                          ClassSession.teaching_week >= 19).order_by(ClassSession.starts_at)).all()
+        from app.models.notification import Notification
+        recipients = db.scalars(select(Notification.user_id).where(
+            Notification.event_key == f"inserted-lesson:{rows[1].id}")).all()
+        assert sorted(recipients) == sorted(attendance_world[2][1:5])
+        assert [(r.teaching_week, r.topic) for r in rows] == [
+            (19, "Bài 19"), (20, "Bài 20"), (21, "Bài 21"), (22, "Chưa cập nhật nội dung"),
+        ]
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_concurrent_weekly_changes(attendance_world):
+    client, factory, (teacher, *_), (origin, *_), _ = attendance_world
+    with factory() as db:
+        cid = db.get(ClassSession, origin).class_id
+    url = f"/teacher/classes/{cid}/weekly"
+    headers = auth(teacher)
+    revision = client.get(url, headers=headers).json()["revision"]
+    data = dict(revision=revision, first="2026-12-11", last="2026-12-18",
+                slots=[dict(weekday=5, shift="afternoon")])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda mode: client.put(url, headers=headers,
+                                json=dict(data, mode=mode)), ["append", "edit"]))
+    assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+    with factory() as db:
+        rows = db.scalars(select(ClassSession).where(ClassSession.class_id == cid,
+                          ClassSession.schedule_kind == "weekly").order_by(ClassSession.starts_at)).all()
+        assert [r.starts_at.day for r in rows] == [11, 18]
+        from app.models.notification import Notification
+        users = db.scalars(select(Notification.user_id).where(
+            Notification.user_id.in_(attendance_world[2][1:]))).all()
+        assert sorted(users) == sorted(attendance_world[2][1:5])
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_concurrent_grade_titles_cannot_diverge(attendance_world):
+    client, factory, (teacher, *_), (origin, target, *_), _ = attendance_world
+    with factory.begin() as db:
+        for sid in (origin, target):
+            db.get(ClassSession, sid).teaching_week = 8811
+    def edit(sid):
+        return client.put(f"/teacher/sessions/{sid}/topic", headers=auth(teacher),
+                          json=dict(expected_week=8811, previous_topic="[TEST] attendance",
+                                    topic=f"[TEST] new {sid}"))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(edit, [origin, target]))
+    assert sorted(r.status_code for r in results) == [204, 409], [r.text for r in results]
+    with factory() as db:
+        assert db.get(ClassSession, origin).topic == db.get(ClassSession, target).topic
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
+@pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
+def test_concurrent_close_one_destination(attendance_world):
+    from app.models.notification import Notification
+
+    client, factory, users, _, _ = attendance_world
+    teacher, uid = users[0], users[-1]
+    with factory.begin() as db:
+        classes = [Class(name=f"[TEST] {uuid4().hex}", grade=12, starts_at=NOW - timedelta(days=5))
+                   for _ in range(3)]
+        db.add_all(classes)
+        db.flush()
+        ids = [c.id for c in classes]
+        db.add(ClassEnrollment(student_id=uid, class_id=ids[0], starts_at=NOW - timedelta(days=2)))
+    try:
+        url = f"/teacher/classes/{ids[0]}/end"
+        revision = client.get(url + "-preview", headers=auth(teacher)).json()["revision"]
+        barrier = Barrier(2)
+        def run(target):
+            barrier.wait(timeout=10)
+            return client.put(url, headers=auth(teacher), json=dict(reason="merge", revision=revision,
+                              decisions=[dict(id=uid, outcome="transfer", target=target)]))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(run, ids[1:]))
+        assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+        with factory() as db:
+            winner = next(cid for cid, r in zip(ids[1:], results) if r.status_code == 200)
+            assert db.scalars(select(ClassEnrollment.class_id).where(
+                ClassEnrollment.student_id == uid, ClassEnrollment.ends_at.is_(None))).one() == winner
+            assert db.scalars(select(Notification).where(Notification.user_id == uid)).one().event_key == f"class-ended:{ids[0]}"
+    finally:
+        with factory.begin() as db:
+            db.execute(delete(ClassEnrollment).where(ClassEnrollment.class_id.in_(ids)))
+            db.execute(delete(Class).where(Class.id.in_(ids)))

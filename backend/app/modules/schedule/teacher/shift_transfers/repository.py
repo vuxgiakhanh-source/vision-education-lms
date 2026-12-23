@@ -2,9 +2,11 @@ from datetime import timedelta
 
 from sqlalchemy import case, func, or_, select
 
+from app.core.activity import record
 from app.core.enums.user_role import TEACHING_STAFF, UserRole
 from app.models.assistant_shift import AssistantShift as Shift, ShiftRequest
 from app.models.classroom import Class
+from app.models.payroll import AssistantLock, WorkDecision
 from app.models.schedule import ClassSession as Lesson
 from app.models.user import User
 from app.modules.notifications.repository import NotificationRepository
@@ -52,6 +54,29 @@ class ShiftRepository:
             conditions.append(duty_owner() == owner)
         return self.sessions(*conditions)
 
+    def work(self, *conditions):
+        owner = duty_owner()
+        locked = select(AssistantLock.id).where(
+            AssistantLock.assistant_id == owner, AssistantLock.since <= Lesson.starts_at,
+            or_(AssistantLock.until.is_(None), AssistantLock.until > Lesson.starts_at),
+        ).correlate(Lesson, Class, Shift).exists()
+        query = (select(
+            Lesson.id, Lesson.class_id, Class.name, Lesson.starts_at, Lesson.ends_at,
+            owner.label("owner"), Shift.kind, locked.label("locked"),
+            WorkDecision.assistant_id.label("confirmed"), WorkDecision.reason, WorkDecision.version,
+        ).select_from(Lesson).join(Class, Class.id == Lesson.class_id)
+            .outerjoin(Shift, Shift.session_id == Lesson.id)
+            .outerjoin(WorkDecision, WorkDecision.session_id == Lesson.id)
+            .where(Lesson.status == "scheduled", *conditions)
+            .order_by(Lesson.starts_at, Lesson.id))
+        return self.db.execute(query).all()
+
+    def work_month(self, start, end, uid=None):
+        conditions = [Lesson.starts_at >= start, Lesson.starts_at < end]
+        if uid is not None:
+            conditions.append(or_(duty_owner() == uid, WorkDecision.assistant_id == uid))
+        return self.work(*conditions)
+
     def by_id(self, ids):
         return {s.id: s for s in self.sessions(Lesson.id.in_(ids))}
 
@@ -60,6 +85,7 @@ class ShiftRepository:
                                   Lesson.starts_at < lesson.ends_at, Lesson.ends_at > lesson.starts_at))
 
     def assign(self, group, uid, now):
+        previous = group.assistant_id
         # Snapshot previous responsibility only for lessons that have already begun.
         if group.assistant_id:
             for s in self.sessions(Lesson.class_id == group.id, Lesson.starts_at <= now,
@@ -70,7 +96,21 @@ class ShiftRepository:
         # Use the first eligible second so a late assignment cannot round back into a lesson.
         group.assigned_at = now + timedelta(microseconds=1_000_000 - now.microsecond) if now.microsecond else now
 
+        self.notify([uid], "Bạn được phân công phụ trách lớp", group.name, now)
+        if previous:
+            self.notify([previous], "Đã thay đổi trợ giảng phụ trách", group.name, now)
+
     def set_owner(self, session_id, uid, kind):
+        if kind == "cover":
+            primary = self.db.scalar(select(Class.assistant_id).join(Lesson, Lesson.class_id == Class.id)
+                                     .where(Lesson.id == session_id, or_(Class.assigned_at.is_(None),
+                                                                         Lesson.starts_at >= Class.assigned_at)))
+            if primary == uid:
+                # Returning a covered shift restores normal class ownership.
+                old = self.db.get(Shift, session_id)
+                if old is not None:
+                    self.db.delete(old)
+                return
         self.db.merge(Shift(session_id=session_id, assistant_id=uid, kind=kind))
 
     def pending(self, now):
@@ -137,3 +177,17 @@ class ShiftRepository:
 
     def request(self, request_id):
         return self.db.get(ShiftRequest, request_id, with_for_update=True)
+
+    def class_work(self, class_id):
+        return self.work(Lesson.class_id == class_id)
+
+    def all_assistants(self):
+        return self.db.execute(select(User.id, User.full_name, User.is_active)
+                               .where(User.role == UserRole.TEACHING_ASSISTANT).order_by(User.full_name)).all()
+
+    def lock_lesson(self, sid):
+        return self.db.get(Lesson, sid, with_for_update=True)
+
+    def record_assignment(self, teacher, lesson, uid):
+        record(self.db, teacher, "teacher", "Lịch dạy", "Phân công theo buổi", f"Buổi #{lesson.id}",
+               204, None, {"Trợ giảng": [lesson.owner, uid]})

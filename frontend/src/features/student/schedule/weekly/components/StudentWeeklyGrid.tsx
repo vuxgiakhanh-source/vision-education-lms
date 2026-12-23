@@ -59,9 +59,8 @@ export function StudentWeeklyGrid({ week, today, onWeekChange, loadError }: Prop
             return
         }
         const positionToday = () => {
-            const pinned = el.firstElementChild?.clientWidth ?? 0
             const left = current.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft
-            el.scrollLeft = Math.max(0, left - (el.clientWidth + pinned - current.offsetWidth) / 2)
+            el.scrollLeft = Math.max(0, left - (el.clientWidth - current.offsetWidth) / 2)
         }
         positionToday()
         const observer = new ResizeObserver(positionToday)
@@ -115,7 +114,7 @@ export function StudentWeeklyGrid({ week, today, onWeekChange, loadError }: Prop
                 tabIndex={0}
                 className={styles.weekGrid}
             >
-                <div className={`${styles.day} sticky left-0 z-10`}></div>
+                <div className={styles.day}></div>
                 {days.map(({ label, date }) => (
                     <div
                         key={label}
@@ -144,7 +143,6 @@ export function StudentWeeklyGrid({ week, today, onWeekChange, loadError }: Prop
                                     key={label}
                                     role={sessions.length > 1 ? 'group' : undefined}
                                     aria-label={sessions.length > 1 ? `${label}, ${shift.label}` : undefined}
-                                    data-today={date === today || undefined}
                                     className={`${styles.slot} ${sessions.length ? 'flex flex-col gap-1.5 p-0.5' : ''}`}
                                 >
                                     {sessions.map(session => (

@@ -9,7 +9,7 @@ type CancelledSessionResponse = { id: number; teaching_week: number; topic: stri
 /** Các buổi đã nghỉ mà bài của tuần đó chưa có buổi bù. */
 export async function getCancelledSessions(classId: number, className: string, signal: AbortSignal): Promise<TeacherSessionRecord[]> {
     const { data } = await authenticatedApi.get<CancelledSessionResponse[]>('/teacher/sessions/cancelled', { params: { class_id: classId }, signal })
-    return data.map(session => toTeacherSessionRecord({ ...session, class_name: className }))
+    return data.map(session => toTeacherSessionRecord({ ...session, class_id: classId, class_name: className }))
 }
 
 /** Trả về giờ học thật của bài tuần đó; có thể khác khung đã chọn nếu phải xếp lại cho đúng thứ tự bài. */

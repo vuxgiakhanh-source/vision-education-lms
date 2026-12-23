@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.core import clock
 from app.models.assistant_shift import ShiftRequest
@@ -10,6 +10,17 @@ from .exceptions import ShiftConflict, ShiftDenied
 def describe(s):
     return dict(id=s.id, name=s.name, start=clock.to_center_iso(s.starts_at),
                 end=clock.to_center_iso(s.ends_at), owner=s.owner, kind=s.kind or "primary")
+
+
+def month_bounds(now, month=None):
+    start = datetime.strptime(month, "%Y-%m") if month else now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return start, start + timedelta(days=monthrange(start.year, start.month)[1])
+
+
+def credited_owner(shift):
+    if shift.version is not None:
+        return shift.confirmed
+    return None if shift.locked else shift.owner
 
 
 def matches(request, sessions):
@@ -41,20 +52,23 @@ class ShiftService:
                 return
             if group.assistant_id != data.previous_id:
                 raise ShiftConflict("Phân công đã thay đổi. Vui lòng tải lại.")
-            previous = group.assistant_id
             self.repo.assign(group, data.assistant_id, now)
-            self.repo.notify([data.assistant_id], "Bạn được phân công phụ trách lớp", group.name, now)
-            if previous:
-                self.repo.notify([previous], "Đã thay đổi trợ giảng phụ trách", group.name, now)
 
-    def monthly(self, uid):
+    def monthly(self, uid, month=None):
         now = clock.center_local_now()
-        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        end = start + timedelta(days=monthrange(now.year, now.month)[1])
-        shifts = self.repo.period(start, end, uid)
-        completed = sum(s.ends_at <= now for s in shifts)
+        start, end = month_bounds(now, month)
+        shifts = []
+        completed = 0
+        for s in self.repo.work_month(start, end, uid):
+            if (credited_owner(s) if s.ends_at <= now else s.owner) != uid:
+                continue
+            completed += int(s.ends_at <= now)
+            entry = describe(s)
+            if s.owner != uid:
+                entry.update(owner=uid, kind="cover")
+            shifts.append(entry)
         return dict(completed=completed, month=start.strftime("%Y-%m"), now=clock.to_center_iso(now),
-                    shifts=[describe(s) for s in shifts])
+                    shifts=shifts)
 
     def board(self, uid):
         now = clock.center_local_now()
@@ -180,3 +194,50 @@ class ShiftService:
                 if r.exchange_id:
                     body += f". {names[r.sender_id]} nhận {rows[r.exchange_id].name} · {r.exchange_at:%d/%m %H:%M}"
             self.repo.notify(recipients, title, body, now, include_teachers=action == "accept")
+
+    def class_duties(self, class_id):
+        if not self.repo.classroom(class_id):
+            raise ShiftConflict("Không tìm thấy lớp học.")
+        now = clock.center_local_now()
+        staff = {s.id: dict(name=s.full_name, active=s.is_active) for s in self.repo.all_assistants()}
+        sessions = {}
+        for s in self.repo.class_work(class_id):
+            ended = s.ends_at <= now
+            actual = credited_owner(s) if ended else s.owner
+            kind = s.kind or "primary"
+            if ended and s.version:
+                kind = "confirmed" if actual else "excluded"
+            elif ended and s.locked:
+                kind = "pending"
+            sessions[s.id] = dict(owner=s.owner, actual=actual, kind=kind, version=s.version or 0,
+                                  ended=ended, start=clock.to_center_iso(s.starts_at), end=clock.to_center_iso(s.ends_at))
+        return dict(staff=staff, sessions=sessions)
+
+    def assign_lesson(self, teacher, sid, data):
+        with self.repo.transaction():
+            staff = self.repo.lock_staff()
+            if data.assistant_id not in staff:
+                raise ShiftConflict("Trợ giảng không còn hoạt động.")
+            if not self.repo.lock_lesson(sid):
+                raise ShiftConflict("Buổi học không còn tồn tại.")
+            lesson = self.repo.by_id([sid]).get(sid)
+            now = clock.center_local_now()
+            if not lesson or lesson.ends_at <= now:
+                raise ShiftConflict("Buổi đã hủy hoặc kết thúc. Hãy tải lại để kiểm tra công.")
+            if (lesson.owner != data.previous_id or data.starts_at != lesson.starts_at.replace(tzinfo=clock.CENTER_TZ)
+                    or data.ends_at != lesson.ends_at.replace(tzinfo=clock.CENTER_TZ)):
+                raise ShiftConflict("Giờ học hoặc trợ giảng đã thay đổi. Vui lòng tải lại.")
+            uid = data.assistant_id
+            if uid == lesson.owner:
+                return
+            if self.repo.overlaps(uid, lesson, [sid]):
+                raise ShiftConflict("Trợ giảng đã có ca trùng giờ.")
+            for request in self.repo.pending(now):
+                if sid in (request.session_id, request.exchange_id):
+                    request.status, request.resolved_at = "cancelled", now
+            self.repo.set_owner(sid, uid, "cover")
+            self.repo.record_assignment(teacher, lesson, uid)
+            body = f"{lesson.name} · {lesson.starts_at:%d/%m %H:%M}"
+            self.repo.notify([uid], "Bạn được phân công một buổi học", body, now)
+            if lesson.owner:
+                self.repo.notify([lesson.owner], "Đã đổi người phụ trách buổi học", body, now)

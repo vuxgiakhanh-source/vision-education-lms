@@ -6,6 +6,7 @@ from app.modules.auth.change_password.router import change_password_router
 from app.modules.auth.me.router import me_router
 from app.modules.classes.student.router import router as student_class_router
 from app.modules.classes.teacher.attendance.router import teacher_attendance_router
+from app.modules.classes.teacher.weekly.router import router as class_weekly_router
 from app.modules.classes.teacher.overview.router import router as teacher_classes_router
 from app.modules.classes.teacher.students.router import router as teacher_class_students_router
 from app.modules.classes.teacher.reports.router import router as teacher_reports_router
@@ -89,6 +90,7 @@ app.include_router(teaching_session_router)
 app.include_router(teacher_attendance_router)
 app.include_router(teacher_dashboard_router)
 app.include_router(teacher_classes_router)
+app.include_router(class_weekly_router)
 app.include_router(teacher_class_students_router)
 app.include_router(teacher_class_grades_router)
 app.include_router(score_forms_router)

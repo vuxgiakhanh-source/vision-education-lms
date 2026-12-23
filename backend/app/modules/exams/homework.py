@@ -45,6 +45,24 @@ def refresh_lesson_deadlines(db, changed_ids, now):
         move_homework(db, ids, original_id, start, now)
 
 
+def bind_makeup_homework(db, cancelled_id, makeup, now):
+    """Follow the replacement lesson, preserving a confirmed transfer and any promised later deadline."""
+    db.flush()
+    students = db.scalars(select(ExamParticipant.student_id).where(
+        ExamParticipant.homework_session_id == cancelled_id,
+        ExamParticipant.homework_due_at > now)).all()
+    if not students:
+        return
+    targets = {uid: (makeup.id, makeup.starts_at) for uid in students}
+    for uid, start in db.execute(select(SessionsTransfer.student_id, ClassSession.starts_at)
+            .join(ClassSession, ClassSession.id == SessionsTransfer.replacement_sessions_id)
+            .where(SessionsTransfer.original_session_id == makeup.id,
+                   SessionsTransfer.student_id.in_(students), SessionsTransfer.superseded_at.is_(None),
+                   SessionsTransfer.requires_confirmation.is_(False), ClassSession.status == "scheduled")):
+        targets[uid] = (makeup.id, start)
+    _apply_deadlines(db, targets, now, source_id=cancelled_id, keep_later=True)
+
+
 def move_homework(db, student_ids, original_id, new_start, now):
     """Caller holds the student and lesson locks. Do not reopen an expired assignment."""
     if not student_ids or new_start <= now:
@@ -69,7 +87,7 @@ def reassign_homework(db, student_ids, grade, now, *, detached_only=False):
     if not ids:
         return
     lessons = ScheduleRepository(db).homework_deadlines(list(ids), grade, now) if grade else {}
-    _apply_deadlines(db, {uid: lessons.get(uid) for uid in ids}, now, detached_only=detached_only, grade=grade)
+    _apply_deadlines(db, {uid: lessons.get(uid) for uid in ids}, now, detached_only=detached_only, grade=grade, keep_later=detached_only)
 
 
 def attach_new_lessons(db, classroom, now):
@@ -81,7 +99,7 @@ def attach_new_lessons(db, classroom, now):
     reassign_homework(db, ids, classroom.grade, now, detached_only=True)
 
 
-def _apply_deadlines(db, targets, now, *, source_id=None, detached_only=False, grade=None):
+def _apply_deadlines(db, targets, now, *, source_id=None, detached_only=False, grade=None, keep_later=False):
     # One transaction with the enrollment change. Lock rooms in the same order for every group.
     query = select(ExamParticipant.exam_id).where(
         ExamParticipant.student_id.in_(targets), ExamParticipant.homework_due_at > now,
@@ -108,6 +126,8 @@ def _apply_deadlines(db, targets, now, *, source_id=None, detached_only=False, g
             if detached_only and row.homework_session_id is not None:
                 continue
             target = targets[row.student_id] or (None, row.homework_due_at)
+            if keep_later:
+                target = (target[0], max(target[1], row.homework_due_at))
             if target != (row.homework_session_id, row.homework_due_at):
                 changed[row.student_id] = (row, target)
         if not changed:

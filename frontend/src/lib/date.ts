@@ -29,6 +29,12 @@ export function minutesBetweenCenterTimes(start: string, end: string): number {
     return (parseCenterDateTime(end) - parseCenterDateTime(start)) / 60_000
 }
 
+/** Ngày xa nhất được xếp lịch: cùng ngày của 2 năm sau theo giờ trung tâm (29/02 thành 28/02), khớp giới hạn backend. */
+export function scheduleHorizon(now: Date = new Date()): string {
+    const [year, month, day] = formatCenterDate(now).split('-')
+    return `${Number(year) + 2}-${month}-${month === '02' && day === '29' ? '28' : day}`
+}
+
 export function formatLocalDate(date: Date): string {
     const year = date.getFullYear()
     const month = String(date.getMonth() + 1).padStart(2, '0')

@@ -37,6 +37,7 @@ class TemporaryTransferOptionsResponse(BaseModel):
 class ConfirmTemporaryTransferRequest(BaseModel):
     expected_enrollment_id: PositiveInt
     expected_current_session_id: PositiveInt
+    expected_week: PositiveInt | None = None
     target_session_id: PositiveInt
     expected_target_starts_at: NaiveDatetime
     expected_target_ends_at: NaiveDatetime

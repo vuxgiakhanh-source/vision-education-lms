@@ -189,7 +189,7 @@ class TeacherAttendanceService:
             default_session_id=selected.id if selected is not None else None,
             sessions=[
                 TeachingSessionResponse(
-                    id=session.id, class_name=classroom.name, grade=classroom.grade,
+                    id=session.id, class_id=classroom.id, class_name=classroom.name, grade=classroom.grade,
                     teaching_week=session.teaching_week, topic=session.topic,
                     starts_at=session.starts_at.replace(tzinfo=clock.CENTER_TZ),
                     ends_at=session.ends_at.replace(tzinfo=clock.CENTER_TZ),

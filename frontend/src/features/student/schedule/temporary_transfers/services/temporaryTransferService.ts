@@ -47,6 +47,7 @@ export const temporaryTransferService = {
 
     async confirm(source: TransferSource, option: TransferOption) {
         await authenticatedApi.put(`${endpoint}/${source.original_session_id}`, {
+            expected_week: source.teaching_week,
             expected_enrollment_id: source.enrollment_id,
             expected_current_session_id: source.current_session_id,
             target_session_id: option.session_id,

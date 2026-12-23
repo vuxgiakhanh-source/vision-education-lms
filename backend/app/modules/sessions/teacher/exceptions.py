@@ -17,6 +17,30 @@ class ScheduleChangeConflictError(Exception):
     """Lịch mới đụng buổi đã bắt đầu, đã điểm danh hoặc trùng giờ với buổi dạy khác."""
 
 
+class SlotTakenError(ScheduleChangeConflictError):
+    """Ca muốn dời tới đang có đúng một buổi của lớp khác: giao diện hỏi cô có tráo hai buổi không."""
+
+    def __init__(self, other: dict) -> None:
+        super().__init__(f"Ca này đang có buổi của lớp {other['class_name']}.")
+        self.other = other
+
+    @property
+    def detail(self) -> dict:
+        return {"code": "SLOT_TAKEN", "message": str(self), "other": self.other}
+
+
+class FixedSlotTakenError(ScheduleChangeConflictError):
+    """Khung cố định mới đang là lịch của đúng một lớp khác và mọi tuần đều tráo được: hỏi cô có tráo lịch hai lớp không."""
+
+    def __init__(self, other: dict) -> None:
+        super().__init__(f"Khung mới đang là lịch của lớp {other['class_name']}.")
+        self.other = other
+
+    @property
+    def detail(self) -> dict:
+        return {"code": "FIXED_SLOT_TAKEN", "message": str(self), "other": self.other}
+
+
 class InvalidScheduleChangeError(Exception):
     pass
 

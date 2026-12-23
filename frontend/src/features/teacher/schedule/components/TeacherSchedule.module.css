@@ -276,3 +276,22 @@
     .weekControls { justify-content: space-between; }
     .weekButton { width: 44px; }
 }
+
+.emptySlot {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: inherit;
+    border: 1px dashed transparent;
+    color: transparent;
+    cursor: pointer;
+}
+.emptySlot:is(:hover,:focus-visible) {
+    background: #ebf3ff;
+    border-color: #88acdb;
+    color: #235e9f;
+}
+@media (hover:none) {
+    .emptySlot { color: #8ba5c5; }
+}

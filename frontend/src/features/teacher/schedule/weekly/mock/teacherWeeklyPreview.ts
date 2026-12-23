@@ -27,6 +27,7 @@ const sessions = lessons.map(([day, shift, grade, group, teachingWeek, topic], i
     const [start, end] = timeRanges[shift]
     return toScheduledTeacherSession(toTeacherSessionRecord({
         id: index + 1,
+        class_id: grade * 100 + group.charCodeAt(0),
         class_name: `Toán ${grade}${group}`,
         grade,
         teaching_week: teachingWeek,
@@ -41,7 +42,7 @@ export const dashboardPreviewSessions = ([
     { id: 102, class_name: 'Luyện đề 12', starts_at: '2026-11-25T14:00:00', ends_at: '2026-11-25T15:30:00', topic: 'Luyện đề Toán 12', status: 'ongoing' },
     { id: 103, class_name: 'Ôn tập Toán 12', starts_at: '2026-11-25T18:00:00', ends_at: '2026-11-25T20:00:00', topic: 'Ôn tập hàm số', status: 'upcoming' },
 ] as const).map(({ status, ...session }) => ({
-    ...toScheduledTeacherSession(toTeacherSessionRecord({ ...session, grade: 12, teaching_week: null })),
+    ...toScheduledTeacherSession(toTeacherSessionRecord({ ...session, class_id: session.id, grade: 12, teaching_week: null })),
     status,
 }))
 

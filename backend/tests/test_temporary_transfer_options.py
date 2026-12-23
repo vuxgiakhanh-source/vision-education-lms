@@ -242,7 +242,7 @@ def test_returns_reason_if_no_eligible_options_remain(schedule_api):
 
 
 def confirm_transfer(
-    client, now, *, original_id=1, current_id=2, target_id, target_start, target_end=None
+    client, now, *, original_id=1, current_id=2, target_id, target_start, target_end=None, expected_week=None
 ):
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(clock, "center_local_now", lambda: now)
@@ -251,6 +251,7 @@ def confirm_transfer(
             json={
                 "expected_enrollment_id": 1,
                 "expected_current_session_id": current_id,
+                "expected_week": expected_week,
                 "target_session_id": target_id,
                 "expected_target_starts_at": target_start.isoformat(),
                 "expected_target_ends_at": (target_end or target_start + timedelta(hours=3)).isoformat(),
@@ -407,3 +408,13 @@ def test_stale_transfer_is_rejected_at_and_after_end(schedule_api, seconds_after
     )
 
     assert response.status_code == 409, response.text
+
+def test_temporary_transfer_rechecks_week_after_schedule_change(schedule_api):
+    client, engine = schedule_api
+    now = CURRENT_START - timedelta(minutes=15)
+    source = read_options(client, now)["source"]
+    rejected = confirm_transfer(client, now, target_id=10, target_start=CURRENT_START,
+                                expected_week=source["teaching_week"] + 1)
+    assert rejected.status_code == 409 and rejected.json()["detail"]["code"] == "SOURCE_CHANGED"
+    with Session(engine) as db:
+        assert db.get(SessionsTransfer, (1, 1)).replacement_sessions_id == 2

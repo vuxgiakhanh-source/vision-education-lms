@@ -14,6 +14,7 @@ export function toTeacherSessionRecord(session: TeachingSessionResponse): Teache
         id: session.id,
         duty: session.duty,
         className: session.class_name,
+        classId: session.class_id,
         grade: session.grade,
         topic: session.topic.trim() || 'Buổi học',
         teachingWeek: session.teaching_week ?? undefined,
@@ -25,8 +26,8 @@ export function toTeacherSessionRecord(session: TeachingSessionResponse): Teache
 }
 
 export async function getTeacherSession(id: number, signal: AbortSignal): Promise<TeacherSessionRecord> {
-    const { data } = await authenticatedApi.get<TeachingSessionResponse & { class_id: number }>(`/teacher/sessions/${id}`, { signal })
-    return { ...toTeacherSessionRecord(data), classId: data.class_id }
+    const { data } = await authenticatedApi.get<TeachingSessionResponse>(`/teacher/sessions/${id}`, { signal })
+    return toTeacherSessionRecord(data)
 }
 
 export const scheduleSaveTimeout = 15_000

@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { scheduleHorizon } from '../../../../lib/date'
 import { teachingShiftIds, teachingShifts, type TeachingShift } from '../../sessions/types/teacherSessionTypes'
 import { classWeekdays } from '../create/types/classSetup'
 import styles from '../create/components/TeacherCreateClassDialog.module.css'
@@ -82,8 +83,8 @@ export function TeacherWeeklyScheduleFields({ minDate, slots, firstDate, onEdit 
                 <button className={buttons.button} type="button" onClick={addRow}><Plus size={16} aria-hidden="true" />Thêm lịch học</button>
             </div>
             <div className={styles.fieldGrid}>
-                <label>Ngày học đầu tiên<input name="firstDate" type="date" required min={minDate} max="9999-12-31" defaultValue={firstDate} /></label>
-                <label>Ngày kết thúc (tùy chọn)<input name="lastDate" type="date" min={minDate} max="9999-12-31" /></label>
+                <label>Ngày học đầu tiên<input name="firstDate" type="date" required min={minDate} max={scheduleHorizon()} defaultValue={firstDate} /></label>
+                <label>Ngày kết thúc (tùy chọn)<input name="lastDate" type="date" min={minDate} max={scheduleHorizon()} /></label>
             </div>
             <p className={styles.help}>Chọn ngày kết thúc để lặp lịch hằng tuần. Nếu bỏ trống, mỗi lịch chỉ tạo một buổi.</p>
         </fieldset>
