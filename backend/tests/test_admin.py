@@ -274,7 +274,7 @@ def test_teacher_account_support_can_be_read_only_without_admin_access(admin):
     assert client.get("/admin/accounts", headers=auth(2)).status_code == 403
 
 
-def test_admin_presence_and_monitor(admin):
+def test_admin_presence_and_monitor(admin, monkeypatch):
     client, factory = admin
     assert client.get("/admin/monitor/stream", headers=auth(4)).status_code == 403
     for _ in range(2):
@@ -287,6 +287,13 @@ def test_admin_presence_and_monitor(admin):
     assert result["online"] == 1 and result["groups"] == {"materials": 1}
     sample_system(factory, False)
     assert client.get("/admin/monitor").json()["alerts"]
+    # Sweeper dừng: quá ngưỡng cài đặt (mặc định 180 giây) không có mẫu mới thì quản trị thấy cảnh báo.
+    from app.modules.admin.monitor import repository as monitor_repository
+    later = center_local_now() + timedelta(seconds=181)
+    monkeypatch.setattr(monitor_repository, "center_local_now", lambda: later)
+    stale = client.get("/admin/monitor").json()
+    assert "Mất tín hiệu từ Sweeper" in [alert["message"] for alert in stale["alerts"]]
+    assert stale["data"]["sweeper"] is False
     assert client.post("/activity/pulse", headers=auth(4), json=dict(area="exams")).status_code == 422
 
 
