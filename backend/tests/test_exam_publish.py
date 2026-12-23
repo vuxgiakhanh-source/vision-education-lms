@@ -1038,6 +1038,13 @@ def test_published_exam_info_edit_and_remove_mistaken_student(publish_api):
     assert client.put(info, headers=authorization(), json=dict(change, title="Khác")).status_code == 409
     assert client.put(info, headers=authorization(), json=dict(change, title=" ")).status_code == 422
     assert client.put(info, headers=authorization(2), json=change).status_code in (403, 404)
+    # Không sửa hoặc gỡ chéo: giáo viên khác và học sinh trong kỳ thi đều bị chặn.
+    assert client.put(info, headers=authorization(10), json=change).status_code == 403
+    assert client.delete(f"/teacher/exams/{eid}/students/13", headers=authorization(2)).status_code in (403, 404)
+    assert client.delete(f"/teacher/exams/{eid}/students/13", headers=authorization(10)).status_code == 403
+    deadline = dict(version=version, previous_close="2029-12-31T08:00:00+07:00", closes_at="2030-01-01T08:00:00+07:00")
+    assert client.put(f"/teacher/exams/{eid}/homework-deadline", headers=authorization(2),
+                      json=deadline).status_code in (403, 404)
 
     def students():
         rows = client.get(f"/teacher/exams/{eid}/monitor", headers=authorization()).json()["students"]
