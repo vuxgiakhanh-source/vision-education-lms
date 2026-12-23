@@ -43,7 +43,8 @@ function fileRow(material: StudentMaterial, ancestors: string[]) {
 type StudentFile = ReturnType<typeof fileRow>
 
 function libraryGrades(current: number | null | undefined) {
-    return current == null ? [] : [12, 11, 10].filter(grade => grade <= current)
+    // Mọi học sinh đang học xem được tài liệu cả ba khối (người dùng chốt 23/12).
+    return current == null ? [] : [12, 11, 10]
 }
 
 function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: {
@@ -151,7 +152,7 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
                         onDownload={file => void download([file])} downloading={downloading} />
                     {visible.length === 0 && <p className="class-empty">{term || kind
                         ? 'Không tìm thấy tài liệu phù hợp.'
-                        : library.grade === null ? 'Chưa có kho tài liệu dành cho tài khoản này.' : grade && grade !== library.grade && !files.length ? 'Chưa có tài liệu khối này theo lịch sử lớp của em.' : 'Thư mục này chưa có tài liệu.'}</p>}
+                        : library.grade === null ? 'Chưa có kho tài liệu dành cho tài khoản này.' : 'Thư mục này chưa có tài liệu.'}</p>}
                 </section>
             </div>
             <dialog ref={dialog} className="lesson-dialog class-files-form-dialog" aria-labelledby="student-file-details" onClose={() => setPreview(undefined)}>

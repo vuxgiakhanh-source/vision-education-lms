@@ -1153,13 +1153,13 @@ def test_assistant_manages_shared_materials_without_class_assignment(api):
 
     for uid in (2, 5):
         assert [(row["id"], row["description"]) for row in materials(uid)] == [(item["id"], "Đã sửa")]
-    assert materials(3) == []
+    # Mọi học sinh đang học thấy toàn bộ tài liệu, không phân biệt khối (người dùng chốt 23/12).
+    assert [row["id"] for row in materials(3)] == [item["id"]]
     assert client.delete(url, headers=assistant).status_code == 204
     assert materials(2) == materials(5) == []
     other = upload(client, grade=11, teaching_week=3, headers=assistant)
     assert other.status_code == 201
-    assert materials(3) == [other.json()]
-    assert materials(2) == materials(5) == []
+    assert materials(3) == materials(2) == materials(5) == [other.json()]
 
 
 def test_material_rejects_bad_files_and_students(api, monkeypatch):
@@ -1210,26 +1210,26 @@ def test_student_class_members_are_scoped_to_current_class(api, monkeypatch):
     assert client.get(url, headers=auth(2)).json() is None
 
 
-def test_student_materials_are_available_after_upload_and_only_in_current_grade(api):
+def test_student_materials_are_available_after_upload_in_every_grade(api):
     client, factory = api
     student_url = "/student/materials"
     assert client.get(student_url).status_code == 403
     assert client.get(student_url, headers=auth(2)).json() == {"grade": 10, "materials": []}
     visible = upload(client, grade="10", description="Tài liệu khối 10").json()
     other = upload(client, grade="11", description="Tài liệu khối 11").json()
-    assert client.get(student_url, headers=auth(2), params={"grade": 11}).json() == {"grade": 10, "materials": [visible]}
-    # Em cùng khối xem được kho dù chưa xếp lớp; hồ sơ nghỉ học không còn quyền.
-    assert client.get(student_url, headers=auth(3)).json() == {"grade": 11, "materials": [other]}
+    # Mọi học sinh đang học thấy toàn bộ tài liệu, không phân biệt khối; grade để giao diện mở sẵn khối của em.
+    assert client.get(student_url, headers=auth(2), params={"grade": 11}).json() == {"grade": 10, "materials": [visible, other]}
+    assert client.get(student_url, headers=auth(3)).json() == {"grade": 11, "materials": [visible, other]}
+    # Hồ sơ nghỉ học không còn quyền.
     assert client.get(student_url, headers=auth(6)).json() == {"grade": None, "materials": []}
     response = client.get(f"{student_url}/{visible['id']}/content", headers=auth(2))
     assert response.content == PDF and response.headers["content-disposition"].startswith("attachment")
-    assert client.get(f"{student_url}/{other['id']}/content", headers=auth(2)).status_code == 404
+    assert client.get(f"{student_url}/{other['id']}/content", headers=auth(2)).status_code == 200
     assert client.get(f"{student_url}/{other['id']}/content", headers=auth(6)).status_code == 404
     with factory.begin() as db:
-        db.get(Student, 2).grade = 11
+        db.get(Student, 2).withdrawn_at = NOW
     # Quyền tải được tính lại từ hồ sơ, kể cả khi học sinh vẫn dùng phiên cũ.
     assert client.get(f"{student_url}/{visible['id']}/content", headers=auth(2)).status_code == 404
-    assert client.get(student_url, headers=auth(2)).json() == {"grade": 11, "materials": [other]}
 
 
 def test_student_can_reopen_materials_from_their_past_class_period(api):
@@ -1259,13 +1259,13 @@ def test_student_can_reopen_materials_from_their_past_class_period(api):
     ], assignments={str(archive["id"]): child, str(later["id"]): hidden})
     assert client.put(MATERIALS + "/folders/documents", json=tree).status_code == 200
     library = client.get(url, headers=auth(2)).json()
-    assert [node["id"] for node in library["folders"]] == [parent, child]
-    assert library["assignments"] == {str(archive["id"]): child}
+    # Kho học sinh nay mở toàn bộ tài liệu và thư mục của mọi khối, không còn giới hạn theo khóa đã học.
+    assert [node["id"] for node in library["folders"]] == [parent, child, hidden]
+    assert library["assignments"] == {str(archive["id"]): child, str(later["id"]): hidden}
     rows = library["materials"]
-    assert {row["id"] for row in rows if row["grade"] == 11} == {archive["id"]}
-    assert client.get(f"{url}/{archive['id']}/content", headers=auth(2)).status_code == 200
-    assert client.get(f"{url}/{later['id']}/content", headers=auth(2)).status_code == 404
-    assert client.get(f"{url}/{earlier['id']}/content", headers=auth(2)).status_code == 404
+    assert {row["id"] for row in rows if row["grade"] == 11} == {archive["id"], later["id"], earlier["id"]}
+    for item in (archive, later, earlier):
+        assert client.get(f"{url}/{item['id']}/content", headers=auth(2)).status_code == 200
 
 
 def test_weekly_materials_group_by_grade_and_skip_withdrawn_students(api):
@@ -1562,11 +1562,12 @@ def test_staff_share_document_tree_students_read_only_visible_grade(api):
     assert client.put(url, json=first).status_code == 409
     assert client.put(url, headers=auth(4), json=second).status_code == 403
     library = client.get("/student/materials", headers=auth(4)).json()
-    assert library["folders"] == [draft["nodes"][0], dict(id=child, name="Đơn điệu", parent=root)]
+    assert library["folders"] == [draft["nodes"][0], dict(id=child, name="Đơn điệu", parent=root), draft["nodes"][2]]
     assert library["assignments"] == {key: child}
-    for uid in (2, 6):
-        data = client.get("/student/materials", headers=auth(uid)).json()
-        assert "folders" not in data and "assignments" not in data
+    # Học sinh khối khác thấy cùng cây; em đã nghỉ học không có kho.
+    assert client.get("/student/materials", headers=auth(2)).json()["folders"] == library["folders"]
+    data = client.get("/student/materials", headers=auth(6)).json()
+    assert "folders" not in data and "assignments" not in data
     assert client.put(url, json=dict(version=2, nodes=[], assignments={})).status_code == 422
     assert client.put(url, json=dict(second, assignments={})).is_success
     assert client.put(url, json=dict(version=3, nodes=[], assignments={})).is_success
