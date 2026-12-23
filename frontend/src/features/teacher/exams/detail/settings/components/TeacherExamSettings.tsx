@@ -166,7 +166,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                 <section className={`${detailStyles.panel} ${styles.operation}`} aria-labelledby="exam-settings-topics">
                     <SettingsIcon><FileText /></SettingsIcon>
                     <div><h2 id="exam-settings-topics">Chủ đề câu hỏi</h2><p>Dùng cho thống kê sau khi công bố đáp án.</p></div>
-                    <button type="button" className={styles.action} onClick={() => setTagging(true)}>Gắn chủ đề</button>
+                    <button type="button" className={styles.action} disabled={exam.state === 'cancelled'}
+                        onClick={() => setTagging(true)}>{exam.state === 'cancelled' ? 'Đã hủy' : 'Gắn chủ đề'}</button>
                 </section>
             </div>}
             {fixedWindow && <section className={detailStyles.panel} aria-labelledby="exam-settings-participants">
