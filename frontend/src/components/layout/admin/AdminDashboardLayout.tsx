@@ -6,6 +6,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import { AdminContext, CacheContext, ScreenCache } from '../../../features/admin/services/workspace'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
+    Archive,
     Bell,
     Radio,
     DatabaseBackup,
@@ -43,6 +44,7 @@ const pages = {
         'Cài đặt hệ thống',
         'Cấu hình và quản lý các thiết lập chung cho toàn bộ nền tảng Vision Education.',
     ],
+    archive: [Archive, 'Lưu trữ', 'Tra cứu lớp đã kết thúc và hồ sơ học sinh.'],
 } as const
 
 export function AdminDashboardLayout({ children }: { children: ReactNode }) {

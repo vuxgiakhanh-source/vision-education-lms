@@ -113,6 +113,7 @@ function PasswordChangeGuard({ children, requiredRole }: AuthGuardProps) {
 
     const assistant = requiredRole === 'teacher' && profileCheck.role === 'teaching_assistant'
         && !pathname.startsWith('/teacher-finance')
+        && !pathname.startsWith('/teacher-archive')
     if (requiredRole && profileCheck.role !== requiredRole && !assistant) {
         return (
             <main className="p-6">

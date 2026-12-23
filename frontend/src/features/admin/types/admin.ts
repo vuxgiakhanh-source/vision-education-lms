@@ -1,6 +1,6 @@
 import type { UserRole } from '../../auth/me/types/meTypes'
 
-export const sections = ['overview', 'online', 'accounts', 'monitor', 'journal', 'operations', 'settings'] as const
+export const sections = ['overview', 'online', 'accounts', 'monitor', 'journal', 'operations', 'settings', 'archive'] as const
 export type Section = (typeof sections)[number]
 export const names = {
     admin: 'Super Admin',

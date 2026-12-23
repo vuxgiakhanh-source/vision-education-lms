@@ -8,7 +8,7 @@ from app.models.admin import Activity, MetricSample
 from app.models.exam import Exam
 from app.models.exam_attempt import ExamAttempt
 from app.models.practice import PracticeAttempt, PracticeRandomSet
-from app.models.user import User
+from app.models.user import FORMER_STUDENT, User
 
 from ..monitor.repository import warnings
 from app.core.activity import online
@@ -85,7 +85,7 @@ def overview(service, days, chart_days):
         points[-1][1] = max(points[-1][1], count)
     else:
         points.append([label, count])
-    return dict(**current, total=db.scalar(select(func.count(User.id))),
+    return dict(**current, total=db.scalar(select(func.count(User.id)).where(~User.phone_number.startswith(FORMER_STUDENT))),
                 active_roles=roles(db, start, end),
                 previous_roles=roles(db, start - timedelta(days=days), start),
                 students=len(directory), studying=sum(bool(x["classroom"] and not x["withdrawn_at"]) for x in directory.values()),

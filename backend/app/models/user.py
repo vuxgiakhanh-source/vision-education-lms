@@ -4,6 +4,15 @@ from app.core.base import Base
 from sqlalchemy import Integer, Column, String, Boolean, Enum, DateTime, UniqueConstraint
 
 
+# A converted student's immutable learning history keeps its own user ID.
+# This reserved login is outside the phone format accepted by the application.
+FORMER_STUDENT = "former-student:"
+
+
+def student_phone(login: str) -> str:
+    return login.rsplit(":", 1)[-1] if login.startswith(FORMER_STUDENT) else login
+
+
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (UniqueConstraint("phone_number", name="uq_users_phone_number"),)

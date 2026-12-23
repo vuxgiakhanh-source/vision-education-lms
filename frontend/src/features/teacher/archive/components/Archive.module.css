@@ -1,0 +1,140 @@
+.page {
+    --line: #d9e3f3;
+    --blue: #154d9f;
+    color: #101f45;
+    font-size: .88rem;
+    line-height: 1.5;
+    min-width: 0;
+}
+.page:global(.teacher-reference-main) { padding-block-start: 4px; display: grid; grid-template-columns: minmax(0,1fr); gap: 1.1rem }
+.tags { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: center }
+.page button:not(:disabled), .filter select, .list tr[data-class=true] { cursor: pointer }
+.page button:disabled { opacity: .5; cursor: default }
+.action, .dialog button {
+    color: var(--blue); background: #edf5ff; font-weight: 700; border: 1px solid #ccdef8;
+    padding: 8px 13px; border-radius: 9px; font-size: .88rem;
+}
+.dialog { margin: auto; width: min(440px, 92vw); border: 0; border-radius: 18px; padding: 24px; color: inherit; background: white }
+.dialog::backdrop { background: #0c234266 }
+.dialog h2 { font-weight: 750; font-size: 1.3rem }
+.dialog p { margin-top: 10px; overflow-wrap: anywhere }
+.dialog [role=alert] { color: #a82032 }
+.dialog code { background: #eef4fd; padding: 4px; user-select: all }
+.dialog > div { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 22px }
+.dialog button:last-child { color: white; background: var(--blue) }
+.dialog select { margin-top: 18px; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 9px }
+.page :is(button,select):focus-visible, .search:focus-within { outline: 3px solid #80acf1; outline-offset: 2px }
+.tools, .name, .icon, .scope, .identity, .identity p, .found, .pager, .pager nav, .pager nav span, .search {
+    display: flex;
+    align-items: center;
+}
+.icon {
+    color: #094cd0; background: #e6efff; border-radius: 50%; width: 2rem; height: 2rem;
+    justify-content: center; flex-shrink: 0; font-weight: 650;
+}
+.tools { margin-bottom: 1rem; gap: .65rem; flex-wrap: wrap }
+.search, .filter {
+    background: #fff;
+    border: 1px solid #ccd9ed;
+    border-radius: .65rem;
+    min-height: 2.45rem;
+}
+.search { padding-inline: 16px 10px; flex: 1 1 240px; gap: 12px; color: #415571 }
+.page .search input { padding: 0; border: 0; box-shadow: none; flex: 1; min-width: 0; width: 100%; height: 2.3rem; outline: none; color: #132848; background: transparent }
+.search input::placeholder { color: #596a85 }
+
+.search svg { flex-shrink: 0 }
+.filter { display: grid; align-items: center; position: relative; color: #314767 }
+.filter select {
+    width: 100%; min-height: 2.3rem; appearance: none; font: inherit; font-weight: 600; color: #132848;
+    background: transparent; border: 0; border-radius: inherit; padding: 0 39px 0 44px;
+}
+.filter > svg { position: absolute; width: 19px; left: 15px; pointer-events: none }
+.filter > svg:last-child { left: auto; right: 13px; width: 16px }
+.filter select::picker-icon { display: none }
+.export small { color: #a42a36 }
+.scope { flex-wrap: wrap; gap: 12px; margin: -4px 0 16px; color: #435b7e }
+.scope button, .empty button { color: var(--blue); font-weight: 700; padding: 6px }
+.card, .empty {
+    background: #ffffffbf; border-radius: 1.35rem; border: 1px solid #e4ebfa;
+    padding: 1rem 1.25rem; box-shadow: 0 5px 16px #243e830a;
+}
+.empty { text-align: center; padding: 44px 15px; color: #4d617e }
+.scroll { overflow-x: auto }
+.list { width: 100%; border-spacing: 0; border-collapse: separate; font-size: .85rem }
+.list :is(td,th) { text-align: center; padding: .55rem .7rem; white-space: nowrap }
+.list th { background: #eef3fc; font-weight: 700 }
+.list :is(td,th):first-child { text-align: left; width: 30%; padding-left: 18px }
+.list th:first-child { border-radius: 10px 0 0 10px }
+.list th:last-child { border-radius: 0 10px 10px 0 }
+.list tbody tr + tr td { border-top: 1px solid #e2e9f5 }
+.list td:last-child svg { margin-inline: auto }
+.list tr[data-class=true]:is(:hover,:focus-within) td { background: #f3f8ff }
+.name { gap: 14px; text-align: left; white-space: normal; overflow-wrap: anywhere }
+.name strong { font-weight: 650; font-size: .9rem }
+.name small { display: block; font-size: .8rem; color: #51617b; margin-top: 2px }
+.metric, .found { display: inline-flex; justify-content: center; min-width: 3.4rem; padding: .22rem .65rem; border-radius: 15px; font-weight: 750; background: #e1ebff; color: #104290 }
+.metric[data-tone=green], .found { color: #08673c; background: #ddf6e9 }
+.metric[data-tone=red] { color: #a82032; background: #ffeaed }
+.pager { justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: .85rem; padding: .85rem .4rem 0; border-top: 1px solid var(--line) }
+.pager nav, .pager nav span { gap: 7px }
+.pager button { display: grid; place-items: center; min-width: 38px; height: 37px; border: 1px solid var(--line); border-radius: 9px; font-weight: 650 }
+.pager button:not(:disabled):hover { border-color: #8eaddb }
+.pager button[aria-current] { background: #154a91; color: white; border-color: #154a91 }
+.pager svg { width: 17px }
+.identity { gap: 16px; padding: 10px 12px 22px }
+.identity h2 { font-size: 1.3rem; font-weight: 800; overflow-wrap: anywhere }
+.identity .icon { width: 56px; height: 56px }
+.identity p { gap: 7px; color: #475b79; margin-top: 3px }
+.found { margin-left: auto; gap: 6px; font-size: .86rem }
+@media (max-width: 1290px) {
+    .tools { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px }
+    .search { grid-column: 1/-1 }
+    .tools:has(.filter + .filter + .filter) { grid-template-columns: repeat(3, minmax(0,1fr)) auto }
+    .tools:not(:has(.filter)) { display: flex }
+    .list :is(td,th) { padding-inline: 7px; font-size: .86rem }
+    .name { gap: 8px }
+    .list :is(td,th):first-child { padding-left: 8px }
+}
+@media (max-width: 820px) {
+    .page:global(.teacher-reference-main) { padding-block-start: 12px }
+    .card { padding: .75rem; border-radius: 1rem }
+    .tools { margin-bottom: .85rem }
+    .list, .list tbody { display: block }
+    .list thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+    .list tbody tr { display: grid; position: relative; grid-template-columns: 1fr 1fr; padding: 14px 6px; gap: 9px 15px }
+    .list tbody tr + tr { border-top: 1px solid var(--line) }
+    .list tbody tr + tr td { border: 0 }
+    .list tbody tr td { display: flex; justify-content: space-between; align-items: center; padding: 0; font-weight: 650 }
+    .list tbody tr td:first-child { grid-column: 1/-1; width: 100%; padding: 0 22px 4px 0 }
+    .list tbody tr td[data-label]::before { content: attr(data-label); color: #4b607e; font-size: .8rem; font-weight: 500 }
+    .list td[data-label="Năm học"] { grid-column: 1/-1 }
+    .list td[data-label="Thao tác"], .list td[data-label="Trạng thái"] { grid-column: 1/-1 }
+    .list tbody tr td[data-label="Trạng thái"] { white-space: normal; gap: 12px }
+    .list tbody tr td[data-label="Thao tác"]::before { display: none }
+    .action { width: 100% }
+    .list td:last-child:not([data-label]) { position: absolute; top: 26px; right: 0 }
+    .metric { min-width: 48px; padding: 2px 8px }
+    .pager { padding-inline: 0; justify-content: center }
+    .pager nav, .pager nav span { gap: 4px }
+    .pager button { min-width: 32px; height: 35px }
+    .found { display: none }
+    .identity { padding: 6px 0 16px; border-bottom: 1px solid var(--line) }
+}
+@media (max-width: 780px) {
+    .tools, .tools:has(.filter + .filter + .filter) { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px }
+    .tools:has(.filter + .filter + .filter) .export { grid-column: auto }
+    .filter select { font-size: .81rem; padding-inline: 29px 20px }
+    .filter > svg { left: 8px; width: 15px }
+    .filter > svg:last-child { right: 6px; width: 14px }
+    .search { padding-inline: 10px; gap: 7px; font-size: .84rem }
+    .export { grid-column: 1/-1 }
+    .export button { width: 100% }
+    .list tbody tr { column-gap: 10px; padding-inline: 0 }
+    .name small { font-size: .78rem }
+}
+@media (max-width: 380px) {
+    .list tbody tr td[data-label] { grid-column: 1/-1 }
+    .filter > svg:first-child { display: none }
+    .filter select { padding-left: 7px }
+}

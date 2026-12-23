@@ -70,6 +70,13 @@ def _pulses(factory, items):
     return [config] * len(items)
 
 
+# Hộp xác nhận khóa ở Bảng lương: khóa không gỡ lớp và buổi đang giao, nên cô cần thấy để phân công lại.
+@activity_router.get("/teacher/assistants/{uid}/lock")
+def lock_preview(uid: int, service: Admin, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return service.lock_preview(uid)
+
+
 @activity_router.put("/teacher/assistants/{uid}/lock", status_code=204)
 def lock_assistant(uid: int, version: Annotated[int, Query(ge=0)], service: Admin):
     service.lock_assistant(uid, version)
@@ -189,6 +196,13 @@ def create(body: CreatePerson, service: Admin):
         raise Denied("Chỉ Super Admin được tạo tại đây.")
     result = service.mutate(body)
     publish(("directory",))
+    return result
+
+
+@router.post("/accounts/{uid}/promote")
+def promote(uid: int, version: int, enrollment_version: int, service: Admin):
+    result = service.promote_student(uid, version, enrollment_version)
+    publish(("directory", "admin_access", "account", f"account-{uid}", f"profile-{uid}", "roster"))
     return result
 
 

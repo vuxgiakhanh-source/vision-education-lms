@@ -13,11 +13,13 @@ from app.core.security import INITIAL_STUDENT_PASSWORD, hash_password
 from app.models.admin import AdminSettings
 from app.models.auth_session import RefreshToken
 from app.models.student import Student
-from app.models.user import User
+from app.models.user import FORMER_STUDENT, User
+from app.modules.students.teacher.enrollment.repository import EnrollmentRepository
 from app.modules.auth.session.repository import SessionRepository
 
 from .exceptions import Conflict, Denied
 from .repository import AdminRepository
+from .schemas import Change
 
 
 class AdminService:
@@ -74,7 +76,7 @@ class AdminService:
         for item in self.repo.sessions(now):
             sessions[item.user_id].append(dict(id=item.id, created=to_center_iso(item.created_at),
                                                expires=to_center_iso(item.expires_at)))
-        q = select(User).order_by(User.id.desc())
+        q = select(User).where(~User.phone_number.startswith(FORMER_STUDENT)).order_by(User.id.desc())
         if not self.root:
             q = q.where(User.role == UserRole.STUDENT)
         return [dict(id=u.id, name=u.full_name, phone=u.phone_number, role=u.role.value,
@@ -83,6 +85,18 @@ class AdminService:
                      last=to_center_iso(last[u.id]) if u.id in last else None,
                      created=u.created_at.isoformat() + "Z" if u.created_at else None,
                      sessions=sessions[u.id] if rights.manage else []) for u in self.db.scalars(q)]
+
+    def lock_preview(self, uid):
+        if self.identity.role != UserRole.TEACHER:
+            raise Denied("Chỉ giáo viên được khóa trợ giảng tại đây.")
+        with self.db.begin():
+            self.access()
+            user = self.db.get(User, uid)
+            if not user or user.role != UserRole.TEACHING_ASSISTANT:
+                raise Denied("Chỉ được khóa tài khoản trợ giảng.")
+            classes, upcoming = self.repo.assistant_duties(uid, clock.center_local_now())
+            return dict(name=user.full_name, version=user.access_version, active=user.is_active,
+                        classes=classes, upcoming=upcoming)
 
     def lock_assistant(self, uid, version):
         if self.identity.role != UserRole.TEACHER:
@@ -105,7 +119,52 @@ class AdminService:
             self.repo.track_assistant_lock(user.id, active, clock.center_local_now())
         user.is_active = active
 
-    def mutate(self, body, uid=None):
+    def promote_student(self, uid, version, enrollment_version):
+        if not self.root:
+            raise Denied("Chỉ admin được chuyển học sinh thành trợ giảng.")
+        secret = token_urlsafe(12)
+        digest = hash_password(secret)
+        with self.db.begin():
+            self.access("root", write=True)
+            repo = EnrollmentRepository(self.db)
+            student = repo.student(uid, lock=True)
+            user = self.repo.user(uid)
+            if (not student or not user or user.role != UserRole.STUDENT
+                    or user.phone_number.startswith(FORMER_STUDENT)
+                    or user.access_version != version or student.enrollment_version != enrollment_version):
+                raise Conflict("Hồ sơ đã thay đổi. Hãy tải lại.")
+            now = clock.center_local_now()
+            finished = uid in repo.finished_ids(now, uid)
+            if not user.is_active:
+                raise Conflict("Cần mở khóa tài khoản trước khi chuyển thành trợ giảng.")
+            if not finished and not student.withdrawn_at:
+                raise Conflict("Chỉ chuyển học sinh đã học xong hoặc đã nghỉ học.")
+            for row in repo.enrollments(uid, now, lock=True):
+                end = repo.classes.senior_class_end(row.class_id)
+                if not end or end > now or row.starts_at >= end:
+                    raise Conflict("Học sinh còn ghi danh. Hãy kiểm tra lại lớp.")
+                row.ends_at = end
+            # Never give staff access to files and exam papers owned by the student ID.
+            phone = user.phone_number
+            user.phone_number = f"{FORMER_STUDENT}{uid}:{phone}"
+            user.is_active = False
+            user.access_version += 1
+            student.enrollment_version += 1
+            SessionRepository(self.db).revoke_user(uid, now)
+            self.db.flush()
+            staff = User(full_name=user.full_name, phone_number=phone, role=UserRole.TEACHING_ASSISTANT,
+                         hashed_password=digest, must_change_password=True, is_active=True)
+            self.db.add(staff)
+            self.db.flush()
+            self.log("Tài khoản", "Chuyển thành trợ giảng", f"#{uid} · {user.full_name}"[:255],
+                     {"Mã tài khoản": [uid, staff.id]})
+            return {"id": staff.id, "temporary_password": secret}
+
+    def unlock_student(self, uid, version):
+        """Mở khóa tài khoản học sinh từ trang Lưu trữ, cùng quyền và kiểm phiên bản như admin."""
+        return self.mutate(Change(action="unlock", version=version), uid, student_only=True)
+
+    def mutate(self, body, uid=None, *, student_only=False):
         create = uid is None
         action = "create" if create else body.action
         person = body if create else body.person
@@ -130,7 +189,9 @@ class AdminService:
                                 access_version=0, must_change_password=True)
                 else:
                     user = self.repo.user(uid)
-                    if not user or user.role == UserRole.ADMIN or (
+                    if student_only and (not user or user.role != UserRole.STUDENT):
+                        raise Denied("Chỉ được mở khóa tài khoản học sinh.")
+                    if not user or user.phone_number.startswith(FORMER_STUDENT) or user.role == UserRole.ADMIN or (
                         not self.root and (user.role != UserRole.STUDENT or action == "edit")
                     ):
                         raise Denied("Không được thay đổi tài khoản này.")

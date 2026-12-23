@@ -9,10 +9,13 @@ import { Journal } from './Journal'
 import { Configuration } from './Configuration'
 import { Online } from './Online'
 import { Operations } from './Operations'
+import { TeacherArchivePage } from '../../teacher/archive/pages/TeacherArchivePage'
 
 export function AdminPage({ section }: { section: Section }) {
     const { access, refresh } = useContext(AdminContext)!
-    return section === 'overview' ? (
+    return section === 'archive' ? (
+        <TeacherArchivePage adminLayout refresh={refresh} />
+    ) : section === 'overview' ? (
         <Overview root={access.root} refresh={refresh} />
     ) : section === 'online' ? (
         <Online refresh={refresh} />

@@ -57,7 +57,7 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
         return ("account",)
     if path.startswith("/teacher/students"):
         if "/account/" in path and isinstance(student, int):
-            extra = ("directory",) if path.endswith("/phone") else ()
+            extra = ("directory",) if path.endswith(("/phone", "/active")) else ()
             return ("account", f"account-{student}", *extra)
         if "/enrollment" in path:
             return ("directory", "classes", "reports", *personal)

@@ -133,6 +133,12 @@ def require_teacher_access(
     return identity.user_id
 
 
+def require_archive_access(identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> int:
+    if _get_lms_role(identity) not in (UserRole.ADMIN, UserRole.TEACHER):
+        raise HTTPException(403, "Chỉ quản trị viên và giáo viên được xem lưu trữ.")
+    return identity.user_id
+
+
 def require_class_teacher(identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> int:
     if _get_lms_role(identity) != UserRole.TEACHER:
         raise HTTPException(403, "Chỉ giáo viên được điều chỉnh lớp và lịch dạy.")

@@ -1,12 +1,15 @@
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.admin import Activity, AdminSettings, AuditEntry, PresenceWindow
 from app.models.auth_session import RefreshToken
+from app.models.classroom import Class
+from app.models.schedule import ClassSession as Lesson
 from app.models.payroll import AssistantLock
 from app.models.user import User
+from app.modules.schedule.teacher.shift_transfers.repository import ShiftRepository, duty_owner
 from app.modules.students.teacher.directory import directory_rows
 
 
@@ -19,6 +22,13 @@ class AdminRepository:
 
     def user(self, uid):
         return self.db.get(User, uid, with_for_update=True, populate_existing=True)
+
+    def assistant_duties(self, uid, now):
+        """Việc còn giao cho trợ giảng: lớp còn mở đang phụ trách và số buổi sắp tới đang giữ."""
+        classes = self.db.execute(select(Class.id, Class.name).where(
+            Class.assistant_id == uid, or_(Class.ends_at.is_(None), Class.ends_at > now)).order_by(Class.name)).all()
+        upcoming = ShiftRepository(self.db).sessions(duty_owner() == uid, Lesson.starts_at > now)
+        return [dict(id=c.id, name=c.name) for c in classes], len(upcoming)
 
     def track_assistant_lock(self, uid, active, now):
         if active:
