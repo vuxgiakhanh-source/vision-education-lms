@@ -3,11 +3,14 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 
 WIDTHS = {"Lớp": 34, "Mã HS": 10, "Học sinh": 30, "Bài thi": 40, "Trạng thái": 26, "Nội dung": 60}
+CENTERED = {"Bài tính điểm", "Điểm TB / 10", "Kết quả / 10"}
+LINE = Side(style="thin", color="C9D8EE")
+BORDER = Border(left=LINE, right=LINE, top=LINE, bottom=LINE)
 
 
 def month_summary(data) -> bytes:
@@ -50,8 +53,13 @@ def excel(title, tables):
             for cell in row:
                 if isinstance(cell.value, str):
                     cell.data_type = 's'
-                cell.alignment = Alignment(wrap_text=True, vertical='center')
-                if cell.row <= 2:
+                if cell.row == 1:
+                    cell.font = Font(bold=True, size=14)
+                    continue
+                centered = cell.row == 2 or columns[cell.column - 1] in CENTERED
+                cell.alignment = Alignment(wrap_text=True, vertical='center', horizontal='center' if centered else None)
+                cell.border = BORDER
+                if cell.row == 2:
                     cell.font = Font(bold=True, color='FFFFFF')
                     cell.fill = PatternFill('solid', fgColor='184482')
         sheet.freeze_panes = 'A3'
