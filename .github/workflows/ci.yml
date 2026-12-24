@@ -96,6 +96,30 @@ jobs:
           pip install cryptography pytest
           python -m pytest -q deploy
 
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.14.10"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: pip install ruff==0.17.8 pip-audit==2.10.1
+      - name: Lỗi cú pháp, tên chưa khai báo, import thừa
+        run: ruff check backend/app backend/tests --select E9,F
+      # Ba mục bỏ qua chưa có bản vá và không chạm tới hệ thống: JWT ghim HS256 nên không dùng ecdsa hay khóa
+      # công khai (python-jose, ecdsa); code không gọi ImageMath (pillow). Có bản vá thì nâng gói và bỏ dòng này.
+      - name: Lỗ hổng trong thư viện Python
+        run: >-
+          pip-audit --no-deps --disable-pip -r backend/constraints.txt
+          --ignore-vuln PYSEC-2026-4298 --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
+      - name: Lỗ hổng mức cao trong thư viện frontend chạy thật
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -21,7 +21,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
 from app.core.logger import logger
-from app.models.exam import Exam
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_grading import ExamGradingKey
 from app.modules.exams.attempts.repository import AttemptRepository
