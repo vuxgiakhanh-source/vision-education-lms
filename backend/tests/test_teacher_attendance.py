@@ -38,6 +38,7 @@ from app.modules.dashboard.student.attendance import router as student_attendanc
 from app.modules.dashboard.student.attendance.repository import (
     StudentAttendanceRepository,
 )
+from app.modules.finance.teacher.repository import TuitionRepository
 from app.modules.schedule.student.repository import ScheduleRepository
 from app.modules.schedule.student.temporary_transfers.repository import (
     TemporaryTransferRepository,
@@ -1122,8 +1123,23 @@ def test_added_student_with_other_presence_requires_current_acknowledgment(atten
     with factory() as db:
         assert db.get(SessionAttendance, (origin, regular)) is not None
         assert db.get(SessionAttendance, (target, regular)) is None
+
+    def billed():
+        with factory.begin() as db:
+            for lesson_id in (origin, target):
+                db.get(ClassSession, lesson_id).attendance_closed_at = START + timedelta(hours=3)
+        with factory() as db:
+            rows = TuitionRepository(db).attended(START - timedelta(days=1), START + timedelta(days=2), regular)
+        with factory.begin() as db:
+            db.get(ClassSession, target).attendance_closed_at = None
+        return [row.id for row in rows]
+
+    # Có mặt ở lớp mình rồi vắng ở ca được thêm vào: vẫn tính buổi đã học.
+    assert billed() == [origin]
     monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
     assert client.put(f"{destination}/{regular}/present", headers=headers).status_code == 204
+    # Có mặt cả hai ca cùng bài: chỉ tính một buổi.
+    assert billed() == [target]
 
 
 @pytest.mark.parametrize("attendance_world", [

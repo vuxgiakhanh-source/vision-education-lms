@@ -15,6 +15,7 @@ from app.core.security import create_access_token
 from app.database.database import engine as local_engine
 from app.database.database import get_session_factory
 from app.main import app
+from app.models.assistant_shift import AssistantShift
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance, SessionAttendanceNote, SessionsTransfer
 from app.models.score_form import ScoreForm, ScoreItem, ScoreMark
@@ -484,6 +485,9 @@ def close_untaught_source(session_factory):
 def test_ended_untaught_lesson_moves_to_future_in_lesson_order(adjustment_api, monkeypatch):
     client, session_factory = adjustment_api
     close_untaught_source(session_factory)
+    with session_factory.begin() as db:
+        # Đổi trợ giảng sau khi buổi 5 kết thúc: buổi đó được ghi lại cho người cũ.
+        db.add(AssistantShift(session_id=5, assistant_id=7, kind="primary"))
     monkeypatch.setattr(clock, "center_local_now", lambda: SOURCE_START + timedelta(hours=4))
     moved = client.put(f"{ADJUSTMENT_URL}/5/move", headers=authorization(), json=move_body("2026-11-27", "afternoon"))
     assert moved.status_code == 204, moved.text
@@ -494,6 +498,7 @@ def test_ended_untaught_lesson_moves_to_future_in_lesson_order(adjustment_api, m
         assert lesson_18.starts_at == datetime(2026, 11, 27, 14)
         assert lesson_17.attendance_closed_at is None
         assert db.get(SessionAbsence, (5, 2)) is None
+        assert db.get(AssistantShift, 5) is None  # về trợ giảng đang phụ trách lớp
 
 
 def test_ended_untaught_lesson_can_be_cancelled_within_a_week(adjustment_api, monkeypatch):

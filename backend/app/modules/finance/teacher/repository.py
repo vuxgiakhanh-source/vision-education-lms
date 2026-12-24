@@ -42,10 +42,12 @@ class TuitionRepository:
     def attended(self, start, end, student_id=None):
         lesson, presence = ClassSession, SessionAttendance
         transfer, original, group = SessionsTransfer, aliased(ClassSession), aliased(Class)
-        # Only a confirmed replacement changes the source class. A moved-out
-        # presence must not also be billed in the original month.
-        outgoing = aliased(SessionsTransfer)
-        moved = select(outgoing.student_id).where(
+        # Only a confirmed replacement changes the source class. The original presence gives way
+        # only when the replacement itself is billed; otherwise an attended lesson would be lost.
+        outgoing, target, taken = aliased(SessionsTransfer), aliased(ClassSession), aliased(SessionAttendance)
+        moved = select(outgoing.student_id).join(target, target.id == outgoing.replacement_sessions_id).join(
+            taken, and_(taken.session_id == target.id, taken.student_id == outgoing.student_id)).where(
+            target.status == "scheduled", target.attendance_closed_at.is_not(None),
             outgoing.student_id == presence.student_id, outgoing.original_session_id == lesson.id,
             outgoing.replacement_sessions_id.is_not(None), outgoing.replacement_sessions_id != lesson.id,
             outgoing.superseded_at.is_(None), outgoing.requires_confirmation.is_(False)).exists()

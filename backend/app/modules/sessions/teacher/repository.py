@@ -192,9 +192,14 @@ class ScheduleAdjustmentRepository:
         ))))
 
     def reopen_untaught(self, session: ClassSession) -> None:
-        """Buổi chưa dạy được dời hoặc cho nghỉ: bỏ vắng tự ghi và công của buổi đó."""
+        """Buổi chưa dạy được dời hoặc cho nghỉ: bỏ vắng tự ghi và công của buổi đó.
+
+        Người phụ trách được ghi lại lúc đổi trợ giảng chỉ đúng với giờ cũ, nên buổi về theo phân công hiện tại của lớp.
+        """
         self.db.execute(delete(SessionAbsence).where(SessionAbsence.session_id == session.id))
         self.db.execute(delete(WorkDecision).where(WorkDecision.session_id == session.id))
+        self.db.execute(delete(AssistantShift).where(
+            AssistantShift.session_id == session.id, AssistantShift.kind == "primary"))
         session.attendance_closed_at = None
 
     def any_attendance(self, session_ids: Sequence[int]) -> bool:
