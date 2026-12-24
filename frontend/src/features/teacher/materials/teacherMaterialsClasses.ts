@@ -116,8 +116,8 @@ const styles = {
         '[&_textarea]:min-w-0',
     ].join(' '),
     primary: [
-        've-teacher-materials-primary min-h-10 [padding:.48rem_1rem] rounded-[.62rem] [background:var(--dashboard-action-fill)] text-white font-bold',
-        '[&:hover]:bg-[#174f91] [&:hover]:text-white justify-center ml-auto',
+        've-teacher-materials-primary min-h-10 [padding:.48rem_1rem] rounded-[.62rem] [background:#235e9f] text-white font-bold',
+        '[&:hover]:bg-[#174c85] [&:hover]:text-white justify-center ml-auto',
     ].join(' '),
     folders: [
         'grid grid-cols-[repeat(4,1fr)] gap-4 mt-[0.65rem]',

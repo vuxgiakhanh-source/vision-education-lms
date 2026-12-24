@@ -32,8 +32,7 @@ function hasDraftContent(draft: ExamDraftFields & Pick<ExamDraft, 'schedule_inpu
     )
 }
 
-export function TeacherExamOverview({ preview, query, createdId }: {
-    preview: boolean
+export function TeacherExamOverview({ query, createdId }: {
     query: string
     createdId: number | null
 }) {
@@ -173,7 +172,7 @@ export function TeacherExamOverview({ preview, query, createdId }: {
                 </button>
             </div>
             <div className={room.overviewBody}>
-                <TeacherExamTable key={query} preview={preview} initialQuery={query} createdId={createdId} />
+                <TeacherExamTable key={query} initialQuery={query} createdId={createdId} />
                 <TeacherExamDraftPanel cards={cards} status={Array.isArray(exams) ? 'ready' : exams} onDiscard={discardDraft} />
             </div>
         </main>

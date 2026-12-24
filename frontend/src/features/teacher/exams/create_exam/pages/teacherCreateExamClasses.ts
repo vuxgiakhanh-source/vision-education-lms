@@ -8,7 +8,7 @@ const styles = {
         '[&_.exam-dropzone]:rounded-[0.85rem] [&_.exam-dropzone]:bg-[#edf4ff] [&_.exam-dropzone]:text-center',
         '[&_.exam-dropzone>svg.lucide]:[--icon-size:2rem] [&_.exam-dropzone>svg.lucide]:text-[#0856bd]',
         '[&_.exam-fields]:grid [&_.exam-fields]:gap-[0.58rem]',
-        '[&_.exam-fields_label]:grid',
+        '[&_.exam-fields_label]:grid [&_.exam-fields_label]:content-start',
         '[&_.exam-fields_label]:gap-[0.27rem] [&_.exam-fields_label]:font-[750]',
         '[&_.exam-fields_:is(input,select)]:min-w-0 [&_.exam-fields_:is(input,select)]:w-full',
         '[&_.exam-fields_:is(input,select)]:p-2 [&_.exam-fields_:is(input,select)]:[border:1px_solid_#ccdaef]',

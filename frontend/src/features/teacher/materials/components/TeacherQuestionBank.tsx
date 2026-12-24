@@ -1,3 +1,6 @@
+import { dialogFooter, primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
 import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { splitQuestionEdit } from '../../../../components/exams/ExamQuestionText'
@@ -17,19 +20,7 @@ import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { useRouter } from 'next/navigation'
 import { TeacherPaperTopicsDialog } from '../../exams/paper_topics/TeacherPaperTopicsDialog'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
-import {
-    Plus, Pencil, X, Layers,
-    ChartNoAxesColumn,
-    Copy,
-    Dices,
-    Eye,
-    FileText,
-    Folder,
-    GraduationCap,
-    NotebookPen,
-    Trash2,
-    Zap,
-} from 'lucide-react'
+import { Plus, Pencil, Layers, ChartNoAxesColumn, Copy, Dices, Eye, FileText, Folder, GraduationCap, NotebookPen, Trash2, Zap, CircleHelp } from 'lucide-react'
 import {
     TeacherBankDialog,
     TeacherBankFilter,
@@ -344,7 +335,7 @@ export function TeacherQuestionBank() {
                         </div>
                     </div>
                     {failed ? (
-                        <button onClick={refresh}>Chưa tải được câu hỏi. Thử lại</button>
+                        <p role="alert">Chưa tải được câu hỏi. <RetryButton onClick={refresh} /></p>
                     ) : !rows.length ? (
                         <p className={b.empty}>
                             {questions.length
@@ -560,16 +551,16 @@ export function TeacherQuestionBank() {
                     setAnswerIssues([])
                     setMatrix(false)
                 }} />}
-            {naming && <TeacherBankDialog title="Đặt tên đề" busy={building} close={() => setNaming(undefined)}>
+            {naming && <TeacherBankDialog icon={Pencil} title="Đặt tên đề" busy={building} close={() => setNaming(undefined)}>
                 <form onSubmit={event => {
                     event.preventDefault()
                     void buildPaper(naming, String(new FormData(event.currentTarget).get('title')).trim())
                 }}>
                     <label>Tên đề mới<input name="title" required pattern=".*\S.*" maxLength={255} placeholder="Ví dụ Đề ôn tập cuối tuần" /></label>
                     {buildError && <p role="alert">{buildError}</p>}
-                    <div className={b.actions}>
-                        <button type="button" disabled={building} onClick={() => setNaming(undefined)}>Hủy</button>
-                        <button className={b.primary} disabled={building}>{building ? 'Đang tạo…' : 'Tạo đề · ' + selection.length + ' câu'}</button>
+                    <div className={dialogFooter}>
+                        <button className={secondaryButton} type="button" disabled={building} onClick={() => setNaming(undefined)}>Hủy</button>
+                        <button className={primaryButton} disabled={building}>{building ? 'Đang tạo…' : 'Tạo đề · ' + selection.length + ' câu'}</button>
                     </div>
                 </form>
             </TeacherBankDialog>}
@@ -582,6 +573,7 @@ export function TeacherQuestionBank() {
             )}
             {view && (
                 <TeacherBankDialog
+                    icon={CircleHelp}
                     title="Chi tiết câu hỏi"
                     wide
                     close={() => preview(undefined)}
@@ -628,12 +620,7 @@ export function TeacherQuestionBank() {
                 onClose={(e) => e.currentTarget.querySelector('form')?.reset()}
             >
                 <form key={editing?.id ?? (copy?.id ?? '') + '-copy'} onSubmit={save}>
-                    <div className={s.bar}>
-                        <h2 id="question-heading">{editing ? 'Chỉnh sửa câu hỏi' : 'Thêm câu hỏi'}</h2>
-                        <button type="button" aria-label="Đóng" onClick={() => modal.current?.close()}>
-                            <X />
-                        </button>
-                    </div>
+                    <DialogHead icon={CircleHelp} title={editing ? 'Chỉnh sửa câu hỏi' : 'Thêm câu hỏi'} id="question-heading" flush />
                     <label>
                         Khối
                         <select name="grade" defaultValue={(editing ?? copy)?.grade || grade || '10'}>
@@ -705,9 +692,10 @@ export function TeacherQuestionBank() {
                             defaultValue={(editing ?? copy)?.options ? '' : (editing ?? copy)?.answer} />
                     </label>}
                     {error && <small role="alert">{error}</small>}
-                    <button disabled={saving} className={s.primary}>
-                        {saving ? 'Đang lưu…' : 'Lưu câu hỏi'}
-                    </button>
+                    <div className={dialogFooter}>
+                        <button type="button" className={secondaryButton} disabled={saving} onClick={() => modal.current?.close()}>Hủy</button>
+                        <button disabled={saving} className={primaryButton}>{saving ? 'Đang lưu…' : 'Lưu câu hỏi'}</button>
+                    </div>
                 </form>
             </dialog>
         </section>

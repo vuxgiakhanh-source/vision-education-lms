@@ -25,7 +25,7 @@ const styles = {
         '[&_.ve-teacher-import-dialog-drop]:flex-col [&_.ve-teacher-import-dialog-drop]:wrap-anywhere',
         '[&_.ve-teacher-import-dialog-drop_svg]:w-8 [&_.ve-teacher-import-dialog-drop_svg]:h-8',
         '[&_footer]:[border-top:1px_solid_#e8eef7] [&_footer]:justify-end',
-        '[&_.ve-teacher-import-dialog-primary]:text-white [&_.ve-teacher-import-dialog-primary]:bg-[#0752d6]',
+        '[&_.ve-teacher-import-dialog-primary]:text-white [&_.ve-teacher-import-dialog-primary]:bg-[#235e9f]',
         '[&_.ve-teacher-import-dialog-primary]:border-[transparent]',
         '[&_table]:w-full [&_table]:text-[.83rem] [&_table]:border-collapse [&_table]:text-left',
         '[&_th]:[padding:.5rem_.65rem] [&_th]:[border-bottom:1px_solid_#eef3fb] [&_th]:wrap-anywhere [&_th]:min-w-12',

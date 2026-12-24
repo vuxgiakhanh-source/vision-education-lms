@@ -43,7 +43,7 @@ const styles = {
         '[&_button:disabled]:opacity-[.6] [&_button:disabled]:cursor-default',
         '[&_footer_button]:[border:1px_solid_#c7d3e7] [&_footer_button]:rounded-[.6rem]',
         '[&_footer_button]:[padding:.65rem_1.15rem] [&_footer_button]:font-semibold',
-        '[&_footer_button:last-child]:bg-[#064bdc] [&_footer_button:last-child]:text-white',
+        '[&_footer_button:last-child]:bg-[#235e9f] [&_footer_button:last-child]:text-white',
         '[&_footer_button:last-child]:border-[transparent] [&_footer_button:last-child]:gap-[.35rem]',
         '[&_footer_button:hover]:[filter:brightness(.92)]',
         '[@media(max-width:640px)]:[&_footer]:p-4',

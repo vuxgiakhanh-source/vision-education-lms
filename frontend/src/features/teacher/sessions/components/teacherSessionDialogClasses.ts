@@ -8,10 +8,6 @@ const styles = {
         '[&_svg]:w-[1.25em] [&_svg]:h-[1.25em] [&_svg]:block [&_svg]:flex-none [&_svg]:stroke-[1.8]',
         '[&_h2]:text-[1.48rem] [&_h2]:font-extrabold [&_h2]:tracking-[-.035em] [&_h2]:leading-[1.2]',
         '[&_h3]:m-0 [&_h3]:text-[1.13rem] [&_h3]:font-extrabold [&_h3]:tracking-[-.032em]',
-        '[&_.ve-teacher-session-dialog-dialog-head]:grid',
-        '[&_.ve-teacher-session-dialog-dialog-head]:grid-cols-[auto_minmax(0,1fr)_auto]',
-        '[&_.ve-teacher-session-dialog-dialog-head]:[align-items:start] [&_.ve-teacher-session-dialog-dialog-head]:gap-4',
-        '[&_.ve-teacher-session-dialog-dialog-head]:[padding:1rem_1.1rem_.8rem]',
         '[&_form]:m-0',
         '[&_.ve-teacher-session-dialog-dialog-button]:inline-flex [&_.ve-teacher-session-dialog-dialog-button]:items-center',
         '[&_.ve-teacher-session-dialog-dialog-button]:justify-center [&_.ve-teacher-session-dialog-dialog-button]:gap-2',
@@ -19,28 +15,15 @@ const styles = {
         '[&_.ve-teacher-session-dialog-dialog-button]:[border:0] [&_.ve-teacher-session-dialog-dialog-button]:rounded-[.7rem]',
         '[&_.ve-teacher-session-dialog-dialog-button]:bg-[#e5edff] [&_.ve-teacher-session-dialog-dialog-button]:text-[#104d9f]',
         '[&_.ve-teacher-session-dialog-dialog-button]:text-[.85rem] [&_.ve-teacher-session-dialog-dialog-button]:font-bold',
-        '[&_.ve-teacher-session-dialog-dialog-primary]:bg-[#0751ab] [&_.ve-teacher-session-dialog-dialog-primary]:text-[#fff]',
-        '[&_.ve-teacher-session-dialog-dialog-class-details]:bg-[#1b3e6d]',
+        '[&_.ve-teacher-session-dialog-dialog-class-details]:bg-[#235e9f]',
         '[&_.ve-teacher-session-dialog-dialog-class-details]:text-[#fff]',
         '[&_button:disabled]:cursor-default [&_button:disabled]:opacity-[.77]',
         '[@media(max-width:620px)]:text-[.88rem] [@media(max-width:620px)]:rounded-[.95rem]',
-        '[@media(max-width:620px)]:[&_.ve-teacher-session-dialog-dialog-head]:[padding:.7rem_.72rem]',
-        '[@media(max-width:620px)]:[&_.ve-teacher-session-dialog-dialog-head]:gap-[.65rem]',
         '[@media(max-width:620px)]:[&_.ve-teacher-session-dialog-dialog-button]:px-[.55rem]',
-        '[&_.ve-teacher-session-dialog-dialog-danger]:bg-[#b42318] [&_.ve-teacher-session-dialog-dialog-danger]:text-[#fff]',
-        '[&_.ve-teacher-session-dialog-dialog-danger:not(:disabled):hover]:bg-[#912018]',
-    ].join(' '),
-    "dialog-avatar": [
-        'grid place-items-center w-15 aspect-square rounded-[.85rem] bg-[#e5edff] text-[#1459c1] text-[1.6rem]',
-        '[@media(max-width:620px)]:w-[2.7rem] [@media(max-width:620px)]:text-[1.2rem]',
     ].join(' '),
     "dialog-meta": [
         'flex flex-wrap [gap:.35rem_.85rem] mt-[.35rem] text-[.9rem] font-semibold text-[#244b80]',
         '[&_span]:inline-flex [&_span]:items-center [&_span]:gap-[.4rem]',
-    ].join(' '),
-    "dialog-close": [
-        'grid place-items-center w-10 h-10 p-0 [border:0] rounded-[.62rem] [background:none] text-[#224b86]',
-        '[&:hover]:bg-[#e6effb]',
     ].join(' '),
     "dialog-body": [
         'grid gap-[.62rem] [padding:0_1.1rem_1.1rem]',
@@ -147,7 +130,6 @@ const styles = {
     ].join(' '),
     "reschedule-footer": [
         '[&_button]:min-h-12',
-        '[&_.ve-teacher-session-dialog-dialog-back]:mr-auto',
     ].join(' '),
     "dialog-status-pending": 'text-[#8a5a00]! bg-[#fdf1d6]!',
     "topic-form": [
@@ -163,12 +145,8 @@ const styles = {
     "cancel-notes": 'grid gap-[.3rem] pl-[1.2rem] [list-style:disc] text-[#2a4265] text-[.88rem]',
     "dialog-head": 've-teacher-session-dialog-dialog-head',
     "dialog-button": 've-teacher-session-dialog-dialog-button',
-    "dialog-primary": 've-teacher-session-dialog-dialog-primary',
-    "dialog-class-details": 've-teacher-session-dialog-dialog-class-details',
     new: 've-teacher-session-dialog-new',
     "time-range": 've-teacher-session-dialog-time-range',
-    "dialog-back": 've-teacher-session-dialog-dialog-back',
-    "dialog-danger": 've-teacher-session-dialog-dialog-danger',
 }
 
 export default styles

@@ -245,7 +245,7 @@ export function examPublishProblems(
     if (fields.kind !== 'exam') schedule.length = 0
     if (fields.kind === 'homework') {
         if (!Number.isInteger(fields.homework_week) || (fields.homework_week ?? 0) < 1)
-            schedule.push('Nhập tuần học của bài tập.')
+            schedule.push('Nhập buổi học của bài tập.')
         if (fields.homework_mode === 'fixed') {
             if (!fields.closes_at || !closeDate || !closeTime) schedule.push('Chọn ngày và giờ hết hạn nộp.')
             else if (!(minutesBetweenCenterTimes(formatCenterDateTime(now), fields.closes_at) > 0))

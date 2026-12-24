@@ -1,3 +1,4 @@
+import { DialogHead } from '../../../../../components/DialogHead'
 import { isAxiosError } from 'axios'
 import { TeacherWeeklyEditor } from '../../components/TeacherWeeklyEditor'
 import ui from '../../components/teacherWeeklyEditorClasses'
@@ -50,7 +51,7 @@ export function TeacherInsertLessonDialog({ slot, onClose, onAdded }: {
         setError('')
         try {
             const added = await insertClassLesson(slot, selected, requests.current)
-            onAdded(added ? `Đã thêm Tuần ${selected.week} cho lớp ${selected.name}.` : 'Buổi này đã có trong lịch.')
+            onAdded(added ? `Đã thêm Buổi ${selected.week} cho lớp ${selected.name}.` : 'Buổi này đã có trong lịch.')
         } catch (reason) {
             setError(errorMessage(reason, 'Chưa xác nhận được kết quả. Kiểm tra lịch trước khi thử lại.'))
             saving.current = false
@@ -60,12 +61,8 @@ export function TeacherInsertLessonDialog({ slot, onClose, onAdded }: {
 
     return <dialog ref={dialog} className={styles.dialog} style={{inlineSize: 'min(460px, 94vw)'}}
         aria-labelledby="insert-lesson-title" onClose={onClose} onCancel={e => { if (saving.current) e.preventDefault() }}>
-        <header className={styles.dialogHead}>
-            <span className={styles.dialogIcon}><CalendarPlus size={26} aria-hidden="true"/></span>
-            <div><h2 id="insert-lesson-title">Thêm buổi học</h2>
-                <p>{weekday}, {formatDayMonthYear(slot.date)} · {shift.label.split(' · ')[0]} · {shift.hours.join(' – ')}</p>
-            </div>
-        </header>
+        <DialogHead icon={CalendarPlus} title="Thêm buổi học" id="insert-lesson-title" busy={busy}
+            note={`${weekday}, ${formatDayMonthYear(slot.date)} · ${shift.label.split(' · ')[0]} · ${shift.hours.join(' – ')}`} />
         <form onSubmit={submit}>
             <div className={styles.fields}>
                 <label>Lớp học
@@ -82,7 +79,7 @@ export function TeacherInsertLessonDialog({ slot, onClose, onAdded }: {
                         <button key={label} type="button" disabled={busy} aria-pressed={repeat === !!i}
                             onClick={() => { setRepeat(!!i); setError('') }}>{label}</button>)}</div>
                 </div>}
-                {selected && !repeat && <p className={styles.help}>Buổi mới sẽ là <strong>Tuần {selected.week}</strong>.
+                {selected && !repeat && <p className={styles.help}>Buổi mới sẽ là <strong>Buổi {selected.week}</strong>.
                     {selected.shifts_later ? ' Các buổi sau tăng một số, ngày giờ giữ nguyên.' : ' Chỉ thêm buổi này.'}</p>}
                 {error && <p className={styles.error} role="alert">{error}</p>}
             </div>

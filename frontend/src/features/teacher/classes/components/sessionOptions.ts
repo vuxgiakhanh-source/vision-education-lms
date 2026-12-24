@@ -5,7 +5,7 @@ export type Choice = { id: string | number; week: string; date: string; time: st
 
 export function lessonOptions(sessions: TeacherSessionRecord[]) {
     return sessionOptions(sessions.map(row => ({
-        id: row.id, week: row.teachingWeek ? `Tuần ${row.teachingWeek}` : '',
+        id: row.id, week: row.teachingWeek ? `Buổi ${row.teachingWeek}` : '',
         date: formatDayMonthYear(row.date), time: row.timeRange,
     })))
 }

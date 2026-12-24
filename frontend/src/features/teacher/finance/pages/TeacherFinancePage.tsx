@@ -1,26 +1,12 @@
 'use client'
 
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
 import { TeacherExcelButton } from '../../../../components/TeacherListControls'
 import { randomUuid } from '../../../../lib/randomUuid'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
-import {
-    Wallet,
-    Coins,
-    Tag,
-    LayoutGrid,
-    History,
-    HandCoins,
-    Download,
-    Search,
-    Users,
-    CircleCheck,
-    Clock,
-    ChevronRight,
-    CalendarDays,
-    Maximize2,
-    X,
-} from 'lucide-react'
+import { Wallet, Coins, Tag, LayoutGrid, History, HandCoins, Download, Search, Users, CircleCheck, Clock, ChevronRight, CalendarDays, Maximize2, ReceiptText } from 'lucide-react'
 import { searchText } from '../../../../lib/text'
 import { money, period, showDate, summary, totals, type Balance } from '../finance'
 import { formatCenterDate } from '../../../../lib/date'
@@ -60,6 +46,16 @@ function balance(student: Row | undefined, id: string, name: string, expected: n
         status: charge?.missing ? 'Thiếu đơn giá' : paid > expected ? 'Đóng thừa' :
             !expected ? (charge?.lessons?.length ? 'Miễn phí' : 'Không phát sinh') : paid === expected ? 'Đã đóng đủ' : paid ? 'Đóng một phần' : 'Chưa đóng',
     }
+}
+
+/** Hai lớp trùng tên khác khối được thêm số khối để không gộp công nợ vào một dòng. */
+function distinctGroups(rows: Row[]): Row[] {
+    const grades = new Map<string, Set<number>>()
+    for (const { group, classroom } of rows) {
+        if (classroom) grades.set(group, (grades.get(group) ?? new Set()).add(classroom.grade))
+    }
+    return rows.map(row => row.classroom && grades.get(row.group)!.size > 1
+        ? { ...row, group: row.group + ' · Khối ' + row.classroom.grade } : row)
 }
 
 function receiptRows(ledger: Ledger | undefined, students: Map<string, Row>): HistoryReceipt[] {
@@ -127,7 +123,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
         const controller = new AbortController()
         directory(controller.signal).then(rows => {
             if (!controller.signal.aborted) {
-                setStudents(rows)
+                setStudents(distinctGroups(rows))
                 setDirectoryError(false)
             }
         }).catch(() => { if (!controller.signal.aborted) setDirectoryError(true) })
@@ -416,10 +412,13 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                 <div className={s.tools}>
                     <label className={s.month}>
                         <CalendarDays size={17} />
-                        {customPeriod ? <input type="month" min="2000-01" max="2100-12"
-                            aria-label={tab === 2 ? 'Tháng thu' : 'Kỳ học phí'} defaultValue={shownMonth}
-                            onChange={e => changeMonth(e.target.value)}
-                            onKeyDown={e => { if (e.key === 'Escape') setCustomPeriod(false) }} />
+                        {customPeriod ? <span className="relative flex min-h-9 items-center pr-2">
+                            {tab === 2 ? 'Thu tháng' : 'Tháng'} {period(shownMonth)}
+                            <input type="month" min="2000-01" max="2100-12" autoFocus className="absolute! inset-0! h-full! w-full! cursor-pointer opacity-0!"
+                                aria-label={tab === 2 ? 'Tháng thu' : 'Kỳ học phí'} defaultValue={shownMonth}
+                                onClick={e => e.currentTarget.showPicker?.()} onChange={e => changeMonth(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Escape') setCustomPeriod(false) }} />
+                        </span>
                             : <select aria-label={tab === 2 ? 'Tháng thu' : 'Kỳ học phí'} value={shownMonth}
                                 onChange={e => e.target.value === 'custom' ? setCustomPeriod(true) : changeMonth(e.target.value)}>
                                 {monthOptions.map(option => <option key={option} value={option}>
@@ -443,9 +442,9 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                 </p>
             )}
             {loadError === key && <p className={s.notice} role="alert">Chưa tải được sổ học phí.{' '}
-                <button type="button" onClick={() => setReload(n => n + 1)}>Thử lại</button></p>}
+                <RetryButton onClick={() => setReload(n => n + 1)} /></p>}
             {directoryError && <p className={s.notice} role="alert">Chưa tải được danh sách học sinh.{' '}
-                <button type="button" onClick={() => setReload(n => n + 1)}>Thử lại</button></p>}
+                <RetryButton onClick={() => setReload(n => n + 1)} /></p>}
             {ready && tab < 2 && rows.some(row => row.missing) &&
                 <p className={s.notice} role="alert">Có buổi thiếu đơn giá. Tổng tiền tạm tính chỉ gồm các buổi đã có giá.</p>}
             {actionError && !selection && !adjustment && <p className={s.notice} role="alert">{actionError}</p>}
@@ -570,9 +569,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             )}
             {listExpanded && <dialog ref={expanded} className={tab === 0 ? s.expanded : `${s.expanded} ${s.ledger}`} onClose={() => setListExpanded(false)}
                 aria-labelledby="finance-list-title">
-                <header><h2 id="finance-list-title">{listTitle}</h2>
-                    <button type="button" aria-label="Đóng danh sách" onClick={() => expanded.current?.close()}><X size={20} /></button>
-                </header>
+                <DialogHead icon={ReceiptText} title={listTitle} id="finance-list-title" flush closeLabel="Đóng danh sách" />
                 {!ready ? <p role="alert">Sổ chưa sẵn sàng. Đóng danh sách để kiểm tra và tải lại.</p>
                     : tab === 0 ? table : ledgerList}
             </dialog>}

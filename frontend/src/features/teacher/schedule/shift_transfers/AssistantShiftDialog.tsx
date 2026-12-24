@@ -1,4 +1,6 @@
-import { X } from 'lucide-react'
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { ArrowLeftRight } from 'lucide-react'
 import { ScheduleTransferButton } from '../../../../components/ScheduleTransferButton'
 import { useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
@@ -6,8 +8,6 @@ import { useTeacherScheduleData } from '../services/useTeacherScheduleData'
 import { decide, loadBoard, offer, shiftLabel } from './shiftService'
 
 const control = 'w-full rounded-xl border border-blue-200 bg-white p-2 text-sm'
-const primary = 'rounded-xl bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50'
-const secondary = 'rounded-xl border border-blue-200 bg-white px-3 py-2 font-semibold text-blue-700'
 
 export function AssistantShiftDialog() {
     const dialog = useRef<HTMLDialogElement>(null)
@@ -51,11 +51,8 @@ export function AssistantShiftDialog() {
                 dialog.current?.showModal()
             }} />
         <dialog ref={dialog} aria-labelledby="shift-title" className="m-auto max-h-[88dvh] w-[min(94vw,34rem)] overflow-auto rounded-3xl bg-white p-5 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/40">
-            <header className="mb-4 flex items-center justify-between">
-                <h2 id="shift-title" className="text-xl font-bold">Đổi ca và làm thay</h2>
-                <button aria-label="Đóng" className={secondary} onClick={() => dialog.current?.close()}><X size={18} /></button>
-            </header>
-            {failed ? <button onClick={retry} className={secondary}>Chưa tải được lịch · Thử lại</button> :
+            <div className="mb-4"><DialogHead icon={ArrowLeftRight} title="Đổi ca và làm thay" id="shift-title" flush /></div>
+            {failed ? <button onClick={retry} className={secondaryButton}>Chưa tải được lịch · Thử lại</button> :
                 !data ? <p>Đang tải lịch…</p> : <>
                     <form noValidate className="space-y-3" onSubmit={event => {
                         event.preventDefault()
@@ -65,7 +62,7 @@ export function AssistantShiftDialog() {
                     }}>
                         <div className="flex flex-wrap gap-2">
                             {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={swap === value}
-                                className={swap === value ? primary : secondary} onClick={() => { setSwap(value); setRecipient(0); setTarget(0); setMessage('') }}>
+                                className={swap === value ? primaryButton : secondaryButton} onClick={() => { setSwap(value); setRecipient(0); setTarget(0); setMessage('') }}>
                                 {value ? 'Đổi ca với đồng nghiệp' : 'Nhờ làm thay'}
                             </button>)}
                         </div>
@@ -89,7 +86,7 @@ export function AssistantShiftDialog() {
                                     {targets.map(s => <option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}
                                 </select>
                             </label>}
-                            <button disabled={busy || swap && !targets.length} className={primary}>Gửi yêu cầu</button>
+                            <button disabled={busy || swap && !targets.length} className={primaryButton}>Gửi yêu cầu</button>
                         </> : <p>Không có ca để gửi yêu cầu trong 90 ngày tới.</p>}
                     </form>
                     <p role="status" className="my-3 font-semibold text-blue-800">{message}</p>
@@ -100,10 +97,10 @@ export function AssistantShiftDialog() {
                         {r.exchange && <p>Đổi với {shiftLabel(r.exchange)}</p>}
                         <div className="flex gap-2">
                             {r.sender === data.me ?
-                                <button disabled={busy} className={secondary} onClick={() => run(() => decide(r.id, 'cancel'), 'Đã hủy yêu cầu.')}>Hủy yêu cầu</button>
+                                <button disabled={busy} className={secondaryButton} onClick={() => run(() => decide(r.id, 'cancel'), 'Đã hủy yêu cầu.')}>Hủy yêu cầu</button>
                                 : <>
-                                    <button disabled={busy} className={primary} onClick={() => run(() => decide(r.id, 'accept'), 'Đã nhận ca và cập nhật lịch.')}>Nhận ca</button>
-                                    {r.recipient && <button disabled={busy} className={secondary} onClick={() => run(() => decide(r.id, 'reject'), 'Đã từ chối.')}>Từ chối</button>}
+                                    <button disabled={busy} className={primaryButton} onClick={() => run(() => decide(r.id, 'accept'), 'Đã nhận ca và cập nhật lịch.')}>Nhận ca</button>
+                                    {r.recipient && <button disabled={busy} className={secondaryButton} onClick={() => run(() => decide(r.id, 'reject'), 'Đã từ chối.')}>Từ chối</button>}
                                 </>}
                         </div>
                     </article>)}

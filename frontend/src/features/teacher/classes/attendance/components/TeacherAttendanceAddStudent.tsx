@@ -1,3 +1,5 @@
+import { UserPlus } from 'lucide-react'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { isAxiosError } from 'axios'
 import { useEffect, useId, useRef, useState } from 'react'
 import { searchText } from '../../../../../lib/text'
@@ -87,7 +89,7 @@ export function TeacherAttendanceAddStudent({ sessionId, upcoming, onClose, onAd
     return (
         <dialog ref={dialog} className="lesson-dialog attendance-student-dialog" aria-labelledby={titleId}
             onClose={onClose} onCancel={event => { if (submitting.current) event.preventDefault() }}>
-            <header className="dialog-head"><h2 id={titleId}>{upcoming ? 'Chuyển học sinh vào' : 'Thêm học sinh'}</h2></header>
+            <DialogHead icon={UserPlus} title={upcoming ? 'Chuyển học sinh vào' : 'Thêm học sinh'} id={titleId} busy={busy} />
             <div className="dialog-body">
                 <label className="attendance-live-target">
                     Tìm học sinh cùng khối
@@ -105,8 +107,8 @@ export function TeacherAttendanceAddStudent({ sessionId, upcoming, onClose, onAd
                         <button type="button" className="class-button attendance-add-option" disabled={busy || !candidate.origins.length}
                             onClick={() => choose(candidate)}>
                             <strong>{candidate.full_name}</strong>
-                            <small>{candidate.origins.length > 1 ? `${candidate.origins.length} ca gốc cùng tuần`
-                                : candidate.origins[0]?.current_session_label ?? 'Không tìm thấy ca cùng tuần'}</small>
+                            <small>{candidate.origins.length > 1 ? `${candidate.origins.length} ca gốc cùng bài`
+                                : candidate.origins[0]?.current_session_label ?? 'Không tìm thấy ca cùng bài'}</small>
                             {candidate.attended_sessions.length > 0 && <span className="attendance-tag" data-tone="warning">Đã học ca cùng kiến thức</span>}
                         </button>
                     </li>)}

@@ -1,5 +1,7 @@
 'use client'
 
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
 import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, LogOut, Send, Trash2 } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -151,11 +153,11 @@ export function StudentPracticeAttempt({ initial, onFinished, onPaperClosed }: {
                 </div>
             </footer>
             <dialog ref={dialog} className={ui.confirm} aria-labelledby="student-practice-submit-title">
-                <h2 id="student-practice-submit-title">Nộp bài luyện?</h2>
+                <DialogHead icon={Send} title="Nộp bài luyện?" id="student-practice-submit-title" flush />
                 <p>Em đã làm {answered}/{questions.length} câu{answered < questions.length ? `, còn ${questions.length - answered} câu chưa làm` : ''}. Sau khi nộp, em xem được đáp án và có thể làm lại đề.</p>
                 <div>
-                    <button type="button" className={ui.secondary} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
-                    <button type="button" className={ui.primary} disabled={working} onClick={submit}>Xác nhận nộp</button>
+                    <button type="button" className={secondaryButton} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
+                    <button type="button" className={primaryButton} disabled={working} onClick={submit}>Xác nhận nộp</button>
                 </div>
             </dialog>
         </section>

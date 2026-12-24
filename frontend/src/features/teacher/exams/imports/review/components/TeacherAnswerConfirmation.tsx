@@ -1,3 +1,6 @@
+import { primaryButton, secondaryButton } from '../../../../../../components/buttonClasses'
+import { PencilLine } from 'lucide-react'
+import { DialogHead } from '../../../../../../components/DialogHead'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { ExamAnswers, PaperAnswer } from '../services/reviewPaperService'
@@ -24,10 +27,7 @@ export function TeacherAnswerConfirmation({ paper, changed, onBack, onConfirm }:
         <dialog ref={ref} aria-labelledby="exam-answer-confirm" onCancel={onBack}
             className="m-auto w-[min(32rem,94vw)] rounded-2xl border border-blue-100 bg-white text-[#142d52] shadow-xl backdrop:bg-slate-950/40">
             <div className="flex max-h-[90dvh] flex-col text-sm">
-                <header className="px-5 pt-5 pb-3">
-                    <h2 id="exam-answer-confirm" className="text-lg font-bold">Xác nhận sửa đáp án</h2>
-                    <p className="mt-1 font-semibold wrap-anywhere">{paper.exam_title}</p>
-                </header>
+                <DialogHead icon={PencilLine} title="Xác nhận sửa đáp án" id="exam-answer-confirm" note={paper.exam_title} onClose={onBack} />
                 <div className="overflow-auto px-5">
                     <table className="w-full table-fixed text-left wrap-anywhere">
                         <thead className="sticky top-0 bg-[#edf3fc]"><tr>
@@ -44,8 +44,8 @@ export function TeacherAnswerConfirmation({ paper, changed, onBack, onConfirm }:
                     {paper.released && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">Đã công bố điểm. Học sinh có điểm thay đổi sẽ nhận được thông báo.</p>}
                 </div>
                 <footer className="flex justify-end gap-2 border-t border-blue-100 p-4 font-semibold">
-                    <button type="button" className="min-h-11 rounded-xl border border-blue-100 px-4" onClick={onBack}>Quay lại</button>
-                    <button type="button" className="min-h-11 rounded-xl bg-[#205796] px-4 text-white" onClick={onConfirm}>
+                    <button type="button" className={secondaryButton} onClick={onBack}>Quay lại</button>
+                    <button type="button" className={primaryButton} onClick={onConfirm}>
                         {paper.submitted ? 'Lưu và chấm lại' : 'Lưu đáp án'}
                     </button>
                 </footer>

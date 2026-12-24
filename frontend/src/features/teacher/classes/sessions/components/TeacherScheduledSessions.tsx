@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../components/RetryButton'
 import { useEffect, useState } from 'react'
 import { getTeacherClassAttendanceSchedule } from '../../attendance/services/teacherAttendanceService'
 import { getCancelledSessions } from '../../../sessions/makeup_session/services/makeupSessionService'
@@ -34,7 +35,7 @@ export function TeacherScheduledSessions({ id, className, ended, onChange }: {
         return () => controller.abort()
     }, [id, className, retry])
     if (failed) return <p role="alert" className="class-card">Không tải được lịch.{' '}
-        <button className="underline" onClick={() => { setFailed(false); setRetry(n => n + 1) }}>Thử lại</button>
+        <RetryButton onClick={() => { setFailed(false); setRetry(n => n + 1) }} />
     </p>
     if (!sessions) return <p role="status" className="class-card">Đang tải lịch học…</p>
     return <TeacherClassSessions classId={'db-' + id} createdSessions={sessions} cancelled={cancelled}

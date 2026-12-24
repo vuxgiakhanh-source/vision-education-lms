@@ -1,3 +1,5 @@
+import { dangerButton, secondaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import room from '../../overview/pages/teacherExamOverviewClasses'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -101,13 +103,13 @@ export function TeacherExamDraftPanel({
             <dialog ref={dialog} className={[room.dialog, room.draftDelete].join(' ')} aria-labelledby="room-draft-delete-title"
                 onClose={() => setSelected(null)} onCancel={event => { if (submitting.current) event.preventDefault() }}>
                 {selected && <form onSubmit={event => void discard(event)}>
-                    <h2 id="room-draft-delete-title">Xóa bản nháp?</h2>
+                    <DialogHead icon={Trash2} title="Xóa bản nháp?" id="room-draft-delete-title" flush busy={busy} />
                     <p>Bản nháp “{draftName(selected)}” sẽ bị xóa khỏi danh sách.</p>
                     {error && <p role="alert" className={room.draftDeleteError}>{error}</p>}
                     <div className={room.draftDeleteActions}>
-                        <button ref={cancelButton} type="button" className={room.outline} disabled={busy}
+                        <button ref={cancelButton} type="button" className={secondaryButton} disabled={busy}
                             onClick={() => dialog.current?.close()}>Giữ bản nháp</button>
-                        <button type="submit" className={[room.outline, room.draftDeleteConfirm].join(' ')} disabled={busy}>
+                        <button type="submit" className={dangerButton} disabled={busy}>
                             {busy ? 'Đang xóa…' : 'Xóa bản nháp'}
                         </button>
                     </div>

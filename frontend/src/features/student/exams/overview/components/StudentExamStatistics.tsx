@@ -8,7 +8,6 @@ import layout from './studentExamOverviewClasses'
 import styles from './studentExamStatisticsClasses'
 
 type Topic = { name: string; correct: number; total: number }
-export type StatisticsPreview = { scores: ExamScore[] }
 
 const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const panelHeading = `${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`
@@ -18,9 +17,9 @@ const topicTones = {
     high: 'bg-emerald-100! [&>span]:bg-emerald-600!',
 }
 
-export function StudentExamStatistics({ preview }: { preview?: StatisticsPreview }) {
+export function StudentExamStatistics() {
     const [allTopics, setAllTopics] = useState(false)
-    const { rows, attempts, graded, average, best, retry, topics: topicRows } = useExamScores(preview?.scores, true)
+    const { rows, attempts, graded, average, best, retry, topics: topicRows } = useExamScores(true)
     const grouped = new Map<string, Topic>()
     for (const item of topicRows) {
         const totals = grouped.get(item.name) ?? { name: item.name, correct: 0, total: 0 }

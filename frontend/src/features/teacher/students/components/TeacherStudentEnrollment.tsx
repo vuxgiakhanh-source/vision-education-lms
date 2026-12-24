@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -90,7 +91,7 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
             setBusy(false)
         }
     }
-    if (error) return <p className="profile-panel-copy" role="alert">{error} <button className="underline" onClick={reload}>Tải lại</button></p>
+    if (error) return <p className="profile-panel-copy" role="alert">{error} <RetryButton onClick={reload}>Tải lại</RetryButton></p>
     if (!data) return <p className="profile-panel-copy">Đang tải thông tin lớp…</p>
     const current = data.permanent.current_class
     const actions = data.actions ?? []
@@ -136,7 +137,7 @@ export function TeacherStudentEnrollment({ studentId, onRefresh }: { studentId: 
                 <p>{source.topic} · {time(source.starts_at)}</p>
                 <label>Buổi thay thế
                     <select disabled={busy} value={target} onChange={e => setTarget(Number(e.target.value))}>
-                        <option value={0}>Chọn buổi cùng tuần dạy</option>
+                        <option value={0}>Chọn buổi cùng bài</option>
                         {data.temporary.options.map(s => <option key={s.session_id} value={s.session_id}>
                             {data.session_classes[s.session_id]} · {time(s.starts_at)} – {s.ends_at.slice(11, 16)}
                         </option>)}

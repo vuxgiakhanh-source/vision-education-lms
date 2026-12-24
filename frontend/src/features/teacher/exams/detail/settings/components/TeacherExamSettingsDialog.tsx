@@ -1,3 +1,6 @@
+import { dangerButton, primaryButton, secondaryButton } from '../../../../../../components/buttonClasses'
+import { Settings } from 'lucide-react'
+import { DialogHead } from '../../../../../../components/DialogHead'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatCenterDateTime, formatDayMonthYear } from '../../../../../../lib/date'
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
@@ -72,7 +75,7 @@ export function TeacherExamSettingsDialog({ action, examId, exam, doing, serverN
     return <dialog ref={dialog} className={styles.dialog} aria-labelledby="teacher-settings-dialog-title"
         onClose={onClose} onCancel={event => { if (busy) event.preventDefault() }}>
         <form onSubmit={event => void submit(event)}>
-            <h2 id="teacher-settings-dialog-title">{titles[action]}</h2>
+            <DialogHead icon={Settings} title={titles[action]} id="teacher-settings-dialog-title" flush busy={busy} />
             {requiresStudent && <label>Học sinh<select value={target ?? ''} required onChange={event => setTarget(Number(event.target.value) || null)}>
                 {!targets.length && <option value="">Không có lượt phù hợp</option>}
                 {targets.map(student => <option key={student.attempt_id} value={student.attempt_id ?? ''}>
@@ -92,8 +95,8 @@ export function TeacherExamSettingsDialog({ action, examId, exam, doing, serverN
             <label>Lý do<textarea rows={2} maxLength={200} required value={reason} onChange={event => setReason(event.target.value)} /></label>
             {(error || changed) && <p role="alert" className={styles.error}>{error || 'Trạng thái đã thay đổi. Hãy đóng cửa sổ và mở lại.'}</p>}
             <div className={styles.actions}>
-                <button type="button" className={styles.action} disabled={busy} onClick={() => dialog.current?.close()}>Quay lại</button>
-                <button type="submit" className={action === 'cancel' ? styles.danger : styles.primary} disabled={busy || !valid}>
+                <button type="button" className={secondaryButton} disabled={busy} onClick={() => dialog.current?.close()}>Quay lại</button>
+                <button type="submit" className={action === 'cancel' ? dangerButton : primaryButton} disabled={busy || !valid}>
                     {busy ? 'Đang lưu…' : action === 'cancel' ? 'Xác nhận hủy kỳ thi' : 'Xác nhận'}
                 </button>
             </div>

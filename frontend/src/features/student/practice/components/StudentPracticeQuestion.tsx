@@ -1,3 +1,4 @@
+import { summaryArrow } from '../../../../components/selectArrowClasses'
 import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { useCallback, useRef, useState } from 'react'
@@ -83,7 +84,7 @@ export function StudentPracticeQuestion({ item, refresh, close, onChecked, progr
       onClick={() => answer && void save({ action: 'answer', answer })}>Kiểm tra</button>}
     {!progress && !review && item.owner === 'student' && !keyAdded && (result ? !result.status : item.status === 'pending') &&
       <details>
-        <summary className="cursor-pointer font-bold">Bổ sung đáp án đúng</summary>
+        <summary className={`${summaryArrow} font-bold`}>Bổ sung đáp án đúng</summary>
         <ExamAnswerFields question={question} answer={keyAnswer} onAnswer={setKeyAnswer} disabled={busy} loadImage={loadImage} />
         <button className={styles.libraryOutline} disabled={busy || !keyAnswer} onClick={async () => {
           if (keyAnswer && await confirmAction('Dùng đáp án này để đối chiếu lượt gần nhất và những lần làm sau?', 'Lưu đáp án')) {

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import '../index.css'
 import { BrowserDiagnostics } from '../components/BrowserDiagnostics'
 import { FormValidation } from '../components/FormValidation'
+import selectArrowClasses from '../components/selectArrowClasses'
 
 // next/font tải phông lúc build rồi phục vụ từ chính máy chủ của mình, không gọi tới Google
 // khi học sinh mở trang. Bộ 'vietnamese' bắt buộc phải có, thiếu thì dấu tiếng Việt rơi về phông hệ thống.
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="vi" className={`${plusJakartaSans.variable} ${nativeScroll}
       [&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-width:auto]
       [&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-gutter:stable]`}>
-      <body className={nativeScroll}><BrowserDiagnostics /><FormValidation />{children}</body>
+      <body className={nativeScroll + ' ' + selectArrowClasses}><BrowserDiagnostics /><FormValidation />{children}</body>
     </html>
   )
 }

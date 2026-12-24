@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Download, FileCheck2, GraduationCap, RefreshCw, TriangleAlert, Trophy, Users } from 'lucide-react'
@@ -137,7 +138,7 @@ export function TeacherClassReport({ classId, title, active }: { classId: number
         </div>
         {error && <p role="alert">{error}</p>}
         {!valid ? <p role="alert">Chọn tháng từ 01/2000 đến 12/2099.</p> : failed === key ?
-            <p role="alert">{data ? 'Chưa cập nhật được báo cáo. Đang hiển thị dữ liệu lần trước.' : 'Không tải được báo cáo.'} <button onClick={() => setRevision(n => n+1)}>Thử lại</button></p> :
+            <p role="alert">{data ? 'Chưa cập nhật được báo cáo. Đang hiển thị dữ liệu lần trước.' : 'Không tải được báo cáo.'} <RetryButton onClick={() => setRevision(n => n+1)} /></p> :
             !data && <p role="status">Đang tải báo cáo…</p>}
         {data && <Dashboard key={key} data={data} />}
     </div>

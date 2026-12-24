@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import { useRef, useState } from 'react'
 import { formatLocalDateTimeRange } from '../../../../lib/date'
 import { getTransferConflict, temporaryTransferService, type PendingTemporaryTransfer } from './services/temporaryTransferService'
@@ -21,7 +22,7 @@ export function StudentPendingTransferConfirmations({ transfers, loadError, onRe
         setNotice('')
         try {
             await temporaryTransferService.reconfirm(transfer)
-            setNotice(`Đã xác nhận giờ học mới của Tuần ${transfer.teaching_week}.`)
+            setNotice(`Đã xác nhận giờ học mới của Buổi ${transfer.teaching_week}.`)
             onResolved(transfer.original_session_id)
         } catch (error) {
             const conflict = getTransferConflict(error)
@@ -45,9 +46,7 @@ export function StudentPendingTransferConfirmations({ transfers, loadError, onRe
             {loadError && (
                 <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     Không tải được thông báo đổi giờ.{' '}
-                    <button type="button" className="font-semibold underline" onClick={onRefresh}>
-                        Thử lại
-                    </button>
+                    <RetryButton onClick={onRefresh} />
                 </div>
             )}
             {transfers.length > 0 && (
@@ -57,7 +56,7 @@ export function StudentPendingTransferConfirmations({ transfers, loadError, onRe
                         {transfers.map(transfer => (
                             <li key={transfer.original_session_id} className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                    <p className="font-semibold">Tuần {transfer.teaching_week} · {transfer.class_name}</p>
+                                    <p className="font-semibold">Buổi {transfer.teaching_week} · {transfer.class_name}</p>
                                     {transfer.topic.trim() && <p>{transfer.topic}</p>}
                                     <p>{formatLocalDateTimeRange(transfer.starts_at, transfer.ends_at)}</p>
                                 </div>

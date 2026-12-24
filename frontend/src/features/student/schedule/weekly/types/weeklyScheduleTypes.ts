@@ -1,5 +1,3 @@
-import type { UpcomingSession } from '../../upcoming/services/upcomingScheduleService'
-
 export type WeeklySessionResponse = {
     id: number
     class_name: string
@@ -36,10 +34,4 @@ export type WeeklySession = {
 export type WeeklySchedule = {
     weekStart: string
     sessions: WeeklySession[]
-}
-
-export type WeeklyPreview = WeeklySchedule & {
-    grade: number
-    today?: string
-    upcoming?: UpcomingSession
 }

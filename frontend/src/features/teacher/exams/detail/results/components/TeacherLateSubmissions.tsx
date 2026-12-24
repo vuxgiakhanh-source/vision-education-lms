@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../../components/RetryButton'
 import { useState } from 'react'
 import { Clock3 } from 'lucide-react'
 import { formatDayMonthYear } from '../../../../../../lib/date'
@@ -29,7 +30,7 @@ export function TeacherLateSubmissions({ examId, rows, students, cancelled, onRe
         <h2><Clock3 aria-hidden="true" />Bài nộp muộn{Array.isArray(rows) && ` · ${pending.length} chờ duyệt`}</h2>
         {message && <p role="status" className={styles.notice}>{message}</p>}
         {rows === 'failed' && <p role="alert" className={styles.notice}>Chưa tải được bài nộp muộn.
-            <button type="button" className={styles.extendStudentLink} onClick={onRefresh}>Thử lại</button>
+            <RetryButton onClick={onRefresh} />
         </p>}
         <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
             {[...pending, ...list.filter(row => row.decision !== 'pending')].map(item => {

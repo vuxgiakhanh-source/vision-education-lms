@@ -1,5 +1,6 @@
 'use client'
 
+import { RetryButton } from '../../../../components/RetryButton'
 import { useCallback, useEffect, useState } from 'react'
 import { Archive, Filter as FilterIcon, CalendarDays, ChevronRight, CircleCheck, GraduationCap, Layers, Phone, Users } from 'lucide-react'
 import { TeacherListBanner, TeacherListSearch } from '../../../../components/TeacherListControls'
@@ -29,7 +30,7 @@ const cls = {
         max-[780.98px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[780.98px]:gap-[8px]
         max-[780.98px]:[&:has(label+label+label+label)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]
         max-[780.98px]:[&:has(label+label+label+label)>div]:col-auto`,
-    search: `flex min-h-[2.45rem] [.admin_&]:grid [.admin_&]:gap-[5px] [.admin_&]:text-[13px] flex-[1_1_240px] items-center gap-[12px] rounded-[.65rem] border border-[#ccd9ed] bg-white pr-[10px] pl-[16px] text-[#415571]
+    search: `flex min-h-[2.45rem] [.admin_&]:text-[13px] flex-[1_1_240px] items-center gap-[12px] rounded-[.65rem] border border-[#ccd9ed] bg-white pr-[10px] pl-[16px] text-[#415571]
         focus-within:outline-[3px] focus-within:outline-offset-2 focus-within:outline-[#80acf1]
         [&_input]:h-[2.3rem] [&_input]:w-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:[border:0] [&_input]:bg-transparent [&_input]:p-0
         [&_input]:text-[#132848] [&_input]:shadow-none [&_input]:outline-none [&_input]:placeholder:text-[#596a85] [&_svg]:shrink-0
@@ -150,7 +151,7 @@ export function TeacherArchivePage({ adminLayout = false, refresh = 0 }: { admin
             <strong>{selected.name} · {years(selected)}</strong>
             <span>{selected.students.length} học sinh từng theo học</span>
         </div>}
-        {failed ? <div className={cls.empty} role="alert">Không tải được danh sách lớp. <button className={cls.link} onClick={() => { setFailed(false); setRetry(retry + 1) }}>Thử lại</button></div>
+        {failed ? <div className={cls.empty} role="alert">Không tải được danh sách lớp. <RetryButton onClick={() => { setFailed(false); setRetry(retry + 1) }} /></div>
             : !data ? <p role="status" className={cls.empty}>Đang tải lớp đã kết thúc…</p>
             : !rows.length ? <div className={cls.empty} role="status">{selected && !selected.students.length ? 'Lớp này chưa có ghi danh.' : all.length || former.length ? 'Không tìm thấy lớp hoặc học sinh phù hợp.' : 'Chưa có lớp nào kết thúc.'}
                 {(q || year || grade || status) && <button className={cls.link} onClick={() => { setScope(undefined); setQuery(''); setStatus(''); setYear(''); setGrade(''); setPage(1) }}>Xóa bộ lọc</button>}</div>

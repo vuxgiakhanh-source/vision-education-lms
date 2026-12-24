@@ -54,7 +54,6 @@ export function directoryRows(data: DirectoryEntry[]) {
                 guardian: student.parent_phone ?? 'Chưa cập nhật',
                 meta: [group, 'Khối ' + student.grade, student.school_name].filter(Boolean).join(' · '),
                 percent: percent ?? 0, present: attendance ? `${attendance.present}/${attendance.present + attendance.absent}` : 'Chưa có dữ liệu', score, alert,
-                other: '—', note: '', records: [],
             },
         } satisfies Row
     })

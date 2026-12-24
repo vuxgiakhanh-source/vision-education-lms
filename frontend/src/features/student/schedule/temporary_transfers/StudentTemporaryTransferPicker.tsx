@@ -19,7 +19,7 @@ type LoadState =
 
 const blockedMessages = {
     NO_UPCOMING_SESSION: 'Bạn chưa có buổi học nào để đổi ca.',
-    MISSING_TEACHING_WEEK: 'Buổi học này chưa có số tuần dạy nên chưa thể đổi ca.',
+    MISSING_TEACHING_WEEK: 'Buổi học này chưa có số thứ tự nên chưa thể đổi ca.',
     NO_ELIGIBLE_SESSIONS: 'Không còn ca phù hợp để đổi.',
 }
 
@@ -154,7 +154,7 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
             {source && (
                 <div className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
                     <p className="font-semibold">
-                        {source.teaching_week !== null ? `Tuần ${source.teaching_week} · ` : ''}
+                        {source.teaching_week !== null ? `Buổi ${source.teaching_week} · ` : ''}
                         {source.topic.trim() || 'Buổi học'}
                     </p>
                     <p className="mt-1">{source.makeup ? 'Ca đã vắng' : 'Ca hiện tại'}: {formatLocalDateTimeRange(source.starts_at, source.ends_at)}</p>
@@ -172,11 +172,11 @@ export function StudentTemporaryTransferPicker({ onBack, onRefreshSchedule, onSu
                 </div>
             )}
             {data?.blocked_reason && <p className="text-sm text-slate-700">{makeup
-                ? 'Không có ca đã vắng nào còn ca học bù cùng tuần.'
+                ? 'Không có ca đã vắng nào còn ca học bù cùng bài.'
                 : blockedMessages[data.blocked_reason]}</p>}
             {data && data.options.length > 0 && (
                 <fieldset disabled={submitting} className="space-y-2">
-                    <legend className="mb-2 text-sm font-semibold text-slate-800">{source?.makeup ? 'Chọn ca học bù cùng tuần' : 'Chọn ca thay thế'}</legend>
+                    <legend className="mb-2 text-sm font-semibold text-slate-800">{source?.makeup ? 'Chọn ca học bù cùng bài' : 'Chọn ca thay thế'}</legend>
                     {data.options.map(option => (
                         <label
                             key={option.session_id}

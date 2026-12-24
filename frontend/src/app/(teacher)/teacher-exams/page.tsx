@@ -3,12 +3,11 @@ import { TeacherExamOverview } from '../../../features/teacher/exams/overview/pa
 export default async function TeacherExamsPage({
     searchParams,
 }: {
-    searchParams: Promise<{ preview?: string; q?: string; created?: string }>
+    searchParams: Promise<{ q?: string; created?: string }>
 }) {
-    const { preview, q, created } = await searchParams
+    const { q, created } = await searchParams
     const createdId = Number(created)
     return <TeacherExamOverview
-        preview={process.env.NODE_ENV === 'development' && preview === '1'}
         query={typeof q === 'string' ? q : ''}
         createdId={Number.isSafeInteger(createdId) && createdId > 0 ? createdId : null}
     />

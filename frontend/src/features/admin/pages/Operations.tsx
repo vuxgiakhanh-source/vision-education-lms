@@ -1,20 +1,5 @@
 import { useState } from 'react'
-import {
-    Database,
-    DatabaseBackup,
-    Folder,
-    CodeXml,
-    Layers,
-    Brush,
-    TriangleAlert,
-    ChartSpline,
-    CalendarDays,
-    CircleCheck,
-    CircleX,
-    ShieldCheck,
-    ExternalLink,
-    Leaf,
-} from 'lucide-react'
+import { Database, DatabaseBackup, Folder, CodeXml, Layers, Brush, TriangleAlert, ChartSpline, CalendarDays, CircleCheck, CircleX, ShieldCheck, ExternalLink, Leaf, Trash2 } from 'lucide-react'
 import {
     Chart,
     chip,
@@ -559,7 +544,7 @@ export function Operations({ refresh }: { refresh: number }) {
                 </section>
             </div>
             {backup && (
-                <Modal title="Chi tiết bản sao lưu VPS" close={() => inspect(undefined)}>
+                <Modal icon={DatabaseBackup} title="Chi tiết bản sao lưu VPS" close={() => inspect(undefined)}>
                     <p>{stamp(backup.at)} · Giờ Việt Nam</p>
                     <div className={opLine}>
                         SQL nén <b>{bytes(backup.database)}</b>
@@ -571,7 +556,7 @@ export function Operations({ refresh }: { refresh: number }) {
                 </Modal>
             )}
             {check && (
-                <Modal title="Kiểm tra thành phần" close={() => verify(false)}>
+                <Modal icon={ShieldCheck} title="Kiểm tra thành phần" close={() => verify(false)}>
                     <p>
                         Đối chiếu container theo báo cáo VPS lúc {stamp(r?.at)}. Cần kiểm riêng tính tương thích của cơ
                         sở dữ liệu trước khi rollback.
@@ -587,7 +572,7 @@ export function Operations({ refresh }: { refresh: number }) {
                 </Modal>
             )}
             {logs && (
-                <Modal title="Nhật ký dọn dẹp" close={() => open(false)}>
+                <Modal icon={Trash2} title="Nhật ký dọn dẹp" close={() => open(false)}>
                     {cleanup?.log.map((l) => (
                         <div className={opLine} key={l.at}>
                             <b>{stamp(l.at)}</b>

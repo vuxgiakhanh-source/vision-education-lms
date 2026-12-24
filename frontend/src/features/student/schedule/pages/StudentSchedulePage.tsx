@@ -12,14 +12,14 @@ import type { PendingTemporaryTransfer } from '../temporary_transfers/services/t
 import type { UpcomingSession } from '../upcoming/services/upcomingScheduleService'
 import { StudentWeeklyGrid } from '../weekly/components/StudentWeeklyGrid'
 import { weeklyScheduleService } from '../weekly/services/weeklyScheduleService'
-import type { WeeklyPreview, WeeklySchedule } from '../weekly/types/weeklyScheduleTypes'
+import type { WeeklySchedule } from '../weekly/types/weeklyScheduleTypes'
 import styles from '../studentScheduleClasses'
 
-export function StudentSchedulePage({ preview, initialDate }: { preview?: WeeklyPreview; initialDate?: string }) {
+export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
     const [scheduleRevision, setScheduleRevision] = useState(0)
-    const live = useLiveRevision(!preview, 'schedule', 'personal', 'classes')
+    const live = useLiveRevision(true, 'schedule', 'personal', 'classes')
     const [today, setToday] = useState(() => formatCenterDate(new Date()))
-    const [selectedDate, setSelectedDate] = useState(() => preview?.weekStart ?? initialDate ?? today)
+    const [selectedDate, setSelectedDate] = useState(() => initialDate ?? today)
     const [week, setWeek] = useState<WeeklySchedule | null>(null)
     const [weeklyError, setWeeklyError] = useState<string>()
     const [upcoming, setUpcoming] = useState<UpcomingSession | null>()
@@ -48,7 +48,7 @@ export function StudentSchedulePage({ preview, initialDate }: { preview?: Weekly
 
         function refreshOnFocus() {
             syncToday()
-            if (!preview) setScheduleRevision(revision => revision + 1)
+            setScheduleRevision(revision => revision + 1)
         }
 
         window.addEventListener('focus', refreshOnFocus)
@@ -58,10 +58,9 @@ export function StudentSchedulePage({ preview, initialDate }: { preview?: Weekly
             window.removeEventListener('focus', refreshOnFocus)
             document.removeEventListener('visibilitychange', syncWhenVisible)
         }
-    }, [preview])
+    }, [])
 
     useEffect(() => {
-        if (preview) return
         const controller = new AbortController()
         weeklyScheduleService.getOverview(selectedDate, controller.signal)
             .then(data => {
@@ -79,7 +78,7 @@ export function StudentSchedulePage({ preview, initialDate }: { preview?: Weekly
                 setUpcomingError(true)
             })
         return () => controller.abort()
-    }, [preview, scheduleRevision, selectedDate, live])
+    }, [scheduleRevision, selectedDate, live])
 
     function refreshSchedule() {
         setUpcoming(undefined)
@@ -100,10 +99,6 @@ export function StudentSchedulePage({ preview, initialDate }: { preview?: Weekly
         refreshSchedule()
     }
 
-    const displayedWeek = preview && selectedDate !== preview.weekStart
-        ? { weekStart: selectedDate, sessions: [] }
-        : preview ?? week
-
     return (
         <>
             {isPermanentTransferOpen ? (
@@ -119,21 +114,19 @@ export function StudentSchedulePage({ preview, initialDate }: { preview?: Weekly
                     <p role="status" className={permanentTransferNotice ? 'rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900' : 'sr-only'}>
                         {permanentTransferNotice}
                     </p>
-                    {!preview && (
-                        <StudentPendingTransferConfirmations
-                            transfers={pending}
-                            loadError={upcomingError}
-                            onRefresh={refreshSchedule}
-                            onResolved={id => {
-                                setPending(rows => rows.filter(row => row.original_session_id !== id))
-                                refreshSchedule()
-                            }}
-                        />
-                    )}
+                    <StudentPendingTransferConfirmations
+                        transfers={pending}
+                        loadError={upcomingError}
+                        onRefresh={refreshSchedule}
+                        onResolved={id => {
+                            setPending(rows => rows.filter(row => row.original_session_id !== id))
+                            refreshSchedule()
+                        }}
+                    />
                     <div className={styles.sections}>
                         <StudentWeeklyGrid
-                            week={displayedWeek}
-                            today={preview?.today ?? today}
+                            week={week}
+                            today={today}
                             onWeekChange={days => {
                                 setWeek(null)
                                 setWeeklyError(undefined)
@@ -142,10 +135,10 @@ export function StudentSchedulePage({ preview, initialDate }: { preview?: Weekly
                             loadError={weeklyError}
                         />
                         <aside className={styles.rail} aria-label="Buổi học và đổi lịch">
-                            <StudentUpcomingSessionCard session={preview ? preview.upcoming ?? null : upcoming} loadError={upcomingError} />
+                            <StudentUpcomingSessionCard session={upcoming} loadError={upcomingError} />
                             <StudentScheduleTransferButton
-                                onRefreshSchedule={preview ? undefined : refreshSchedule}
-                                onOpenPermanentTransfer={preview ? undefined : () => {
+                                onRefreshSchedule={refreshSchedule}
+                                onOpenPermanentTransfer={() => {
                                     setPermanentTransferNotice('')
                                     setIsPermanentTransferOpen(true)
                                 }}

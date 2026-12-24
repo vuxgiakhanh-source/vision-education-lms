@@ -25,7 +25,7 @@ type LoadState = { status: 'loading' | 'failed' } | { status: 'ready'; data: Per
 
 const steps = ['Lớp hiện tại', 'Chọn lớp mới', 'Xác nhận']
 const headings = ['Kiểm tra lớp hiện tại', 'Chọn lớp mới', 'Xác nhận đổi lớp']
-const primaryButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-(image:--dashboard-action-fill) px-5 py-2.5 text-sm font-semibold text-white hover:bg-none hover:bg-[#174f91] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55'
+const primaryButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#235e9f] px-5 py-2.5 text-sm font-semibold text-white hover:bg-none hover:bg-[#174c85] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55'
 const secondaryButton = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-(--dashboard-card-line) bg-(--dashboard-soft-blue) px-5 py-2.5 text-sm font-semibold text-(--dashboard-action-ink) hover:bg-(--dashboard-blue-fill) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-55'
 const conflictMessages = {
     SOURCE_CHANGED: 'Lớp hiện tại đã thay đổi. Hãy kiểm tra lại trước khi tiếp tục.',
@@ -40,7 +40,7 @@ const classCardColors = {
 
 function describeSession(session: TransferFirstSession | null) {
     if (!session) return 'Chưa có lịch học'
-    return `Tuần ${session.teaching_week} · ${formatLocalDateTimeRange(session.starts_at, session.ends_at)}`
+    return `Buổi ${session.teaching_week} · ${formatLocalDateTimeRange(session.starts_at, session.ends_at)}`
 }
 
 function ClassCard({ label, name, schedule, topic, tone }: {
@@ -205,7 +205,7 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
                             aria-current={step === index + 1 ? 'step' : undefined}
                             className="flex min-w-0 flex-col items-start gap-1.5 text-xs font-semibold text-slate-700 sm:flex-row sm:items-center sm:text-sm"
                         >
-                            <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full border ${step === index + 1 ? 'border-(--dashboard-blue-ink) bg-(image:--dashboard-action-fill) text-white' : 'border-(--dashboard-card-line) bg-(--dashboard-soft-blue) text-(--dashboard-blue-ink)'}`}>
+                            <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full border ${step === index + 1 ? 'border-(--dashboard-blue-ink) bg-[#235e9f] text-white' : 'border-(--dashboard-card-line) bg-(--dashboard-soft-blue) text-(--dashboard-blue-ink)'}`}>
                                 {index + 1 < step ? <Check className="size-4" /> : index + 1}
                             </span>
                             <span>{label}</span>

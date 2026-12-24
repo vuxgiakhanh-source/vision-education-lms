@@ -75,8 +75,8 @@ const styles = {
     ].join(' '),
     primary: [
         've-teacher-finance-primary flex items-center gap-[0.65rem]',
-        'bg-[#1157b5] text-white font-[650] rounded-[0.65rem] min-h-[2.45rem] [padding:0_1rem] justify-center',
-        '[&:hover]:bg-[#0c468f]',
+        'bg-[#235e9f] text-white font-[650] rounded-[0.65rem] min-h-[42px] [padding:0_1rem] justify-center',
+        '[&:hover]:bg-[#174c85]',
     ].join(' '),
     filters: [
         've-teacher-finance-filters flex items-center gap-[0.65rem]',

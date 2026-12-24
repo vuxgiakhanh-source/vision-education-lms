@@ -1,3 +1,5 @@
+import { summaryArrow } from '../../../../components/selectArrowClasses'
+import { RetryButton } from '../../../../components/RetryButton'
 import { useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { formatExamScore, scoreFormat } from '../../../../lib/score'
@@ -26,7 +28,7 @@ export function TeacherStudentResults({ studentId }: { studentId: number }) {
     }, [studentId, retry, live])
 
     if (failed) return <p className="profile-panel-copy" role="alert">Không tải được kết quả.{' '}
-        <button className="underline" onClick={() => { setFailed(false); setRetry(v => v + 1) }}>Thử lại</button>
+        <RetryButton onClick={() => { setFailed(false); setRetry(v => v + 1) }} />
     </p>
     if (!data) return <p className="profile-panel-copy">Đang tải kết quả…</p>
     if (!data.attempts.length) return <p className="profile-panel-copy">Chưa có lượt thi trong các kỳ thi bạn đã phát hành.</p>
@@ -67,7 +69,7 @@ export function TeacherStudentResults({ studentId }: { studentId: number }) {
         {Array.from(classes, ([id, name]) => {
             const records = previous.filter(a => a.class_id === id)
             return <details key={id ?? 'individual'}>
-                <summary className="cursor-pointer py-2 font-semibold">{name}{records[0].grade && ` · Khối ${records[0].grade}`} · {records.length} lượt</summary>
+                <summary className={`${summaryArrow} py-2 font-semibold`}>{name}{records[0].grade && ` · Khối ${records[0].grade}`} · {records.length} lượt</summary>
                 {attempts(records)}
             </details>
         })}

@@ -1,5 +1,6 @@
 'use client'
 
+import { RetryButton } from '../../../components/RetryButton'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import dynamic from 'next/dynamic'
 import { uploadExamSource, type UploadedExamSource } from '../../teacher/exams/imports/services/sourceFileService'
@@ -8,7 +9,7 @@ import { getPracticeHistory, getQuestionSummary, practiceError } from './service
 import type { PracticeHistoryItem, QuestionSummary } from './types/studentPracticeTypes'
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowRight, ChartColumn, ChartNoAxesCombined, ChevronDown, ChevronRight,
+  ArrowRight, ChartColumn, ChartNoAxesCombined, ChevronRight,
   Clock, FileText, FolderOpen, House, Pencil, Target, Upload,
 } from 'lucide-react'
 import { StudentPracticeLibrary, StudentPracticePrompt, type PracticeQuestionFilter, type PracticeSource } from './StudentPracticeLibrary'
@@ -118,10 +119,10 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
       .catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()
   }, [showHistory, revision, live, daysBack])
-  const feedback = failed ? <p role="alert">Chưa tải được lịch sử. <button className="underline" onClick={() => {
+  const feedback = failed ? <p role="alert">Chưa tải được lịch sử. <RetryButton onClick={() => {
     setFailed(false)
     setRevision(value => value + 1)
-  }}>Thử lại</button></p> : !history || loadedDays < daysBack ? <p role="status">Đang tải lịch sử…</p> : null
+  }} /></p> : !history || loadedDays < daysBack ? <p role="status">Đang tải lịch sử…</p> : null
   const { chapters, suggestions } = practiceBreakdown(summary, 30)
   const visible = history?.filter(item => item.days_ago < statisticsPeriod) ?? []
 
@@ -150,7 +151,6 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
             <option value={7}>7 ngày gần nhất</option>
             <option value={30}>30 ngày gần nhất</option>
           </select>
-          <ChevronDown aria-hidden="true" />
         </label>}
       </nav>
       <input hidden type="file" ref={picker} accept=".docx" onChange={event => {

@@ -1,3 +1,5 @@
+import { primaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -214,9 +216,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
             </footer>
             <dialog className="exam-card exam-publish-dialog" ref={problemsDialog} aria-labelledby="exam-publish-title"
                 aria-describedby="exam-publish-problems" onClose={() => setProblems([])}>
-                <header className="exam-card-head">
-                    <h1 id="exam-publish-title"><CircleAlert aria-hidden="true" />Chưa tạo được kỳ thi</h1>
-                </header>
+                <DialogHead icon={CircleAlert} title="Chưa tạo được kỳ thi" id="exam-publish-title" flush />
                 <ul id="exam-publish-problems" className="exam-publish-problems">
                     {problems.map(({ message, openReview }) => (
                         <li key={message}>
@@ -227,7 +227,7 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                     ))}
                 </ul>
                 <div className="exam-paper-picker-actions">
-                    <button className="exam-button exam-primary" type="button" autoFocus onClick={() => problemsDialog.current?.close()}>
+                    <button className={primaryButton} type="button" autoFocus onClick={() => problemsDialog.current?.close()}>
                         Quay lại chỉnh sửa
                     </button>
                 </div>

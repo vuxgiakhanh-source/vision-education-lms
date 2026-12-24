@@ -1,7 +1,10 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { DateInput } from '../../../../components/DateInput'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { ReceiptText } from 'lucide-react'
 import { randomUuid } from '../../../../lib/randomUuid'
-import { money, period, showDate, type Balance } from '../finance'
+import { money, period, type Balance } from '../finance'
 import { readLedger, adjustSurplus, correctReceipt, type Charge, type Payment, type Receipt } from '../services/teacherTuitionService'
 import { TeacherStudentSearch } from './TeacherStudentSearch'
 import s from '../teacherFinanceClasses'
@@ -58,7 +61,7 @@ export function TeacherAdjustmentDialog({ data, groupOf, today, busy, error, clo
             onChange={e => setAmount(Number(e.target.value.replace(/\D/g, '').slice(0, 10)))}/>
     </label>
     const dateField = <label>{receipt ? 'Ngày nhận tiền' : 'Ngày hoàn'}
-        <span className={t.date} data-formatted={showDate(day)}><input type="date" min="2000-01-01" max={today} required value={day} onChange={e => setDay(e.target.value)}/></span>
+        <DateInput label={receipt ? 'Ngày nhận tiền' : 'Ngày hoàn'} min="2000-01-01" max={today} required value={day} onChange={setDay} />
     </label>
     const methodField = <label>{receipt ? 'Hình thức' : 'Hình thức hoàn'}
         <select value={method} onChange={e => setMethod(e.target.value as Payment['method'])}>
@@ -83,8 +86,7 @@ export function TeacherAdjustmentDialog({ data, groupOf, today, busy, error, clo
                 }), refund ? 'Đã ghi nhận hoàn ' + money(amount) : 'Đã chuyển ' + money(amount) + ' sang tháng ' + period(next))
             }
         }}>
-            <header><h2 id="adjust-title">{receipt ? 'Sửa phiếu thu' : 'Xử lý tiền dư'}</h2>
-                <button type="button" aria-label="Đóng" disabled={busy} onClick={close}><X size={18}/></button></header>
+            <DialogHead icon={ReceiptText} title={receipt ? 'Sửa phiếu thu' : 'Xử lý tiền dư'} id="adjust-title" flush busy={busy} onClose={close} />
             <div className={s.identity}><div className={t.line}><strong>{student.name} · {student.id}</strong>
                 {receipt ? <b>{money(receipt.amount)}</b> : <b className={t.amber}>Dư {money(excess)}</b>}</div>
                 <p>{student.group === 'Chưa xếp lớp' ? student.group : 'Lớp ' + student.group} · Tháng {period(month)}</p></div>
@@ -126,8 +128,8 @@ export function TeacherAdjustmentDialog({ data, groupOf, today, busy, error, clo
             </div> : refund ? <p>Chỉ ghi sổ. Hệ thống không thực hiện chuyển khoản.</p>
                 : <div className={s.identity}>Tháng {period(next)} sẽ được trừ tối đa {money(amount)}. Khoản này không tính thêm vào doanh thu.</div>}
             {error && <p role="alert">{error}</p>}
-            <footer><button type="button" disabled={busy} onClick={close}>{receipt ? 'Quay lại' : 'Để sau'}</button>
-                <button className={s.primary} disabled={!!disabled}>{receipt ? 'Xác nhận sửa phiếu' : refund ? 'Xác nhận đã hoàn' : 'Chuyển sang tháng ' + next.slice(5)}</button></footer>
+            <footer><button className={secondaryButton} type="button" disabled={busy} onClick={close}>{receipt ? 'Quay lại' : 'Để sau'}</button>
+                <button className={primaryButton} disabled={!!disabled}>{receipt ? 'Xác nhận sửa phiếu' : refund ? 'Xác nhận đã hoàn' : 'Chuyển sang tháng ' + next.slice(5)}</button></footer>
         </form>
     </dialog>
 }

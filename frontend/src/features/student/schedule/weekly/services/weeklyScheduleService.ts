@@ -30,7 +30,7 @@ export const weeklyScheduleService = {
                 date: session.starts_at.slice(0, 10),
                 time: formatLocalTimeRange(session.starts_at, session.ends_at).replace(' – ', '–'),
                 shift: getSessionShift(session.starts_at),
-                label: session.teaching_week == null ? undefined : `Tuần ${session.teaching_week}`,
+                label: session.teaching_week == null ? undefined : `Buổi ${session.teaching_week}`,
                 className: session.class_name,
                 topic: session.topic.trim() || 'Buổi học',
                 status: transferred.has(session.id) ? 'transferred' : mine.has(session.id) ? 'mine' : undefined,

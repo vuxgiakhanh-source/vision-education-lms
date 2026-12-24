@@ -14,7 +14,7 @@ async function periods(classIds: number[], signal: AbortSignal) {
         const options = weeks.map(({ week, first, last }) => {
             const start = formatDayMonthYear(first.slice(0, 10))
             const end = formatDayMonthYear(last.slice(0, 10))
-            return { id: Number(first.slice(0, 4)) * 10000 + week, week, label: `Tuần ${week} · ${start}` + (start === end ? '' : ' – ' + end), month: first.slice(0, 7) }
+            return { id: Number(first.slice(0, 4)) * 10000 + week, week, label: `Buổi ${week} · ${start}` + (start === end ? '' : ' – ' + end), month: first.slice(0, 7) }
         })
         return { options, initial: options[0]?.id }
     }

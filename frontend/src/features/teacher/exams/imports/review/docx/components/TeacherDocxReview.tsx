@@ -1,3 +1,4 @@
+import { summaryArrow } from '../../../../../../../components/selectArrowClasses'
 import { Check, ChevronLeft, Download } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { getPaperScoring, type PaperScoring } from '../../../../scoring/services/paperScoringService'
@@ -409,7 +410,7 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
                                 {!practice && !published && activeClassification && <>
                                     {!folders.ready && <p className="exam-review-note">Đang tải cây kiến thức để đối chiếu mã Word.</p>}
                                     {!!needsClassification.length && <details className="exam-review-tag-check">
-                                        <summary>{needsClassification.length} câu cần rà nhãn</summary>
+                                        <summary className={summaryArrow}>{needsClassification.length} câu cần rà nhãn</summary>
                                         <ul>{needsClassification.map(issue => <li key={issue.partIndex + ':' + issue.questionIndex}>
                                             <button className="exam-button" type="button" onClick={() =>
                                                 selectQuestion(issue.partIndex, issue.questionIndex)}>

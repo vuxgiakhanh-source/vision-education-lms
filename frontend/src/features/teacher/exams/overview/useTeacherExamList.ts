@@ -3,15 +3,14 @@ import { useEffect, useState } from 'react'
 import { getTeacherAttendanceClasses, type TeacherAttendanceClass } from '../../classes/attendance/services/teacherAttendanceService'
 import { listPublishedExams, type PublishedExam } from './services/publishedExamService'
 
-export function useTeacherExamList(preview: boolean) {
+export function useTeacherExamList() {
     const [exams, setExams] = useState<PublishedExam[] | null>(null)
     const [failed, setFailed] = useState(false)
     const [reload, setReload] = useState(0)
-    const live = useLiveRevision(!preview, 'exams', 'monitor', 'schedule', 'directory')
-    const classesRevision = useLiveRevision(!preview, 'classes')
+    const live = useLiveRevision(true, 'exams', 'monitor', 'schedule', 'directory')
+    const classesRevision = useLiveRevision(true, 'classes')
     const [catalog, setCatalog] = useState<TeacherAttendanceClass[]>([])
     useEffect(() => {
-        if (preview) return
         const controller = new AbortController()
         void getTeacherAttendanceClasses(controller.signal).then(classes => {
             if (!controller.signal.aborted) setCatalog(classes)
@@ -19,10 +18,9 @@ export function useTeacherExamList(preview: boolean) {
             // The exam list remains usable without the optional grade lookup.
         })
         return () => controller.abort()
-    }, [preview, classesRevision])
+    }, [classesRevision])
 
     useEffect(() => {
-        if (preview) return
         const controller = new AbortController()
         let inFlight = false
         async function refresh() {
@@ -47,7 +45,7 @@ export function useTeacherExamList(preview: boolean) {
             window.clearInterval(interval)
             document.removeEventListener('visibilitychange', refresh)
         }
-    }, [preview, reload, live, classesRevision])
+    }, [reload, live, classesRevision])
 
     function retry() {
         setReload(value => value + 1)

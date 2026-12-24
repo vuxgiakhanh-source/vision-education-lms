@@ -8,13 +8,12 @@ function normalizedScore(item: ExamScore) {
         : null
 }
 
-export function useExamScores(preview?: ExamScore[], withTopics = false) {
+export function useExamScores(withTopics = false) {
     const [loaded, setLoaded] = useState<ExamStatistics | 'failed' | null>(null)
     const [reload, setReload] = useState(0)
-    const live = useLiveRevision(!preview, 'exams', 'scores')
+    const live = useLiveRevision(true, 'exams', 'scores')
 
     useEffect(() => {
-        if (preview) return
         const controller = new AbortController()
         const load = withTopics ? getExamStatistics(controller.signal)
             : getExamScores(controller.signal).then(({ data }) => ({ scores: data, topics: [] }))
@@ -23,9 +22,9 @@ export function useExamScores(preview?: ExamScore[], withTopics = false) {
             () => { if (!controller.signal.aborted) setLoaded('failed') },
         )
         return () => controller.abort()
-    }, [preview, reload, live, withTopics])
+    }, [reload, live, withTopics])
 
-    const rows = preview ?? (loaded && loaded !== 'failed' ? loaded.scores : loaded)
+    const rows = loaded && loaded !== 'failed' ? loaded.scores : loaded
     const attempts = Array.isArray(rows) ? rows : []
     const graded = attempts.flatMap(item => {
         const value = normalizedScore(item)

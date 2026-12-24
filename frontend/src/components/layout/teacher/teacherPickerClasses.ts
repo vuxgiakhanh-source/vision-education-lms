@@ -1,6 +1,6 @@
 const styles = {
     picker: [
-        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:not([multiple],[size],.attendance-status)]:[appearance:base-select]',
+        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:not([multiple],[size],.attendance-status)]:[appearance:base-select]!',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:not([multiple],[size],.attendance-status)::picker(select)]:[appearance:base-select]',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:not([multiple],[size],.attendance-status)]:items-center',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:not([multiple],[size],.attendance-status)]:min-w-0',
@@ -8,10 +8,7 @@ const styles = {
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:not([multiple],[size],.attendance-status)]:text-ellipsis',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:not([multiple],[size],.attendance-status)]:whitespace-nowrap',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:disabled]:cursor-not-allowed',
-        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select::picker-icon]:text-[#3d567d]',
-        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select::picker-icon]:self-center',
-        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select::picker-icon]:[transition:transform_.15s_ease]',
-        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select:open::picker-icon]:[transform:rotate(180deg)]',
+        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select::picker-icon]:hidden',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select::picker(select)]:p-[.375rem]',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select::picker(select)]:my-[.3rem]',
         '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_select::picker(select)]:max-h-[min(20rem,44dvh)]',

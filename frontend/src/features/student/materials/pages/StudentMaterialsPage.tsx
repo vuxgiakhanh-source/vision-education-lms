@@ -1,8 +1,11 @@
 'use client'
 
+import { primaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { MaterialTabs, type StudentMaterialTab } from '../../../../components/materials/MaterialTabs'
-import { Download, FileText, Folder, FolderOpen, Search, X } from 'lucide-react'
+import { Download, FileText, Folder, FolderOpen, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
 import { MaterialFilesTable } from '../../../../components/materials/MaterialFilesTable'
@@ -149,15 +152,12 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
             </div>
             <dialog ref={dialog} className="lesson-dialog" aria-labelledby="student-file-details" onClose={() => setPreview(undefined)}>
                 {preview && <>
-                    <header className="dialog-head">
-                        <span className="dialog-avatar"><FileText aria-hidden="true" /></span>
-                        <div><h2 id="student-file-details">Thông tin tài liệu</h2><p className="class-meta">{[kinds[preview.kind], preview.size === undefined ? null : fileSize(preview.size)].filter(Boolean).join(' · ')}</p></div>
-                        <form method="dialog"><button type="submit" className="dialog-close" aria-label="Đóng thông tin tài liệu" autoFocus><X aria-hidden="true" /></button></form>
-                    </header>
+                    <DialogHead icon={FileText} title="Thông tin tài liệu" id="student-file-details" closeLabel="Đóng thông tin tài liệu" focusClose
+                    note={[kinds[preview.kind], preview.size === undefined ? null : fileSize(preview.size)].filter(Boolean).join(' · ')} />
                     <div className="dialog-body"><section className={fileFields}><h3>{preview.name}</h3><p>{preview.description || 'Chưa có mô tả.'}</p>
                         {preview.folders.length > 0 && <p>{preview.folders.map(folderName).join(' · ')}</p>}
                     </section></div>
-                    <footer className="dialog-footer"><button type="button" className="class-button" disabled={!!downloading}
+                    <footer className="dialog-footer"><button type="button" className={primaryButton} disabled={!!downloading}
                         onClick={() => { dialog.current?.close(); void download([preview]) }}><Download aria-hidden="true" />Tải xuống</button></footer>
                 </>}
             </dialog>
@@ -210,7 +210,7 @@ export function StudentMaterialsPage({ tab, week }: { tab: StudentMaterialTab; w
             <MaterialTabs role="student" tab={tab} />
             <div className={'student-material-files ' + workspaceContainer}>
                 {loadFailed && <p className="class-card" role="alert">{library ? 'Không cập nhật được kho. Đang hiển thị tài liệu đã tải.' : 'Không tải được kho tài liệu.'}{' '}
-                    <button className="underline" type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
+                    <RetryButton onClick={() => setRevision(value => value + 1)} />
                 </p>}
                 {!library && !loadFailed && <p className="class-card" role="status">Đang tải tài liệu…</p>}
                 {library && <StudentMaterialFiles key={tab + grade + (week ?? '')}

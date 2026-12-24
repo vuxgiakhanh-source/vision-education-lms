@@ -35,14 +35,13 @@ type TeacherWeeklyGridProps = {
     weekStart: string
     highlightedDate: string
     sessions: TeacherSession[]
-    modeSwitch?: ReactNode
     notice?: ReactNode
     onAddSlot?: (slot: TeachingSlot) => void
     onWeekChange: (weekStart: string) => void
     onSelectSession: (session: TeacherSession) => void
 }
 
-export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSwitch, notice, onAddSlot, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
+export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, notice, onAddSlot, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
     const assistant = useAuthProfile()?.role === 'teaching_assistant'
     const dates = weekdays.map((day, index) => ({ day, date: addCalendarDays(weekStart, index) }))
     const sessionsBySlot = new Map<string, TeacherSession[]>()
@@ -62,7 +61,6 @@ export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, modeSw
                     </span>
                     <div className="flex flex-wrap items-center gap-x-3">
                         <h1 id="teacher-schedule-title" className={styles.weekTitle}>{assistant ? 'Lịch làm việc' : 'Lịch dạy'}</h1>
-                        {modeSwitch}
                     </div>
                 </div>
                 <div className={styles.weekControls}>

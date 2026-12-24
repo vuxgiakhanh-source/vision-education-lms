@@ -1,5 +1,6 @@
+import { dialogFooter, primaryButton, secondaryButton } from '../../../../components/buttonClasses'
 import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2, Grid3x3 } from 'lucide-react'
 import type { Question } from '../services/teacherQuestionService'
 import { TeacherBankDialog } from './TeacherBankLayout'
 import type { useTeacherFolders } from './TeacherFolders'
@@ -27,7 +28,7 @@ export function TeacherQuestionMatrixDialog({ questions, folders, grade, apply, 
         setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row))
         setError('')
     }
-    return <TeacherBankDialog wide title="Chọn câu theo ma trận" close={close}>
+    return <TeacherBankDialog icon={Grid3x3} wide title="Chọn câu theo ma trận" close={close}>
         <form onSubmit={event => {
             event.preventDefault()
             if (total > 100 || rows.some(row => !Number.isInteger(Number(row.count)) || Number(row.count) < 1)) {
@@ -68,9 +69,9 @@ export function TeacherQuestionMatrixDialog({ questions, folders, grade, apply, 
             <button type="button" className={b.outline} disabled={rows.length >= 100}
                 onClick={() => { setRows([...rows, blank]); setError('') }}><Plus /> Thêm nhóm</button>
             {error && <p role="alert" className="text-red-700">{error}</p>}
-            <div className={b.actions}>
-                <button type="button" onClick={close}>Hủy</button>
-                <button className={b.primary}>{'Thay lựa chọn bằng ' + total + ' câu'}</button>
+            <div className={dialogFooter}>
+                <button className={secondaryButton} type="button" onClick={close}>Hủy</button>
+                <button className={primaryButton}>{'Thay lựa chọn bằng ' + total + ' câu'}</button>
             </div>
         </form>
     </TeacherBankDialog>

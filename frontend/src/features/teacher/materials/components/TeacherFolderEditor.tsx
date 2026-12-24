@@ -1,21 +1,9 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
 import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-    ArrowDown,
-    ArrowUp,
-    Check,
-    ChevronDown,
-    ChevronRight,
-    Folder as Icon,
-    GripVertical,
-    MousePointer2,
-    Pencil,
-    Plus,
-    Shapes,
-    Trash2,
-    X,
-} from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Folder as Icon, GripVertical, MousePointer2, Pencil, Plus, Shapes, Trash2, X } from 'lucide-react'
 import { folderIndex, type Folder, type Scope, type Tree } from '../services/teacherFolderService'
 import s from './teacherFolderEditorClasses'
 
@@ -337,22 +325,10 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
             }}
         >
             {inputDialog}
-            <header>
-                <span>
-                    <Icon />
-                </span>
-                <div>
-                    <h2 id="folder-title">Chỉnh sửa cây thư mục</h2>
-                    <p>
-                        {questions
+            <DialogHead icon={Icon} title="Chỉnh sửa cây thư mục" id="folder-title" busy={busy} onClose={close}
+                    note={questions
                             ? 'Chương và bài dùng chung với Tài liệu giảng dạy và Tự luyện.'
-                            : 'Chương và bài dùng chung với Ngân hàng câu hỏi và Tự luyện.'}
-                    </p>
-                </div>
-                <button disabled={busy} aria-label="Đóng" onClick={close}>
-                    <X />
-                </button>
-            </header>
+                            : 'Chương và bài dùng chung với Ngân hàng câu hỏi và Tự luyện.'} />
             <div className={s.body}>
                 <fieldset className={s.card} disabled={busy}>
                     <div className={s.bar}>
@@ -413,10 +389,11 @@ export function TeacherFolderEditor({ initial, grade, scope, busy, error, close,
                         {message || error}
                     </p>
                 )}
-                <button disabled={busy} onClick={close}>
+                <button className={secondaryButton} disabled={busy} onClick={close}>
                     Hủy
                 </button>
                 <button
+                        className={primaryButton}
                     disabled={busy}
                     onClick={() => {
                         const next = finish()

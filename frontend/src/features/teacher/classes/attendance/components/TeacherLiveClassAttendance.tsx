@@ -1,8 +1,9 @@
+import { DialogHead } from '../../../../../components/DialogHead'
 import { confirmDialog } from '../../../../../components/confirmDialog'
 import { useLiveAttendance } from '../useLiveAttendance'
 import { TeacherAttendancePicker } from './TeacherAttendancePicker'
 import { isAxiosError } from 'axios'
-import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, UserRound, Users, WifiOff } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, UserRound, Users, WifiOff, ArrowLeftRight } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { formatLessonDate } from '../../../sessions/components/TeacherSessionDialog'
@@ -204,7 +205,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                         onClick={() => switchSession(navigation.sessions[sessionIndex - 1].id)}><ChevronLeft aria-hidden="true" /></button>
                     <TeacherAttendancePicker value={session.id} disabled={writing} onSelect={id => switchSession(Number(id))}
                         choices={navigation.sessions.map(entry => ({
-                            id: entry.id, week: entry.teachingWeek ? `Tuần ${entry.teachingWeek}` : '',
+                            id: entry.id, week: entry.teachingWeek ? `Buổi ${entry.teachingWeek}` : '',
                             date: formatDayMonthYear(entry.date), time: entry.timeRange,
                         }))} />
                     <button type="button" aria-label="Buổi sau" disabled={writing || sessionIndex === navigation.sessions.length - 1}
@@ -323,9 +324,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
             </div>
             <dialog ref={dialog} className="lesson-dialog" aria-labelledby="attendance-action-title"
                 onClose={() => setAction(null)} onCancel={event => { if (actionBusy) event.preventDefault() }}>
-                <header className="dialog-head">
-                    <h2 id="attendance-action-title">{action?.kind === 'remove' ? 'Gỡ học sinh khỏi buổi' : editingTransfer ? 'Sửa chuyển ca' : 'Chuyển buổi'}</h2>
-                </header>
+                <DialogHead icon={ArrowLeftRight} title={action?.kind === 'remove' ? 'Gỡ học sinh khỏi buổi' : editingTransfer ? 'Sửa chuyển ca' : 'Chuyển buổi'} id="attendance-action-title" busy={actionBusy} />
                 <form onSubmit={event => { event.preventDefault(); void confirmAction() }}>
                     <div className="dialog-body">
                         {action?.kind === 'remove' && <p>
@@ -342,7 +341,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                                         {option.closed ? ' · Đã kết thúc hoặc chốt' : ''}
                                     </option>)}
                                 </select>
-                            </label> : <p>Không có buổi khác cùng tuần dạy.</p>) : !actionError && <p role="status">Đang tải các buổi…</p>)}
+                            </label> : <p>Không có buổi khác cùng bài.</p>) : !actionError && <p role="status">Đang tải các buổi…</p>)}
                         {needsPresenceCorrection && Boolean(options?.options.length) && <label className="attendance-transfer-confirmation">
                             <input type="checkbox" checked={confirmClearPresence} disabled={actionBusy}
                                 onChange={event => setConfirmClearPresence(event.target.checked)} />

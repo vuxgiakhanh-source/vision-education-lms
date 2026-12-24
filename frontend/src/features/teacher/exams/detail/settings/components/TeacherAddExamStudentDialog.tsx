@@ -1,3 +1,6 @@
+import { primaryButton, secondaryButton } from '../../../../../../components/buttonClasses'
+import { UserPlus } from 'lucide-react'
+import { DialogHead } from '../../../../../../components/DialogHead'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { addExamStudent, examSettingsError, findAddableStudents, type AddableStudent } from '../services/teacherExamSettingsService'
 import styles from './teacherExamSettingsClasses'
@@ -74,7 +77,7 @@ export function TeacherAddExamStudentDialog({ examId, roomOpen, afterClose, defa
             onClose={onClose}
             onCancel={event => { if (submitting.current) event.preventDefault() }}>
             <form onSubmit={event => void submit(event)}>
-                <h2 id={titleId}>Bổ sung học sinh dự thi</h2>
+                <DialogHead icon={UserPlus} title="Bổ sung học sinh dự thi" id={titleId} flush busy={busy} />
                 {afterClose ? <>
                     <p>Phòng đã đóng. Lượt riêng tính từ khi cô xác nhận. Học sinh khác có thể đã xem đáp án.</p>
                     <label>Thời lượng lượt riêng (phút)
@@ -115,8 +118,8 @@ export function TeacherAddExamStudentDialog({ examId, roomOpen, afterClose, defa
                 )}
                 {error && <p role="alert" className={styles.error}>{error}</p>}
                 <div className={styles.actions}>
-                    <button type="button" className={styles.action} disabled={busy} onClick={() => dialog.current?.close()}>Quay lại</button>
-                    <button type="submit" className={styles.primary} disabled={busy || !roomOpen || !selected}>
+                    <button type="button" className={secondaryButton} disabled={busy} onClick={() => dialog.current?.close()}>Quay lại</button>
+                    <button type="submit" className={primaryButton} disabled={busy || !roomOpen || !selected}>
                         {busy ? 'Đang bổ sung…' : 'Bổ sung học sinh'}
                     </button>
                 </div>

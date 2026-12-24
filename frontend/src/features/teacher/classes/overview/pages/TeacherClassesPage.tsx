@@ -1,5 +1,7 @@
 'use client'
 
+import { RetryButton } from '../../../../../components/RetryButton'
+import { confirmDialog } from '../../../../../components/confirmDialog'
 import { teacherClassPanels } from '../../components/teacherClassPanelClasses'
 import { classPanels } from '../../../../../components/materials/materialWorkspace'
 import Link from 'next/link'
@@ -10,12 +12,8 @@ import { useTeacherClassList } from '../useTeacherClassList'
 import { createTeacherClass, type EndClassResult, restoreTeacherClass } from '../services/teacherClassesService'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import { TeacherClassDetail } from '../../components/TeacherClassDetail'
-import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
-import { useTeacherStudentPreview } from '../../../students/components/TeacherStudentPreviewProvider'
 import { TeacherCreateClassDialog } from '../../create/components/TeacherCreateClassDialog'
 import { classGrades, type ClassSetup } from '../../create/types/classSetup'
-import { classStudentPreview, studentsWithoutClass } from '../../../students/mock/teacherClassStudents.mock'
-import type { ClassPreview } from '../../types/classPreview'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import styles from '../../components/teacherClassesPageClasses'
 import { TeacherPromotionDialog } from '../../promotion/components/TeacherPromotionDialog'
@@ -28,27 +26,9 @@ function subscribeToClassHash(onChange: () => void) {
     return () => window.removeEventListener('hashchange', onChange)
 }
 
-function availableStudents(classes: ClassPreview[], grade: number) {
-    const assigned = new Set(classes.flatMap(entry => entry.addedStudents ?? []))
-    return (studentsWithoutClass[grade] ?? []).filter(name => !assigned.has(name))
-}
-
-function ClassStats({ entry }: { entry: ClassPreview }) {
-    return (
-        <div className={overview.stats}>
-            <span><Users size={15} aria-hidden="true" />{entry.students} học sinh</span>
-            <span><FileText size={15} aria-hidden="true" />{entry.lessons} buổi</span>
-        </div>
-    )
-}
-
 export function TeacherClassesPage({ attendanceTarget }: {
-    attendanceTarget?: { session: TeacherSessionRecord; preview: boolean }
+    attendanceTarget?: { session: TeacherSessionRecord }
 } = {}) {
-    const { classes: storedClasses, setClasses } = useTeacherClassPreview()
-    const { newStudents } = useTeacherStudentPreview()
-    const newCount = (id: string) => newStudents.filter(student => student.classId === id).length
-    const classes = storedClasses.map(entry => ({ ...entry, students: entry.students + newCount(entry.id) }))
     const role = useAuthProfile()?.role
     const canManage = role === 'teacher'
     // Trợ giảng sửa lớp mình phụ trách (người dùng chốt 23/12), trừ tạo lớp, chuyển khối và đổi trợ giảng.
@@ -59,8 +39,6 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const [restoreState, setRestoreState] = useState<{ classId: number; busy?: boolean; text?: string; failed?: boolean }>()
     const [promoting, setPromoting] = useState(false)
     const [promotedNotice, setPromotedNotice] = useState('')
-    const allowSamples = process.env.NODE_ENV === 'development'
-    const [showSamples, setShowSamples] = useState(false)
     const skipClassList = Boolean(attendanceTarget)
 
     const { attendanceClasses, classListFailed, retryClassList, refreshClasses } = useTeacherClassList(skipClassList)
@@ -68,24 +46,19 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const realClasses = Array.isArray(attendanceClasses) ? attendanceClasses : []
     const realClass = !targetSession ? realClasses.find(entry => classHash === `#lop-hoc/db-${entry.id}`) : undefined
     const realClassLink = !targetSession && classHash.startsWith('#lop-hoc/db-')
-    const sampleClassId = attendanceTarget?.preview ? targetSession?.className.replace(/^Toán\s+/i, '').trim().toLowerCase() : undefined
-    const storedClass = !allowSamples ? undefined : classes.find(entry => targetSession ? entry.id === sampleClassId : classHash === `#lop-hoc/${entry.id}`)
-    const selectedClass: (Omit<ClassPreview, 'grade'> & { grade?: number }) | undefined = (realClass && {
+    const selectedClass = realClass ? {
         id: `db-${realClass.id}`,
+        classId: realClass.id as number | undefined,
         title: realClass.name,
-        grade: realClass.grade,
-        students: realClass.students,
-        lessons: realClass.lessons,
-        capacity: realClass.capacity,
+        grade: realClass.grade as number | undefined,
         live: realClass.status === 'live',
-    }) ?? storedClass ?? (targetSession && {
+    } : targetSession && {
         id: `attendance-${targetSession.id}`,
+        classId: targetSession.classId,
         title: targetSession.className,
         grade: targetSession.grade,
-        students: 0,
-        lessons: 1,
-    })
-    const createdSessions = classes.flatMap(entry => entry.schedule ?? [])
+        live: false,
+    }
     const grades = [...new Set([...classGrades, ...realClasses.map(entry => entry.grade)])].sort((a, b) => b - a)
 
     async function createClass(setup: ClassSetup) {
@@ -100,21 +73,6 @@ export function TeacherClassesPage({ attendanceTarget }: {
             refreshClasses()
             return 'Chưa xác nhận được kết quả. Kiểm tra danh sách lớp trước khi thử lại.'
         }
-    }
-
-    function addStudents(classId: string, selection: string[]) {
-        setClasses(current => {
-            const target = current.find(entry => entry.id === classId)
-            const names = [...new Set(selection)]
-            if (!target || !names.length || target.students + newCount(classId) + names.length > (target.capacity ?? 85)) return current
-            const eligible = availableStudents(current, target.grade)
-            if (names.some(name => !eligible.includes(name))) return current
-            return current.map(entry => entry.id === target.id ? {
-                ...entry,
-                students: entry.students + names.length,
-                addedStudents: [...(entry.addedStudents ?? []), ...names],
-            } : entry)
-        })
     }
 
     return (
@@ -137,7 +95,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                         </div>
                         {canEditClass && realClass?.status === 'ended' ? <button type="button" className={styles.button}
                             disabled={restoreState?.classId === realClass.id && restoreState.busy} onClick={async () => {
-                                if (!window.confirm('Mở lại lớp ' + realClass.name + '? Học sinh của lớp lúc kết thúc được đưa về lớp và các buổi chưa diễn ra được xếp lại. Lượt đổi buổi đã hủy khi kết thúc lớp không tự khôi phục.')) return
+                                if (!await confirmDialog('Mở lại lớp ' + realClass.name + '? Học sinh của lớp lúc kết thúc được đưa về lớp và các buổi chưa diễn ra được xếp lại. Lượt đổi buổi đã hủy khi kết thúc lớp không tự khôi phục.', 'Mở lại lớp')) return
                                 setRestoreState({ classId: realClass.id, busy: true })
                                 try {
                                     const result = await restoreTeacherClass(realClass.id)
@@ -177,7 +135,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
             {!skipClassList && classListFailed && Array.isArray(attendanceClasses) && (
                 <p role="alert" className="class-card">
                     Chưa cập nhật được danh sách lớp. Đang hiển thị dữ liệu lần tải trước.{' '}
-                    <button type="button" className="underline" onClick={refreshClasses}>Thử lại</button>
+                    <RetryButton onClick={refreshClasses} />
                 </p>
             )}
             {realClass && restoreState?.classId === realClass.id && restoreState.text && (
@@ -190,17 +148,9 @@ export function TeacherClassesPage({ attendanceTarget }: {
                 </p>
             )}
             {selectedClass ? (
-                <TeacherClassDetail key={`${selectedClass.id}:${targetSession?.id ?? ''}:${realClass?.status === 'ended'}`} classId={selectedClass.id} title={selectedClass.title} grade={selectedClass.grade}
-                    onRosterChange={refreshClasses}
-                    total={selectedClass.students} capacity={selectedClass.capacity ?? 85} added={selectedClass.addedStudents ?? []}
-                    createdSessions={createdSessions} classSchedule={selectedClass.schedule}
-                    initialAttendance={targetSession} attendanceClassId={realClass?.id} liveOnly={Boolean(realClass) || attendanceTarget?.preview === false}
-                    ended={realClass?.status === 'ended'}
-                    attendanceCandidates={classes.filter(entry => entry.id !== selectedClass.id && entry.grade === selectedClass.grade).flatMap(entry => [
-                        ...(classStudentPreview[entry.id] ?? []).map(student => student.name),
-                        ...(entry.addedStudents ?? []),
-                    ].map(name => ({ name, className: entry.title })))}
-                    available={storedClass ? availableStudents(classes, storedClass.grade) : []} onAdd={names => addStudents(selectedClass.id, names)} />
+                <TeacherClassDetail key={`${selectedClass.id}:${targetSession?.id ?? ''}:${realClass?.status === 'ended'}`}
+                    classId={selectedClass.classId} title={selectedClass.title} grade={selectedClass.grade}
+                    onRosterChange={refreshClasses} initialAttendance={targetSession} ended={realClass?.status === 'ended'} />
             ) : (
                 <>
                     {promotedNotice && <p className="class-card" role="status">{promotedNotice}</p>}
@@ -215,19 +165,10 @@ export function TeacherClassesPage({ attendanceTarget }: {
                     {!realClassLink && grades.map(grade => {
                         // Chỉ hiện lớp đang hoạt động (người dùng chốt 24/12); lớp đã kết thúc vẫn mở được qua đường dẫn.
                         const realEntries = realClasses.filter(entry => entry.grade === grade && entry.status !== 'ended')
-                        const entries = (allowSamples && showSamples ? classes : [])
-                            .filter(entry => entry.grade === grade)
-                            .sort((first, second) => Number(Boolean(second.live)) - Number(Boolean(first.live)))
-                        // Luôn chia đủ 3 khối 12, 11, 10 như bản mẫu, kể cả khi khối chưa có lớp.
+                        // Luôn chia đủ 3 khối 12, 11, 10, kể cả khi khối chưa có lớp.
                         const loaded = Array.isArray(attendanceClasses)
                         return (
-                            <TeacherClassGroup key={grade} grade={grade} count={realEntries.length + entries.length}
-                                action={allowSamples && grade === grades[0] ? (
-                                    <button type="button" className={overview.sampleSwitch}
-                                        aria-pressed={showSamples} onClick={() => setShowSamples(value => !value)}>
-                                        {showSamples ? 'Ẩn lớp mẫu' : 'Hiện lớp mẫu'}
-                                    </button>
-                                ) : undefined}>
+                            <TeacherClassGroup key={grade} grade={grade} count={realEntries.length}>
                                 {realEntries.map(entry => (
                                     <li key={`db-${entry.id}`}>
                                         <a className={`${overview.tile} ${entry.status === 'live' ? overview.liveTile : ''}`} href={`#lop-hoc/db-${entry.id}`}>
@@ -250,21 +191,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                                         </a>
                                     </li>
                                 ))}
-                                {entries.map(entry => (
-                                    <li key={entry.id}>
-                                        <a className={`${overview.tile} ${entry.live ? overview.liveTile : ''}`} href={`#lop-hoc/${entry.id}`} aria-label={entry.title}>
-                                            <div className={overview.tileHead}>
-                                                <div><h3>{entry.title}</h3><p>Lớp mẫu{entry.topic ? ` · ${entry.topic}` : ''}</p></div>
-                                                {entry.live && <span className={overview.live}>Đang diễn ra</span>}
-                                            </div>
-                                            <div className={overview.tileFooter}>
-                                                <ClassStats entry={entry} />
-                                                <span className={overview.arrow}><ArrowRight size={15} aria-hidden="true" /></span>
-                                            </div>
-                                        </a>
-                                    </li>
-                                ))}
-                                {canManage && loaded && !realEntries.length && !entries.length && (
+                                {canManage && loaded && !realEntries.length && (
                                     <li>
                                         <button type="button" className={`${overview.tile} ${overview.emptyTile}`} onClick={() => {
                                             const select = createDialog.current?.querySelector<HTMLSelectElement>('select[name="grade"]')

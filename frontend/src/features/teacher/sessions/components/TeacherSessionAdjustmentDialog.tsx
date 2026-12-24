@@ -1,3 +1,5 @@
+import { dangerButton, primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DateInput } from '../../../../components/DateInput'
 import { notifyScheduleChange } from '../../schedule/services/scheduleChanges'
 import { isAxiosError } from 'axios'
 import { CalendarRange, CalendarSync, CalendarX, Check, Settings2 } from 'lucide-react'
@@ -18,21 +20,19 @@ type Props = {
     onClose: () => void
     onSaved: (message: string) => void
     onReload: () => void
-    preview?: { today: string; save: (adjustment: AdjustmentPreview) => void }
     /** Tắt khi đang đứng trong chính lớp đó. */
     showClassDetails?: boolean
 }
 
 type Mode = 'details' | 'move' | 'review' | 'cancel' | 'fixed'
 
-export type AdjustmentPreview =
+type Adjustment =
     | { kind: 'move'; target: TeachingSlot }
     | { kind: 'swap'; target: TeacherSessionRecord }
 
 const weekdays = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy']
 const panelClass = styles['dialog-section']
 const buttonClass = styles['dialog-button']
-const primaryClass = `${buttonClass} ${styles['dialog-primary']}`
 const footerClass = styles['dialog-footer']
 
 function SlotSummary({ label, slot, isNew = false }: { label: string; slot: { date: string; timeRange: string }; isNew?: boolean }) {
@@ -76,26 +76,26 @@ function describeSaveError(error: unknown): { message: string; reload?: boolean 
     return { message: 'Chưa xác nhận được kết quả lưu. Vui lòng thử lại.' }
 }
 
-export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: saved, onReload, preview, showClassDetails = true }: Props) {
+export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: saved, onReload, showClassDetails = true }: Props) {
     function onSaved(message: string) {
-        if (!preview) notifyScheduleChange()
+        notifyScheduleChange()
         saved(message)
     }
 
     const stepHeading = useRef<HTMLHeadingElement>(null)
     const previousMode = useRef<Mode>('details')
     const [mode, setMode] = useState<Mode>('details')
-    const today = preview?.today ?? formatCenterDate(new Date())
+    const today = formatCenterDate(new Date())
     const [openedAt] = useState(() => Date.now())
     // Buổi đã tới giờ mà thực tế chưa dạy (chưa ai có mặt) vẫn dời hoặc cho nghỉ được; backend kiểm lại.
     // Chỉ hiện nút trong 7 ngày sau giờ học, buổi cũ hơn coi như đã dạy.
-    const started = preview ? session.date < preview.today : parseCenterDateTime(session.startsAt) <= openedAt
-    const adjustable = !started || preview !== undefined || parseCenterDateTime(session.startsAt) > openedAt - 7 * 86_400_000
+    const started = parseCenterDateTime(session.startsAt) <= openedAt
+    const adjustable = !started || parseCenterDateTime(session.startsAt) > openedAt - 7 * 86_400_000
     const [date, setDate] = useState(() => session.date < today ? today : session.date)
     const [shift, setShift] = useState<TeachingShift>(() => getSessionShift(session.startsAt))
     const currentWeekday = new Date(`${session.date}T00:00:00Z`).getUTCDay()
     const [weekday, setWeekday] = useState(currentWeekday)
-    const [adjustment, setAdjustment] = useState<AdjustmentPreview | null>(null)
+    const [adjustment, setAdjustment] = useState<Adjustment | null>(null)
     const [saving, setSaving] = useState(false)
     const submissionPending = useRef(false)
     const [saveError, setSaveError] = useState<{ message: string; reload?: boolean }>()
@@ -122,11 +122,6 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
     async function saveAdjustment(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (!adjustment || submissionPending.current || saveError?.reload) return
-        if (preview) {
-            preview.save(adjustment)
-            onSaved('Đã lưu điều chỉnh lịch dạy.')
-            return
-        }
         submissionPending.current = true
         setSaving(true)
         setSaveError(undefined)
@@ -151,7 +146,7 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
 
     async function confirmCancel(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (preview || submissionPending.current || saveError?.reload) return
+        if (submissionPending.current || saveError?.reload) return
         submissionPending.current = true
         setSaving(true)
         setSaveError(undefined)
@@ -177,7 +172,7 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
 
     async function confirmFixedSlot(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (preview || submissionPending.current || saveError?.reload) return
+        if (submissionPending.current || saveError?.reload) return
         submissionPending.current = true
         setSaving(true)
         setSaveError(undefined)
@@ -202,8 +197,8 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
             session={session}
             onClose={onClose}
             saving={saving}
-            showClassDetails={showClassDetails && !preview}
-            onTopicSave={preview ? undefined : async topic => {
+            showClassDetails={showClassDetails}
+            onTopicSave={async topic => {
                 await updateTeacherSessionTopic(session, topic)
                 onSaved('Đã lưu nội dung buổi học.')
             }}
@@ -214,8 +209,8 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
                     <div className={styles['dialog-section-head']}><h3><Settings2 aria-hidden="true" />Điều chỉnh buổi học</h3></div>
                     <div className={styles['dialog-adjustments']}>
                         <button className={adjustmentButton} type="button" onClick={() => setMode('move')}><CalendarRange aria-hidden="true" /><span><strong>Dời buổi</strong><small>Chọn ngày hoặc ca khác</small></span></button>
-                        {!started && <button className={adjustmentButton} type="button" disabled={Boolean(preview)} onClick={openFixedSlot}><CalendarSync aria-hidden="true" /><span><strong>Đổi lịch cố định</strong><small>Từ buổi này về sau</small></span></button>}
-                        <button className={adjustmentButton} type="button" disabled={Boolean(preview)} onClick={() => { setSaveError(undefined); setMode('cancel') }}><CalendarX aria-hidden="true" /><span><strong>Cho nghỉ buổi này</strong><small>Lùi lịch của lớp 1 tuần từ buổi này</small></span></button>
+                        {!started && <button className={adjustmentButton} type="button" onClick={openFixedSlot}><CalendarSync aria-hidden="true" /><span><strong>Đổi lịch cố định</strong><small>Từ buổi này về sau</small></span></button>}
+                        <button className={adjustmentButton} type="button" onClick={() => { setSaveError(undefined); setMode('cancel') }}><CalendarX aria-hidden="true" /><span><strong>Cho nghỉ buổi này</strong><small>Lùi lịch của lớp 1 tuần từ buổi này</small></span></button>
                     </div>
                     {started && <p className={`${styles['dialog-empty']} mt-2`}>Buổi đã tới giờ. Chỉ dời hoặc cho nghỉ được khi chưa có học sinh có mặt, ghi chú hay điểm; lượt vắng tự ghi sẽ được bỏ.</p>}
                 </section>
@@ -230,7 +225,7 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
                             </div>
                             <SlotSummary label="Buổi sẽ nghỉ" slot={session} />
                             <ul className={styles['cancel-notes']}>
-                                <li>Bài{session.teachingWeek !== undefined ? ` tuần ${session.teachingWeek}` : ''} chuyển sang {formatLessonDate(addCalendarDays(session.date, 7))}, giữ nguyên giờ học.</li>
+                                <li>Bài{session.teachingWeek !== undefined ? ` của Buổi ${session.teachingWeek}` : ''} chuyển sang {formatLessonDate(addCalendarDays(session.date, 7))}, giữ nguyên giờ học.</li>
                                 <li>Tất cả buổi sau của lớp cũng lùi 7 ngày, kể cả buổi khác thứ. Không cần xếp bù.</li>
                                 <li>Học sinh lớp khác đã chuyển vào học buổi này được trả về buổi gốc của mình.</li>
                                 <li>Học sinh lớp này đã chuyển sang lớp khác cho buổi này vẫn học ở lớp đó.</li>
@@ -240,11 +235,11 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
                         </section>
                     </div>
                     <footer className={`${footerClass} ${styles['reschedule-footer']}`}>
-                        <button className={`${buttonClass} ${styles['dialog-back']}`} type="button" disabled={saving} onClick={() => setMode('details')}>Quay lại</button>
+                        <button className={`${secondaryButton} me-auto`} type="button" disabled={saving} onClick={() => setMode('details')}>Quay lại</button>
                         {saveError?.reload ? (
-                            <button className={primaryClass} type="button" onClick={() => onReload()}>Tải lại lịch</button>
+                            <button className={primaryButton} type="button" onClick={() => onReload()}>Tải lại lịch</button>
                         ) : (
-                            <button className={`${buttonClass} ${styles['dialog-danger']} disabled:opacity-50`} type="submit" disabled={saving}>
+                            <button className={dangerButton} type="submit" disabled={saving}>
                                 <CalendarX size={16} aria-hidden="true" />
                                 {saving ? 'Đang lưu…' : 'Xác nhận cho nghỉ'}
                             </button>
@@ -287,11 +282,11 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
                         </section>
                     </div>
                     <footer className={`${footerClass} ${styles['reschedule-footer']}`}>
-                        <button className={`${buttonClass} ${styles['dialog-back']}`} type="button" disabled={saving} onClick={() => setMode('details')}>Quay lại</button>
+                        <button className={`${secondaryButton} me-auto`} type="button" disabled={saving} onClick={() => setMode('details')}>Quay lại</button>
                         {saveError?.reload ? (
-                            <button className={primaryClass} type="button" onClick={() => onReload()}>Tải lại lịch</button>
+                            <button className={primaryButton} type="button" onClick={() => onReload()}>Tải lại lịch</button>
                         ) : (
-                            <button className={`${primaryClass} disabled:opacity-50`} type="submit"
+                            <button className={`${primaryButton} disabled:opacity-50`} type="submit"
                                 disabled={saving || (weekday === currentWeekday && teachingShifts[shift].hours.join(' – ') === session.timeRange)}>
                                 <Check size={16} aria-hidden="true" />{saving ? 'Đang lưu…' : fixedOwner ? 'Tráo lịch hai lớp' : 'Xác nhận đổi lịch'}
                             </button>
@@ -308,7 +303,7 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
                             </div>
                             <div className={styles['reschedule-date']}>
                                 <label htmlFor="teacher-move-date">Ngày dạy mới</label>
-                                <input id="teacher-move-date" type="date" required min={today} max={scheduleHorizon()} value={date} onChange={event => setDate(event.target.value)} />
+                                <DateInput id="teacher-move-date" label="Ngày dạy mới" required min={today} max={scheduleHorizon()} value={date} onChange={setDate} />
                             </div>
                             <fieldset className={styles['reschedule-shifts']}>
                                 <legend>Ca dạy mới</legend>
@@ -324,8 +319,8 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
                         </section>
                     </div>
                     <footer className={`${footerClass} ${styles['reschedule-footer']}`}>
-                        <button className={`${buttonClass} ${styles['dialog-back']}`} type="button" onClick={() => setMode('details')}>Quay lại</button>
-                        <button className={primaryClass} type="submit">Xem thay đổi</button>
+                        <button className={`${secondaryButton} me-auto`} type="button" onClick={() => setMode('details')}>Quay lại</button>
+                        <button className={primaryButton} type="submit">Xem thay đổi</button>
                     </footer>
                 </form>
             ) : targetSlot && (
@@ -357,11 +352,11 @@ export function TeacherSessionAdjustmentDialog({ session, onClose, onSaved: save
                         </section>
                     </div>
                     <footer className={`${footerClass} ${styles['reschedule-footer']}`}>
-                        <button className={`${buttonClass} ${styles['dialog-back']}`} type="button" disabled={saving} onClick={() => { setAdjustment(null); setMode('move') }}>Quay lại</button>
+                        <button className={`${secondaryButton} me-auto`} type="button" disabled={saving} onClick={() => { setAdjustment(null); setMode('move') }}>Quay lại</button>
                         {saveError?.reload ? (
-                            <button className={primaryClass} type="button" onClick={() => onReload()}>Tải lại lịch</button>
+                            <button className={primaryButton} type="button" onClick={() => onReload()}>Tải lại lịch</button>
                         ) : (
-                            <button className={`${primaryClass} disabled:opacity-50`} type="submit" disabled={saving}>
+                            <button className={`${primaryButton} disabled:opacity-50`} type="submit" disabled={saving}>
                                 <Check size={16} aria-hidden="true" />
                                 {saving ? 'Đang lưu…' : swapTarget ? 'Tráo hai buổi' : 'Xác nhận dời buổi'}
                             </button>

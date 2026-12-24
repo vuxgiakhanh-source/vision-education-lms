@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../components/RetryButton'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { createPortal } from 'react-dom'
@@ -87,7 +88,7 @@ export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemov
     }
     const warning = error && !editing && <p className="class-meta" role="alert">
         {sheet ? 'Chưa cập nhật được phiếu. Đang hiển thị dữ liệu lần trước.' : error}{' '}
-        <button type="button" className="underline" onClick={changed}>Thử lại</button>
+        <RetryButton onClick={changed} />
     </p>
     if (!sheet && error) return warning
     if (!sheet) return <p>Đang tải phiếu…</p>

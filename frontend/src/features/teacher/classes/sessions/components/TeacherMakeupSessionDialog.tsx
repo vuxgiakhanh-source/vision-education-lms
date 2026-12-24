@@ -1,3 +1,5 @@
+import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
+import { DateInput } from '../../../../../components/DateInput'
 import { isAxiosError } from 'axios'
 import { CalendarPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
@@ -16,8 +18,6 @@ type Props = {
     onSaved: (message: string) => void
 }
 
-const buttonClass = styles['dialog-button']
-const primaryClass = `${buttonClass} ${styles['dialog-primary']}`
 
 /** Giống quy tắc backend: bài tuần nhỏ học trước, các buổi chưa diễn ra đổi khung cho nhau nếu cần. */
 function lessonSlot(lesson: TeacherSessionRecord, upcoming: TeacherSessionRecord[], start: string, end: string) {
@@ -65,7 +65,7 @@ export function TeacherMakeupSessionDialog({ lesson, upcoming, onClose, onSaved 
                         <p className="text-sm text-slate-700">Buổi bù học bài: <strong>{lesson.topic}</strong></p>
                         <div className={styles['reschedule-date']}>
                             <label htmlFor="teacher-makeup-date">Ngày học bù</label>
-                            <input id="teacher-makeup-date" type="date" required min={today} max={scheduleHorizon()} value={date} onChange={event => setDate(event.target.value)} />
+                            <DateInput id="teacher-makeup-date" label="Ngày học bù" required min={today} max={scheduleHorizon()} value={date} onChange={setDate} />
                         </div>
                         <fieldset className={styles['reschedule-shifts']}>
                             <legend>Ca học bù</legend>
@@ -88,8 +88,8 @@ export function TeacherMakeupSessionDialog({ lesson, upcoming, onClose, onSaved 
                     </section>
                 </div>
                 <footer className={`${styles['dialog-footer']} ${styles['reschedule-footer']}`}>
-                    <button className={`${buttonClass} ${styles['dialog-back']}`} type="button" disabled={saving} onClick={onClose}>Huỷ</button>
-                    <button className={`${primaryClass} disabled:opacity-50`} type="submit" disabled={saving || !date}>
+                    <button className={secondaryButton + ' me-auto'} type="button" disabled={saving} onClick={onClose}>Huỷ</button>
+                    <button className={`${primaryButton} disabled:opacity-50`} type="submit" disabled={saving || !date}>
                         <CalendarPlus size={16} aria-hidden="true" />{saving ? 'Đang lưu…' : 'Xếp buổi bù'}
                     </button>
                 </footer>

@@ -1,9 +1,11 @@
+import { DialogHead } from '../../../../../../components/DialogHead'
+import { RetryButton } from '../../../../../../components/RetryButton'
 import { examClassKey } from '../../../examClasses'
 import { useTeacherExamResults } from '../useTeacherExamResults'
 import type { TeacherExamResult } from '../services/teacherExamResultsService'
 import { TeacherLateSubmissions } from './TeacherLateSubmissions'
 import { useEffect, useRef, useState } from 'react'
-import { BarChart3, Download, ExternalLink, List, Search, TrendingDown, TrendingUp } from 'lucide-react'
+import { BarChart3, Download, ExternalLink, List, Search, TrendingDown, TrendingUp, ClipboardList } from 'lucide-react'
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
 import { TeacherExamResultReview } from './TeacherExamResultReview'
 import { examScoreNumber } from '../../teacherExamStatus'
@@ -73,7 +75,7 @@ export function TeacherExamResults({ examId, exam, students, onRefresh }: {
                 </div>
                 {failed && <p className={detailStyles.notice} role="status">
                     {results ? 'Chưa cập nhật được bảng điểm.' : 'Chưa tải được bảng điểm.'}{' '}
-                    <button type="button" onClick={refresh}>Thử lại</button>
+                    <RetryButton onClick={refresh} />
                 </p>}
                 {exportError && <p className={detailStyles.notice} role="alert">{exportError}</p>}
                 {!results && !failed && <p className={detailStyles.notice} role="status">Đang tải bảng điểm…</p>}
@@ -121,10 +123,7 @@ export function TeacherExamResults({ examId, exam, students, onRefresh }: {
                 </div>}
             </section>
             <dialog ref={dialog} className={styles.resultDialog} aria-labelledby="teacher-exam-review-title" onClose={() => setSelected(null)}>
-                <header>
-                    <h2 id="teacher-exam-review-title">Bài làm của {selected && studentIdentity(selected)}</h2>
-                    <form method="dialog"><button className={styles.exportButton}>Đóng</button></form>
-                </header>
+                <DialogHead icon={ClipboardList} title={<>Bài làm của {selected && studentIdentity(selected)}</>} id="teacher-exam-review-title" flush />
                 {selected && <TeacherExamResultReview key={selected.attempt_id} examId={examId} attemptId={selected.attempt_id} />}
             </dialog>
         </>

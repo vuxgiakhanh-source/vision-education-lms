@@ -7,17 +7,6 @@ const styles = {
         '[&::backdrop]:bg-[#202f52a0] [&::backdrop]:overflow-hidden [&::backdrop]:overscroll-contain',
         '[@media(max-width:480px)]:rounded-[.95rem] [@media(max-width:480px)]:text-[.88rem]',
     ].join(' '),
-    dialogHead: [
-        'grid grid-cols-[auto_minmax(0,1fr)] [align-items:start] gap-4 [padding:1rem_1.1rem_.8rem]',
-        '[&_h2]:text-[1.48rem] [&_h2]:font-extrabold [&_h2]:tracking-[-.035em] [&_h2]:leading-[1.2]',
-        '[&_p]:mt-[.3rem] [&_p]:text-[#526885] [&_p]:text-[.83rem] [&_p]:leading-[1.4]',
-        '[@media(max-width:480px)]:[padding:.7rem_.72rem] [@media(max-width:480px)]:gap-[.65rem]',
-    ].join(' '),
-    dialogIcon: [
-        'grid place-items-center w-15 aspect-square rounded-[.85rem] bg-[#e5edff] text-[#1459c1]',
-        '[@media(max-width:480px)]:w-[2.7rem]',
-        '[@media(max-width:480px)]:[&_svg]:w-[1.2rem]',
-    ].join(' '),
     fields: [
         'grid grid-cols-1 gap-[.8rem] [padding:1rem_1.15rem]',
         '[&_label]:grid [&_label]:grid-cols-1 [&_label]:gap-[.32rem] [&_label]:text-[.87rem] [&_label]:font-bold',

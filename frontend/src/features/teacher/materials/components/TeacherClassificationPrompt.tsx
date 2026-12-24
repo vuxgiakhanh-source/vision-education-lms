@@ -1,3 +1,4 @@
+import { dialogFooter, primaryButton } from '../../../../components/buttonClasses'
 import { useEffect, useState } from 'react'
 import { ClipboardCopy } from 'lucide-react'
 import { folderIndex, readFolders, type Tree } from '../services/teacherFolderService'
@@ -71,11 +72,14 @@ export function TeacherClassificationPrompt() {
             <ClipboardCopy aria-hidden="true" />{busy ? 'Đang lấy prompt…' : 'Lấy prompt'}
         </button>
         <span role="status" className={status ? b.promptToast : undefined}>{status}</span>
-        {fallback && <TeacherBankDialog title="Sao chép prompt" close={() => setFallback('')} wide>
+        {fallback && <TeacherBankDialog icon={ClipboardCopy} title="Sao chép prompt" close={() => setFallback('')} wide>
             <p>Trình duyệt chưa cho sao chép tự động. Cô có thể chọn và sao chép đoạn dưới.</p>
             <textarea className={b.promptText} aria-label="Prompt gắn nhãn đề Word" readOnly value={fallback}
                 rows={14} onFocus={event => event.currentTarget.select()} />
-            <button type="button" className={b.primary} onClick={() => void copy(fallback)}>Thử sao chép lại</button>
+            <div className={dialogFooter}>
+                <button type="button" className={primaryButton}
+                    onClick={() => void copy(fallback)}>Thử sao chép lại</button>
+            </div>
         </TeacherBankDialog>}
     </>
 }

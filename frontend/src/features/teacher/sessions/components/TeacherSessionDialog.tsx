@@ -1,5 +1,7 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
 import Link from 'next/link'
-import { CalendarDays, CircleCheck, Clock3, FileText, Folder, PencilLine, Plus, Users, X } from 'lucide-react'
+import { CalendarDays, CircleCheck, Clock3, FileText, Folder, PencilLine, Plus, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { teacherClassLabel, UNSET_TOPIC } from '../services/teacherSessionService'
 import type { TeacherSessionDetails } from '../types/teacherSessionTypes'
@@ -73,20 +75,12 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
             onCancel={event => { if (busy) event.preventDefault() }}
             onClose={onClose}
         >
-            <header className={styles['dialog-head']}>
-                <span className={styles['dialog-avatar']}><Users aria-hidden="true" /></span>
-                <div>
-                    <h2 id="teacher-session-dialog-title" ref={headingRef} tabIndex={-1}>{formatClassTitle(session.className, session.grade)}</h2>
-                    <div className={styles['dialog-meta']}>
+            <DialogHead icon={Users} title={formatClassTitle(session.className, session.grade)} id="teacher-session-dialog-title" headingRef={headingRef} busy={busy} closeLabel="Đóng chi tiết buổi dạy" focusClose
+                note={<div className={styles['dialog-meta']}>
                         <span><CalendarDays aria-hidden="true" /><time dateTime={session.date}>{formatLessonDate(session.date)}</time></span>
                         <span><Clock3 aria-hidden="true" />{session.timeRange}</span>
-                        {session.teachingWeek !== undefined && <span>Tuần {session.teachingWeek}</span>}
-                    </div>
-                </div>
-                <form method="dialog">
-                    <button type="submit" aria-label="Đóng chi tiết buổi dạy" autoFocus disabled={busy} className={styles['dialog-close']}><X aria-hidden="true" /></button>
-                </form>
-            </header>
+                        {session.teachingWeek !== undefined && <span>Buổi {session.teachingWeek}</span>}
+                    </div>} />
 
             {children ?? (
                 <>
@@ -122,8 +116,8 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                                         <button className={buttonClass} type="button" disabled={topicSaving}
                                             onClick={() => { setDraft(undefined); setTopicError(undefined) }}>Huỷ</button>
                                         {topicError?.reload && onReload
-                                            ? <button className={`${buttonClass} ${styles['dialog-primary']}`} type="button" onClick={onReload}>Tải lại lịch</button>
-                                            : <button className={`${buttonClass} ${styles['dialog-primary']}`} type="submit" disabled={topicChanged || topicSaving || !draft.trim()}>
+                                            ? <button className={primaryButton} type="button" onClick={onReload}>Tải lại lịch</button>
+                                            : <button className={primaryButton} type="submit" disabled={topicChanged || topicSaving || !draft.trim()}>
                                                 {topicSaving ? 'Đang lưu…' : 'Lưu nội dung'}
                                             </button>}
                                     </div>
@@ -149,11 +143,11 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                         {actions}
                     </div>
                     <footer className={footerClass}>
-                        <form method="dialog"><button className={buttonClass} type="submit">Đóng</button></form>
+                        <form method="dialog"><button className={secondaryButton} type="submit">Đóng</button></form>
                         {showClassDetails && session.classId != null && (draft === undefined && !busy ? (
-                            <Link className={`${buttonClass} ${styles['dialog-class-details']}`} href={`/teacher-classes#lop-hoc/db-${session.classId}`}>Chi tiết lớp</Link>
+                            <Link className={primaryButton} href={`/teacher-classes#lop-hoc/db-${session.classId}`}>Chi tiết lớp</Link>
                         ) : (
-                            <button className={`${buttonClass} ${styles['dialog-class-details']}`} type="button" disabled>Chi tiết lớp</button>
+                            <button className={primaryButton} type="button" disabled>Chi tiết lớp</button>
                         ))}
                     </footer>
                 </>

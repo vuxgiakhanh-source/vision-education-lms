@@ -1,6 +1,11 @@
+import { summaryArrow } from '../../../../components/selectArrowClasses'
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
+import { DateInput } from '../../../../components/DateInput'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { CalendarDays, CalendarCheck, Clock3, Coins, Download, Eye, Lock, Pencil, Users, Wallet, X } from 'lucide-react'
+import { CalendarDays, CalendarCheck, Clock3, Coins, Download, Eye, Lock, Pencil, Users, Wallet } from 'lucide-react'
 import { money, period, showDate } from '../finance'
 import {
     decideWork, lockAssistant, lockInfo, payroll, recordPayment, saveSalary,
@@ -82,9 +87,9 @@ export function TeacherPayroll({ today }: { today: string }) {
             setBusy(false)
         }
     }
-    const warning = error && <p className={s.warning} role="alert">{error} <button onClick={refresh} type="button">Tải lại</button></p>
+    const warning = error && <p className={s.warning} role="alert">{error} <RetryButton onClick={refresh}>Tải lại</RetryButton></p>
     if (!report) return warning || <p role="status">Đang tải bảng lương…</p>
-    const people = report.assistants.filter(p => p.active || p.count || p.paid)
+    const people = report.assistants
     const unpaid = people.reduce((sum, p) => sum + due(p), 0)
     const pending = report.pending.length
     const missing = people.some(p => p.missing_rates > 0)
@@ -156,10 +161,9 @@ export function TeacherPayroll({ today }: { today: string }) {
             e.preventDefault()
             dismiss()
         }}>
-            <div className={s.bar}><h2 id="payroll-title">{panel.mode === 'payment' ? 'Xác nhận cập nhật lương' : panel.mode === 'lock' ? 'Khóa tài khoản · ' + panel.person.name : person?.name ?? (panel.mode === 'rate' ?
+            <DialogHead icon={Users} title={panel.mode === 'payment' ? 'Xác nhận cập nhật lương' : panel.mode === 'lock' ? 'Khóa tài khoản · ' + panel.person.name : person?.name ?? (panel.mode === 'rate' ?
                 panel.person ? 'Chỉnh lương trợ giảng' : 'Mức lương chung' :
-                panel.mode === 'work' ? 'Xác nhận công' : 'Chờ xác nhận')} </h2>
-                <button disabled={busy} aria-label="Đóng" onClick={dismiss}><X/></button></div>
+                panel.mode === 'work' ? 'Xác nhận công' : 'Chờ xác nhận')} id="payroll-title" flush busy={busy} onClose={dismiss} />
             <fieldset disabled={busy}>
                 {panel.mode === 'payment' && <>
                     <p className="font-semibold">{panel.person.name} · Tháng {period(month)}</p>
@@ -169,8 +173,8 @@ export function TeacherPayroll({ today }: { today: string }) {
                             : <>Ghi nhận đã trả thêm <strong>{money(due(panel.person))}</strong>?</>}</p>
                     <p className="text-sm text-[#557099]">Thao tác này chỉ cập nhật sổ lương, không chuyển tiền.</p>
                     <div className="flex flex-wrap justify-end gap-2">
-                        <button ref={cancelPayment} type="button" onClick={dismiss}>Hủy</button>
-                        <button type="button" className={s.primary} onClick={() => void save(() => recordPayment(panel.person, month, panel.undo))}>
+                        <button className={secondaryButton} ref={cancelPayment} type="button" onClick={dismiss}>Hủy</button>
+                        <button type="button" className={primaryButton} onClick={() => void save(() => recordPayment(panel.person, month, panel.undo))}>
                             {busy ? 'Đang lưu…' : 'Xác nhận'}
                         </button>
                     </div>
@@ -281,19 +285,19 @@ function RateEditor({ person, report, today, save }: { person?: Person; report: 
         </>}
         {!common && <label>Tiền mỗi buổi (đồng)<input type="number" min="1" max="100000000" required value={amount}
             onChange={e => setDraft({ common, amount: e.target.value, end })}/></label>}
-        <label>Từ ngày<input required type="date" min="2000-01-01" max="2100-12-31" value={start} onChange={e => {
+        <label>Từ ngày<DateInput label="Từ ngày" required min="2000-01-01" max="2100-12-31" value={start} onChange={day => {
             setDraft({ common, end, amount })
-            setStart(e.target.value)
-        }}/></label>
-        {person && !common && <label>Đến ngày (tùy chọn)<input type="date" min={start} max="2100-12-31" value={end}
-            onChange={e => setDraft({ common, amount, end: e.target.value })}/></label>}
+            setStart(day)
+        }} /></label>
+        {person && !common && <label>Đến ngày (tùy chọn)<DateInput label="Đến ngày" min={start} max="2100-12-31" value={end}
+            onChange={day => setDraft({ common, amount, end: day })} /></label>}
         {next && <small>Từ {showDate(next.starts_on)} sẽ áp dụng mốc lương kế tiếp.</small>}
         {person && preview && <strong>Tháng {period(report.month)} · {person.count} buổi · {preview.every(Boolean)
             ? money(total) + (!person.missing_rates && total !== person.amount ? ' (' + (total > person.amount ? '+' : '') + money(total - person.amount) + ')' : '')
             : 'Chưa đủ đơn giá'}</strong>}
         {existing && <small>Bạn đang sửa mức đã lưu ngày {showDate(start)}. Các buổi liên quan sẽ được tính lại.</small>}
         <button className={s.primary}>Lưu mức lương</button>
-        {!!rates.length && <details><summary>Các mốc lương ({rates.length})</summary>
+        {!!rates.length && <details><summary className={summaryArrow}>Các mốc lương ({rates.length})</summary>
             {rates.slice().reverse().map(r => <button className={s.lesson} type="button" key={r.starts_on} onClick={() => select(r.starts_on)}>
                 {showDate(r.starts_on)}{r.ends_on && ' – ' + showDate(r.ends_on)} · {r.amount ? money(r.amount) : 'Mức chung'} <Pencil/>
             </button>)}</details>}

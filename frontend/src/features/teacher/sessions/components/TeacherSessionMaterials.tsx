@@ -1,3 +1,5 @@
+import { RetryButton } from '../../../../components/RetryButton'
+import { FileInput } from '../../../../components/FileInput'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { Folder, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -18,7 +20,7 @@ export function TeacherSessionMaterials({ grade, week, disabled }: { grade: numb
     const [error, setError] = useState('')
     const refresh = () => setRevision(value => value + 1)
     const actions = gradeMaterialActions(grade, refresh)
-    const scope = `tuần ${week} của toàn khối ${grade}`
+    const scope = `Buổi ${week} của toàn khối ${grade}`
     useEffect(() => {
         const controller = new AbortController()
         getGradeMaterials(grade, controller.signal).then(rows => {
@@ -68,7 +70,7 @@ export function TeacherSessionMaterials({ grade, week, disabled }: { grade: numb
                 return reason
             })
         }}>
-            <input name="file" type="file" required accept={materialFileTypes} aria-label="Chọn tệp" disabled={busy} />
+            <FileInput name="file" label="Chọn tệp" required accept={materialFileTypes} disabled={busy} hint="PDF, Word, PowerPoint, Excel hoặc ảnh PNG, JPG" />
             <select name="kind" aria-label="Loại tài liệu" disabled={busy}>
                 {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
@@ -76,10 +78,10 @@ export function TeacherSessionMaterials({ grade, week, disabled }: { grade: numb
             <button className={styles['dialog-button']} disabled={busy || disabled}>Tải lên</button>
         </form>}
         {error && <p role="alert">{error}</p>}
-        {failed ? <p role="alert">Không tải được tài liệu. <button type="button" onClick={refresh}>Thử lại</button></p>
+        {failed ? <p role="alert">Không tải được tài liệu. <RetryButton onClick={refresh} /></p>
             : !files ? <p role="status">Đang tải tài liệu…</p> : !files.length ? <p>Chưa có tài liệu.</p>
             : <ul className={styles['dialog-files']}>{files.map(file => <li key={file.id} className={styles['dialog-file']}>
-                <strong><button type="button" disabled={busy || disabled} className="underline"
+                <strong><button type="button" disabled={busy || disabled} className="text-left font-semibold text-[#1a5095] wrap-anywhere hover:underline"
                     onClick={() => void run(() => actions.download(file))}>{file.name}</button>
                     {file.description && <small className="block">{file.description}</small>}</strong>
                 <span>{fileSize(file.size)}</span>

@@ -1,3 +1,7 @@
+import { primaryButton, secondaryButton } from '../../../../../../components/buttonClasses'
+import { CalendarClock } from 'lucide-react'
+import { DialogHead } from '../../../../../../components/DialogHead'
+import { DateTimeInput } from '../../../../../../components/DateInput'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { scheduleChange, scheduleIssue } from '../schemas/examSchedule'
 import type { ExamMonitorInfo } from '../../../overview/services/publishedExamService'
@@ -38,17 +42,15 @@ export function TeacherExamScheduleDialog({ examId, exam, serverNow, blocked, on
     return <dialog ref={dialog} className={styles.dialog} aria-labelledby="exam-schedule-title"
         onClose={onClose} onCancel={e => { if (busy) e.preventDefault() }}>
         <form onSubmit={save} onChange={() => setError('')}>
-            <h2 id="exam-schedule-title">Chỉnh lịch thi</h2>
-            <label>Giờ mở phòng<input required type="datetime-local" value={start}
-                onChange={e => setStart(e.target.value)} /></label>
-            <label>Giờ đóng phòng<input required type="datetime-local" value={end}
-                onChange={e => setEnd(e.target.value)} /></label>
+            <DialogHead icon={CalendarClock} title="Chỉnh lịch thi" id="exam-schedule-title" flush busy={busy} onClose={onClose} />
+            <label>Giờ mở phòng<DateTimeInput label="Giờ mở phòng" required value={start} onChange={setStart} /></label>
+            <label>Giờ đóng phòng<DateTimeInput label="Giờ đóng phòng" required value={end} onChange={setEnd} /></label>
             <label>Thời gian làm bài (phút)<input required type="number" min={1} step={1} value={minutes}
                 onChange={e => setMinutes(e.target.value)} /></label>
             {(issue || error) && <p className={styles.error} role="alert">{issue || error}</p>}
             <div className={styles.actions}>
-                <button type="button" disabled={busy} className={styles.action} onClick={onClose}>Hủy</button>
-                <button disabled={!changed || !!issue || busy} className={styles.primary}>{busy ? 'Đang lưu…' : 'Lưu lịch thi'}</button>
+                <button type="button" disabled={busy} className={secondaryButton} onClick={onClose}>Hủy</button>
+                <button disabled={!changed || !!issue || busy} className={primaryButton}>{busy ? 'Đang lưu…' : 'Lưu lịch thi'}</button>
             </div>
         </form>
     </dialog>

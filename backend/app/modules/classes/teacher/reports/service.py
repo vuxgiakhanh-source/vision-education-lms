@@ -219,6 +219,6 @@ class ReportService:
                 table[2].extend([label, *row] for row in rows)
         if not combined:
             return None
-        period = f"Tuần {week} · {month[:4]}" if week else month_bounds(month)[0].strftime("%m/%Y")
+        period = f"Buổi {week} · {month[:4]}" if week else month_bounds(month)[0].strftime("%m/%Y")
         scope = "Tất cả lớp học" if class_ids is None else f"{len(class_ids)} lớp đã chọn"
         return f"{scope} · {period}", list(combined.values())

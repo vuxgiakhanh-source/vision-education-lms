@@ -1,13 +1,12 @@
+import { DialogHead } from '../../../components/DialogHead'
+import { RetryButton } from '../../../components/RetryButton'
 import { randomUuid } from '../../../lib/randomUuid'
 import { useInputDialog } from '../../../components/useInputDialog'
 import { StudentPaperLabelsDialog } from './components/StudentPaperLabelsDialog'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import {
-  ArrowDownUp, BookOpen, ClipboardCopy, Eye, ChartNoAxesCombined, Clock, ChartSpline, ChevronDown, ChevronLeft, ChevronRight,
-  CirclePlus, CloudUpload, Shuffle, FileText, Layers, LayoutGrid, List, Play, RotateCcw, SlidersHorizontal, UserRound, X,
-} from 'lucide-react'
+import { ArrowDownUp, BookOpen, ClipboardCopy, Eye, ChartNoAxesCombined, Clock, ChartSpline, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, CloudUpload, Shuffle, FileText, Layers, LayoutGrid, List, Play, RotateCcw, SlidersHorizontal, UserRound, LibraryBig } from 'lucide-react'
 import { searchText } from '../../../lib/text'
 import { MathFormula } from '../../../lib/math'
 import { questionEditText } from '../../../components/exams/ExamQuestionText'
@@ -691,12 +690,12 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
       </aside>
 
       <div className={styles.libraryMain}>
-        {questions && bankFailed && <p role="alert">Chưa tải được câu hỏi. <button onClick={refreshBank}>Thử lại</button></p>}
+        {questions && bankFailed && <p role="alert">Chưa tải được câu hỏi. <RetryButton onClick={refreshBank} /></p>}
         {questions && !bank && !bankFailed && <p role="status">Đang tải câu hỏi…</p>}
         {!questions && startError && <p className={`${styles.libraryCard} p-4 text-[#8f3722]`} role="alert">{startError}</p>}
         {!questions && (papersFailed
           ? <p className={`${styles.libraryCard} p-4 text-[#526885]`} role="alert">Không tải được danh sách đề.{' '}
-            <button className="font-bold text-[#094bc7] underline" onClick={() => { setPapersFailed(false); setPapersRevision(value => value + 1) }}>Thử lại</button>
+            <RetryButton onClick={() => { setPapersFailed(false); setPapersRevision(value => value + 1) }} />
           </p>
           : !papers ? <p className={`${styles.libraryCard} p-4 text-[#526885]`} role="status">Đang tải danh sách đề…</p>
             : !papers.length && <p className={`${styles.libraryCard} p-4 text-[#526885]`}>
@@ -792,12 +791,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
       </div>
 
       <dialog ref={dialog} className={styles.libraryDialog} style={question || panel?.kind === 'random' ? { width: 'min(54rem, 96vw)' } : undefined} aria-labelledby="practice-library-dialog-title" onClose={() => setPanel(undefined)}>
-        <header className="mb-4 flex items-start justify-between gap-3">
-          <h2 id="practice-library-dialog-title" className="text-lg font-extrabold">
-            {panel?.kind === 'compose' ? 'Ghép đề cá nhân' : panel?.kind === 'random' ? panel.collection?.title ?? 'Luyện ngẫu nhiên' : panel?.kind === 'duration' ? 'Thời lượng luyện tập' : panel?.kind === 'add' ? 'Thêm câu hỏi' : panel?.kind === 'practice' ? `Câu ${index + 1}/${panel.entries.length}` : 'Luyện câu hỏi'}
-          </h2>
-          <button aria-label="Đóng" className={styles.libraryPage} onClick={() => dialog.current?.close()}><X size={17} aria-hidden="true" /></button>
-        </header>
+        <div className="mb-4"><DialogHead icon={LibraryBig} title={panel?.kind === 'compose' ? 'Ghép đề cá nhân' : panel?.kind === 'random' ? panel.collection?.title ?? 'Luyện ngẫu nhiên' : panel?.kind === 'duration' ? 'Thời lượng luyện tập' : panel?.kind === 'add' ? 'Thêm câu hỏi' : panel?.kind === 'practice' ? `Câu ${index + 1}/${panel.entries.length}` : 'Luyện câu hỏi'} id="practice-library-dialog-title" flush /></div>
         {panel?.kind === 'compose' && <form className="grid gap-4" onSubmit={event => {
           event.preventDefault()
           void compose(String(new FormData(event.currentTarget).get('title')))

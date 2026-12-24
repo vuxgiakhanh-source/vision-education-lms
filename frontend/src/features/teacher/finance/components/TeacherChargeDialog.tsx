@@ -1,5 +1,7 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { ReceiptText } from 'lucide-react'
 import type { Row } from '../../students/studentRows'
 import { money, period } from '../finance'
 import type { Charge } from '../services/teacherTuitionService'
@@ -45,10 +47,7 @@ export function TeacherChargeDialog({
                 event.preventDefault()
                 if (!blocked && student) onSave(student, value, original)
             }}>
-                <header>
-                    <h2 id="charge-title">Lập công nợ · {period(month)}</h2>
-                    <button type="button" disabled={busy} aria-label="Đóng" onClick={() => ref.current?.close()}><X size={20} /></button>
-                </header>
+                <DialogHead icon={ReceiptText} title={`Lập công nợ · ${period(month)}`} id="charge-title" flush busy={busy} />
                 <label>Học sinh
                     <select className={s.chargeStudent} value={id} disabled={busy || unavailable}
                         onChange={event => selectStudent(event.target.value)}>
@@ -76,8 +75,8 @@ export function TeacherChargeDialog({
                     : amount && belowPaid ? <p role="alert">Số phải thu không được thấp hơn số đã thu.</p>
                     : amount && <p>Còn thiếu sau khi lưu · {money(value - (current?.paid ?? 0))}</p>}
                 <footer>
-                    <button type="button" disabled={busy} onClick={() => ref.current?.close()}>Hủy</button>
-                    <button type="submit" className={s.primary} disabled={blocked}>
+                    <button className={secondaryButton} type="button" disabled={busy} onClick={() => ref.current?.close()}>Hủy</button>
+                    <button type="submit" className={primaryButton} disabled={blocked}>
                         {busy ? 'Đang lưu…' : original ? 'Lưu thay đổi' : 'Tạo khoản phải thu'}
                     </button>
                 </footer>

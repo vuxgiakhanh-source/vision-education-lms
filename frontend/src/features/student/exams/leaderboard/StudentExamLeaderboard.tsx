@@ -1,4 +1,5 @@
-import { Award, BarChart3, ChevronDown, Clock3, Trophy, Users } from 'lucide-react'
+import { RetryButton } from '../../../../components/RetryButton'
+import { Award, BarChart3, Clock3, Trophy, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -80,7 +81,6 @@ export function StudentExamLeaderboard() {
                             <option value="">Tất cả kỳ thi</option>
                             {exams?.map(exam => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
                         </select>
-                        <ChevronDown aria-hidden="true" />
                     </span>
                     <span className={styles.select}>
                         <select className="bg-[var(--dashboard-card-fill)]! text-[.84rem]!" value={classId || data?.ranking.class_id || ''} onChange={event => {
@@ -90,15 +90,14 @@ export function StudentExamLeaderboard() {
                         }} aria-label="Lớp xếp hạng">
                             {classes.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
                         </select>
-                        <ChevronDown aria-hidden="true" />
                     </span>
                 </div>}
             </header>
 
-            {failedFilter === filter ? <p role="alert">Chưa tải được xếp hạng. <button type="button" onClick={() => {
+            {failedFilter === filter ? <p role="alert">Chưa tải được xếp hạng. <RetryButton onClick={() => {
                 setFailedFilter(undefined)
                 setRetry(n => n + 1)
-            }}>Thử lại</button></p>
+            }} /></p>
                 : !current ? <p role="status">Đang tải xếp hạng…</p>
                 : !ranking.length && <p>Chưa có kết quả kỳ thi đủ điều kiện xếp hạng.</p>}
             {ranking.length > 0 && <>

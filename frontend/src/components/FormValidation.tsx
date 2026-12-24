@@ -6,6 +6,7 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 
 function feedback(field: Field) {
     const state = field.validity
+    if (state.customError) return field.validationMessage
     if (state.badInput) return 'Giá trị chưa đúng định dạng.'
     if (state.valueMissing) {
         if (field.type === 'file') return 'Vui lòng chọn tệp.'

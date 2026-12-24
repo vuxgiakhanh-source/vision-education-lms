@@ -1,8 +1,8 @@
 const styles = {
     schedule: [
         '[--schedule-line:var(--dashboard-card-line)] [--schedule-ink:#091831] [--schedule-meta:#385574]',
-        '[--schedule-card:var(--dashboard-card-fill)] [--schedule-action:var(--dashboard-action-fill)]',
-        '[--schedule-shadow:var(--dashboard-card-shadow)] [--color-brand-primary:#0856bd] [--color-brand-hover:#174f91]',
+        '[--schedule-card:var(--dashboard-card-fill)] [--schedule-action:#235e9f]',
+        '[--schedule-shadow:var(--dashboard-card-shadow)] [--color-brand-primary:#0856bd] [--color-brand-hover:#174c85]',
         '[--color-brand-light:#e6effd] flex flex-1 min-w-0 flex-col gap-3 [container:schedule_/_inline-size]',
         'text-[color:var(--schedule-ink)]',
     ].join(' '),

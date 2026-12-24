@@ -1,3 +1,5 @@
+import { Settings } from 'lucide-react'
+import { RetryButton } from '../../../../components/RetryButton'
 import { AnswerFields, readAnswer } from '../../exams/imports/review/components/TeacherAnswerFields'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import Link from 'next/link'
@@ -229,7 +231,7 @@ export function TeacherPaperSettings({
     }
 
     return (
-        <TeacherBankDialog title="Cài đặt đề" close={close} busy={busy} wide>
+        <TeacherBankDialog icon={Settings} title="Cài đặt đề" close={close} busy={busy} wide>
             {inputDialog}
             <div className={b.paperSettings}>
                 <div className={b.paperSettingsHead}>
@@ -260,17 +262,12 @@ export function TeacherPaperSettings({
                 {loadedError && (
                     <p role="alert">
                         Chưa tải được dữ liệu đề.{' '}
-                        <button
-                            type="button"
-                            disabled={busy}
+                        <RetryButton disabled={busy}
                             onClick={() => {
                                 setLoadedError(false)
                                 reset((n) => n + 1)
                                 reload((n) => n + 1)
-                            }}
-                        >
-                            Tải lại
-                        </button>
+                            }}>Tải lại</RetryButton>
                     </p>
                 )}
                 {!loadedError && (!details || !topics || !score) && <p role="status">Đang tải dữ liệu đề…</p>}

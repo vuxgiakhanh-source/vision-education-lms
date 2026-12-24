@@ -1,5 +1,6 @@
+import { DialogHead } from '../../../components/DialogHead'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, X, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, ChevronRight, type LucideIcon, Info } from 'lucide-react'
 
 // Lớp Tailwind dùng chung cho khu quản trị.
 export const tones = {
@@ -17,10 +18,10 @@ export const panel = box + ' ' + pad
 export const empty = 'grid place-items-center [padding:28px_8px] text-[color:var(--muted)]'
 // Nút phụ trong thanh công cụ, phân trang, hành động và thông báo.
 export const button =
-    'inline-flex min-h-[40px] items-center justify-center gap-[7px] rounded-[10px] [padding:9px_13px] text-[13px] font-[700]'
+    'inline-flex min-h-[42px] items-center justify-center gap-[7px] rounded-[10px] [padding:9px_13px] text-[13px] font-[700]'
 export const secondary = '[border:1px_solid_#bdd5fe] [background:#f5faff] text-[#1255cc]'
 export const primary =
-    '[border-color:#1264e7] [background:linear-gradient(#2179fc,#095ae1)] [box-shadow:0_2px_7px_#1757db23] text-white'
+    '[border:1px_solid_#235e9f] [background:#235e9f] text-white enabled:hover:[background:#174c85]'
 export const feedback =
     'sticky top-[8px] z-[3] flex flex-wrap items-center justify-between gap-[8px] rounded-[10px] [background:#e1eeff] p-[12px]'
 export const opLine =
@@ -375,6 +376,7 @@ export function Pages({
 const pageButton =
     'inline-flex min-h-[33px] items-center justify-center gap-[7px] rounded-[10px] [padding:4px_9px] text-[13px] font-[700] ' + secondary
 export function Modal({
+    icon = Info,
     title,
     close,
     children,
@@ -384,6 +386,7 @@ export function Modal({
     close: () => void
     children: ReactNode
     busy?: boolean
+    icon?: LucideIcon
 }) {
     const ref = useRef<HTMLDialogElement>(null)
     useEffect(() => {
@@ -401,12 +404,7 @@ export function Modal({
                 if (!busy) close()
             }}
         >
-            <div className="mb-[7px] flex flex-wrap items-center justify-between gap-[9px]">
-                <h2 className="tracking-[-0.035em]!">{title}</h2>
-                <button aria-label="Đóng" disabled={busy} onClick={close}>
-                    <X size={18} />
-                </button>
-            </div>
+            <div className="mb-3"><DialogHead icon={icon} title={title} flush busy={busy} onClose={close} /></div>
             {children}
         </dialog>
     )

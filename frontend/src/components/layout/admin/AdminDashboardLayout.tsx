@@ -1,5 +1,6 @@
 'use client'
 
+import { RetryButton } from '../../RetryButton'
 import { staffFont } from '../staffFont'
 import { StaffBrand, staffNavItem } from '../StaffBrand'
 import Link from 'next/link'
@@ -30,7 +31,7 @@ import { names, sections, type Access } from '../../../features/admin/types/admi
 import { useRead } from '../../../features/admin/services/admin'
 import { Load } from '../../../features/admin/components/Widgets'
 const pages = {
-    overview: [House, 'Tổng quan', 'Giám sát, vận hành và đảm bảo ổn định toàn bộ hệ thống Vision Education.'],
+    overview: [House, 'Tổng quan', ''],
     online: [Radio, 'Người dùng trực tuyến', 'Theo dõi hoạt động, thiết bị và tín hiệu kết nối của từng tài khoản.'],
     operations: [DatabaseBackup, 'Sao lưu & vận hành', 'Quản lý dữ liệu, phiên bản triển khai và tình trạng lưu trữ.'],
     accounts: [Users, 'Quản lý tài khoản', 'Tạo, phân quyền, khóa tài khoản, thu hồi phiên hoạt động.'],
@@ -138,7 +139,7 @@ function Workspace({ children }: { children: ReactNode }) {
                 <Load error={error} />
                 {error && (
                     <>
-                        <button onClick={() => setRefresh((v) => v + 1)}>Thử lại</button>
+                        <RetryButton onClick={() => setRefresh((v) => v + 1)} />
                         <Link href="/">Về Trang chủ</Link>
                     </>
                 )}
@@ -301,16 +302,16 @@ function Workspace({ children }: { children: ReactNode }) {
                                     : 'min-[721px]:text-[length:clamp(28px,2.2vw,38px)]!')
                             }
                         >
-                            {dashboard ? 'Bảng điều khiển Admin' : title}
+                            {title}
                         </h1>
-                        <p
+                        {subtitle && <p
                             className={
                                 'mt-[8px] block text-[#ffffff] font-[500] leading-[1.24] max-[720.98px]:text-[12px] ' +
                                 (journal ? 'min-[721px]:text-[14px]' : 'min-[721px]:max-[1260.98px]:text-[14px] min-[1261px]:text-[16px]')
                             }
                         >
                             {subtitle}
-                        </p>
+                        </p>}
                     </div>
                 </section>
                 <Authorized access={access} refresh={refresh}>

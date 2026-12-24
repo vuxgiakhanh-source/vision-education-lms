@@ -1,3 +1,5 @@
+import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { ArrowLeftRight, FileText, Layers } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
@@ -63,9 +65,7 @@ export function TeacherExamPaperPicker({ papers, paperId, attachedTitle, invalid
                 </div>
             </div>
             <dialog className="exam-card exam-fields exam-paper-picker" ref={picker} aria-labelledby="exam-paper-picker-title">
-                <header className="exam-card-head">
-                    <h2 id="exam-paper-picker-title"><Layers aria-hidden="true" />Chọn đề từ Kho đề</h2>
-                </header>
+                <DialogHead icon={Layers} title="Chọn đề từ Kho đề" id="exam-paper-picker-title" flush />
                 <label>
                     Đề trong kho
                     <select value={paperToPick ?? ''} disabled={!Array.isArray(papers)}
@@ -82,8 +82,8 @@ export function TeacherExamPaperPicker({ papers, paperId, attachedTitle, invalid
                     </select>
                 </label>
                 <div className="exam-paper-picker-actions">
-                    <button type="button" className="exam-button" onClick={() => picker.current?.close()}>Hủy</button>
-                    <button type="button" className="exam-button exam-primary" disabled={!Array.isArray(papers) || selectionUnavailable} onClick={async () => {
+                    <button type="button" className={secondaryButton} onClick={() => picker.current?.close()}>Hủy</button>
+                    <button type="button" className={primaryButton} disabled={!Array.isArray(papers) || selectionUnavailable} onClick={async () => {
                         if (!await confirmDiscardReview()) return
                         onPick(paperToPick)
                         picker.current?.close()

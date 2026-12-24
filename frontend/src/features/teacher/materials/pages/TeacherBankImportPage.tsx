@@ -85,7 +85,7 @@ export function TeacherBankImportPage() {
             <div id="teacher-exams-view" className={[examForm.form, examCreate.create, examReview.review].join(' ')}>
                 <div className="exam-wizard" hidden={open}>
                     <section className="exam-card">
-                        <header className="exam-card-head"><h1>{editing ? 'Sửa câu trong đề' : 'Tải đề vào Kho đề thi'}</h1></header>
+                        <header className="exam-card-head"><h1 className="text-lg font-bold text-[#091831]">{editing ? 'Sửa câu trong đề' : 'Tải đề vào Kho đề thi'}</h1></header>
                         {editing && <p>Lưu sẽ tạo đề mới trong Kho. Đề cũ và các kỳ thi, bài tập đã giao giữ nguyên.</p>}
                         {loadError && <p role="alert">{loadError}</p>}
                         <TeacherExamSourceUpload attachedPaper={null} sourceFileId={sourceId}
@@ -96,7 +96,7 @@ export function TeacherBankImportPage() {
                                 setDirty(false)
                                 setNotice('')
                             }} />
-                        <Link className="exam-button" href={bankUrl}>Về Kho đề thi</Link>
+                        <Link className="exam-button mt-3" href={bankUrl}>Về Kho đề thi</Link>
                     </section>
                 </div>
                 {review && <div hidden={!open} onChange={() => setDirty(true)}>

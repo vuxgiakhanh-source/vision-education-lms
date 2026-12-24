@@ -69,12 +69,12 @@ def material_uploaded(db, file):
     elif file.is_reference:
         link += "?tab=reference"
     title = "Bài tập mới" if file.kind == "exercise" else "Tài liệu mới"
-    scope = f"Tuần {week} · " if week else ""
+    scope = f"Buổi {week} · " if week else ""
     bucket = file.created_at.replace(minute=file.created_at.minute // 10 * 10, second=0, microsecond=0)
     key = f"files:{file.grade}:{week}:{file.kind}:{bucket.isoformat()}" if week else None
     NotificationRepository(db).student_messages(
         recipients, "materials", title, scope + file.name, link, file.created_at, key,
-        grouped=f"Tuần {week} · Cô vừa đăng thêm nhiều tệp. Mở thư mục để xem." if week else None,
+        grouped=f"Buổi {week} · Cô vừa đăng thêm nhiều tệp. Mở thư mục để xem." if week else None,
     )
 
 

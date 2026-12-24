@@ -1,3 +1,4 @@
+import { DateTimeInput } from '../../../../../../components/DateInput'
 import { confirmDialog } from '../../../../../../components/confirmDialog'
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -149,8 +150,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                         if (deadlineDraft) void saveDeadline(deadlineDraft)
                     }}>
                         <label>Hạn nộp chung mới (giờ Việt Nam)
-                            <input type="datetime-local" required value={deadlineDraft ?? exam.closes_at.slice(0, 16)}
-                                onChange={event => setDeadlineDraft(event.target.value)} disabled={savingDeadline} />
+                            <DateTimeInput label="Hạn nộp chung mới" required value={deadlineDraft ?? exam.closes_at.slice(0, 16)}
+                                onChange={setDeadlineDraft} disabled={savingDeadline} />
                         </label>
                         <div className={styles.actions}>
                             <button className={styles.action} disabled={savingDeadline || !deadlineDraft}>Đổi hạn</button>
@@ -193,8 +194,8 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
                             if (value) void savePublicationTime(value)
                         }}>
                             <label>Giờ công bố (giờ Việt Nam)
-                                <input type="datetime-local" required value={publicationDraft ?? scheduled?.slice(0, 16) ?? ''}
-                                    onChange={event => setPublicationDraft(event.target.value)} disabled={releasing} />
+                                <DateTimeInput label="Giờ công bố" required value={publicationDraft ?? scheduled?.slice(0, 16) ?? ''}
+                                    onChange={setPublicationDraft} disabled={releasing} />
                             </label>
                             <div className={styles.actions}>
                                 {scheduled && <button type="button" className={styles.action} disabled={releasing}

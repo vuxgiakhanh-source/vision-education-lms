@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../components/RetryButton'
 import { ChartNoAxesColumn, Eye, RefreshCw, Search, X } from 'lucide-react'
 import { searchText } from '../../../../../lib/text'
 import { Fragment, useState } from 'react'
@@ -33,11 +34,11 @@ export function TeacherClassGrades({ classId, active, title }: ClassGradesProps)
                 <h2><ChartNoAxesColumn aria-hidden="true" />Bảng điểm học sinh</h2>
                 {bySession && scheduleFailed && schedule && <p role="alert">
                     Chưa cập nhật được lịch học. Đang hiển thị lịch lần trước.{' '}
-                    <button type="button" className="underline" onClick={refresh}>Thử lại</button>
+                    <RetryButton onClick={refresh} />
                 </p>}
                 {failed && <p role="alert">
                     {data ? 'Chưa cập nhật được bảng điểm. Đang hiển thị dữ liệu lần tải trước.' : 'Không tải được bảng điểm.'}{' '}
-                    <button type="button" className="underline" onClick={refresh}>Thử lại</button>
+                    <RetryButton onClick={refresh} />
                 </p>}
             </div>
             <div className="grades-filters">
@@ -69,7 +70,7 @@ export function TeacherClassGrades({ classId, active, title }: ClassGradesProps)
     )
 
     if (bySession && scheduleFailed && !schedule) return <>{head()}<p role="alert">Không tải được lịch học.{' '}
-        <button className="underline" onClick={refresh}>Thử lại</button></p></>
+        <RetryButton onClick={refresh} /></p></>
     if (bySession && !valid) return <>{head()}<p className="class-empty">{schedule ? 'Lớp chưa có buổi học.' : 'Đang tải lịch học…'}</p></>
     if (!valid) return <>{head()}<p role="alert">Chọn tháng từ 01/2000 đến 12/2099.</p></>
     if (failed && !data) return head()

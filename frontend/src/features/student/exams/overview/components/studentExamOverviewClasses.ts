@@ -27,7 +27,6 @@ const styles = {
     ].join(' '),
     columns: [
         'grid [align-items:start] gap-[clamp(.8rem,1.25cqi,1.1rem)]',
-        '[&[data-preview]]:items-stretch',
         '[&:has([data-empty-state])]:items-stretch',
         '[&[data-view=exams]]:[align-items:start]',
         '[&[data-view=exams]_.ve-student-exam-overview-examRow[data-active]]:border-[#d6e5fb]',
@@ -162,9 +161,9 @@ const styles = {
     ].join(' '),
     enter: [
         've-student-exam-overview-enter inline-flex items-center justify-center gap-[.45rem] min-h-[2.4rem] min-w-[6.45rem] px-3 rounded-[.6rem]',
-        '[background:var(--dashboard-action-fill)] shadow-[0_4px_12px_#15468027] text-white cursor-pointer',
+        '[background:#235e9f] shadow-[0_4px_12px_#15468027] text-white cursor-pointer',
         'text-[clamp(.82rem,.74rem_+_.3cqi,.99rem)] font-[690] tracking-[-.025em] whitespace-nowrap',
-        '[&:hover]:bg-[#174f91]',
+        '[&:hover]:bg-[#174c85]',
         '[&:disabled]:opacity-[.65] [&:disabled]:cursor-wait',
         '[@container_student-exams_(width<46rem)]:min-h-11',
     ].join(' '),

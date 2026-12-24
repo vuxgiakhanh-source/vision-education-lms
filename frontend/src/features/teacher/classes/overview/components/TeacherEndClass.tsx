@@ -1,3 +1,4 @@
+import { DialogHead } from '../../../../../components/DialogHead'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { ArrowRight, ArrowRightLeft, BookOpenCheck, GraduationCap, Info, Pencil, Users } from 'lucide-react'
@@ -78,11 +79,7 @@ export function TeacherEndClass({ id, onBack, onBusy, onEnded }: {
     }
 
     return <div className={s.layout}>
-        <header className={styles.dialogHead}>
-            <span className={styles.dialogIcon}><BookOpenCheck size={26} /></span>
-            <div><h2 ref={title} tabIndex={-1} id="teacher-class-settings-title">{review ? 'Xác nhận kết thúc' : 'Kết thúc'} lớp {plan.name}</h2>
-                <p>Khối {plan.grade} · {choices.length} học sinh</p></div>
-        </header>
+        <DialogHead headingRef={title} icon={BookOpenCheck} title={<>{review ? 'Xác nhận kết thúc' : 'Kết thúc'} lớp {plan.name}</>} id="teacher-class-settings-title" note={<>Khối {plan.grade} · {choices.length} học sinh</>} busy={busy} />
         <div className={s.body} key={String(review)}>
             {!review && <section><h3>Lý do kết thúc lớp</h3>
                 <div className={s.reasons}>

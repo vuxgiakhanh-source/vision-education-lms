@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../components/RetryButton'
 import { teacherClassLabel } from '../../../sessions/services/teacherSessionService'
 import { BookOpen, Calendar } from 'lucide-react'
 import { formatDayMonthYear } from '../../../../../lib/date'
@@ -23,7 +24,7 @@ export function TeacherUpcomingSessionCard({ session, loadError, onRetry }: Prop
             </h2>
             {loadError && <p role="status" className="relative mt-3 text-sm text-amber-900">
                 {session === undefined ? 'Không tải được buổi dạy tiếp theo.' : 'Chưa cập nhật được buổi tiếp theo. Dữ liệu có thể đã cũ.'}{' '}
-                <button type="button" className="font-semibold underline" onClick={onRetry}>Thử lại</button>
+                <RetryButton onClick={onRetry} />
             </p>}
             {session ? (
                 <>

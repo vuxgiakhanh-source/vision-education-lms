@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import { useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { monthlyAttendance } from '../services/teacherTuitionService'
@@ -26,7 +27,7 @@ function AttendanceChart({ month, switchTab }: Pick<Props, 'month' | 'switchTab'
         }).catch(() => { if (!controller.signal.aborted) setRows(null) })
         return () => controller.abort()
     }, [month, retry, revision])
-    if (rows === null) return <p role="alert">Không tải được chuyên cần. <button onClick={() => setRetry(n => n + 1)}>Thử lại</button></p>
+    if (rows === null) return <p role="alert">Không tải được chuyên cần. <RetryButton onClick={() => setRetry(n => n + 1)} /></p>
     if (!rows) return <p role="status">Đang tải chuyên cần…</p>
     if (!rows.length) return <p>Chưa có dữ liệu chuyên cần trong tháng này.</p>
     return <div className={`${s.bars} ${s.attendance}`}>

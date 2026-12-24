@@ -1,23 +1,21 @@
+import { DialogHead } from '../../../../../components/DialogHead'
+import { FileInput } from '../../../../../components/FileInput'
 import { useUploadLimits } from '../../../../../components/ActivityPulse'
 import { fileBrowser, fileFields, fileCard, libraryCard, fileGrid, fileHeading, fileSelection, fileToolbar, fileTools } from '../../../../../components/materials/materialWorkspace'
 import { DocumentFolders, documentWorkspace } from '../../../../../components/materials/DocumentFolders'
 import { MaterialFolders, type FileLibraryNavigation } from '../../../../../components/materials/MaterialFolders'
 import { MaterialFileBadge } from '../../../../../components/materials/MaterialFileBadge'
 import { MaterialFilesTable } from '../../../../../components/materials/MaterialFilesTable'
-import { Download, FileText, FolderOpen, Pencil, Plus, Search, Upload, X } from 'lucide-react'
+import { Download, FileText, FolderOpen, Pencil, Plus, Search, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { searchText } from '../../../../../lib/text'
-import { kinds, download, fileSize, updatedDate } from '../../../materials/gradeFiles'
-import { useTeacherClassPreview } from '../../components/TeacherClassPreviewProvider'
-import { useTeacherMaterialPreview } from '../../../materials/components/TeacherMaterialPreviewProvider'
-import { classSessionRecords } from '../../sessions/mock/teacherClassSessions.mock'
-import { materialFolders } from '../../../../../components/materials/materialFormatting'
+import { kinds, fileSize, updatedDate } from '../../../materials/gradeFiles'
 import { materialFileTypes, materialInfo, type MaterialFields, type MaterialInfo } from '../../../materials/services/teacherMaterialService'
 import type { GradeFilePreview } from '../../../materials/types/gradeFilePreview'
 
 export type LessonTopic = { teachingWeek?: number; topic: string }
 
-/** Kho thật. Mỗi thao tác trả về câu báo lỗi, hoặc undefined khi thành công. Không truyền thì dùng dữ liệu mẫu. */
+/** Kho thật. Mỗi thao tác trả về câu báo lỗi, hoặc undefined khi thành công. */
 export type FileSource = {
     files: GradeFilePreview[]
     lessons: LessonTopic[]
@@ -47,7 +45,7 @@ const libraryDialog = [
 export function TeacherClassFiles({ grade, active, source, library, classTree, assign, initialQuery = '', status }: {
     grade: number
     active: boolean
-    source?: FileSource
+    source: FileSource
     library?: FileLibraryNavigation
     classTree?: Pick<FileLibraryNavigation, 'editor' | 'custom'>
     assign?: (ids: string[], done: () => void) => ReactNode
@@ -55,12 +53,10 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
     status?: ReactNode
 }) {
     const { material_mb: limit } = useUploadLimits()
-    const { classes } = useTeacherClassPreview()
-    const { gradeFiles, updateGradeFiles } = useTeacherMaterialPreview()
-    const files = source?.files ?? gradeFiles[grade] ?? []
+    const files = source.files
     const [collapsed, setCollapsed] = useState(false)
     const documents = !library?.referenceOnly
-    const [currentFolder, setFolder] = useState(!source && grade === 12 ? 'week:17' : 'all')
+    const [currentFolder, setFolder] = useState('all')
     const customNames = new Map((library ?? classTree)?.custom?.map(node => [node.id, node.name]))
     const folder = currentFolder.startsWith('f-') && !customNames.has(currentFolder) ? 'all' : currentFolder
     const [query, setQuery] = useState(initialQuery)
@@ -81,15 +77,13 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
     const detail = useRef<HTMLDialogElement>(null)
     const editDialog = useRef<HTMLDialogElement>(null)
     const replaceInput = useRef<HTMLInputElement>(null)
-    const gradeClasses = classes.filter(entry => entry.grade === grade)
-    const sessions: LessonTopic[] = source?.lessons ?? gradeClasses.flatMap(entry => entry.schedule ?? classSessionRecords.filter(session => session.owner === entry.id))
+    const sessions = source.lessons
     const fileFolders = files.flatMap(doc => doc.folders)
     const weeks = [...new Set([
         ...sessions.flatMap(session => session.teachingWeek === undefined ? [] : [session.teachingWeek]),
         ...fileFolders.filter(id => id.startsWith('week:')).map(id => Number(id.slice(5))),
     ])].sort((first, second) => first - second)
-    const defaultTopics = source ? [] : grade === 12 ? ['Đạo hàm', 'Ứng dụng đạo hàm', 'Khác'] : ['Khác']
-    const topics = [...new Set([...defaultTopics, ...fileFolders.filter(id => id.startsWith('topic:')).map(id => id.slice(6))])]
+    const topics = [...new Set(fileFolders.filter(id => id.startsWith('topic:')).map(id => id.slice(6)))]
     const selectedTopic = library?.referenceOnly && topics.includes(topic) ? topic : ''
     const inFolder = files.filter(doc => folder === 'all' || (folder === 'unassigned'
         ? !doc.folders.some(id => id.startsWith('week:'))
@@ -123,7 +117,7 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
         if (id.startsWith('topic:')) return id.slice(6)
         const week = id.slice(5)
         const matching = new Set(sessions.filter(session => session.teachingWeek === Number(week) && session.topic !== 'Chưa cập nhật nội dung').map(session => session.topic))
-        const topic = !source && grade === 12 && week === '17' ? 'Đạo hàm và ứng dụng' : matching.size === 1 ? [...matching][0] : undefined
+        const topic = matching.size === 1 ? [...matching][0] : undefined
         return `Buổi ${week}${full && topic ? ` – ${topic}` : ''}`
     }
 
@@ -138,13 +132,12 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
     }
 
     async function downloadFile(doc: GradeFilePreview) {
-        if (!source) return download(doc)
         setNotice(`Đang tải ${doc.name}…`)
         setNotice(await source.download(doc) ?? '')
     }
 
     async function downloadSelected() {
-        if (!source || busy) return
+        if (busy) return
         setBusy(true)
         setNotice('Đang tải các tệp đã chọn…')
         const failures: string[] = []
@@ -160,40 +153,22 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
         event.preventDefault()
         const form = event.currentTarget
         const data = new FormData(form)
-        if (source) {
-            const selected = data.getAll('files').filter((item): item is File => item instanceof File && Boolean(item.name))
-            if (!selected.length || busy) return
-            if (selected.some(file => file.size > limit * 1_000_000)) {
-                setError(`Mỗi tài liệu tối đa ${limit} MB.`)
-                return
-            }
-            void run(source.upload(selected, {
-                kind: String(data.get('kind')), description: String(data.get('description')).trim(),
-                week: String(data.get('week') ?? ''), topic: String(data.get('topic') ?? '').trim(), reference: data.has('reference'),
-            }, library ? Number(data.get('grade')) : grade), () => {
-                setQuery('')
-                setChecked([])
-                setNotice(`Đã thêm ${selected.length} tài liệu.`)
-                form.reset()
-                add.current?.close()
-            })
+        const selected = data.getAll('files').filter((item): item is File => item instanceof File && Boolean(item.name))
+        if (!selected.length || busy) return
+        if (selected.some(file => file.size > limit * 1_000_000)) {
+            setError(`Mỗi tài liệu tối đa ${limit} MB.`)
             return
         }
-        const folders: string[] = []
-        if (data.get('week')) folders.push(`week:${data.get('week')}`)
-        if (data.get('topic')) folders.push(`topic:${data.get('topic')}`)
-        if (data.has('reference')) folders.push('reference')
-        const uploaded = data.getAll('files').flatMap(item => item instanceof File && item.name ? [{
-            name: item.name, file: item, kind: String(data.get('kind')), description: String(data.get('description')).trim(),
-            size: item.size, updatedAt: new Date(), folders,
-        }] : [])
-        if (!uploaded.length) return
-        updateGradeFiles(grade, current => [...current, ...uploaded.map((doc, index) => ({ ...doc, id: `upload-${current.length + index}` }))])
-        setQuery('')
-        setChecked([])
-        setNotice(`Đã thêm ${uploaded.length} tài liệu.`)
-        event.currentTarget.reset()
-        add.current?.close()
+        void run(source.upload(selected, {
+            kind: String(data.get('kind')), description: String(data.get('description')).trim(),
+            week: String(data.get('week') ?? ''), topic: String(data.get('topic') ?? '').trim(), reference: data.has('reference'),
+        }, library ? Number(data.get('grade')) : grade), () => {
+            setQuery('')
+            setChecked([])
+            setNotice(`Đã thêm ${selected.length} tài liệu.`)
+            form.reset()
+            add.current?.close()
+        })
     }
 
     function saveFile(event: FormEvent<HTMLFormElement>) {
@@ -210,18 +185,10 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
             topic: String(data.get('topic') ?? '').trim() || null,
             is_reference: data.has('reference'),
         }
-        if (source) {
-            void run(source.save(edit, next, replacement), () => {
-                setNotice(replacement ? `Đã thay tệp và lưu ${next.name}.` : `Đã lưu ${next.name}.`)
-                editDialog.current?.close()
-            })
-            return
-        }
-        updateGradeFiles(grade, current => current.map(doc => doc.id === edit.id ? {
-            ...doc, name: next.name, kind: next.kind, description: next.description, updatedAt: new Date(),
-            folders: materialFolders(next.teaching_week, next.topic, next.is_reference),
-        } : doc))
-        editDialog.current?.close()
+        void run(source.save(edit, next, replacement), () => {
+            setNotice(replacement ? `Đã thay tệp và lưu ${next.name}.` : `Đã lưu ${next.name}.`)
+            editDialog.current?.close()
+        })
     }
 
     function selectFolder(id: string) {
@@ -254,7 +221,7 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
                                 <option value="">Mọi loại tài liệu</option>
                                 {Object.entries(kinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                             </select>}
-                            <button type="button" className="class-button class-primary [background:var(--dashboard-action-fill)]! hover:[background:#174f91]!" disabled={busy} onClick={() => {
+                            <button type="button" className="class-button class-primary [background:#235e9f]! hover:[background:#174c85]!" disabled={busy} onClick={() => {
                                 add.current?.showModal()
                                 addBody.current?.scrollTo(0, 0)
                             }}><Plus aria-hidden="true" />Thêm tài liệu</button>
@@ -279,11 +246,14 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
                 </section>
             </div>
             <dialog ref={add} className={library ? libraryDialog : 'lesson-dialog'} aria-labelledby="class-file-add" onClose={() => setError('')} onCancel={event => { if (busy) event.preventDefault() }}>
-                <header className="dialog-head"><span className="dialog-avatar"><Upload aria-hidden="true" /></span><div><h2 id="class-file-add">Thêm tài liệu</h2></div></header>
+                <DialogHead icon={Upload} title="Thêm tài liệu" id="class-file-add" busy={busy} />
                 <form onSubmit={addFiles}>
                     <div ref={addBody} className="dialog-body"><div className={fileFields}>
-                        <p id="class-file-scope">{source ? `Mọi lớp cùng khối dùng chung. Mỗi tệp tối đa ${limit} MB. Học sinh trong khối xem được ngay.` : `Tệp dùng chung cho Khối ${grade} trong phiên xem thử này.`}</p>
-                        <label>Tệp tài liệu<input aria-describedby="class-file-scope" type="file" name="files" multiple required accept={source && materialFileTypes} /></label>
+                        <p id="class-file-scope">{`Mọi lớp cùng khối dùng chung. Mỗi tệp tối đa ${limit} MB. Học sinh trong khối xem được ngay.`}</p>
+                        <div className="grid gap-[.35rem] font-[750]">Tệp tài liệu
+                            <FileInput name="files" label="Tệp tài liệu" describedBy="class-file-scope" multiple required accept={materialFileTypes}
+                                hint="PDF, Word, PowerPoint, Excel hoặc ảnh PNG, JPG" />
+                        </div>
                         <fieldset className={classification}><legend>Phân loại</legend>
                             {library && <label>Khối<select name="grade" defaultValue={grade || ''} required onChange={event => {
                                 const week = event.currentTarget.form?.elements.namedItem('week')
@@ -294,10 +264,10 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
                                     <input key={folder} type="number" name="week" min={1} max={1000} list="class-file-weeks" placeholder="Không bắt buộc" defaultValue={folder.startsWith('week:') ? folder.slice(5) : ''} />
                                     <datalist id="class-file-weeks">{weeks.map(week => <option key={week} value={week} />)}</datalist>
                                 </> : <select key={folder} name="week" defaultValue={folder.startsWith('week:') ? folder.slice(5) : ''}><option value="">Không chọn</option>{weeks.map(week => <option key={week} value={week}>Buổi {week}</option>)}</select>}</label>
-                                <label>Chủ đề{source ? <>
+                                <label>Chủ đề
                                     <input key={folder} name="topic" list="class-file-topics" maxLength={100} placeholder="Ví dụ: Đạo hàm" defaultValue={folder.startsWith('topic:') ? folder.slice(6) : ''} />
                                     <datalist id="class-file-topics">{topics.map(topic => <option key={topic} value={topic} />)}</datalist>
-                                </> : <select key={folder} name="topic" defaultValue={folder.startsWith('topic:') ? folder.slice(6) : ''}><option value="">Không chọn</option>{topics.map(topic => <option key={topic}>{topic}</option>)}</select>}</label>
+                                </label>
                             </div>
                             <label className={referenceChoice}><input key={folder} type="checkbox" name="reference" defaultChecked={library?.referenceOnly || folder === 'reference'} />Thêm vào Tham khảo</label>
                         </fieldset>
@@ -310,23 +280,22 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
             </dialog>
             <dialog ref={detail} className="lesson-dialog" aria-labelledby="class-file-preview" onClose={() => setPreview(undefined)}>
                 {preview && <>
-                    <header className="dialog-head"><span className="dialog-avatar"><FileText aria-hidden="true" /></span><div><h2 id="class-file-preview">Thông tin tài liệu</h2><p className="class-meta">{kinds[preview.kind]} · {fileSize(preview.size)}</p></div><form method="dialog"><button type="submit" className="dialog-close" aria-label="Đóng thông tin tài liệu" autoFocus><X aria-hidden="true" /></button></form></header>
-                    <div className="dialog-body"><section className={fileFields}><h3>{preview.name}</h3><p>{preview.description || 'Chưa có mô tả.'}</p>{!source && <p>{preview.file ? 'Tệp đã thêm trong phiên xem thử.' : 'Tài liệu minh họa. Có thể tải mô tả mẫu dạng văn bản.'}</p>}</section></div>
-                    <footer className="dialog-footer"><button type="button" className="class-button" onClick={() => { void downloadFile(preview); if (source) detail.current?.close() }}><Download aria-hidden="true" />{source || preview.file ? 'Tải xuống' : 'Tải mô tả mẫu'}</button></footer>
+                    <DialogHead icon={FileText} title="Thông tin tài liệu" id="class-file-preview" note={<>{kinds[preview.kind]} · {fileSize(preview.size)}</>} />
+                    <div className="dialog-body"><section className={fileFields}><h3>{preview.name}</h3><p>{preview.description || 'Chưa có mô tả.'}</p></section></div>
+                    <footer className="dialog-footer"><button type="button" className="class-button" onClick={() => { void downloadFile(preview); detail.current?.close() }}><Download aria-hidden="true" />Tải xuống</button></footer>
                 </>}
             </dialog>
             <dialog ref={editDialog} className="lesson-dialog" aria-labelledby="class-file-edit" onClose={() => { setEdit(undefined); setReplacement(undefined); setError(''); setConfirmingRemoval(false) }} onCancel={event => { if (busy) event.preventDefault() }}>
                 {edit && editInfo && <>
-                    <header className="dialog-head"><span className="dialog-avatar"><Pencil aria-hidden="true" /></span><div><h2 id="class-file-edit">Sửa tài liệu</h2>
-                        <p className="class-meta">{edit.name} · Khối {editInfo.grade}{editInfo.teaching_week !== null && ` · Buổi ${editInfo.teaching_week}`}</p></div></header>
+                    <DialogHead icon={Pencil} title="Sửa tài liệu" id="class-file-edit" busy={busy} note={<>{edit.name} · Khối {editInfo.grade}{editInfo.teaching_week !== null && ` · Buổi ${editInfo.teaching_week}`}</>} />
                     <form onSubmit={saveFile}>
                         <div className="dialog-body"><div className={fileFields}>
-                            <p id="class-file-edit-scope">{source ? 'Sửa tên, phân loại hoặc thay tệp mới. Thay đổi' : 'Sửa tên và phân loại. Tệp đã tải lên giữ nguyên, thay đổi'} hiện ngay cho cô, trợ giảng và học sinh.</p>
+                            <p id="class-file-edit-scope">Sửa tên, phân loại hoặc thay tệp mới. Thay đổi hiện ngay cho cô, trợ giảng và học sinh.</p>
                             <label>Tên tài liệu<span className="flex items-center gap-2 [&_input]:flex-1 [&_span]:flex-none [&_span]:text-[#5b6b85] [&_span]:text-[.85rem]">
                                 <input name="name" required maxLength={255 - editSuffix.length} defaultValue={editSuffix ? edit.name.slice(0, -editSuffix.length) : edit.name} aria-describedby="class-file-edit-scope" autoFocus />
                                 {editSuffix && <span>{editSuffix}</span>}
                             </span></label>
-                            {source && <div className="grid gap-[.35rem] [&>span:first-child]:font-[750]"><span>Tệp</span>
+                            <div className="grid gap-[.35rem] [&>span:first-child]:font-[750]"><span>Tệp</span>
                                 <div className="flex items-center gap-[.65rem] px-3 py-[.6rem] border border-[#d7e1ef] rounded-xl bg-[#f6f8fc] [&_button]:flex-none [&_button]:whitespace-nowrap">
                                     <MaterialFileBadge name={(replacement ?? edit).name} />
                                     <span className="grid min-w-0 flex-1 wrap-anywhere [&_small]:text-[#5b6b85] [&_small]:text-[.8rem]"><b>{replacement?.name ?? edit.name}</b>
@@ -352,7 +321,7 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
                                     }} />
                                 </div>
                                 {replacement && <p role="status" className={gradeNotice}>Khi lưu, tệp mới thay tệp cũ ở mọi buổi, thư mục và lớp đang dùng. Học sinh mở lại sẽ nhận bản mới. {editSuffix.toLowerCase() === (edit.name.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase() ? 'Tên tài liệu giữ nguyên.' : `Tên giữ nguyên, đuôi đổi thành ${editSuffix}.`}</p>}
-                            </div>}
+                            </div>
                             <fieldset className={classification}><legend>Phân loại</legend>
                                 {library && <label>Khối<select name="grade" value={editGrade} required onChange={event => {
                                     // Buổi 2 của khối này khác Buổi 2 của khối kia: bỏ buổi và chủ đề để cô chọn lại.
@@ -373,10 +342,10 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
                                     </> : <select name="week" defaultValue={editInfo.teaching_week ?? ''}><option value="">Không chọn</option>
                                         {[...new Set([...weeks, ...(editInfo.teaching_week === null ? [] : [editInfo.teaching_week])])].sort((a, b) => a - b)
                                             .map(week => <option key={week} value={week}>Buổi {week}</option>)}</select>}</label>
-                                    <label>Chủ đề{source ? <>
+                                    <label>Chủ đề
                                         <input name="topic" list={editGrade === editInfo.grade ? 'class-file-edit-topics' : undefined} maxLength={100} placeholder="Ví dụ: Đạo hàm" defaultValue={editInfo.topic ?? ''} />
                                         <datalist id="class-file-edit-topics">{topics.map(topic => <option key={topic} value={topic} />)}</datalist>
-                                    </> : <select name="topic" defaultValue={editInfo.topic ?? ''}><option value="">Không chọn</option>{topics.map(topic => <option key={topic}>{topic}</option>)}</select>}</label>
+                                    </label>
                                 </div>
                                 <label className={referenceChoice}><input type="checkbox" name="reference" defaultChecked={editInfo.is_reference} />Thêm vào Tham khảo</label>
                                 {editGrade !== editInfo.grade && <p role="status" className={gradeNotice}>Đã chuyển sang Khối {editGrade}. Hãy chọn lại Buổi học và Chủ đề cho Khối {editGrade}. Tài liệu rời thư mục hiện tại của Khối {editInfo.grade}.</p>}
@@ -387,14 +356,14 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
                             {error && <p role="alert" className={fileError}>{error}</p>}
                         </div></div>
                         <footer className="dialog-footer">
-                            {source && <button type="button" className="class-button me-auto" disabled={busy} onClick={() => {
+                            <button type="button" className="class-button me-auto" disabled={busy} onClick={() => {
                                 if (!confirmingRemoval) setConfirmingRemoval(true)
                                 else void run(source.remove(edit), () => {
                                     setChecked([])
                                     setNotice(`Đã xóa ${edit.name}.`)
                                     editDialog.current?.close()
                                 })
-                            }}>{confirmingRemoval ? 'Xác nhận xóa' : 'Xóa tài liệu'}</button>}
+                            }}>{confirmingRemoval ? 'Xác nhận xóa' : 'Xóa tài liệu'}</button>
                             <button type="button" className="class-button" disabled={busy} onClick={() => editDialog.current?.close()}>Hủy</button><button type="submit" className="class-button class-primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
                         </footer>
                     </form>

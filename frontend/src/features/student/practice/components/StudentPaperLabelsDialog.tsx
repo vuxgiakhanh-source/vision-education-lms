@@ -1,3 +1,6 @@
+import { dialogFooter, primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { Tags } from 'lucide-react'
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { editPracticeLabels, getPracticeCategories, practiceError, type PracticeLabels } from '../services/studentPracticeService'
 
@@ -43,8 +46,7 @@ export function StudentPaperLabelsDialog({ paperId, title, current, onClose, onS
     onCancel={event => { if (busy) event.preventDefault() }}
     className="m-auto w-[min(28rem,94vw)] rounded-2xl border border-blue-100 bg-white p-6 text-[#142d52] shadow-xl backdrop:bg-slate-950/40">
     <form className="grid gap-4" onSubmit={submit}>
-      <h2 id="paper-labels-title" className="text-lg font-bold">Sửa phân loại đề</h2>
-      <p className="text-sm">{title}</p>
+      <DialogHead icon={Tags} title="Sửa phân loại đề" id="paper-labels-title" note={title} flush busy={busy} onClose={onClose} />
       <label className="grid gap-1 text-sm">Khối
         <select value={labels.grade ?? ''} disabled={busy}
           onChange={event => setLabels(old => ({ ...old, grade: Number(event.target.value) || null }))}>
@@ -61,9 +63,9 @@ export function StudentPaperLabelsDialog({ paperId, title, current, onClose, onS
         </select>
       </label>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="flex flex-wrap justify-end gap-3 font-semibold">
-        <button type="button" className="min-h-11 rounded-xl border border-blue-100 px-4" disabled={busy} onClick={onClose}>Quay lại</button>
-        <button className="min-h-11 rounded-xl bg-blue-700 px-4 text-white" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
+      <div className={dialogFooter}>
+        <button type="button" className={secondaryButton} disabled={busy} onClick={onClose}>Quay lại</button>
+        <button className={primaryButton} disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
       </div>
     </form>
   </dialog>

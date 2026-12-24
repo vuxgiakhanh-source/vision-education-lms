@@ -1,3 +1,6 @@
+import { secondaryButton } from '../../../../components/buttonClasses'
+import { ArrowLeftRight } from 'lucide-react'
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ScheduleTransferButton } from '../../../../components/ScheduleTransferButton'
 import { StudentTemporaryTransferPicker } from '../temporary_transfers/StudentTemporaryTransferPicker'
@@ -41,9 +44,7 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
                 }}
                 className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-[22px] border border-[#EAEFF5] bg-white p-5 shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-slate-950/40"
             >
-                <h2 id={titleId} ref={title} tabIndex={-1} className="text-base font-bold text-slate-800">
-                    {pickerOpen ? 'Đổi ca tạm thời' : 'Đổi lịch học'}
-                </h2>
+                <DialogHead icon={ArrowLeftRight} title={pickerOpen ? 'Đổi ca tạm thời' : 'Đổi lịch học'} id={titleId} headingRef={title} flush busy={submitting} />
                 {pickerOpen && onRefreshSchedule ? (
                     <StudentTemporaryTransferPicker
                         onBack={() => setPickerOpen(false)}
@@ -79,7 +80,7 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
                             </button>
                         </div>
                         <form method="dialog" className="mt-4 flex justify-end">
-                            <button type="submit" className="min-h-11 cursor-pointer rounded-lg bg-brand-light px-4 text-sm font-semibold text-brand-primary focus-visible:outline-2">
+                            <button type="submit" className={secondaryButton}>
                                 Đóng
                             </button>
                         </form>

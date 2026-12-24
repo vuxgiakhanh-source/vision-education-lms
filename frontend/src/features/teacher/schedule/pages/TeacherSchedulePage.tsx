@@ -1,5 +1,6 @@
 'use client'
 
+import { RetryButton } from '../../../../components/RetryButton'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { AssistantShiftDialog } from '../shift_transfers/AssistantShiftDialog'
 import { useTeacherScheduleData } from '../services/useTeacherScheduleData'
@@ -8,7 +9,6 @@ import { isAxiosError } from 'axios'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate } from '../../../../lib/date'
-import { useTeacherClassPreview } from '../../classes/components/TeacherClassPreviewProvider'
 import { getTeacherSession } from '../../sessions/services/teacherSessionService'
 import { TeacherSessionAdjustmentDialog } from '../../sessions/components/TeacherSessionAdjustmentDialog'
 import { TeacherSessionDialog } from '../../sessions/components/TeacherSessionDialog'
@@ -19,7 +19,7 @@ import { getTeacherUpcomingSession } from '../upcoming/services/teacherUpcomingS
 import type { TeachingSlot } from '../../sessions/types/teacherSessionTypes'
 import { TeacherInsertLessonDialog } from '../../classes/sessions/components/TeacherInsertLessonDialog'
 import { TeacherWeeklyGrid } from '../weekly/components/TeacherWeeklyGrid'
-import { getTeacherWeeklySchedule, type TeacherWeeklySchedule } from '../weekly/services/teacherWeeklyScheduleService'
+import { getTeacherWeeklySchedule } from '../weekly/services/teacherWeeklyScheduleService'
 import styles from '../components/teacherScheduleClasses'
 
 function loadUpcoming(_date: string, signal: AbortSignal) {
@@ -31,38 +31,29 @@ function mondayOf(date: string): string {
     return addCalendarDays(date, -((weekday + 6) % 7))
 }
 
-type TeacherSchedulePreview = TeacherWeeklySchedule & {
-    today: string
-    upcoming: TeacherSession | null
-}
-
-export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: {
-    preview?: TeacherSchedulePreview
+export function TeacherSchedulePage({ initialDate, initialSessionId }: {
     initialDate?: string
     initialSessionId?: number
 }) {
-    const today = preview?.today ?? formatCenterDate(new Date())
-    const { classes } = useTeacherClassPreview()
+    const today = formatCenterDate(new Date())
     const [slot, setSlot] = useState<TeachingSlot>()
     const [chosenWeek, setWeekStart] = useState<string>()
-    const newestClassDate = preview ? classes.findLast(entry => entry.schedule?.length)?.schedule?.[0]?.date : undefined
-    const firstWeekDate = initialDate ?? newestClassDate
-    const weekStart = chosenWeek ?? (firstWeekDate ? mondayOf(firstWeekDate) : preview?.weekStart ?? mondayOf(today))
+    const weekStart = chosenWeek ?? mondayOf(initialDate ?? today)
     const [selectedId, setSelectedId] = useState<number | null>(initialSessionId ?? null)
     const [detail, setDetail] = useState<TeacherSession>()
     const [detailError, setDetailError] = useState(false)
-    const detailRevision = useLiveRevision(!preview && selectedId !== null, 'schedule', 'classes')
+    const detailRevision = useLiveRevision(selectedId !== null, 'schedule', 'classes')
     const [scheduleRevision, setScheduleRevision] = useState(0)
     const [savedNotice, setSavedNotice] = useState('')
     const assistant = useAuthProfile()?.role === 'teaching_assistant'
     const scheduleMain = useRef<HTMLElement>(null)
 
-    const weekly = useTeacherScheduleData(!!preview, weekStart, getTeacherWeeklySchedule, scheduleRevision)
-    const upcoming = useTeacherScheduleData(!!preview, today, loadUpcoming, scheduleRevision)
+    const weekly = useTeacherScheduleData(false, weekStart, getTeacherWeeklySchedule, scheduleRevision)
+    const upcoming = useTeacherScheduleData(false, today, loadUpcoming, scheduleRevision)
     const week = weekly.data
 
     useEffect(() => {
-        if (preview || selectedId === null) return
+        if (selectedId === null) return
         const controller = new AbortController()
         getTeacherSession(selectedId, controller.signal)
             .then(data => {
@@ -81,7 +72,7 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
                 }
             })
         return () => controller.abort()
-    }, [detailRevision, preview, selectedId, scheduleRevision])
+    }, [detailRevision, selectedId, scheduleRevision])
 
     useEffect(() => {
         if (scheduleRevision > 0) scheduleMain.current?.focus()
@@ -112,26 +103,15 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
         setScheduleRevision(revision => revision + 1)
     }
 
-    const endOfWeek = addCalendarDays(weekStart, 7)
-    const previewWeek = preview ? {
-        weekStart,
-        sessions: [
-            ...preview.sessions,
-            ...classes.flatMap(entry => entry.schedule?.map(toScheduledTeacherSession) ?? []),
-        ].filter(session => session.date >= weekStart && session.date < endOfWeek)
-            .sort((first, second) => first.startsAt.localeCompare(second.startsAt) || first.id - second.id),
-    } : undefined
-    const displayedWeek = previewWeek ?? (week?.weekStart === weekStart ? week : undefined)
+    const displayedWeek = week?.weekStart === weekStart ? week : undefined
     const sessions = displayedWeek?.sessions ?? []
-    const selected = preview ? sessions.find(session => session.id === selectedId) : detail?.id === selectedId ? detail : undefined
-    const notice = preview
-        ? selectedId !== null && !selected ? 'Không tìm thấy buổi dạy trong tuần mẫu.' : sessions.length ? 'Đang xem lịch mẫu.' : 'Tuần này chưa có lịch mẫu.'
-        : weekly.failed ? <>
+    const selected = detail?.id === selectedId ? detail : undefined
+    const notice = weekly.failed ? <>
             {week ? 'Chưa cập nhật được lịch tuần. Lịch đang hiển thị có thể đã cũ.' : 'Không tải được lịch của tuần đã chọn.'}{' '}
-            <button type="button" className="font-semibold underline" onClick={weekly.retry}>Thử lại</button>
+            <RetryButton onClick={weekly.retry} />
         </>
         : detailError ? selectedId === null ? 'Buổi dạy không còn trong lịch hoặc không thể truy cập.'
-            : <>Chưa cập nhật được buổi dạy. <button onClick={() => setScheduleRevision(n => n + 1)}>Thử lại</button></>
+            : <>Chưa cập nhật được buổi dạy. <RetryButton onClick={() => setScheduleRevision(n => n + 1)} /></>
         : selectedId !== null && !selected ? 'Đang tải chi tiết buổi dạy…'
         : savedNotice ? savedNotice
         : !displayedWeek ? 'Đang tải lịch dạy…'
@@ -141,18 +121,12 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
     return (
         <main ref={scheduleMain} tabIndex={-1} aria-labelledby="teacher-schedule-title" className={styles.page}>
             <TeacherWeeklyGrid
-                modeSwitch={!assistant && process.env.NODE_ENV === 'development' && (
-                    <Link href={preview ? '/teacher-schedule' : '/teacher-schedule?preview=1'}
-                        className="text-xs font-semibold underline underline-offset-2">
-                        {preview ? 'Xem lịch thật' : 'Xem lịch mẫu'}
-                    </Link>
-                )}
                 weekStart={weekStart}
                 highlightedDate={today}
                 sessions={sessions}
                 notice={notice}
                 onWeekChange={changeWeek}
-                onAddSlot={!preview && !assistant && displayedWeek && !weekly.failed ? setSlot : undefined}
+                onAddSlot={!assistant && displayedWeek && !weekly.failed ? setSlot : undefined}
                 onSelectSession={session => {
                     if (session.id !== selectedId) selectSession(session.id)
                 }}
@@ -160,14 +134,14 @@ export function TeacherSchedulePage({ preview, initialDate, initialSessionId }: 
             {slot && <TeacherInsertLessonDialog slot={slot} onClose={() => setSlot(undefined)}
                 onAdded={message => { setSlot(undefined); reloadSchedule(message) }}/>}
             <div className={styles.rail}>
-                <TeacherUpcomingSessionCard session={preview ? preview.upcoming : upcoming.data} loadError={upcoming.failed} onRetry={upcoming.retry} />
+                <TeacherUpcomingSessionCard session={upcoming.data} loadError={upcoming.failed} onRetry={upcoming.retry} />
                 {assistant && <AssistantShiftDialog />}
             </div>
-            {selected && (preview || assistant ? (
+            {selected && (assistant ? (
                 <TeacherSessionDialog session={selected} onClose={() => selectSession(null)}
-                    showClassDetails={!assistant}
-                    actions={assistant && <Link href={'/teacher-classes?attendance=' + selected.id}
-                        className="inline-block rounded-xl bg-blue-600 px-4 py-2 font-semibold text-white">
+                    showClassDetails={false}
+                    actions={<Link href={'/teacher-classes?attendance=' + selected.id}
+                        className="inline-block rounded-[10px] bg-[#235e9f] px-4 py-2 hover:bg-[#174c85] font-semibold text-white">
                         {selected.duty === 'cover' || selected.duty === 'swap' ? 'Điểm danh và nhập điểm' : 'Điểm danh buổi học'}
                     </Link>} />
             ) : (

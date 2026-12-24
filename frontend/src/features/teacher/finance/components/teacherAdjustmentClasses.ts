@@ -51,7 +51,7 @@ const styles = {
         '[&:is(dialog)_footer]:justify-between',
         '[&_footer_button:first-child]:[border:1px_solid_#ccdeff] [&_footer_button:first-child]:rounded-[10px]',
         '[&_footer_button:first-child]:[padding:9px_14px] [&_footer_button:first-child]:text-[#21518d]',
-        '[&_footer_button:last-child]:[background:linear-gradient(110deg,#214b87,#23649f)]',
+        '[&_footer_button:last-child]:[background:#235e9f]',
         '[&_button:disabled]:opacity-[.52]',
         '[@media(max-width:460px)]:[&:is(dialog)]:p-[14px]',
         '[@media(max-width:460px)]:[&_footer]:gap-[5px]',

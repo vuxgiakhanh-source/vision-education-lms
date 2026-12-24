@@ -2,7 +2,7 @@ import { joinSchedule, splitSchedule, toDraftFields, type ExamDraftAudience, typ
 
 const fieldLabels = {
     kind: 'Loại bài',
-    homework_week: 'Tuần học',
+    homework_week: 'Buổi học',
     homework_mode: 'Cách đặt hạn',
     practice_grade: 'Khối của đề',
     practice_tags: 'Thẻ phân loại',

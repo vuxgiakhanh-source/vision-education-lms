@@ -1,6 +1,8 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { CheckCircle2, Download, FileSpreadsheet, UploadCloud, X } from 'lucide-react'
+import { CheckCircle2, Download, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { formatDayMonthYear } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
@@ -87,11 +89,7 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
 
     return <dialog className={s.dialog} ref={dialog} aria-labelledby="import-title"
         onCancel={event => { event.preventDefault(); close() }}>
-        <header>
-            <span className={s.icon}>{done ? <CheckCircle2 /> : <FileSpreadsheet />}</span>
-            <h2 id="import-title">{done ? 'Đã tạo ' + preview.length + ' tài khoản' : 'Nhập danh sách học sinh'}</h2>
-            <button disabled={!!busy} onClick={close} aria-label="Đóng"><X /></button>
-        </header>
+        <DialogHead icon={done ? CheckCircle2 : FileSpreadsheet} title={done ? 'Đã tạo ' + preview.length + ' tài khoản' : 'Nhập danh sách học sinh'} id="import-title" busy={!!busy} onClose={close} />
         <section>
             {!done && <>
                 <div className={s.template}>
@@ -132,8 +130,8 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
             {busy && <p role="status">{busy}</p>}
         </section>
         <footer>
-            <button onClick={close} disabled={!!busy}>{done ? 'Đóng' : 'Hủy'}</button>
-            {done && result ? <button className={s.primary} disabled={!!busy}
+            <button className={secondaryButton} onClick={close} disabled={!!busy}>{done ? 'Đóng' : 'Hủy'}</button>
+            {done && result ? <button className={primaryButton} disabled={!!busy}
                 onClick={() => run('Đang tải…', async () => {
                     // A fresh preview only reads the receipt, never creates accounts.
                     const checked = assistant && file ? await uploadStudents(file) : result
@@ -145,7 +143,7 @@ export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => voi
                     await downloadAccounts(checked)
                 })}>
                 <Download />Tải tài khoản</button> :
-                <button className={s.primary} disabled={!result || !!busy || !!invalid.length} onClick={submit}>
+                <button className={primaryButton} disabled={!result || !!busy || !!invalid.length} onClick={submit}>
                     {result && !invalid.length ? 'Tạo ' + preview.length + ' tài khoản' : 'Xác nhận tạo học sinh'}</button>}
         </footer>
     </dialog>

@@ -1,5 +1,8 @@
 'use client'
 
+import { primaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useRef, useState } from 'react'
 import { useTeacherAccess } from '../../../../components/layout/teacher/TeacherAccess'
@@ -11,22 +14,10 @@ import { directory } from '../services/studentDirectoryService'
 import { TeacherAddStudentDialog } from '../components/TeacherAddStudentDialog'
 import { TeacherStudentProfile } from '../components/TeacherStudentProfile'
 import type { StudentPreview } from '../types/studentPreview'
-import {
-    ChartNoAxesColumn,
-    CircleCheck,
-    Ellipsis,
-    Eye,
-    KeyRound,
-    MessageSquareMore,
-    Plus,
-    TriangleAlert,
-    Upload,
-    Users,
-    X,
-} from 'lucide-react'
+import { ChartNoAxesColumn, CircleCheck, Ellipsis, Eye, KeyRound, MessageSquareMore, Plus, TriangleAlert, Upload, Users, LifeBuoy, UserRound } from 'lucide-react'
 import { searchText } from '../../../../lib/text'
 import type { Row } from '../studentRows'
-import { previewStatus, TeacherStudentStatus } from '../components/TeacherStudentStatus'
+import { TeacherStudentStatus } from '../components/TeacherStudentStatus'
 import s from './teacherStudentsPageClasses'
 import { teacherReferenceMain } from '../../../../components/layout/teacher/teacherShellClasses'
 
@@ -45,7 +36,6 @@ function groupKey(row: Row) {
 
 export function TeacherStudentsPage({ initialQuery = '', initialAttention = false }: { initialQuery?: string; initialAttention?: boolean }) {
     const [adding, setAdding] = useState(false)
-    const [notes, setNotes] = useState<Record<string, string>>({})
     const [group, setGroup] = useState('')
     const [status, setStatus] = useState('')
     const [attention, setAttention] = useState(initialAttention)
@@ -82,7 +72,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
             setSaved(data)
             setLoadFailed(false)
             setProfile(previous => previous?.studentId
-                ? data.find(row => row.profile?.studentId === previous.studentId)?.profile
+                ? data.find(row => row.profile.studentId === previous.studentId)?.profile
                 : previous)
         }).catch(() => {
             if (!controller.signal.aborted) setLoadFailed(true)
@@ -138,9 +128,9 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
             (!attention || !reason || (reason === 'score' ? r.scoreWarning :
                 reason === 'attendance' ? r.absenceReason : r.scoreWarning && r.absenceReason)) &&
             (!group || groupKey(r) === group) &&
-            (!status || (r.studyStatus ?? previewStatus(r)) === status) &&
+            (!status || r.studyStatus === status) &&
             (/^hs[0-9]+$/.test(term) ? searchText(r.id) === term :
-                searchText(r.name + ' ' + r.id + ' ' + (r.profile?.phone ?? '')).includes(term)),
+                searchText(r.name + ' ' + r.id + ' ' + (r.profile.phone ?? '')).includes(term)),
     )
     function showMoreRows({ scrollTop, clientHeight, scrollHeight }: HTMLDivElement) {
         // Về đầu danh sách, kể cả khi đổi bộ lọc, thì thu lại còn một đợt.
@@ -156,23 +146,11 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
         scroll.current?.scrollTo(0, 0)
     }
     function open(mode: Action | 'Sửa thông tin', row?: Row) {
-        if (mode === 'Sửa thông tin' || mode === 'Xem hồ sơ' || (mode === 'Ghi chú' && row?.profile?.studentId)) {
+        if (mode === 'Sửa thông tin' || mode === 'Xem hồ sơ' || mode === 'Ghi chú') {
             if (!row) return
             dialog.current?.close()
             setProfileStart(mode === 'Ghi chú' ? 'note' : mode === 'Sửa thông tin' ? 'details' : 'history')
-            setProfile({
-                name: row.name,
-                meta: row.group,
-                present: 'Chưa có dữ liệu',
-                percent: 0,
-                score: row.score,
-                alert: row.alert,
-                guardian: 'Chưa cập nhật',
-                other: '—',
-                records: [],
-                ...row.profile,
-                note: (notes[row.id] ?? row.note) || 'Chưa có ghi chú',
-            })
+            setProfile(row.profile)
             return
         }
         setCurrent(row)
@@ -186,10 +164,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                     setAccountId(undefined)
                     support.current?.querySelector('form')?.reset()
                 }}>
-                <header>
-                    <h2 id="account-support-title">Hỗ trợ tài khoản học sinh</h2>
-                    <button aria-label="Đóng" onClick={() => support.current?.close()}><X /></button>
-                </header>
+                <DialogHead icon={LifeBuoy} title="Hỗ trợ tài khoản học sinh" id="account-support-title" flush />
                 <form onSubmit={event => {
                     event.preventDefault()
                     const value = String(new FormData(event.currentTarget).get('code'))
@@ -199,7 +174,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                         <input name="code" required pattern="([Hh][Ss])?0*[1-9][0-9]{0,8}" maxLength={14}
                             placeholder="Ví dụ HS123" onChange={() => setAccountId(undefined)} />
                     </label>
-                    <button type="submit">Tra cứu</button>
+                    <button className={primaryButton} type="submit">Tra cứu</button>
                 </form>
                 {accountId && <TeacherStudentAccount key={accountId} studentId={accountId} />}
             </dialog>}
@@ -301,7 +276,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                 </div>
                 {loadFailed && <p role="alert" className="p-4">
                     {saved ? 'Không cập nhật được học sinh. Đang hiển thị danh sách đã tải trước đó.' : 'Không tải được học sinh.'}{' '}
-                    <button onClick={() => setRevision(value => value + 1)}>Thử lại</button>
+                    <RetryButton onClick={() => setRevision(value => value + 1)} />
                 </p>}
                 <div className={s.scroll} ref={scroll} role="region" aria-label="Danh sách học sinh" tabIndex={0}
                     onScroll={e => showMoreRows(e.currentTarget)}>
@@ -338,7 +313,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                                     <td>
                                         <button className={s.name} title={r.id} onClick={() => open('Xem hồ sơ', r)}>
                                             <span>{r.name.split(' ').at(-1)?.[0]}</span>
-                                            {identity({ name: r.name, studentId: r.profile?.studentId, birthDate: r.birthDate })}
+                                            {identity({ name: r.name, studentId: r.profile.studentId, birthDate: r.birthDate })}
                                         </button>
                                     </td>
                                     <td data-label="Lớp">{r.group}</td>
@@ -348,7 +323,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                                     </td>
                                     <td data-label="Điểm TB">{r.scoreWarning ? <strong className="text-red-700">{r.score}<span className="sr-only"> điểm trung bình, có 2 bài liên tiếp dưới 7</span></strong> : r.score}</td>
                                     <td>
-                                        <TeacherStudentStatus status={r.studyStatus ?? previewStatus(r)} />
+                                        <TeacherStudentStatus status={r.studyStatus} />
                                     </td>
                                     <td>
                                         <div className={s.actions}>
@@ -376,12 +351,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                 </footer>
             </section>
             <dialog ref={dialog} className={s.modal} aria-label={action}>
-                <header>
-                    <strong>{action}</strong>
-                    <button aria-label="Đóng" onClick={() => dialog.current?.close()}>
-                        <X />
-                    </button>
-                </header>
+                <DialogHead icon={UserRound} title={action} flush />
                 {current && (
                     <>
                         <h2>{current.name}</h2>
@@ -393,27 +363,10 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
                 {action === 'Thao tác khác' && current && (
                     <div className={s.buttons}>
                         <button onClick={() => open('Xem hồ sơ', current)}>Xem hồ sơ</button>
-                        {current.profile?.studentId && <button onClick={() => open('Sửa thông tin', current)}>Sửa thông tin</button>}
+                        <button onClick={() => open('Sửa thông tin', current)}>Sửa thông tin</button>
                         <button onClick={() => open('Ghi chú', current)}>Ghi chú</button>
                     </div>
                 )}
-                {action === 'Ghi chú' && current && (
-                    <form
-                        key={current.id}
-                        onSubmit={(e) => {
-                            e.preventDefault()
-                            setNotes({
-                                ...notes,
-                                [current.id]: String(new FormData(e.currentTarget).get('note')).trim(),
-                            })
-                            dialog.current?.close()
-                        }}
-                    >
-                        <textarea name="note" aria-label="Ghi chú" defaultValue={notes[current.id] ?? current.note} />
-                        <button>Lưu ghi chú</button>
-                    </form>
-                )}
-
             </dialog>
             {importing && <TeacherImportDialog onClose={() => setImporting(false)} onCreated={refresh} />}
             {adding && <TeacherAddStudentDialog onClose={() => setAdding(false)} onAdded={refresh} />}

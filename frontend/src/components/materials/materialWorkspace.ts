@@ -37,15 +37,10 @@ const panelDialogs = [
     '[&_.lesson-dialog]:text-[#101832] [&_.lesson-dialog]:[font:400_.95rem/1.45_var(--teacher-reference-font,var(--font-plus-jakarta-sans)),"Segoe_UI",sans-serif]',
     '[&_.lesson-dialog]:border [&_.lesson-dialog]:border-[#e9eef8] [&_.lesson-dialog]:rounded-[1.4rem] [&_.lesson-dialog]:bg-[#f8fafd] [&_.lesson-dialog]:shadow-[0_24px_60px_#13244950]',
     '[&_.lesson-dialog:modal]:overscroll-contain [&_.lesson-dialog::backdrop]:bg-[#202f52a0] [&_.lesson-dialog::backdrop]:overflow-hidden [&_.lesson-dialog::backdrop]:overscroll-contain',
-    '[&_.lesson-dialog_h2]:text-[1.48rem] [&_.lesson-dialog_h2]:font-extrabold [&_.lesson-dialog_h2]:tracking-[-.035em] [&_.lesson-dialog_h2]:leading-[1.2]',
-    '[&_.lesson-dialog_.dialog-head]:grid [&_.dialog-head]:grid-cols-[auto_minmax(0,1fr)_auto] [&_.dialog-head]:items-start [&_.dialog-head]:gap-4 [&_.dialog-head]:p-[1rem_1.1rem_.8rem]',
-    '[&_.dialog-avatar]:grid [&_.dialog-avatar]:place-items-center [&_.dialog-avatar]:w-[3.75rem] [&_.dialog-avatar]:aspect-square [&_.dialog-avatar]:rounded-[.85rem]',
-    '[&_.dialog-avatar]:bg-[#e5edff] [&_.dialog-avatar]:text-[#1459c1] [&_.dialog-avatar_svg]:size-[1.65rem]',
+    '[&_.dialog-avatar_svg]:size-[1.65rem]',
     '[&_.dialog-body]:grid [&_.dialog-body]:gap-[.85rem] [&_.dialog-body]:p-[.75rem_1.1rem_1rem]',
     '[&_.dialog-footer]:flex [&_.dialog-footer]:justify-end [&_.dialog-footer]:items-center [&_.dialog-footer]:gap-[.55rem] [&_.dialog-footer]:px-[1.1rem]',
     '[&_.dialog-footer]:py-[.85rem] [&_.dialog-footer]:border-t [&_.dialog-footer]:border-[#e5ecf9]',
-    '[&_.dialog-close]:grid [&_.dialog-close]:place-items-center [&_.dialog-close]:size-10 [&_.dialog-close]:rounded-[.62rem] [&_.dialog-close]:text-[#224b86]',
-    '[&_.dialog-close:hover]:bg-[#e6effb]',
 ].join(' ')
 
 const sharedPanels = [panelTheme, panelControls, panelDialogs].join(' ')
@@ -63,8 +58,6 @@ export const workspaceContainer = [
     '[&_.class-button:not([aria-controls=class-file-folders])]:inline-flex! [&_.class-button]:gap-[.45rem]!',
     '[&_.class-button:not(.class-primary):hover]:text-[#205684]! [&_.class-button.class-primary:hover]:text-white!',
     '[&_.class-text-button]:inline-flex! [&_.class-text-button]:gap-[.35rem]! [&_.class-text-button:hover]:text-[var(--class-blue)]!',
-    '[&_.dialog-close]:grid! [&_.dialog-close:hover]:text-[#224b86]!',
-    '[&_.lesson-dialog_h2]:text-[1.48rem]! [&_.lesson-dialog_h2]:font-extrabold! [&_.lesson-dialog_h2]:tracking-[-.035em]!',
 ].join(' ')
 
 export const fileBrowser = [

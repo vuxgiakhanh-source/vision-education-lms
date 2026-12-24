@@ -1,3 +1,4 @@
+import { DialogHead } from '../../../../../components/DialogHead'
 import { isAxiosError } from 'axios'
 import { CalendarPlus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -70,13 +71,8 @@ export function TeacherAddSessionsDialog({ classId, lessons, onClose, onAdded }:
     return (
         <dialog ref={dialog} className={styles.dialog} aria-labelledby="teacher-add-sessions-title" onClose={onClose}
             onCancel={event => { if (saving.current) event.preventDefault() }}>
-            <header className={styles.dialogHead}>
-                <span className={styles.dialogIcon}><CalendarPlus size={26} aria-hidden="true" /></span>
-                <div>
-                    <h2 id="teacher-add-sessions-title">Thêm buổi học</h2>
-                    <p>{suggested.last ? `Nối tiếp sau buổi cuối ngày ${formatDayMonthYear(suggested.last)}. Ngày kết thúc lớp tự lùi theo nếu cần.` : 'Lớp chưa có buổi học nào.'}</p>
-                </div>
-            </header>
+            <DialogHead icon={CalendarPlus} title="Thêm buổi học" id="teacher-add-sessions-title" busy={busy}
+                note={suggested.last ? `Nối tiếp sau buổi cuối ngày ${formatDayMonthYear(suggested.last)}. Ngày kết thúc lớp tự lùi theo nếu cần.` : 'Lớp chưa có buổi học nào.'} />
             <form onSubmit={submit} onChange={() => setError('')}>
                 <div className={styles.fields} inert={busy}>
                     {slots ? <TeacherWeeklyScheduleFields minDate={suggested.minDate} slots={suggested.slots} firstDate={suggested.firstDate} onEdit={() => setError('')} /> : <p>Đang tải lịch…</p>}

@@ -1,5 +1,6 @@
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ChevronDown, Search, X, type LucideIcon } from 'lucide-react'
+import { Search, type LucideIcon, FileText } from 'lucide-react'
 import b from './teacherBankClasses'
 
 export function TeacherBankSearch({
@@ -49,7 +50,6 @@ export function TeacherBankFilter({
                     </option>
                 ))}
             </select>
-            <ChevronDown aria-hidden="true" className={b.filterChevron} />
         </label>
     )
 }
@@ -60,12 +60,14 @@ export function TeacherBankDialog({
     children,
     busy = false,
     wide = false,
+    icon = FileText,
 }: {
     title: string
     close: () => void
     children: ReactNode
     busy?: boolean
     wide?: boolean
+    icon?: LucideIcon
 }) {
     const ref = useRef<HTMLDialogElement>(null)
     useEffect(() => {
@@ -83,13 +85,8 @@ export function TeacherBankDialog({
                 if (!busy) close()
             }}
         >
-            <header>
-                <h2>{title}</h2>
-                <button type="button" disabled={busy} onClick={close} aria-label="Đóng">
-                    <X />
-                </button>
-            </header>
-            <div>{children}</div>
+            <DialogHead icon={icon} title={title} flush busy={busy} onClose={close} />
+            <div className="mt-3.5">{children}</div>
         </dialog>
     )
 }

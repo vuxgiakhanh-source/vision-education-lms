@@ -1,17 +1,6 @@
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState } from 'react'
-import {
-    ChevronRight,
-    CalendarDays,
-    ChartNoAxesColumn,
-    BookOpen,
-    FileText,
-    MessageSquare,
-    Phone,
-    TriangleAlert,
-    UserRound,
-    KeyRound,
-    X,
-} from 'lucide-react'
+import { CalendarDays, ChartNoAxesColumn, BookOpen, Phone, TriangleAlert, UserRound, KeyRound } from 'lucide-react'
 import type { StudentPreview } from '../types/studentPreview'
 import { useTeacherAccess } from '../../../../components/layout/teacher/TeacherAccess'
 import { TeacherStudentAccount } from './TeacherStudentAccount'
@@ -35,15 +24,14 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
         if (tab === 'notes') setOpenedDetails(true)
         setProfileTab(tab)
     }
-    const [expanded, setExpanded] = useState(false)
     const tabs = [
-        { id: 'history', label: profile.studentId ? 'Chuyên cần' : 'Lịch sử học', icon: CalendarDays },
-        { id: 'notes', label: profile.studentId ? 'Thông tin' : 'Nhận xét', icon: profile.studentId ? UserRound : MessageSquare },
+        { id: 'history', label: 'Chuyên cần', icon: CalendarDays },
+        { id: 'notes', label: 'Thông tin', icon: UserRound },
         { id: 'class', label: 'Lớp học', icon: BookOpen },
         { id: 'results', label: 'Học tập', icon: ChartNoAxesColumn },
         { id: 'account', label: 'Tài khoản', icon: KeyRound },
     ] as const
-    const visibleTabs = profile.studentId ? tabs.filter(tab => tab.id !== 'account' || accounts) : tabs.slice(0, 2)
+    const visibleTabs = tabs.filter(tab => tab.id !== 'account' || accounts)
     useEffect(() => {
         profileDialog.current?.showModal()
     }, [])
@@ -56,13 +44,8 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
             aria-labelledby="class-profile-title"
             onClose={onClose}
         >
-            <header className="dialog-head">
-                <span className="dialog-avatar">
-                    <UserRound aria-hidden="true" />
-                </span>
-                <div>
-                    <h2 id="class-profile-title">{profile.name}</h2>
-                    <p className="profile-meta">
+            <DialogHead icon={UserRound} title={profile.name} id="class-profile-title" closeLabel="Đóng hồ sơ" focusClose
+                note={<span className="profile-meta">
                         {profile.meta}
                         {profile.alert && (
                             <span className="profile-alert">
@@ -70,38 +53,8 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
                                 Cần chú ý
                             </span>
                         )}
-                    </p>
-                </div>
-                <form method="dialog">
-                    <button type="submit" className="dialog-close" aria-label="Đóng hồ sơ" autoFocus>
-                        <X aria-hidden="true" />
-                    </button>
-                </form>
-            </header>
+                    </span>} />
             <div className="dialog-body">
-                {!profile.studentId && <dl className="profile-facts">
-                    <div>
-                        <dt>
-                            <CalendarDays aria-hidden="true" />
-                            Chuyên cần
-                        </dt>
-                        <dd>{profile.present.includes('/') ? `${profile.percent}%` : '—'}</dd>
-                    </div>
-                    <div>
-                        <dt>
-                            <ChartNoAxesColumn aria-hidden="true" />
-                            Điểm TB
-                        </dt>
-                        <dd>{profile.score}</dd>
-                    </div>
-                    <div>
-                        <dt>
-                            <BookOpen aria-hidden="true" />
-                            Học bù
-                        </dt>
-                        <dd>{profile.other}</dd>
-                    </div>
-                </dl>}
                 <div className="profile-contact">
                     {profile.phone && <p><Phone aria-hidden="true" /><span><strong>Học sinh:</strong> {profile.phone}</span></p>}
                     <p>
@@ -110,16 +63,10 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
                             <strong>Phụ huynh:</strong> {profile.guardian || 'Chưa cập nhật'}
                         </span>
                     </p>
-                    {!profile.studentId && <p>
-                        <FileText aria-hidden="true" />
-                        <span>
-                            <strong>Ghi chú:</strong> {profile.note}
-                        </span>
-                    </p>}
                 </div>
                 <div
                     className="profile-tabs"
-                    data-account={profile.studentId ? '' : undefined}
+                    data-account=""
                     role="tablist"
                     aria-label="Thông tin học sinh"
                     onKeyDown={(event) => {
@@ -141,63 +88,14 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
                     </button>)}
                 </div>
                 <div role="tabpanel" aria-labelledby={`class-profile-${profileTab}`} tabIndex={0}>
-                    {profile.studentId && openedDetails && <div hidden={profileTab !== 'notes'}>
+                    {openedDetails && <div hidden={profileTab !== 'notes'}>
                         <TeacherStudentDetails key={profile.studentId} studentId={profile.studentId} focusNote={start === 'note'}
                             onRefresh={onRefresh} />
                     </div>}
-                    {profileTab === 'results' && profile.studentId ? <TeacherStudentResults key={profile.studentId} studentId={profile.studentId} /> :
-                    profileTab === 'class' && profile.studentId ? <TeacherStudentEnrollment key={profile.studentId} studentId={profile.studentId} onRefresh={onRefresh} /> :
-                    profileTab === 'account' && profile.studentId ? <TeacherStudentAccount key={profile.studentId} studentId={profile.studentId} onPhoneChanged={onPhoneChanged} /> :
-                    profileTab === 'history' && profile.studentId ? <TeacherStudentAttendance key={profile.studentId} studentId={profile.studentId} /> :
-                    profileTab === 'history' ? (
-                        <>
-                            <ul className="roster-records profile-records">
-                                {profile.records
-                                    .slice(0, expanded ? undefined : 3)
-                                    .map(([title, grade, status], index) => (
-                                        <li key={index}>
-                                            <span className="profile-record-label">{title}</span>
-                                            <span
-                                                className="profile-record-score"
-                                                data-empty={grade === '—' ? '' : undefined}
-                                            >
-                                                {grade}
-                                            </span>
-                                            <span
-                                                className="roster-record-state"
-                                                data-status={
-                                                    status === 'Có mặt'
-                                                        ? 'present'
-                                                        : status === 'Vắng'
-                                                          ? 'absent'
-                                                          : 'pending'
-                                                }
-                                            >
-                                                {status}
-                                            </span>
-                                        </li>
-                                    ))}
-                                {!profile.records.length && (
-                                    <li className="class-empty">Chưa có lịch sử điểm danh mẫu.</li>
-                                )}
-                            </ul>
-                            {profile.records.length > 3 && (
-                                <button
-                                    className="profile-more"
-                                    type="button"
-                                    aria-expanded={expanded}
-                                    onClick={() => setExpanded((value) => !value)}
-                                >
-                                    {expanded ? 'Thu gọn lịch sử' : 'Xem đầy đủ lịch sử'}
-                                    <ChevronRight aria-hidden="true" />
-                                </button>
-                            )}
-                        </>
-                    ) : profile.studentId ? null : (
-                        <p className="profile-panel-copy">
-                            {profile.note === 'Chưa có ghi chú' ? 'Chưa có nhận xét.' : profile.note}
-                        </p>
-                    )}
+                    {profileTab === 'history' && <TeacherStudentAttendance key={profile.studentId} studentId={profile.studentId} />}
+                    {profileTab === 'class' && <TeacherStudentEnrollment key={profile.studentId} studentId={profile.studentId} onRefresh={onRefresh} />}
+                    {profileTab === 'results' && <TeacherStudentResults key={profile.studentId} studentId={profile.studentId} />}
+                    {profileTab === 'account' && <TeacherStudentAccount key={profile.studentId} studentId={profile.studentId} onPhoneChanged={onPhoneChanged} />}
                 </div>
             </div>
         </dialog>

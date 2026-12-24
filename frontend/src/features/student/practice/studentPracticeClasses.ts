@@ -299,8 +299,8 @@ const styles = {
     ].join(' '),
     libraryPrimary: [
         've-student-practice-libraryPrimary inline-flex justify-center items-center gap-[.48rem] whitespace-nowrap',
-        'min-h-10 [padding:.48rem_1rem] rounded-[.62rem] [background:var(--dashboard-action-fill)] text-white font-bold',
-        '[&:hover]:bg-[#174f91] [&:hover]:text-white',
+        'min-h-10 [padding:.48rem_1rem] rounded-[.62rem] [background:#235e9f] text-white font-bold',
+        '[&:hover]:bg-[#174c85] [&:hover]:text-white',
     ].join(' '),
     libraryOutline: [
         've-student-practice-libraryOutline inline-flex justify-center items-center gap-[.48rem] whitespace-nowrap',

@@ -71,7 +71,7 @@ const styles = {
         '[&_footer_button]:[border:1px_solid_#cedcf1] [&_footer_button]:rounded-[10px] [&_footer_button]:[padding:10px_13px]',
         '[&_footer_button]:font-[650] [&_footer_button]:min-w-0',
         '[&_footer]:justify-end',
-        '[&_footer_button:last-child]:[background:var(--dashboard-action-fill)] [&_footer_button:last-child]:text-white',
+        '[&_footer_button:last-child]:[background:#235e9f] [&_footer_button:last-child]:text-white',
         '[&_footer_button:last-child]:[border:0]',
         '[&_p]:text-[13px] [&_p]:text-[#3d5d81] [&_p]:bg-[#eef5ff] [&_p]:rounded-[10px] [&_p]:p-[12px]',
         '[&_:disabled]:opacity-[.55]',

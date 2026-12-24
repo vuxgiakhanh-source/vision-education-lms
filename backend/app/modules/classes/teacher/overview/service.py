@@ -109,7 +109,7 @@ def grade_content(repo, grade, weeks, now, preferred=None, *, save=True):
         candidates = live or candidates
         if len({r.topic.strip() for r, _ in candidates}) > 1:
             names = ", ".join(sorted({name for _, name in candidates}))
-            raise ClassConflict(f"Tuần {week} có tên bài khác nhau ở {names}. Hãy sửa tên bài trước.")
+            raise ClassConflict(f"Buổi {week} có tên bài khác nhau ở {names}. Hãy sửa tên bài trước.")
         lesson = candidates[0][0]
         result[week] = (lesson.topic.strip(), lesson.has_algebra, lesson.has_geometry, lesson.is_review)
     if save and preferred:
@@ -505,14 +505,14 @@ class ClassOverviewService:
                 raise ClassConflict("Có buổi đã ghi điểm danh, ghi chú, xác nhận công hoặc gắn phiếu điểm.")
             weeks = {week} | {r.teaching_week + 1 for r in shifted}
             if any(r.teaching_week not in weeks and r.topic.strip() not in ("", EMPTY_TOPIC) for r in shifted):
-                raise ClassConflict("Lịch bị khuyết số tuần. Hãy kiểm tra trước khi chèn buổi.")
+                raise ClassConflict("Lịch bị khuyết số buổi. Hãy kiểm tra trước khi chèn buổi.")
             content = grade_content(self.repo, classroom.grade, weeks, now, class_id)
             for row in shifted:
                 row.teaching_week += 1
             lesson, = self.repo.add_sessions(class_id, [(start, end)], week, kind='single', request_id=request_id)
             apply_content([lesson, *shifted], content)
             self._finish_addition(classroom, end, now)
-            body = f"Lớp {classroom.name} thêm Tuần {week} vào ngày {start:%d/%m/%Y}, {start:%H:%M} – {end:%H:%M}."
+            body = f"Lớp {classroom.name} thêm Buổi {week} vào ngày {start:%d/%m/%Y}, {start:%H:%M} – {end:%H:%M}."
             if later:
                 body += " Số thứ tự các buổi sau tăng thêm 1. Ngày giờ vẫn giữ nguyên."
             self.repo.notify_inserted_lesson(lesson, classroom.grade, body, now)

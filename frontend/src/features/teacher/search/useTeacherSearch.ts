@@ -53,12 +53,12 @@ export function useTeacherSearch(query: string) {
                 href: '/teacher-classes#lop-hoc/db-' + c.id,
             })),
         ...(live?.students ?? [])
-            .filter((r) => matches(r.name) || matches(r.id) || matches(r.profile?.phone ?? ''))
+            .filter((r) => matches(r.name) || matches(r.id) || matches(r.profile.phone ?? ''))
             .slice(0, STUDENT_LIMIT)
             .map((r) => ({
                 label: r.name,
-                detail: 'Học sinh · ' + r.group + ' · ' + (r.profile?.phone ?? r.id),
-                href: '/teacher-students?q=' + encodeURIComponent(r.profile?.phone ?? r.id),
+                detail: 'Học sinh · ' + r.group + ' · ' + (r.profile.phone ?? r.id),
+                href: '/teacher-students?q=' + encodeURIComponent(r.profile.phone ?? r.id),
             })),
         ...(live?.materials ?? [])
             .filter((d) => matches(d.name) || matches(d.description))

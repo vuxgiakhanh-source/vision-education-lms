@@ -1,25 +1,10 @@
+import { dialogFooter, primaryButton, secondaryButton } from '../../../components/buttonClasses'
 import { BirthDateInput, birthDateError, readBirthDate } from '../../../components/BirthDateInput'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import {
-    CalendarDays,
-    Clock,
-    Copy,
-    Check,
-    Monitor,
-    GraduationCap,
-    KeyRound,
-    Lock,
-    LogOut,
-    Pencil,
-    Plus,
-    Shield,
-    UserRound,
-    Users,
-    X,
-} from 'lucide-react'
+import { CalendarDays, Clock, Copy, Check, Monitor, GraduationCap, KeyRound, Lock, LogOut, Pencil, Plus, Shield, UserRound, Users, X, UserPlus } from 'lucide-react'
 import { useInputDialog } from '../../../components/useInputDialog'
 import { adminApi, message, useRead } from '../services/admin'
 import { names, type Account, type Access } from '../types/admin'
@@ -667,6 +652,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
             </div>
             {edit && (
                 <Modal
+                    icon={edit === 'new' ? UserPlus : Pencil}
                     title={edit === 'new' ? 'Tạo tài khoản' : 'Sửa tài khoản'}
                     busy={busy}
                     close={() => {
@@ -739,14 +725,18 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             <small>Lưu sẽ thu hồi các phiên đăng nhập cũ.</small>
                         )}
                         {warning && <p role="alert">{warning}</p>}
-                        <button className={button + ' ' + primary} disabled={busy}>
-                            Lưu tài khoản
-                        </button>
+                        <div className={dialogFooter}>
+                            <button type="button" className={secondaryButton} disabled={busy} onClick={() => {
+                                warn('')
+                                show(undefined)
+                            }}>Hủy</button>
+                            <button className={primaryButton} disabled={busy}>Lưu tài khoản</button>
+                        </div>
                     </form>
                 </Modal>
             )}
             {result?.temporary_password && (
-                <Modal title={'Mật khẩu tạm · #' + result.id} close={() => done(undefined)}>
+                <Modal icon={KeyRound} title={'Mật khẩu tạm · #' + result.id} close={() => done(undefined)}>
                     <p>
                         {result.temporary_password === '1'
                             ? 'Học sinh đăng nhập bằng mật khẩu mặc định và phải đổi ngay khi đăng nhập.'

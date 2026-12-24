@@ -1,3 +1,4 @@
+import { summaryArrow } from '../../../../../../../components/selectArrowClasses'
 import { Trash2 } from 'lucide-react'
 import { useCallback } from 'react'
 import { numberOccurrences } from '../../../../../../../lib/numberOccurrences'
@@ -69,7 +70,7 @@ export function TeacherPdfWorksheetPart({ id, index, kind, count, numbers, missi
             {scoring.trueFalse && <TeacherReviewTrueFalseScoring score={scoring.score} onChange={locked ? undefined : onScore} />}
             {count === 0 ? <p className="exam-review-note">Nhập số câu để tạo phiếu cho phần này.</p> : kind && (
                 <details className="exam-review-pdf-answers" open>
-                    <summary>Nhập đáp án</summary>
+                    <summary className={summaryArrow}>Nhập đáp án</summary>
                     <div className="exam-review-pdf-answer-grid" key={kind}>
                         {questionNumbers.map((number, question) => (
                             <AnswerField key={question} name={`${id}:${question + 1}`}

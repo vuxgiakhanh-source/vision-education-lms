@@ -1,24 +1,20 @@
 'use client'
 
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
-import {
-  Activity, ArrowLeftRight, ArrowRight, Bell, Calculator, CalendarDays,
-  ChartNoAxesColumnIncreasing, ClipboardList, Clock, Download,
-  Ellipsis, FileText, Folder, House, PencilLine, Users, X,
-} from 'lucide-react'
-import { StudentDashboardLayout } from '../../../../components/layout/student/StudentDashboardLayout'
+import { ArrowRight, Calculator, CalendarDays, ChartNoAxesColumnIncreasing, Clock, House, Users, Info } from 'lucide-react'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
 import { StudentClassMembers } from '../components/StudentClassMembers'
-import { SessionResourceButton, StudentClassSessions } from '../components/StudentClassSessions'
+import { StudentClassSessions } from '../components/StudentClassSessions'
 import { StudentDashboardResources } from '../components/StudentDashboardResources'
 import { StudentSelfAttendance } from '../components/StudentSelfAttendance'
 import { useStudentAttendance } from '../components/useStudentAttendance'
 import { getStudentClassMembers, type StudentClassRoster } from '../services/studentClassService'
 import { StudentScoreForms } from '../components/StudentScoreForms'
-import { dashboardHeader, classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
 import { CENTER_TIME_ZONE, formatLocalTimeRange, getSessionShift, parseCenterDateTime } from '../../../../lib/date'
 import styles from '../studentDashboardClasses'
 
@@ -29,38 +25,12 @@ const tabs = [
 ] as const
 type Tab = (typeof tabs)[number]['id']
 
-type Detail = { title: string; copy: string; note?: string }
-const homeworkDetails = homework.map(item => ({ title: item.title, copy: item.subtitle + ' · Hạn làm ' + item.due + '.' }))
-const documentDetails = documents.map(item => ({ title: item.title, copy: item.note, note: item.note }))
-const classWeeks = [...new Set([...classSessions, ...homework].map(item => item.week))].sort((a, b) => b - a)
-const homeworkStatusLabels = { overdue: 'Quá hạn', 'due-soon': 'Sắp đến hạn', pending: 'Chưa nộp' }
-
-const activity = [
-  { icon: FileText, title: 'GV đăng tài liệu mới', text: documents[2].title, time: 'Hôm qua, 20:14', detail: documentDetails[2] },
-  { icon: PencilLine, title: 'Giao bài tập', text: homework[1].title, time: 'Hôm qua, 14:02', detail: homeworkDetails[1] },
-  { icon: Bell, title: 'Nhắc nhở', text: 'Hạn làm Bài tập Chương 1 vào 24/11', time: '19/11, 08:30', detail: homeworkDetails[0], warning: true },
-]
-
-const previewAttendance = { present: 23, excused: 1, absent: 1 }
-
+type Detail = { title: string; copy: string }
 const lessonWeekday = new Intl.DateTimeFormat('vi-VN', { weekday: 'short', timeZone: CENTER_TIME_ZONE })
 const shiftLabels = { morning: 'Ca sáng', afternoon: 'Ca chiều', evening: 'Ca tối' }
 
 function CardHeading({ title, icon: Icon, children }: { title: string; icon: typeof House; children?: ReactNode }) {
   return <div className={styles.cardHead}><h2 className={styles.sectionTitle}><Icon className={styles.icon} aria-hidden="true" />{title}</h2>{children}</div>
-}
-
-function SessionStatus({ upcoming }: { upcoming: boolean }) {
-  return (
-    <div className={styles.weekStatus}>
-      <span className={styles.pill + ' ' + (upcoming ? styles.blue : styles.green)}>{upcoming ? 'Sắp tới' : 'Đã học'}</span>
-      {upcoming && (
-        <Link className={styles.textLink} href="/student-schedule">
-          <ArrowLeftRight className={styles.icon} aria-hidden="true" />Đổi lịch
-        </Link>
-      )}
-    </div>
-  )
 }
 
 function revealTab(button?: HTMLButtonElement) {
@@ -72,26 +42,20 @@ function revealTab(button?: HTMLButtonElement) {
   if (tabBounds.right > listBounds.right) tabList.scrollLeft += tabBounds.right - listBounds.right
 }
 
-export function StudentDashboardPreview() {
-  return <StudentDashboardLayout headerData={dashboardHeader} user={{ name: 'Cố Định' }} dashboard><StudentDashboardPage preview /></StudentDashboardLayout>
-}
-
-export function StudentDashboardPage({ preview = false }: { preview?: boolean }) {
+export function StudentDashboardPage() {
   const [tab, setTab] = useState<Tab>('overview')
   const [detail, setDetail] = useState<Detail>()
-  const [openResources, setOpenResources] = useState(() => new Set<string>())
   const dialog = useRef<HTMLDialogElement>(null)
-  const linkedResourceTarget = useRef<HTMLElement>(null)
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement>>>({})
-  const { current, attendanceTotals, loadFailed, message, saving, refreshing, checkIn, retry } = useStudentAttendance(!preview)
-  const live = useLiveRevision(!preview, 'classes', 'roster')
+  const { current, attendanceTotals, loadFailed, message, saving, refreshing, checkIn, retry } = useStudentAttendance(true)
+  const live = useLiveRevision(true, 'classes', 'roster')
   const [rosterFailed, setRosterFailed] = useState(false)
   const [rosterRevision, setRosterRevision] = useState(0)
   const [roster, setRoster] = useState<StudentClassRoster | null>()
-  const teacherName = preview ? classroom.teacher : roster?.teacher_name
-  const studentCount = preview ? classroom.studentCount : roster?.names.length
-  const attendance = preview ? previewAttendance : attendanceTotals
-  const recorded = attendance && attendance !== 'failed' ? attendance.present + attendance.absent + (preview ? previewAttendance.excused : 0) : 0
+  const teacherName = roster?.teacher_name
+  const studentCount = roster?.names.length
+  const attendance = attendanceTotals
+  const recorded = attendance && attendance !== 'failed' ? attendance.present + attendance.absent : 0
   const percentage = attendance && attendance !== 'failed' && recorded ? Math.round(100 * attendance.present / recorded) : 0
   const lesson = current?.lesson
   const ongoing = lesson && current && parseCenterDateTime(lesson.starts_at) <= parseCenterDateTime(current.server_now)
@@ -101,11 +65,10 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
   const checkInActions = lesson ? (
     <StudentSelfAttendance lesson={lesson} saving={saving} refreshing={refreshing} onCheckIn={() => void checkIn()} onRefresh={retry} />
   ) : null
-  const lessonLoadStatus = loadFailed ? <p role="status">Không tải được buổi học. <button type="button" className={styles.textLink} onClick={retry}>Thử lại</button></p>
+  const lessonLoadStatus = loadFailed ? <p role="status">Không tải được buổi học. <RetryButton onClick={retry} /></p>
     : current ? <p>Chưa có buổi học sắp tới.</p> : <p role="status">Đang tải buổi học…</p>
 
   useEffect(() => {
-    if (preview) return
     let request: AbortController | undefined
     async function refresh() {
       if (document.hidden || request) return
@@ -141,7 +104,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
       document.removeEventListener('visibilitychange', refresh)
       window.clearInterval(timer)
     }
-  }, [preview, rosterRevision, live])
+  }, [rosterRevision, live])
 
   useEffect(() => {
     function selectLinkedTab() {
@@ -159,43 +122,6 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
     window.addEventListener('hashchange', selectLinkedTab)
     return () => window.removeEventListener('hashchange', selectLinkedTab)
   }, [])
-
-  useEffect(() => {
-    if (tab !== 'sessions') return
-
-    function revealLinkedSession() {
-      const id = window.location.hash.slice(1)
-      if (!id.startsWith('sessions/')) return
-      const target = document.getElementById(id)
-      if (!target) return
-      const panel = target.closest<HTMLElement>('[data-week-resource-panel]')
-      if (!panel?.hidden) {
-        target.focus()
-        return
-      }
-      linkedResourceTarget.current = target
-      setOpenResources(previous => new Set(previous).add(panel.id))
-    }
-
-    revealLinkedSession()
-    window.addEventListener('hashchange', revealLinkedSession)
-    return () => window.removeEventListener('hashchange', revealLinkedSession)
-  }, [tab])
-
-  useEffect(() => {
-    const target = linkedResourceTarget.current
-    if (!target || target.closest('[hidden]')) return
-    target.focus()
-    linkedResourceTarget.current = null
-  }, [openResources])
-
-  function toggleResource(panelId: string) {
-    setOpenResources(previous => {
-      const next = new Set(previous)
-      if (!next.delete(panelId)) next.add(panelId)
-      return next
-    })
-  }
 
   function selectTab(next: Tab, focus = false) {
     setTab(next)
@@ -222,56 +148,16 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
     dialog.current?.showModal()
   }
 
-  const homeworkList = (week?: number) => (
-    <ul className={styles.itemList} id={week === undefined ? undefined : weeklyHomeworkPanel(week)} tabIndex={week === undefined ? undefined : -1}>
-      {homework.map((item, index) => (week === undefined || item.week === week) && (
-        <li key={item.title} className={styles.itemRow + ' ' + styles.task}>
-          <span className={styles.homeworkIcon} aria-hidden="true"><ClipboardList className={styles.icon} /></span>
-          <div className={styles.itemSummary}>
-            <p className={styles.homeworkTitle}>{item.title}</p>
-            <p className={styles.homeworkMeta}><span>{item.subtitle}</span><span>Hạn làm {item.due}</span>
-              <span className={styles.homeworkStatus} data-status={item.status}>{homeworkStatusLabels[item.status]}</span>
-            </p>
-          </div>
-          <button type="button" className={`${styles.textLink} ${styles.homeworkAction}`} aria-label={`Xem bài ${item.title}`} onClick={() => openDetails(homeworkDetails[index])}>
-            Xem bài <ArrowRight className={styles.icon} aria-hidden="true" />
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
-
-  const documentList = (sessionId?: string) => (
-    <ul className={styles.itemList} id={sessionId && `sessions/${sessionId}/tai-lieu`} tabIndex={sessionId ? -1 : undefined}>
-      {documents.map((item, index) => (!sessionId || item.sessionId === sessionId) && (
-        <li key={item.title} className={styles.itemRow + ' ' + styles.document}>
-          <span className={styles.fileType} data-extension={item.type.toLowerCase()} aria-hidden="true"><span>{item.type}</span></span>
-          <div className={styles.itemSummary}>
-            <button type="button" className={styles.itemName} onClick={() => openDetails(documentDetails[index])}>{item.title}</button>
-            <p>{item.meta}</p>
-            {sessionId && 'practiceHref' in item && (
-              <Link className={styles.textLink} href={item.practiceHref}>
-                Luyện đề Đạo hàm <ArrowRight className={styles.icon} aria-hidden="true" />
-              </Link>
-            )}
-          </div>
-          <button type="button" className={styles.smallButton} aria-label={'Mở tải xuống ' + item.title} onClick={() => openDetails(documentDetails[index])}><Download className={styles.icon} aria-hidden="true" /></button>
-          <button type="button" className={styles.smallButton} aria-label={'Chi tiết ' + item.title} onClick={() => openDetails(documentDetails[index])}><Ellipsis className={styles.icon} aria-hidden="true" /></button>
-        </li>
-      ))}
-    </ul>
-  )
-
   return (
     <div className={styles.classroom}>
-      <StudentPageBanner className={styles.hero} title={preview ? classroom.name : roster?.class_name ?? 'Trang chủ học sinh'} icon={<Calculator />}>
+      <StudentPageBanner className={styles.hero} title={roster?.class_name ?? 'Trang chủ học sinh'} icon={<Calculator />}>
         {studentCount !== undefined && <div className={styles.heroMeta}>
           {teacherName && <><span>GV: {teacherName}</span><span className={styles.heroSeparator} aria-hidden="true" /></>}
           <span><Users className={styles.icon} aria-hidden="true" />{studentCount} học sinh</span>
         </div>}
       </StudentPageBanner>
 
-      <div className={styles.tabs} role="tablist" aria-label={preview ? 'Mục trong lớp ' + classroom.name : 'Mục trên trang chủ học sinh'}>
+      <div className={styles.tabs} role="tablist" aria-label="Mục trên trang chủ học sinh">
         {tabs.map(({ id, label, icon: Icon }, index) => (
           <button
             key={id} type="button" role="tab" id={'tab-' + id} aria-controls={'panel-' + id}
@@ -288,24 +174,13 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
           hidden={tab !== id} tabIndex={tab === id ? 0 : -1}
         >
           {tab === id && (id === 'overview' ? (
-            <div className={styles.overviewGrid} data-live={!preview || undefined}>
+            <div className={styles.overviewGrid} data-live>
               <article className={styles.card + ' ' + styles.lessonCard}>
                 <CardHeading title={ongoing ? 'Đang học' : 'Buổi học sắp tới'} icon={CalendarDays}>
                   <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>
-                    {preview ? 'Xem buổi học' : 'Chi tiết'} <ArrowRight className={styles.icon} aria-hidden="true" />
+                    Chi tiết <ArrowRight className={styles.icon} aria-hidden="true" />
                   </button>
                 </CardHeading>
-                {preview ? <div className={styles.lesson}>
-                  <div className={styles.dateTile}><span>{upcomingClassSession.day}</span><strong>{upcomingClassSession.date}</strong></div>
-                  <div className={styles.lessonBody}>
-                    <h3>{upcomingClassSession.title}</h3>
-                    <div className={styles.lessonMeta}>
-                      <span><Clock className={styles.icon} aria-hidden="true" />{upcomingClassSession.time}</span>
-                      <span className={styles.pill + ' ' + styles.blue}>{upcomingClassSession.shift}</span>
-                    </div>
-                  </div>
-                  <Link className={styles.primary + ' ' + styles.change} href="/student-schedule"><ArrowLeftRight className={styles.icon} aria-hidden="true" />Đổi lịch</Link>
-                </div> : <>
                   <div className={styles.lesson}>
                     {lesson ? <>
                       <div className={styles.dateTile}><span>{lessonWeekday.format(parseCenterDateTime(lesson.starts_at))}</span><strong>{lessonDate.join('/')}</strong></div>
@@ -321,7 +196,6 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                     </> : lessonLoadStatus}
                   </div>
                   {message && <p className={styles.checkInMessage} role="alert">{message}</p>}
-                </>}
               </article>
 
               <article className={styles.card + ' ' + styles.attendanceCard}>
@@ -335,40 +209,15 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                   </div>
                   <ul className={styles.legend}>
                     <li><i className={styles.marker + ' ' + styles.present} />Có mặt: <span>{attendance.present} buổi</span></li>
-                    {preview && <li><i className={styles.marker + ' ' + styles.excused} />Xin phép: <span>{previewAttendance.excused} buổi</span></li>}
                     <li><i className={styles.marker + ' ' + styles.absent} />Vắng: <span>{attendance.absent} buổi</span></li>
                   </ul>
                 </div>}
               </article>
 
-              {preview && <article className={styles.card + ' ' + styles.homeworkCard}>
-                <CardHeading title="Bài tập trong lớp" icon={ClipboardList}>
-                  <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>Xem theo tuần <ArrowRight className={styles.icon} aria-hidden="true" /></button>
-                </CardHeading>
-                {homeworkList()}
-              </article>}
-              {preview ? <article className={styles.card + ' ' + styles.materialsCard}>
-                <CardHeading title="Tài liệu trong lớp" icon={Folder}>
-                  <button className={styles.textLink} type="button" onClick={() => selectTab('sessions', true)}>
-                    Xem theo buổi <ArrowRight className={styles.icon} aria-hidden="true" />
-                  </button>
-                </CardHeading>
-                {documentList()}
-              </article> : <StudentDashboardResources onDocumentDetails={openDetails} />}
-              {preview && <aside className={styles.card + ' ' + styles.activityCard}>
-                <CardHeading title="Hoạt động gần đây" icon={Activity} />
-                <ol className={styles.activityList}>
-                  {activity.map(({ icon: Icon, title, text, time, detail: item, warning }) => (
-                    <li key={title} className={warning ? styles.activityWarn : undefined}>
-                      <span className={styles.activityIcon}><Icon className={styles.icon} aria-hidden="true" /></span>
-                      <div><button className={styles.activityTitle} type="button" onClick={() => openDetails(item)}>{title}</button><p>{text}</p><time>{time}</time></div>
-                    </li>
-                  ))}
-                </ol>
-              </aside>}
+              <StudentDashboardResources onDocumentDetails={openDetails} />
             </div>
           ) : id === 'members' ? (
-            <StudentClassMembers preview={preview} roster={roster} loadFailed={rosterFailed}
+            <StudentClassMembers roster={roster} loadFailed={rosterFailed}
               onRetry={() => setRosterRevision(value => value + 1)} />
           ) : (
             <div className={styles.sessionsPanel}>
@@ -377,96 +226,18 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
                   Xem lịch lớp <ArrowRight className={styles.icon} aria-hidden="true" />
                 </Link>
               </CardHeading>
-              {!preview && message && <p className={styles.checkInMessage} role="alert">{message}</p>}
-              {!preview && !lesson && lessonLoadStatus}
-              {!preview && current && <StudentClassSessions current={current} actions={checkInActions} onDocumentDetails={openDetails} />}
-              {preview && <div className={styles.sessionList}>
-                {classWeeks.map(week => {
-                  const sessions = classSessions.filter(item => item.week === week)
-                  const singleSession = sessions.length === 1 ? sessions[0] : undefined
-                  const [day, month] = singleSession?.date.split('/') ?? []
-                  const sessionsWithDocuments = sessions.filter(item => documents.some(document => document.sessionId === item.id))
-                  const homeworkCount = homework.filter(item => item.week === week).length
-                  const resources = [
-                    ...(sessionsWithDocuments.length > 0 ? sessionsWithDocuments.map(item => ({
-                      panelId: `week-documents-${item.id}`,
-                      title: singleSession ? 'Tài liệu' : `Tài liệu · ${item.title}`,
-                      type: 'documents' as const,
-                      content: documentList(item.id),
-                    })) : [{
-                      panelId: `week-${week}-documents`,
-                      title: 'Tài liệu',
-                      type: 'documents' as const,
-                      content: <p className={styles.resourceEmpty}>Chưa có tài liệu.</p>,
-                    }]),
-                    {
-                      panelId: `week-${week}-homework`,
-                      title: `Bài tập (${homeworkCount})`,
-                      type: 'homework' as const,
-                      content: homeworkCount > 0 ? homeworkList(week) : <p className={styles.resourceEmpty}>Chưa có bài tập.</p>,
-                    },
-                  ]
-                  return (
-                    <section key={week} aria-labelledby={`week-${week}`} data-upcoming={week === upcomingClassSession.week || undefined}>
-                      <h3 id={`week-${week}`} aria-label={singleSession ? `${day} tháng ${Number(month)}, Tuần ${week}` : undefined} className={styles.weekTitle}>
-                        {singleSession ? (
-                          <span className={styles.weekDate}>
-                            <strong>{day}</strong><span>Tháng {Number(month)}</span>
-                          </span>
-                        ) : `Tuần ${week}`}
-                      </h3>
-                      {sessions.length > 0 && (
-                        <div className={styles.weekSessions}>
-                          {sessions.map(item => (
-                            <article key={item.id} className={styles.weekSession} aria-labelledby={`sessions/${item.id}`}>
-                              <div>
-                                <h4 id={`sessions/${item.id}`} tabIndex={-1}>{item.title}</h4>
-                                <div className={styles.lessonMeta}>
-                                  <span>{singleSession ? `Tuần ${week}` : item.date}</span>
-                                  <span aria-hidden="true">·</span>
-                                  <span>{item.time}</span>
-                                </div>
-                              </div>
-                              {!singleSession && <SessionStatus upcoming={item.id === upcomingClassSession.id} />}
-                            </article>
-                          ))}
-                        </div>
-                      )}
-                      <div className={styles.weekResources}>
-                        {resources.map(resource => {
-                          const { panelId, title, type } = resource
-                          return (
-                            <SessionResourceButton key={panelId} panelId={panelId} title={title} type={type}
-                              expanded={openResources.has(panelId)} onToggle={() => toggleResource(panelId)}
-                            />
-                          )
-                        })}
-                      </div>
-                      {singleSession && <SessionStatus upcoming={singleSession.id === upcomingClassSession.id} />}
-                      {resources.map(({ panelId, content }) => (
-                        <div key={panelId} id={panelId} data-week-resource-panel className={styles.weekResourcePanel} hidden={!openResources.has(panelId)}>
-                          {content}
-                        </div>
-                      ))}
-                    </section>
-                  )
-                })}
-              </div>}
-              {!preview && <StudentScoreForms visible={tab === 'sessions'} />}
+              {message && <p className={styles.checkInMessage} role="alert">{message}</p>}
+              {!lesson && lessonLoadStatus}
+              {current && <StudentClassSessions current={current} actions={checkInActions} onDocumentDetails={openDetails} />}
+              <StudentScoreForms visible={tab === 'sessions'} />
             </div>
           ))}
         </section>
       ))}
 
       <dialog ref={dialog} className={styles.detailDialog} aria-labelledby="student-detail-title">
-        <div className={styles.dialogHead}>
-          <h2 id="student-detail-title">{detail?.title}</h2>
-          <form method="dialog"><button type="submit" className={styles.closeButton} aria-label="Đóng"><X className={styles.icon} aria-hidden="true" /></button></form>
-        </div>
+        <DialogHead icon={Info} title={detail?.title} id="student-detail-title" flush />
         <p>{detail?.copy}</p>
-        {detail?.note && (
-          <a className={styles.primary + ' ' + styles.dialogAction} download="ghi-chu-toan-12a.txt" href={'data:text/plain;charset=utf-8,' + encodeURIComponent(detail.title + '\n\n' + detail.note + '\n')}>Tải ghi chú mẫu</a>
-        )}
       </dialog>
     </div>
   )

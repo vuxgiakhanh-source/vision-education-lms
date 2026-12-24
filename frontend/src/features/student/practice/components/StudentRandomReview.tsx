@@ -1,5 +1,6 @@
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { Shuffle } from 'lucide-react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { getRandomReview } from '../services/studentPracticeService'
 import type { RandomReview } from '../types/studentPracticeTypes'
@@ -22,10 +23,7 @@ export default function StudentRandomReview({ id, title, close }: { id: number; 
   const row = Array.isArray(rows) ? rows[index] : undefined
   return <dialog ref={dialog} className={styles.libraryDialog} style={{ width: 'min(54rem, 96vw)' }}
     onClose={close} aria-labelledby="random-review-title">
-    <header className="mb-4 flex items-start justify-between gap-3">
-      <h2 id="random-review-title" className="break-words text-lg font-extrabold">{title}</h2>
-      <button aria-label="Đóng" className={styles.libraryPage} onClick={close}><X size={18} /></button>
-    </header>
+    <div className="mb-4"><DialogHead icon={Shuffle} title={title} id="random-review-title" flush onClose={close} /></div>
     {!rows ? <p role="status">Đang tải bài đã luyện…</p> : rows === 'error'
       ? <p role="alert">Chưa tải được bộ đề. Em hãy đóng và mở lại.</p>
       : <>

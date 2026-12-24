@@ -172,7 +172,7 @@ class WeeklyService:
             if reason:
                 raise ClassConflict(reason)
             if self.repo.recorded_lessons(list(numbers)):
-                raise ClassConflict("Không thể đổi số tuần của buổi đã ghi dữ liệu hoặc gắn phiếu điểm.")
+                raise ClassConflict("Không thể đổi số thứ tự của buổi đã ghi dữ liệu hoặc gắn phiếu điểm.")
             weeks = set(new) | set(numbers.values())
             content = grade_content(self.repo, group.grade, weeks, now, cid, save=save)
             # A shorter schedule must not silently discard a prepared lesson at the tail.
@@ -180,7 +180,7 @@ class WeeklyService:
             if any(r.teaching_week not in retained and r.topic.strip() not in ("", "Chưa cập nhật nội dung")
                    for r in rows):
                 raise ClassConflict("Bỏ ca sẽ làm mất bài đã chuẩn bị ở cuối lịch.")
-            details = [(start, f"Thêm {start:%d/%m/%Y · %H:%M} · Tuần {n}") for (start, _), n in zip(added, new)]
+            details = [(start, f"Thêm {start:%d/%m/%Y · %H:%M} · Buổi {n}") for (start, _), n in zip(added, new)]
             for r in rows:
                 if r.id in moved:
                     details.append((r.starts_at, f"Dời {r.starts_at:%d/%m/%Y · %H:%M} → {moved[r.id][0]:%d/%m/%Y · %H:%M}"))

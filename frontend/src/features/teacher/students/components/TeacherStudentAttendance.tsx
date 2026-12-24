@@ -1,3 +1,5 @@
+import { summaryArrow } from '../../../../components/selectArrowClasses'
+import { RetryButton } from '../../../../components/RetryButton'
 import { useEffect, useState } from 'react'
 import { formatDayMonthYear } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -27,7 +29,7 @@ export function TeacherStudentAttendance({ studentId }: { studentId: number }) {
     }, [studentId, retry, live])
 
     if (failed) return <p className="profile-panel-copy" role="alert">Không tải được lịch sử chuyên cần.{' '}
-        <button className="underline" onClick={() => { setFailed(false); setRetry(value => value + 1) }}>Thử lại</button>
+        <RetryButton onClick={() => { setFailed(false); setRetry(value => value + 1) }} />
     </p>
     if (!history) return <p className="profile-panel-copy" role="status">Đang tải lịch sử chuyên cần…</p>
     const current = history.sessions.filter(session => session.current_grade)
@@ -41,7 +43,7 @@ export function TeacherStudentAttendance({ studentId }: { studentId: number }) {
             <div><dt>Vắng</dt><dd>{history.absent}</dd></div>
         </dl>
         {current.length > history.present + history.absent &&
-            <p>Tỷ lệ tính một kết quả cho mỗi tuần học, kể cả khi có nhiều ca trong tuần.</p>}
+            <p>Tỷ lệ tính một kết quả cho mỗi buổi, kể cả khi em học bài đó ở nhiều ca.</p>}
         {history.absence_warning && <p className="profile-alert">Cần chú ý · Vắng 2 buổi liên tiếp.</p>}
         <ul className="roster-records profile-records" aria-label="Lịch sử điểm danh">
             {current.slice(0, expanded ? undefined : 5).map(session => <li key={session.session_id}>
@@ -57,7 +59,7 @@ export function TeacherStudentAttendance({ studentId }: { studentId: number }) {
         {Array.from(classes, ([id, name]) => {
             const records = previous.filter(session => session.class_id === id)
             return <details key={id}>
-                <summary className="cursor-pointer py-2 font-semibold">{name} · Khối {records[0].grade} · {records.length} buổi</summary>
+                <summary className={`${summaryArrow} py-2 font-semibold`}>{name} · Khối {records[0].grade} · {records.length} buổi</summary>
                 <ul className="roster-records profile-records">
                     {records.map(session => <li key={session.session_id}>
                         <span>{dateLabel(session.starts_at)}</span>

@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { addClassStudents, getClassStudents } from '../services/classStudentsService'
@@ -27,7 +28,7 @@ export function TeacherOfficialRoster({ classId, onChange }: { classId: number; 
 
     const warning = failed && <p className="class-card" role="alert">
         {roster ? 'Chưa cập nhật được danh sách học sinh. Đang hiển thị dữ liệu lần tải trước.' : 'Không tải được danh sách học sinh.'}{' '}
-        <button className="underline" onClick={refresh}>Thử lại</button>
+        <RetryButton onClick={refresh} />
     </p>
     if (!roster) return warning || <p className="class-card" role="status">Đang tải danh sách học sinh…</p>
     return <>{warning}<TeacherClassStudents {...roster} total={roster.students.length} onRefresh={refresh}

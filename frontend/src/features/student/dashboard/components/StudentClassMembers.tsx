@@ -1,25 +1,19 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import { ChevronDown, ChevronUp, ChevronsUpDown, GraduationCap, Search, Users } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { searchText } from '../../../../lib/text'
-import { classroom, studentNames } from '../mock/studentClassroomMock'
 import type { StudentClassRoster } from '../services/studentClassService'
 import dashboardStyles from '../studentDashboardClasses'
 import styles from './studentClassMembersClasses'
 
 const vietnameseNames = new Intl.Collator('vi')
-const demoRoster: StudentClassRoster = { class_name: classroom.name, names: studentNames, my_index: null }
-const previewStaff = [
-  { name: classroom.teacher, role: 'Giáo viên phụ trách', tone: 'teacher' },
-  { name: classroom.assistant, role: 'Trợ giảng', tone: 'assistant' },
-]
 
 function nameInitials(name: string) {
   const words = name.trim().split(/\s+/)
   return ((words[0][0] ?? '') + (words.at(-1)?.[0] ?? '')).toLocaleUpperCase('vi')
 }
 
-export function StudentClassMembers({ preview, roster, loadFailed, onRetry }: {
-  preview: boolean
+export function StudentClassMembers({ roster: current, loadFailed, onRetry }: {
   roster: StudentClassRoster | null | undefined
   loadFailed: boolean
   onRetry: () => void
@@ -27,8 +21,7 @@ export function StudentClassMembers({ preview, roster, loadFailed, onRetry }: {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'ascending' | 'descending'>()
   const rosterScroll = useRef<HTMLTableSectionElement>(null)
-  const current = preview ? demoRoster : roster
-  const staff = preview ? previewStaff : current?.teacher_name
+  const staff = current?.teacher_name
     ? [{ name: current.teacher_name, role: 'Giáo viên phụ trách', tone: 'teacher' }]
     : []
   const normalizedQuery = searchText(query)
@@ -103,8 +96,7 @@ export function StudentClassMembers({ preview, roster, loadFailed, onRetry }: {
             ))}
             {results.length === 0 && (
               <tr role="row"><td colSpan={2} className={styles.empty}>{loadFailed ?
-                <span role="alert">Không tải được thành viên.{' '}<button className="underline" type="button"
-                  onClick={onRetry}>Thử lại</button></span>
+                <span role="alert">Không tải được thành viên.{' '}<RetryButton onClick={onRetry} /></span>
                 : current === undefined ? <span role="status">Đang tải thành viên…</span>
                 : current === null ? 'Em chưa có lớp hiện tại.' : 'Không tìm thấy học sinh phù hợp.'}</td></tr>
             )}
@@ -114,7 +106,7 @@ export function StudentClassMembers({ preview, roster, loadFailed, onRetry }: {
 
       {staff.length > 0 && <section className={`${styles.panel} ${styles.staffPanel}`} aria-labelledby="student-staff-title">
         <h2 id="student-staff-title" className={dashboardStyles.sectionTitle}>
-          <GraduationCap className={dashboardStyles.icon} aria-hidden="true" />{preview ? 'Giáo viên & trợ giảng' : 'Giáo viên phụ trách'}
+          <GraduationCap className={dashboardStyles.icon} aria-hidden="true" />Giáo viên phụ trách
         </h2>
         <ul className={styles.staffList}>
           {staff.map(({ name, role, tone }) => (

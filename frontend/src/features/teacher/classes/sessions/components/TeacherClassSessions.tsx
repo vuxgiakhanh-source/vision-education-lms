@@ -1,17 +1,16 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { RetryButton } from '../../../../../components/RetryButton'
+import { useState } from 'react'
 import { CalendarDays, ChevronRight, Plus, UserRound } from 'lucide-react'
 import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import { useTeacherScheduleData } from '../../../schedule/services/useTeacherScheduleData'
 import { loadClassDuties } from '../../../schedule/shift_transfers/shiftService'
 import { TeacherDutyDialog, dutyName, type DutySelection } from './TeacherDutyDialog'
 import { searchText } from '../../../../../lib/text'
-import { formatLessonDate, TeacherSessionDialog } from '../../../sessions/components/TeacherSessionDialog'
-import { TeacherSessionAdjustmentDialog, type AdjustmentPreview } from '../../../sessions/components/TeacherSessionAdjustmentDialog'
+import { formatLessonDate } from '../../../sessions/components/TeacherSessionDialog'
+import { TeacherSessionAdjustmentDialog } from '../../../sessions/components/TeacherSessionAdjustmentDialog'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
-import { teachingShifts } from '../../../sessions/types/teacherSessionTypes'
-import { classSessionRecords } from '../mock/teacherClassSessions.mock'
 import { TeacherAddSessionsDialog } from './TeacherAddSessionsDialog'
 import { TeacherMakeupSessionDialog } from './TeacherMakeupSessionDialog'
 import type { ClassSessionPreview } from '../types/classSessionPreview'
@@ -19,34 +18,29 @@ import styles from '../../components/teacherClassesPageClasses'
 import layout from './teacherClassSessionsClasses'
 
 const sessionLabels = { upcoming: 'Sắp diễn ra', live: 'Đang diễn ra', past: 'Đã qua', cancelled: 'Đã nghỉ · cần buổi bù' }
-const previewToday = '2026-11-23'
 
-export function TeacherClassSessions({ classId, createdSessions, cancelled = [], readOnly = false, addToClassId, onChanged }: {
+export function TeacherClassSessions({ classId, createdSessions, cancelled = [], addToClassId, onChanged }: {
     classId: string
     createdSessions: ClassSessionPreview[]
     /** Buổi đã nghỉ chưa có buổi bù (lớp thật). Hiện xen trong danh sách, bấm vào để xếp buổi bù. */
     cancelled?: TeacherSessionRecord[]
-    readOnly?: boolean
     /** ID lớp thật còn mở: bật nút Thêm buổi học. */
     addToClassId?: number
-    /** Lớp thật: dời hoặc hoán đổi bằng API rồi tải lại danh sách. Không truyền thì là bản demo hoặc chỉ xem. */
-    onChanged?: () => void
+    /** Lớp thật: dời hoặc hoán đổi bằng API rồi tải lại danh sách. */
+    onChanged: () => void
 }) {
     // Giáo viên và trợ giảng phụ trách lớp; API chỉ trả buổi chưa kết thúc cho trợ giảng.
     const role = useAuthProfile()?.role
     const canAssign = role === 'teacher' || role === 'teaching_assistant'
-    const assignments = useTeacherScheduleData(!canAssign || !onChanged, classId.replace(/^db-/, ''), loadClassDuties)
+    const assignments = useTeacherScheduleData(!canAssign, classId.replace(/^db-/, ''), loadClassDuties)
     const [editingDuty, setEditingDuty] = useState<DutySelection>()
     const [status, setStatus] = useState('')
     const [query, setQuery] = useState('')
     const [selected, setSelected] = useState<TeacherSessionRecord>()
-    const [slots, setSlots] = useState<Record<number, Pick<TeacherSessionRecord, 'date' | 'startsAt' | 'endsAt' | 'timeRange'>>>({})
     const [notice, setNotice] = useState('')
     const [adding, setAdding] = useState(false)
     const [makeup, setMakeup] = useState<TeacherSessionRecord>()
-    const trigger = useRef<HTMLButtonElement>(null)
-    const allSessions = [...(readOnly || onChanged ? [] : classSessionRecords), ...createdSessions].map(record => ({ ...record, ...slots[record.id] }))
-    const sessions = allSessions.filter(record => record.owner === classId)
+    const sessions = createdSessions.filter(record => record.owner === classId)
         .sort((first, second) => (second.teachingWeek ?? 0) - (first.teachingWeek ?? 0) || second.startsAt.localeCompare(first.startsAt))
     const rows: (Omit<ClassSessionPreview, 'state'> & { state: keyof typeof sessionLabels })[] = [
         ...sessions,
@@ -54,23 +48,8 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
     ].sort((first, second) => (second.teachingWeek ?? 0) - (first.teachingWeek ?? 0) || second.startsAt.localeCompare(first.startsAt))
     const matches = rows.filter(({ week, topic, state }) =>
         (!status || status === state) &&
-        searchText(`${week} ${topic} ${week.replace('Tuần', 'Buổi')}`).includes(searchText(query)),
+        searchText(`${week} ${topic} ${week.replace('Buổi', 'Tuần')}`).includes(searchText(query)),
     )
-
-    function updateSlots(adjustment: AdjustmentPreview) {
-        if (!selected) return
-        if (adjustment.kind === 'swap') {
-            const { target } = adjustment
-            setSlots(current => ({ ...current,
-                [selected.id]: { date: target.date, startsAt: target.startsAt, endsAt: target.endsAt, timeRange: target.timeRange },
-                [target.id]: { date: selected.date, startsAt: selected.startsAt, endsAt: selected.endsAt, timeRange: selected.timeRange },
-            }))
-        } else {
-            const { date, shift } = adjustment.target
-            const [start, end] = teachingShifts[shift].hours
-            setSlots(current => ({ ...current, [selected.id]: { date, startsAt: `${date}T${start}:00`, endsAt: `${date}T${end}:00`, timeRange: `${start} – ${end}` } }))
-        }
-    }
 
     return (
         <>
@@ -88,7 +67,7 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                             </button>
                         </div>
                     </header>
-                    {assignments.failed && <p role="alert">Chưa tải được phân công. <button onClick={assignments.retry}>Thử lại</button></p>}
+                    {assignments.failed && <p role="alert">Chưa tải được phân công. <RetryButton onClick={assignments.retry} /></p>}
                     <ul className={layout.sessionList}>
                         {matches.map(session => {
                             const { week, topic, date, timeRange, state } = session
@@ -99,8 +78,7 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                             return (
                                 <li key={`${state}-${session.id}`} className={layout.sessionRow}>
                                     <span className={layout.sessionWeek}>{week}</span>
-                                    <button type="button" className={layout.sessionCopy} aria-label={`${week} · ${topic} · ${date} · ${timeRange}`} onClick={event => {
-                                        trigger.current = event.currentTarget
+                                    <button type="button" className={layout.sessionCopy} aria-label={`${week} · ${topic} · ${date} · ${timeRange}`} onClick={() => {
                                         if (state === 'cancelled') setMakeup(session)
                                         else setSelected(session)
                                     }}>
@@ -125,16 +103,16 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                 assignments.retry()
                 if (saved) {
                     setNotice(editingDuty.duty.ended ? 'Đã cập nhật công.' : 'Đã lưu phân công cho buổi này.')
-                    onChanged?.()
+                    onChanged()
                 }
             }} />}
-            {adding && addToClassId !== undefined && onChanged && (
+            {adding && addToClassId !== undefined && (
                 <TeacherAddSessionsDialog classId={addToClassId} lessons={sessions} onClose={() => setAdding(false)} onAdded={message => {
                     setNotice(message)
                     onChanged()
                 }} />
             )}
-            {makeup && onChanged && (
+            {makeup && (
                 <TeacherMakeupSessionDialog
                     lesson={makeup}
                     upcoming={sessions.filter(item => item.state === 'upcoming')}
@@ -146,7 +124,7 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                     }}
                 />
             )}
-            {selected && (onChanged ? (
+            {selected && (
                 // Lớp thật: buổi sắp tới đủ bốn thao tác. Buổi đang diễn ra hoặc vừa qua chỉ dời hoặc cho nghỉ khi chưa ai có mặt
                 // (backend kiểm), và vẫn sửa được nội dung để ghi lại bài đã dạy.
                 <TeacherSessionAdjustmentDialog
@@ -163,18 +141,7 @@ export function TeacherClassSessions({ classId, createdSessions, cancelled = [],
                         onChanged()
                     }}
                 />
-            ) : readOnly ? <TeacherSessionDialog session={selected} onClose={() => setSelected(undefined)} showClassDetails={false} /> : <TeacherSessionAdjustmentDialog
-                session={selected}
-                showClassDetails={false}
-                onClose={() => setSelected(undefined)}
-                onSaved={message => {
-                    setSelected(undefined)
-                    setNotice(message)
-                    requestAnimationFrame(() => trigger.current?.focus())
-                }}
-                onReload={() => setSelected(undefined)}
-                preview={{ today: previewToday, save: updateSlots }}
-            />)}
+            )}
         </>
     )
 }

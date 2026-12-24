@@ -1,3 +1,6 @@
+import { primaryButton, secondaryButton } from '../../../../../../components/buttonClasses'
+import { RotateCcw } from 'lucide-react'
+import { DialogHead } from '../../../../../../components/DialogHead'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
 import { examSettingsError, grantExtraExamAttempt } from '../services/teacherExamSettingsService'
@@ -54,7 +57,7 @@ export function TeacherExtraExamAttemptDialog({ examId, exam, students, released
         <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} onClose={onClose}
             onCancel={event => { if (submitting.current) event.preventDefault() }}>
             <form onSubmit={event => void submit(event)}>
-                <h2 id={titleId}>Thêm lượt thi</h2>
+                <DialogHead icon={RotateCcw} title="Thêm lượt thi" id={titleId} flush busy={busy} />
                 <p>Học sinh làm lại từ đầu. Lượt mới được dùng để tính kết quả.</p>
                 <label>Học sinh
                     <select ref={chooseStudent} name="student" value={changed ? '' : selected?.attempt_id ?? ''}
@@ -81,8 +84,8 @@ export function TeacherExtraExamAttemptDialog({ examId, exam, students, released
                 {!canGrant && <p role="alert" className={styles.error}>Kỳ thi không còn cho phép cấp lượt mới.</p>}
                 {error && <p role="alert" className={styles.error}>{error}</p>}
                 <div className={styles.actions}>
-                    <button type="button" className={styles.action} disabled={busy} onClick={() => dialog.current?.close()}>Quay lại</button>
-                    <button type="submit" className={styles.primary} disabled={busy || !canGrant || !students.length}>
+                    <button type="button" className={secondaryButton} disabled={busy} onClick={() => dialog.current?.close()}>Quay lại</button>
+                    <button type="submit" className={primaryButton} disabled={busy || !canGrant || !students.length}>
                         {busy ? 'Đang cấp lượt…' : 'Xác nhận cấp lượt'}
                     </button>
                 </div>

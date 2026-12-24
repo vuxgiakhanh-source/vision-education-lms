@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import { workspaceContainer } from '../../../../components/materials/materialWorkspace'
 import { useTeacherFolders } from './TeacherFolders'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -81,7 +82,7 @@ export function TeacherMaterialLibrary({ initialQuery, referenceOnly = false }: 
     const selectedFiles = libraryFiles?.filter(file => !grade || file.grade === grade) ?? []
     const status = failed ? <p role="alert" className="class-empty">
         {files ? 'Không cập nhật được kho. Đang hiển thị danh sách đã tải.' : 'Không tải được tài liệu.'}{' '}
-        <button type="button" className="underline" onClick={refresh}>Thử lại</button>
+        <RetryButton onClick={refresh} />
     </p> : !files ? <p className="class-empty" role="status">Đang tải tài liệu…</p> : undefined
 
     return <div className={'teacher-material-files [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-default! ' + workspaceContainer}>

@@ -1,3 +1,5 @@
+import { secondaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { Shuffle } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
@@ -22,9 +24,7 @@ export function TeacherExamShuffleDialog({ open, onChoose, onCancel }: {
     return (
         <dialog ref={dialog} className="exam-card exam-publish-dialog exam-shuffle-dialog" aria-labelledby="exam-shuffle-title"
             aria-describedby="exam-shuffle-help" onClose={() => { if (open) onCancel() }}>
-            <header className="exam-card-head">
-                <h1 id="exam-shuffle-title"><Shuffle aria-hidden="true" />Đề này có đảo câu không?</h1>
-            </header>
+            <DialogHead icon={Shuffle} title="Đề này có đảo câu không?" id="exam-shuffle-title" flush />
             <div id="exam-shuffle-help" className="exam-shuffle-options">
                 <button className="exam-button exam-shuffle-option" type="button" autoFocus onClick={() => onChoose(true)}>
                     <strong>Đảo câu</strong>
@@ -37,7 +37,7 @@ export function TeacherExamShuffleDialog({ open, onChoose, onCancel }: {
             </div>
             <p className="exam-review-note">Có thể đổi lại trong Cấu hình kỳ thi trước khi tạo kỳ thi.</p>
             <div className="exam-paper-picker-actions">
-                <button className="exam-button" type="button" onClick={onCancel}>Để sau</button>
+                <button className={secondaryButton} type="button" onClick={onCancel}>Để sau</button>
             </div>
         </dialog>
     )

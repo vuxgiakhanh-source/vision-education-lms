@@ -86,7 +86,7 @@ def build_month_workbook(report: MonthAttendance) -> bytes:
 
     note_row = len(report.students) + 4
     sheet.cell(row=note_row, column=1, value=(
-        "* Đổi buổi: em học bài tuần đó ở buổi của lớp khác (xem ghi chú trong ô). "
+        "* Đổi buổi: em học bài đó ở buổi của lớp khác (xem ghi chú trong ô). "
         "Ô trống: em chưa thuộc lớp ở buổi đó hoặc buổi chưa diễn ra."
     )).font = Font(italic=True, color="4B6284")
     if not report.students:

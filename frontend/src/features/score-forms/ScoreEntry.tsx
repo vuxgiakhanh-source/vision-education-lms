@@ -1,6 +1,8 @@
+import { primaryButton, secondaryButton } from '../../components/buttonClasses'
+import { DialogHead } from '../../components/DialogHead'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isAxiosError } from 'axios'
-import { X } from 'lucide-react'
+import { ClipboardList } from 'lucide-react'
 import { authenticatedApi } from '../auth/session/authenticatedApi'
 import s from './scoreFormClasses'
 
@@ -23,9 +25,7 @@ export function SheetDialog({ title, children, cancel, busy }: {
     }, [])
     return <dialog className={s.dialog} ref={ref} aria-label={title}
         onCancel={event => { event.preventDefault(); if (!busy) cancel() }}>
-        <div className={s.bar}><strong>{title}</strong>
-            <button type="button" aria-label="Đóng" disabled={busy} onClick={cancel}><X size={18} /></button>
-        </div>
+        <DialogHead icon={ClipboardList} title={title} flush busy={busy} onClose={cancel} />
         {children}
     </dialog>
 }
@@ -63,8 +63,8 @@ export function ScoreEntry({ sheet, previous, url, teacher, done, cancel, disabl
         </label>)}
         {error && <p role="alert">{error}</p>}
         <div className={s.actions}>
-            <button type="button" onClick={cancel} disabled={busy}>{locked ? 'Đóng phiếu' : 'Hủy'}</button>
-            {!locked && <button className={s.primary} disabled={busy || !values.some(Boolean)}>
+            <button className={secondaryButton} type="button" onClick={cancel} disabled={busy}>{locked ? 'Đóng phiếu' : 'Hủy'}</button>
+            {!locked && <button className={primaryButton} disabled={busy || !values.some(Boolean)}>
                 {teacher ? 'Lưu điểm' : 'Gửi điểm'}</button>}
         </div>
     </form>

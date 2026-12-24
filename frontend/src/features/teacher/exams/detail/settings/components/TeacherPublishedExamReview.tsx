@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../../components/RetryButton'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -51,10 +52,10 @@ export function TeacherPublishedExamReview({ examId, paperId }: { examId: number
                 <Link href={settingsUrl} replace>Quay lại Cài đặt kỳ thi</Link>
                 {review === null ? <p role="status">Đang mở đề đã chốt…</p>
                         : <p><span role="alert">Chưa tải được đề đã chốt.</span>{' '}
-                            <button type="button" onClick={() => {
+                            <RetryButton onClick={() => {
                                 setReview(null)
                                 setAttempt(value => value + 1)
-                            }}>Thử lại</button></p>}
+                            }} /></p>}
             </main>
         )
     }
@@ -100,7 +101,7 @@ function StructuredAnswers({ paper, settingsUrl }: { paper: ExamAnswers; setting
             <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 bg-white py-3">
                 {saveError ? <p ref={errorMessage} tabIndex={-1} role="alert" className="text-red-700">{saveError}</p>
                     : <p role="status" className="text-sm">{savedMessage || 'Chỉ chấm lại các bài đã nộp trong kỳ thi này.'}</p>}
-                <button className="rounded-xl bg-[#205796] px-4 py-3 text-sm font-bold text-white" disabled={saving}>Lưu thay đổi</button>
+                <button className="rounded-xl bg-[#235e9f] px-4 py-3 text-sm font-bold text-white" disabled={saving}>Lưu thay đổi</button>
             </footer>
             {confirmation && <TeacherAnswerConfirmation {...confirmation} />}
         </form>

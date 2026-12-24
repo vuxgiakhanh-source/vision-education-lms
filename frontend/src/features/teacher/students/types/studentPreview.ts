@@ -1,5 +1,5 @@
 export type StudentPreview = {
-    studentId?: number
+    studentId: number
     phone?: string
     name: string
     present: string
@@ -8,15 +8,5 @@ export type StudentPreview = {
     gender?: string | null
     meta: string
     alert: boolean
-    other: string
     guardian: string
-    note: string
-    records: string[][]
-}
-
-export type NewStudentPreview = StudentPreview & {
-    phone: string
-    school: string
-    grade: number
-    classId: string
 }

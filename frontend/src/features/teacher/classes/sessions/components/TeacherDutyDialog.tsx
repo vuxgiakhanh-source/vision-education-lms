@@ -1,7 +1,9 @@
+import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { TeacherAssistantSelect } from '../../../schedule/shift_transfers/TeacherAssistantSelect'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { X } from 'lucide-react'
+import { UserCheck } from 'lucide-react'
 import { changeDuty, type ClassDuties, type ClassDuty } from '../../../schedule/shift_transfers/shiftService'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import styles from './teacherClassSessionsClasses'
@@ -46,9 +48,7 @@ export function TeacherDutyDialog({ session, duty, staff, close }: DutySelection
                 setBusy(false)
             }
         }}>
-            <header><h2 id="duty-heading">{ended ? 'Xác nhận người thực dạy' : 'Đổi trợ giảng cho buổi này'}</h2>
-                <button type="button" aria-label="Đóng" disabled={busy} onClick={() => close(false)}><X size={19} /></button>
-            </header>
+            <DialogHead icon={UserCheck} title={ended ? 'Xác nhận người thực dạy' : 'Đổi trợ giảng cho buổi này'} id="duty-heading" flush busy={busy} onClose={() => close(false)} />
             <div><b>{session.className} · {session.week}</b><br />{session.date.split('-').reverse().join('/')} · {session.timeRange}</div>
             <label>{ended ? 'Người thực dạy' : 'Trợ giảng'}
                 <TeacherAssistantSelect value={choice} disabled={busy} required onChange={e => setChoice(e.target.value)}
@@ -66,8 +66,8 @@ export function TeacherDutyDialog({ session, duty, staff, close }: DutySelection
                 {' '}Các buổi khác giữ nguyên.
             </>}</p>
             {error && <span role="alert">{error}</span>}
-            <footer><button type="button" disabled={busy} onClick={() => close(false)}>Hủy</button>
-                <button disabled={disabled}>{busy ? 'Đang lưu…' : ended ? 'Xác nhận công' : 'Lưu phân công'}</button></footer>
+            <footer><button className={secondaryButton} type="button" disabled={busy} onClick={() => close(false)}>Hủy</button>
+                <button className={primaryButton} disabled={disabled}>{busy ? 'Đang lưu…' : ended ? 'Xác nhận công' : 'Lưu phân công'}</button></footer>
         </form>
     </dialog>
 }

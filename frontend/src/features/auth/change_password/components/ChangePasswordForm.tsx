@@ -1,5 +1,6 @@
 'use client'
 
+import { RetryButton } from '../../../../components/RetryButton'
 import { useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useForm } from 'react-hook-form'
@@ -92,9 +93,7 @@ export function ChangePasswordForm() {
                 {firstChange === 'failed' && (
                     <p role="alert">
                         Chưa tải được tài khoản.{' '}
-                        <button type="button" className="font-semibold underline" onClick={() => window.location.reload()}>
-                            Thử lại
-                        </button>
+                        <RetryButton onClick={() => window.location.reload()} />
                     </p>
                 )}
                 {firstChange === false && <label className={authFormStyles.label}>

@@ -434,7 +434,7 @@ class TeacherAttendanceService:
 
     def _addition_grade_and_week(self, session: ClassSession) -> tuple[int, int]:
         if session.teaching_week is None:
-            raise AttendanceConflictError("MISSING_TEACHING_WEEK", "Buổi này chưa có tuần dạy.")
+            raise AttendanceConflictError("MISSING_TEACHING_WEEK", "Buổi này chưa có số thứ tự.")
         return self.repository.get_session_grade(session), session.teaching_week
 
     def get_addition_candidates(self, session_id: int) -> list[AttendanceAdditionCandidate]:

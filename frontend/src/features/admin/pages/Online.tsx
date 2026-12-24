@@ -1,3 +1,4 @@
+import { summaryArrow } from '../../../components/selectArrowClasses'
 import { useState } from 'react'
 import Link from 'next/link'
 import {
@@ -331,7 +332,7 @@ export function Online({ refresh }: { refresh: number }) {
                                 ))}
                             </dl>
                             <details className="[padding:8px_0] [border-bottom:1px_solid_#e6edf7]">
-                                <summary className="cursor-pointer text-[color:var(--blue)]">Gián đoạn trong 60 phút ({person.gaps.length})</summary>
+                                <summary className={`${summaryArrow} text-[color:var(--blue)]`}>Gián đoạn trong 60 phút ({person.gaps.length})</summary>
                                 {person.gaps.map((t) => (
                                     <div key={t}>{date(t)}</div>
                                 ))}

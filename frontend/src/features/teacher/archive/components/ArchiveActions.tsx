@@ -1,3 +1,6 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { UserRound } from 'lucide-react'
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { masked, placement, statuses, updateStudent, type Former } from '../services/archiveService'
@@ -81,8 +84,7 @@ export function ArchiveActions({ student, admin, close, refresh }: Props) {
 
     return <dialog ref={dialog} className={dialogClass} aria-labelledby="archive-person"
         onCancel={e => { e.preventDefault(); if (!busy && !password) close() }}>
-        <h2 id="archive-person">{person.name}</h2>
-        <p>HS{person.id} · {masked(person.phone)} · Khối {person.grade}</p>
+        <DialogHead icon={UserRound} title={person.name} id="archive-person" note={`HS${person.id} · ${masked(person.phone)} · Khối ${person.grade}`} flush busy={busy || !!password} onClose={close} />
         {!done && <p>{statuses(person) || 'Chưa xếp lớp'}</p>}
         {message && <p role="status">{message}</p>}
         {password && <p>Mật khẩu tạm <code>{password}</code></p>}
@@ -99,14 +101,14 @@ export function ArchiveActions({ student, admin, close, refresh }: Props) {
         {action === 'unlock' && <p>Cho phép đăng nhập lại bằng tài khoản học sinh?</p>}
         {action === 'resume' && <p>Chuyển học sinh về trạng thái chưa xếp lớp?</p>}
         <div>
-            <button disabled={busy} onClick={close}>{password ? 'Đã lưu mật khẩu' : 'Đóng'}</button>
+            <button className={secondaryButton} disabled={busy} onClick={close}>{password ? 'Đã lưu mật khẩu' : 'Đóng'}</button>
             {!done && !error && !restricted && (action
-                ? <button disabled={busy || (action === 'assign' && !target)} onClick={confirm}>
+                ? <button className={primaryButton} disabled={busy || (action === 'assign' && !target)} onClick={confirm}>
                     {busy ? 'Đang xử lý…' : 'Xác nhận ' + labels[action].toLowerCase()}</button>
                 : <>
                     {admin && !person.locked && (person.finished || person.withdrawn) &&
-                        <button onClick={() => setAction('promote')}>{labels.promote}</button>}
-                    <button onClick={() => setAction(next)}>{labels[next]}</button>
+                        <button className={secondaryButton} onClick={() => setAction('promote')}>{labels.promote}</button>}
+                    <button className={primaryButton} onClick={() => setAction(next)}>{labels[next]}</button>
                 </>)}
         </div>
     </dialog>

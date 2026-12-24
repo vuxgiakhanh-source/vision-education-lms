@@ -47,7 +47,6 @@ body {
   --dashboard-card-radius: 1.35rem;
   --dashboard-soft-blue: #eaf1fb;
   --dashboard-action-ink: #075dc6;
-  --dashboard-action-fill: linear-gradient(115deg, #234e89, #2b639d);
   --dashboard-highlight-fill: linear-gradient(115deg, #edf4fe, #f1f7ff 70%, #e9f1fe);
   --dashboard-icon-ink: #0954b5;
   --dashboard-blue-fill: #dceafb;

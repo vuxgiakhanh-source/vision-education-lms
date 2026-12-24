@@ -1,6 +1,7 @@
+import { DialogHead } from '../../../../../components/DialogHead'
 import { TeacherStudentProfile } from '../../../students/components/TeacherStudentProfile'
-import { previewStatus, TeacherStudentStatus } from '../../../students/components/TeacherStudentStatus'
-import { Eye, Plus, Search, UserPlus, Users } from 'lucide-react'
+import { TeacherStudentStatus } from '../../../students/components/TeacherStudentStatus'
+import { Eye, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { rosterIdentities } from '../../../../../components/TeacherRosterIdentity'
@@ -22,7 +23,7 @@ type Props = {
     students: (StudentPreview & { birthDate?: string | null; absenceReason?: string; scoreWarning?: boolean })[]
     available: { key: string; label: string }[]
     onAdd: (keys: string[]) => void | Promise<void>
-    onRefresh?: () => void
+    onRefresh: () => void
     canAdd?: boolean
 }
 
@@ -89,9 +90,7 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
             <div className="class-card-head">
                 <div>
                     <h2><Users aria-hidden="true" />Danh sách học sinh ({total})</h2>
-                    <p className="class-meta">{onRefresh ? `Sĩ số ${total}/${capacity} · ${seats} chỗ trống` : `${listed.length} hồ sơ mẫu`} · Lớp {title}
-                        {onRefresh && <button type="button" className="ml-2 underline" onClick={() => { setNotice(''); onRefresh() }}>Làm mới</button>}
-                    </p>
+                    <p className="class-meta">{`Sĩ số ${total}/${capacity} · ${seats} chỗ trống · Lớp ${title}`}</p>
                     {notice && <p className="class-meta" role="status">{notice}</p>}
                 </div>
                 <div className="roster-toolbar">
@@ -100,9 +99,13 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                         <option value="">Mặc định</option>
                         {sortOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
-                    <button className="class-button class-primary" type="button" disabled={!canAdd || !seats}
-                        onClick={() => { setNotice(''); add.current?.showModal() }}><Plus aria-hidden="true" />
-                        {!canAdd ? 'Lớp không nhận học sinh' : !seats ? 'Lớp đã đầy' : 'Thêm học sinh'}</button>
+                    <div className="flex items-center gap-[.6rem] justify-self-end">
+                        <button type="button" className="class-button" title="Làm mới" aria-label="Làm mới danh sách học sinh"
+                            onClick={() => { setNotice(''); onRefresh() }}><RefreshCw size={16} aria-hidden="true" /></button>
+                        <button className="class-button class-primary" type="button" disabled={!canAdd || !seats}
+                            onClick={() => { setNotice(''); add.current?.showModal() }}><Plus aria-hidden="true" />
+                            {!canAdd ? 'Lớp không nhận học sinh' : !seats ? 'Lớp đã đầy' : 'Thêm học sinh'}</button>
+                    </div>
                 </div>
             </div>
             <div className="roster-columns" aria-hidden="true">
@@ -123,8 +126,7 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                                 <span className="roster-score" data-warning={student.scoreWarning}>
                                     <span className="roster-label">Điểm TB </span>{student.score}
                                 </span>
-                                <span className="roster-status"><TeacherStudentStatus status={student.studentId
-                                    ? student.alert ? 'Cần theo dõi' : 'Đang học' : previewStatus(student)} /></span>
+                                <span className="roster-status"><TeacherStudentStatus status={student.alert ? 'Cần theo dõi' : 'Đang học'} /></span>
                                 <span className="roster-view" title="Xem hồ sơ"><Eye size={16} aria-hidden="true" /><span className="sr-only">Xem hồ sơ</span></span>
                             </button>
                         </li>
@@ -135,7 +137,7 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
             <dialog ref={add} className="lesson-dialog" aria-labelledby="class-add-student-title"
                 onCancel={event => { if (saving.current) event.preventDefault() }}
                 onClose={() => { setSelection([]); setCandidateQuery(''); setError('') }}>
-                <header className="dialog-head"><span className="dialog-avatar"><UserPlus aria-hidden="true" /></span><div><h2 id="class-add-student-title">Thêm học sinh</h2><p className="class-meta">Khối {grade} · Lớp {title} · {total}/{capacity} học sinh</p></div></header>
+                <DialogHead icon={UserPlus} title="Thêm học sinh" id="class-add-student-title" busy={busy} note={<>Khối {grade} · Lớp {title} · {total}/{capacity} học sinh</>} />
                 <form onSubmit={addStudent}>
                     <div className="dialog-body">
                         <fieldset className="class-student-selection" disabled={busy || !!error}>
@@ -165,7 +167,7 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                         <p className="class-meta class-student-count" aria-live="polite">Đã chọn {selected.length} học sinh</p>
                         <button className="class-button" type="button" disabled={busy} onClick={() => add.current?.close()}>Hủy</button>
                         {error ? <button className="class-button class-primary" type="button"
-                            onClick={() => { add.current?.close(); onRefresh?.() }}>Tải lại danh sách</button> :
+                            onClick={() => { add.current?.close(); onRefresh() }}>Tải lại danh sách</button> :
                             <button className="class-button class-primary" type="submit" disabled={busy || !selected.length || selected.length > seats}>{busy ? 'Đang thêm…' : 'Thêm vào lớp'}</button>}
                     </footer>
                 </form>

@@ -16,7 +16,7 @@ const styles = {
         '[&_h2]:m-0!',
         '[&_button]:justify-center [&_button]:font-bold [&_button]:rounded-[10px] [&_button]:[padding:9px_14px]',
         '[&_button]:text-[#164682]',
-        '[&_button.ve-teacher-prices-primary]:[background:linear-gradient(105deg,#234e89,#2b639d)]',
+        '[&_button.ve-teacher-prices-primary]:[background:#235e9f]',
         '[&_button.ve-teacher-prices-primary]:text-white [&_button.ve-teacher-prices-primary]:[border:0]',
         'w-[min(486px,calc(100%_-_24px))] m-auto max-h-[94dvh] shadow-[0_18px_65px_#0b1f4629]',
         '[&::backdrop]:bg-[#091d405c]',
@@ -84,7 +84,7 @@ const styles = {
     primary: [
         've-teacher-prices-primary flex items-center gap-[8px]',
         'justify-center font-bold rounded-[10px] [padding:9px_14px] text-[#164682]',
-        '[&:is(button)]:[background:linear-gradient(105deg,#234e89,#2b639d)] [&:is(button)]:text-white',
+        '[&:is(button)]:[background:#235e9f] [&:is(button)]:text-white',
         '[&:is(button)]:[border:0]',
         '[&:is(button):hover]:[filter:brightness(.92)]',
     ].join(' '),

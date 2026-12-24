@@ -1,3 +1,6 @@
+import { DialogHead } from '../../../../../components/DialogHead'
+import { RetryButton } from '../../../../../components/RetryButton'
+import { confirmDialog } from '../../../../../components/confirmDialog'
 import { isAxiosError } from 'axios'
 import { GraduationCap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -93,7 +96,7 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
     async function undo(list: PromotionStudent[]) {
         if (saving.current || !list.length) return
         const who = list.length === 1 ? list[0].full_name : `${list.length} học sinh`
-        if (!window.confirm(`Đưa ${who} về lại Khối ${grade}? Dùng khi vừa chuyển khối nhầm.`)) return
+        if (!await confirmDialog(`Đưa ${who} về lại Khối ${grade}? Dùng khi vừa chuyển khối nhầm.`, 'Đưa về khối cũ')) return
         saving.current = true
         setBusy(true)
         setError('')
@@ -113,13 +116,7 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
     return (
         <dialog ref={dialog} className={styles.dialog} aria-labelledby="teacher-promotion-title" onClose={onClose}
             onCancel={event => { if (saving.current) event.preventDefault() }}>
-            <header className={styles.dialogHead}>
-                <span className={styles.dialogIcon}><GraduationCap size={26} aria-hidden="true" /></span>
-                <div>
-                    <h2 id="teacher-promotion-title">{confirming ? `Chuyển ${chosen.length} học sinh lên Khối ${grade + 1}?` : 'Chuyển khối năm học mới'}</h2>
-                    <p>Khối 12 không chuyển khối. Dùng Kết thúc lớp khi các em học xong.</p>
-                </div>
-            </header>
+            <DialogHead icon={GraduationCap} title={confirming ? `Chuyển ${chosen.length} học sinh lên Khối ${grade + 1}?` : 'Chuyển khối năm học mới'} id="teacher-promotion-title" busy={busy} note="Khối 12 không chuyển khối. Dùng Kết thúc lớp khi các em học xong." />
             <div className={styles.fields}>
                 {confirming ? (
                     <ul className={styles.endNotes}>
@@ -163,7 +160,7 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
                     </>
                 )}
                 {error && <p className={styles.error} role="alert">{error}{' '}
-                    <button type="button" className="underline" disabled={busy} onClick={reload}>Tải lại danh sách</button>
+                    <RetryButton disabled={busy} onClick={reload}>Tải lại danh sách</RetryButton>
                 </p>}
             </div>
             <footer className={styles.dialogFooter}>

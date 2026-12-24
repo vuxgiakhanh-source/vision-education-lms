@@ -1,3 +1,4 @@
+import { DialogHead } from '../../../../../components/DialogHead'
 import { TeacherAssistantSelect } from '../../../schedule/shift_transfers/TeacherAssistantSelect'
 import { TeacherWeeklyEditor } from '../../components/TeacherWeeklyEditor'
 import ui from '../../components/teacherWeeklyEditorClasses'
@@ -100,10 +101,7 @@ export function TeacherClassSettingsDialog({ classroom, canAssign, onSaved, onEn
                 onBusy={value => { saving.current = value; setBusy(value) }}
                 onBack={() => setConfirmingEnd(false)}
                 onEnded={result => { dialog.current?.close(); onEnded(result) }} /> : <>
-            <header className={styles.dialogHead}>
-                <span className={styles.dialogIcon}><Settings size={26} aria-hidden="true" /></span>
-                <div><h2 id="teacher-class-settings-title">Cài đặt lớp</h2><p>Khối {classroom.grade} · Đang có {classroom.students} học sinh</p></div>
-            </header>
+            <DialogHead icon={Settings} title="Cài đặt lớp" id="teacher-class-settings-title" busy={busy} note={`Khối ${classroom.grade} · Đang có ${classroom.students} học sinh`} />
             <div className={ui.tabs}>
                 <button type="button" disabled={busy} aria-pressed={!weekly} onClick={() => setWeekly(false)}>Thông tin lớp</button>
                 <button type="button" disabled={busy} aria-pressed={weekly} onClick={() => { setWeekly(true); setWeeklyOpened(true) }}>Lịch học hằng tuần</button>

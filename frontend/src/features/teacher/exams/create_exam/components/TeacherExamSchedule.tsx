@@ -1,3 +1,4 @@
+import { DateInput } from '../../../../../components/DateInput'
 import { CalendarDays, Clock, Info } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { minutesBetweenCenterTimes } from '../../../../../lib/date'
@@ -161,7 +162,7 @@ export function TeacherExamSchedule({
                 <PracticeTags tags={fields.practice_tags ?? []} onChange={tags => edit('practice_tags', tags)} />
             </>}
             {fields.kind === 'homework' && <>
-                <label>Tuần học
+                <label>Buổi học
                     <input type="number" name="homeworkWeek" inputMode="numeric" min={1} step={1} required
                         placeholder="Ví dụ 8" value={fields.homework_week ?? ''}
                         onChange={event => edit('homework_week', event.target.value ? event.target.valueAsNumber : null)} />
@@ -176,8 +177,8 @@ export function TeacherExamSchedule({
                 </label>
                 {fixed && <div className="exam-timing-row">
                     <label>Ngày hết hạn
-                        <input name="closeDate" type="date" required value={closeDate}
-                            onChange={event => updateDateTime('closes_at', event.target.value, closeTime)} />
+                        <DateInput fieldName="closeDate" label="Ngày hết hạn" required value={closeDate}
+                            onChange={day => updateDateTime('closes_at', day, closeTime)} />
                     </label>
                     <ExamTimePicker label="Giờ hết hạn" value={closeTime}
                         onChange={time => updateDateTime('closes_at', closeDate, time)} />
@@ -188,13 +189,12 @@ export function TeacherExamSchedule({
                 <div className="exam-timing-row">
                     <label>
                         Ngày mở
-                        <input
-                            name="date"
-                            type="date"
+                        <DateInput
+                            fieldName="date"
+                            label="Ngày mở"
                             required
                             value={date}
-                            onChange={(event) => {
-                                const nextDate = event.target.value
+                            onChange={(nextDate) => {
                                 updateDateTime('opens_at', nextDate, time)
                                 if (nextDate && !closeDate) updateDateTime('closes_at', nextDate, closeTime)
                             }}
@@ -209,14 +209,12 @@ export function TeacherExamSchedule({
                 <div className="exam-timing-row">
                     <label>
                         Ngày đóng
-                        <input
-                            name="closeDate"
-                            type="date"
+                        <DateInput
+                            fieldName="closeDate"
+                            label="Ngày đóng"
                             required
                             value={closeDate}
-                            onChange={(event) => {
-                                updateDateTime('closes_at', event.target.value, closeTime)
-                            }}
+                            onChange={(day) => updateDateTime('closes_at', day, closeTime)}
                         />
                     </label>
                     <ExamTimePicker

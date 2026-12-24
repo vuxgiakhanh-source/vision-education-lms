@@ -1,3 +1,5 @@
+import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { examClassKey, examClassLabels } from '../../examClasses'
 import { TeacherAttemptDialog } from './TeacherAttemptDialog'
 import { confirmDialog } from '../../../../../components/confirmDialog'
@@ -5,7 +7,7 @@ import { examSettingsError, removeExamStudent } from '../settings/services/teach
 import type { AttemptAction } from '../services/teacherAttemptService'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { CalendarDays, CircleCheck, Clock, MonitorCheck, Search, WifiOff } from 'lucide-react'
+import { CalendarDays, CircleCheck, Clock, MonitorCheck, Search, WifiOff, ScrollText } from 'lucide-react'
 import { searchText } from '../../../../../lib/text'
 import { readExamLog, type ExamLogEntry, type ExamMonitorStudent } from '../../overview/services/publishedExamService'
 import { examProgressGroups, examScoreNumber, examStudentGroup, type ExamStudentFilter } from '../teacherExamStatus'
@@ -131,7 +133,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, readO
                                                 onClick={() => setLog({ attemptId, name: student.full_name })}>Nhật ký thi</button>}
                                             {student.integrity_reasons?.length > 0 && (
                                                 <details className={styles.integrity} data-level={student.integrity}>
-                                                    <summary>{student.integrity === 'flagged' ? 'Cần xem lại' : 'Cảnh báo'}</summary>
+                                                    <summary className="cursor-pointer list-none underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">{student.integrity === 'flagged' ? 'Cần xem lại' : 'Cảnh báo'}</summary>
                                                     {student.integrity_reasons.map(reason => <div key={reason}>{reason}</div>)}
                                                 </details>
                                             )}
@@ -215,10 +217,7 @@ function AttemptLog({ examId, attemptId, name, close }: { examId: number; attemp
     }, [load])
     return <dialog ref={modal} onClose={close} aria-label={'Nhật ký thi của ' + name}
             className="m-auto w-[min(94vw,32rem)] rounded-2xl bg-white p-5 text-left text-sm font-normal whitespace-normal text-slate-800 shadow-xl backdrop:bg-slate-950/40">
-            <div className="flex items-center justify-between gap-2">
-                <h3 className="text-lg font-bold">Nhật ký thi · {name}</h3>
-                <button type="button" className="p-2 text-blue-700" onClick={() => modal.current?.close()}>Đóng</button>
-            </div>
+            <DialogHead icon={ScrollText} title={`Nhật ký thi · ${name}`} flush />
             <p className="my-3 text-slate-600">Giờ máy chủ nhận sự kiện, mới nhất trước. Mất mạng có thể làm sự kiện đến muộn. Cần đối chiếu trước khi kết luận.</p>
             <ol className="max-h-[48dvh] divide-y divide-blue-100 overflow-auto overscroll-contain">
                 {entries.map(row => <li className="flex flex-wrap justify-between gap-2 py-3" key={row.id}>
@@ -229,8 +228,8 @@ function AttemptLog({ examId, attemptId, name, close }: { examId: number; attemp
             {busy ? <p role="status">Đang tải…</p> : failed ? <p role="alert">Chưa tải được nhật ký.</p>
                 : !entries.length && <p>Chưa ghi nhận sự kiện trình duyệt.</p>}
             <div className="mt-3 flex justify-end gap-3">
-                {before && <button type="button" disabled={busy} onClick={() => void load(before)}>Xem cũ hơn</button>}
-                <button type="button" disabled={busy} className="rounded-xl bg-blue-700 px-4 py-3 text-white" onClick={() => void load(null)}>Làm mới</button>
+                {before && <button className={secondaryButton} type="button" disabled={busy} onClick={() => void load(before)}>Xem cũ hơn</button>}
+                <button type="button" disabled={busy} className={primaryButton} onClick={() => void load(null)}>Làm mới</button>
             </div>
     </dialog>
 }

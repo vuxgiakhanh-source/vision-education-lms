@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { ArrowRight, ChevronDown, ClipboardList, Folder } from 'lucide-react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
@@ -9,7 +10,7 @@ import type { StudentAttendanceResponse } from '../services/studentAttendanceSer
 import { StudentDashboardMaterialList } from './StudentDashboardResources'
 import styles from '../studentDashboardClasses'
 
-export function SessionResourceButton({ panelId, title, type, expanded, onToggle }: {
+function SessionResourceButton({ panelId, title, type, expanded, onToggle }: {
   panelId: string
   title: string
   type: 'documents' | 'homework'
@@ -56,7 +57,7 @@ function StudentSessionRow({ session, upcoming, actions, library, onDocumentDeta
           <div>
             <h4 id={rowId}>{session.topic.trim() || 'Buổi học'}</h4>
             <div className={styles.lessonMeta}>
-              {session.teaching_week !== null && <span>Tuần {session.teaching_week}</span>}
+              {session.teaching_week !== null && <span>Buổi {session.teaching_week}</span>}
               <span>{formatLocalTimeRange(session.starts_at, session.ends_at)}</span>
               {session.class_name && <span>{session.class_name}</span>}
             </div>
@@ -65,18 +66,18 @@ function StudentSessionRow({ session, upcoming, actions, library, onDocumentDeta
       </div>
       <div className={styles.weekResources}>
         <SessionResourceButton panelId={documentsId} title="Tài liệu" type="documents" expanded={documentsOpen} onToggle={() => setDocumentsOpen(open => !open)} />
-        <SessionResourceButton panelId={homeworkId} title="Bài tập tuần" type="homework" expanded={homeworkOpen} onToggle={() => setHomeworkOpen(open => !open)} />
+        <SessionResourceButton panelId={homeworkId} title="Bài tập của buổi" type="homework" expanded={homeworkOpen} onToggle={() => setHomeworkOpen(open => !open)} />
       </div>
       <div className={styles.weekStatus}>
         {upcoming ? actions : <span className={`${styles.pill} ${styles.neutral}`}>Đã qua</span>}
       </div>
       <div id={documentsId} className={styles.weekResourcePanel} hidden={!documentsOpen}>
         <StudentDashboardMaterialList files={Array.isArray(materials) ? materials.filter(file => file.kind !== 'exercise') : materials}
-          empty="Chưa có tài liệu cho tuần này." onDocumentDetails={onDocumentDetails} onRetry={onRetryMaterials} />
+          empty="Chưa có tài liệu cho buổi này." onDocumentDetails={onDocumentDetails} onRetry={onRetryMaterials} />
       </div>
       <div id={homeworkId} className={styles.weekResourcePanel} hidden={!homeworkOpen}>
         <StudentDashboardMaterialList files={Array.isArray(materials) ? materials.filter(file => file.kind === 'exercise') : materials}
-          empty="Chưa có phiếu bài tập cho tuần này." onDocumentDetails={onDocumentDetails} onRetry={onRetryMaterials} />
+          empty="Chưa có phiếu bài tập cho buổi này." onDocumentDetails={onDocumentDetails} onRetry={onRetryMaterials} />
       </div>
     </section>
   )
@@ -155,11 +156,11 @@ export function StudentClassSessions({ current, actions, onDocumentDetails }: {
       <div className={styles.sessionHistoryControls}>
         {loading ? <p role="status">Đang tải lịch các buổi trước…</p> : failed ? <>
           <p role="alert">Không tải được lịch các buổi trước.</p>
-          <button type="button" className={styles.textLink} onClick={() => {
+          <RetryButton onClick={() => {
             setFailed(false)
             setLoading(true)
             setRetry(value => value + 1)
-          }}>Thử lại</button>
+          }} />
         </> : <>
           {past.length === 0 && <p>Chưa có buổi đã qua trong các tuần đang xem.</p>}
           <button type="button" className={styles.textLink} onClick={() => {

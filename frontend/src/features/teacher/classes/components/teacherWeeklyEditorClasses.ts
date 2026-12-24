@@ -42,12 +42,6 @@ const styles = {
     summary: 'text-[.88rem] text-[#175899] font-bold cursor-pointer',
     list: 'pl-[1.2rem] text-[.84rem] max-h-44 overflow-auto mt-2',
     remove: 'grid place-items-center w-[2.55rem] h-[2.55rem] bg-[#fff2f2] text-[#b4232e] rounded-[.55rem] cursor-pointer',
-    date: [
-        'relative min-w-0',
-        '[&_span]:bg-white [&_span]:absolute [&_span]:[inset:3px_2.2rem_3px_.5rem] [&_span]:flex [&_span]:items-center',
-        '[&_span]:pl-[.18rem] [&_span]:pointer-events-none [&_span]:text-[#173457]',
-        '[&_input:focus+span]:hidden',
-    ].join(' '),
 }
 
 export default styles

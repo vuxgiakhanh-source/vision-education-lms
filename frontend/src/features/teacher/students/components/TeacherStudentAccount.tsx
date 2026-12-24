@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import { confirmDialog } from '../../../../components/confirmDialog'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
@@ -54,7 +55,7 @@ export function TeacherStudentAccount({ studentId, onPhoneChanged }: { studentId
     }
 
     if (loadFailed) return <p className="profile-panel-copy" role="alert">{loadFailed}{' '}
-        <button className="underline" onClick={() => { setLoadFailed(''); setRetry(value => value + 1) }}>Thử lại</button>
+        <RetryButton onClick={() => { setLoadFailed(''); setRetry(value => value + 1) }} />
     </p>
     if (!account) return <p className="profile-panel-copy" role="status">Đang tải tài khoản…</p>
 

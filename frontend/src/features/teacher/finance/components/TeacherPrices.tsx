@@ -1,7 +1,12 @@
+import { summaryArrow } from '../../../../components/selectArrowClasses'
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
+import { DateInput } from '../../../../components/DateInput'
 import { TeacherStudentSearch } from './TeacherStudentSearch'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isAxiosError } from 'axios'
-import { GraduationCap, Info, Pencil, Plus, X } from 'lucide-react'
+import { GraduationCap, Info, Pencil, Plus, Banknote } from 'lucide-react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { money, showDate } from '../finance'
 import { readPrices, saveRate, type Prices, type Rate } from '../services/teacherTuitionService'
@@ -53,7 +58,7 @@ export function TeacherPrices({ navigation, today }: { navigation: ReactNode; to
     return <>
         <div className={s.toolbar}>{navigation}</div>
         {notice && <p className={s.notice} role="status">{notice}</p>}
-        {failed ? <p role="alert" className={s.notice}>Chưa tải được đơn giá. <button onClick={() => setReload(n => n + 1)}>Thử lại</button></p>
+        {failed ? <p role="alert" className={s.notice}>Chưa tải được đơn giá. <RetryButton onClick={() => setReload(n => n + 1)} /></p>
             : !data ? <p role="status">Đang tải đơn giá…</p> : <>
                 <section className={t.panel}>
                     <h2>Đơn giá theo khối</h2>
@@ -68,7 +73,7 @@ export function TeacherPrices({ navigation, today }: { navigation: ReactNode; to
                                 <strong>{current ? <>{money(current.value)} <span>/ buổi</span></> : 'Chưa đặt giá'}</strong>
                                 <small>{current ? 'Áp dụng từ ' + showDate(current.starts_on) : 'Chưa có giá áp dụng hôm nay'}</small>
                                 {history.length > 0 && <details open={history.some(r => r.starts_on > today)}>
-                                    <summary>Các mức giá ({history.length})</summary>
+                                    <summary className={summaryArrow}>Các mức giá ({history.length})</summary>
                                     {history.map(r => <button key={r.id} onClick={() => setEditor({ data, grade, item: r })}>
                                         {showDate(r.starts_on)} · {money(r.value)} <Pencil size={13} />
                                     </button>)}
@@ -150,9 +155,7 @@ function PriceDialog({ data, grade, item, today, close }: Editor & { today: stri
                 setError(typeof detail === 'string' ? detail : 'Chưa xác nhận được thay đổi. Hãy kiểm tra lại đơn giá.')
             }
         }}>
-            <div className={t.row}><h2 id="price-title">{grade ? 'Đơn giá khối ' + grade : (item ? 'Sửa' : 'Thêm') + ' học phí riêng'}</h2>
-                <button type="button" aria-label="Đóng" disabled={busy} onClick={() => close(false)}><X size={19} /></button>
-            </div>
+            <DialogHead icon={Banknote} title={grade ? 'Đơn giá khối ' + grade : (item ? 'Sửa' : 'Thêm') + ' học phí riêng'} id="price-title" flush busy={busy} onClose={() => close(false)} />
             <fieldset disabled={busy}>
                 {!grade && <>
                     {!item && <div className={t.types}>{(['student', 'session'] as const).map(key =>
@@ -185,8 +188,8 @@ function PriceDialog({ data, grade, item, today, close }: Editor & { today: stri
                 </label>
                 {raw && !!invalid && <small role="alert">Kiểm tra lại số tiền, tối đa 100 triệu đồng.</small>}
                 {scope !== 'session' && <div className={t.row}>
-                    <label>{grade ? 'Áp dụng từ ngày' : 'Từ ngày'}<input lang="vi" type="date" required min="2000-01-01" max="2100-12-31" value={start} onChange={e => setStart(e.target.value)} /></label>
-                    {!grade && <label>Đến ngày<input lang="vi" type="date" min={start} max="2100-12-31" value={end} onChange={e => setEnd(e.target.value)} /></label>}
+                    <label>{grade ? 'Áp dụng từ ngày' : 'Từ ngày'}<DateInput label={grade ? 'Áp dụng từ ngày' : 'Từ ngày'} required min="2000-01-01" max="2100-12-31" value={start} onChange={setStart} /></label>
+                    {!grade && <label>Đến ngày<DateInput label="Đến ngày" min={start} max="2100-12-31" value={end} onChange={setEnd} /></label>}
                 </div>}
                 {scope === 'student' && <small>Để trống ngày kết thúc nếu không giới hạn.</small>}
                 <div className={t.hint}>
@@ -196,8 +199,8 @@ function PriceDialog({ data, grade, item, today, close }: Editor & { today: stri
                 </div>
                 {duplicate && <p role="alert">Ngày này đã có giá. Chọn ngày khác hoặc sửa trong Các mức giá.</p>}
                 {error && <p role="alert">{error}</p>}
-                <footer><button type="button" onClick={() => close(false)}>Hủy</button>
-                    <button className={t.primary} disabled={blocked || !!duplicate}>{busy ? 'Đang lưu…' : grade ? 'Lưu đơn giá' : 'Lưu học phí riêng'}</button></footer>
+                <footer><button className={secondaryButton} type="button" onClick={() => close(false)}>Hủy</button>
+                    <button className={primaryButton} disabled={blocked || !!duplicate}>{busy ? 'Đang lưu…' : grade ? 'Lưu đơn giá' : 'Lưu học phí riêng'}</button></footer>
             </fieldset>
         </form>
     </dialog>

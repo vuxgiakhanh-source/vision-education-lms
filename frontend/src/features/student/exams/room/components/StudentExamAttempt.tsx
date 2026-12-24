@@ -1,5 +1,7 @@
 'use client'
 
+import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { confirmDialog } from '../../../../../components/confirmDialog'
 import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, Send, Trash2 } from 'lucide-react'
 import Image from 'next/image'
@@ -248,11 +250,11 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                 </>
             )}
             {!attemptEnded && <dialog ref={dialog} className={ui.confirm} aria-labelledby="student-exam-submit-title">
-                <h2 id="student-exam-submit-title">Nộp bài thi?</h2>
+                <DialogHead icon={Send} title="Nộp bài thi?" id="student-exam-submit-title" flush />
                 <p>Bạn đã làm {answered}/{questions.length} câu. Sau khi nộp, bạn không thể sửa đáp án.</p>
                 <div>
-                    <button type="button" className={ui.secondary} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
-                    <button type="button" className={ui.primary} disabled={working || attemptEnded || locked || !canWrite} onClick={submit}>Xác nhận nộp</button>
+                    <button type="button" className={secondaryButton} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
+                    <button type="button" className={primaryButton} disabled={working || attemptEnded || locked || !canWrite} onClick={submit}>Xác nhận nộp</button>
                 </div>
             </dialog>}
         </section>

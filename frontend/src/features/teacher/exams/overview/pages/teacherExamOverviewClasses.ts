@@ -265,7 +265,6 @@ const styles = {
         '[&[data-state=upcoming]]:text-[#6332af] [&[data-state=upcoming]]:bg-[#eee5ff]',
     ].join(' '),
     empty: 'text-[#435b80] text-center [padding:28px_12px]',
-    previewNote: '[margin:12px_0_0] text-[#4d6384] text-[12px]',
     dialog: [
         'inset-0 m-auto w-[min(640px,calc(100vw_-_28px))] max-h-[85dvh] overflow-auto p-[22px] [border:1px_solid_#d4e1f7]',
         'rounded-[20px] bg-[#f8fbff] text-[#10264a]',

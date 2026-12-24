@@ -1,7 +1,9 @@
+import { DialogHead } from '../../../../../components/DialogHead'
+import { RetryButton } from '../../../../../components/RetryButton'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import buttons from '../../components/teacherClassesPageClasses'
 import styles from '../../create/components/teacherCreateClassDialogClasses'
-import { ChevronDown, CalendarDays, ChartNoAxesColumn, Download, FileDown, FileSpreadsheet, FileText, GraduationCap, StickyNote, Users, X } from 'lucide-react'
+import { ChevronDown, CalendarDays, ChartNoAxesColumn, Download, FileDown, FileSpreadsheet, FileText, GraduationCap, StickyNote, Users } from 'lucide-react'
 import { useTeacherReportSelection } from '../useTeacherReportSelection'
 import { exportReport, type ExportSection } from '../services/reportService'
 import s from './teacherExportDialogClasses'
@@ -51,15 +53,7 @@ export function TeacherExportDialog({ classId, title, month, onClose }: Props) {
                 if (busy || picker.current?.open) event.preventDefault()
                 if (picker.current?.open) picker.current.open = false
             }}>
-            <header className={`${styles.dialogHead} ${s.head}`}>
-                <span className={styles.dialogIcon}><FileDown size={26} aria-hidden="true" /></span>
-                <div>
-                    <h2 id="export-heading">Xuất báo cáo</h2>
-                    <p>Chọn thời gian, nội dung và định dạng tệp cho lớp.</p>
-                </div>
-                <button type="button" className="dialog-close" aria-label="Đóng" disabled={busy}
-                    onClick={() => dialog.current?.close()}><X size={20} /></button>
-            </header>
+            <DialogHead icon={FileDown} title="Xuất báo cáo" id="export-heading" busy={busy} note="Chọn thời gian, nội dung và định dạng tệp cho lớp." />
             <form onSubmit={submit} onChange={() => setError('')}>
                 <div className={`${styles.fields} ${s.body}`} inert={busy}>
                     <fieldset>
@@ -71,10 +65,10 @@ export function TeacherExportDialog({ classId, title, month, onClose }: Props) {
                                     <option value="month">Theo tháng</option>
                                 </select>
                             </label>
-                            {bySession ? <label>{multiple ? 'Tuần dạy' : 'Buổi học'}
-                                <select value={session} aria-label={multiple ? 'Tuần dạy' : 'Buổi học'} onChange={e => setSession(Number(e.target.value))}>
+                            {bySession ? <label>{multiple ? 'Buổi thứ' : 'Buổi học'}
+                                <select value={session} aria-label={multiple ? 'Buổi thứ' : 'Buổi học'} onChange={e => setSession(Number(e.target.value))}>
                                     {!schedule?.length && <option value={0}>{loadError ? 'Không tải được lịch' : schedule ? 'Lớp chưa có buổi học' : 'Đang tải…'}</option>}
-                                    {!!schedule?.length && !session && <option value={0} disabled>{multiple ? 'Chọn tuần dạy' : 'Chọn buổi học'}</option>}
+                                    {!!schedule?.length && !session && <option value={0} disabled>{multiple ? 'Chọn buổi thứ' : 'Chọn buổi học'}</option>}
                                     {schedule?.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
                                 </select>
                             </label> : <label>Tháng
@@ -103,10 +97,10 @@ export function TeacherExportDialog({ classId, title, month, onClose }: Props) {
                             </div>
                         </div>
                         {!selected.length && <p role="alert" className={styles.error}>Chọn ít nhất một lớp.</p>}
-                        {multiple && <p className={styles.help}>Xuất chung một tệp, mỗi dòng có tên lớp.{bySession && ' Gồm mọi buổi có cùng số tuần dạy trong khoảng ngày hiển thị.'}</p>}
+                        {multiple && <p className={styles.help}>Xuất chung một tệp, mỗi dòng có tên lớp.{bySession && ' Gồm mọi buổi có cùng số thứ tự trong khoảng ngày hiển thị.'}</p>}
                         {bySession && sections.includes('grades') && <p className={styles.help}>Chỉ tính bài thi mở trong giờ của buổi đã chọn.</p>}
                         {(classError || (bySession && loadError)) && <p role="alert" className={styles.error}>Không tải được {classError ? 'danh sách lớp' : 'lịch học'}.{' '}
-                            <button type="button" className="underline" onClick={retrySelection}>Thử lại</button>
+                            <RetryButton onClick={retrySelection} />
                         </p>}
                     </fieldset>
                     <fieldset>

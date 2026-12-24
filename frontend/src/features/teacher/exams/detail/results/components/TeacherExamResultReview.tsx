@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../../components/RetryButton'
 import { useCallback, useEffect, useState } from 'react'
 import { ExamAnswerFields } from '../../../../../../components/exams/ExamAnswerFields'
 import { ExamPdf } from '../../../../../../components/exams/ExamPdf'
@@ -33,7 +34,7 @@ export function TeacherExamResultReview({ examId, attemptId }: { examId: number;
     if (result === 'loading') return <p className={detailStyles.notice} role="status">Đang tải bài đã nộp…</p>
     if (result === 'failed') return <p className={detailStyles.notice} role="status">
         Chưa mở được bài đã nộp.{' '}
-        <button type="button" onClick={() => { setResult('loading'); setRevision(value => value + 1) }}>Thử lại</button>
+        <RetryButton onClick={() => { setResult('loading'); setRevision(value => value + 1) }} />
     </p>
 
     const score = formatExamScore(result)

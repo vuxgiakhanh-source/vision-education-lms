@@ -824,7 +824,7 @@ def test_insert_notice_is_atomic_and_only_goes_to_the_new_lesson_roster(api, mon
                       (99, f"/teacher-schedule?session={sid}&date=2027-01-06")]:
         history = client.get("/notifications", headers=auth(uid)).json()
         notice, = [row for row in history["items"] if row["href"] == link]
-        assert not notice["is_read"] and "Tuần 2" in notice["body"] and "14:00 – 17:00" in notice["body"]
+        assert not notice["is_read"] and "Buổi 2" in notice["body"] and "14:00 – 17:00" in notice["body"]
 
 def test_weekly_append_stops_at_two_years(api):
     client, _ = api

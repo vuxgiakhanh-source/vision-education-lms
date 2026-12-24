@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
 import { useTeacherFolders } from '../../../materials/components/TeacherFolders'
@@ -35,7 +36,7 @@ export function TeacherGradeFiles({ classId, grade }: { classId: number; grade: 
     }
 
     if (failed) return <p className="class-card" role="alert">Không tải được tài liệu.{' '}
-        <button type="button" className="underline" onClick={refresh}>Thử lại</button>
+        <RetryButton onClick={refresh} />
     </p>
     if (!data) return <p className="class-card" role="status">Đang tải tài liệu…</p>
     const files = data.files.map(file => ({

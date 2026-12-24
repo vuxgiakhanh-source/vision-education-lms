@@ -1,3 +1,4 @@
+import { DialogHead } from '../../../../../components/DialogHead'
 import { TeacherAssistantAssignment } from '../../../schedule/shift_transfers/TeacherAssistantAssignment'
 import { BookOpen } from 'lucide-react'
 import { useRef, useState, type FormEvent, type RefObject } from 'react'
@@ -71,10 +72,7 @@ export function TeacherCreateClassDialog({ dialog, onCreate }: {
             setError('')
             setFormKey(value => value + 1)
         }}>
-            <header className={styles.dialogHead}>
-                <span className={styles.dialogIcon}><BookOpen size={26} aria-hidden="true" /></span>
-                <div><h2 id="teacher-create-class-title">Tạo lớp học</h2><p>Lịch học sẽ được tạo theo thứ và ca đã chọn.</p></div>
-            </header>
+            <DialogHead icon={BookOpen} title="Tạo lớp học" id="teacher-create-class-title" note="Lịch học sẽ được tạo theo thứ và ca đã chọn." busy={busy} />
             <form noValidate onSubmit={submit} onChange={() => setError('')}>
                 <div className={styles.fields} inert={busy}>
                     <p className={styles.help}>Các trường đều bắt buộc, trừ ngày kết thúc.</p>

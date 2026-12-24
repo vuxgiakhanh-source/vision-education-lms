@@ -1,3 +1,6 @@
+import { dialogFooter, primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { BookOpenCheck } from 'lucide-react'
+import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
@@ -57,7 +60,7 @@ export function TeacherPaperTopicsDialog({ paper, onClose, newPractice = false }
 
     return <dialog ref={dialog} className={s.dialog} onClose={onClose} aria-labelledby="paper-topics-title">
         <form onSubmit={save}>
-            <h2 id="paper-topics-title">Tự luyện · {paper.title}</h2>
+            <DialogHead icon={BookOpenCheck} title={`Tự luyện · ${paper.title}`} id="paper-topics-title" flush />
             {initial && <>
                 <label>Học sinh được luyện đề
                     <select name="grade" required={newPractice} defaultValue={initial.practice.grade ?? ''} disabled={saving}>
@@ -85,8 +88,10 @@ export function TeacherPaperTopicsDialog({ paper, onClose, newPractice = false }
                 </label>
             </div>)}
             {error && <p role="alert">{error}</p>}
-            <button type="button" onClick={() => dialog.current?.close()}>Đóng</button>
-            {initial && <button className={s.primary} disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu thiết lập'}</button>}
+            <div className={dialogFooter}>
+                <button type="button" className={secondaryButton} onClick={() => dialog.current?.close()}>{initial ? 'Hủy' : 'Đóng'}</button>
+                {initial && <button className={primaryButton} disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu thiết lập'}</button>}
+            </div>
         </form>
     </dialog>
 }

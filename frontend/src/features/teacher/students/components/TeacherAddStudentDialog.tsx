@@ -1,7 +1,10 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { RetryButton } from '../../../../components/RetryButton'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { BirthDateInput, birthDateError, readBirthDate } from '../../../../components/BirthDateInput'
-import { CalendarDays, GraduationCap, Info, Layers, Phone, Plus, School, UserPlus, UserRound, Users, X } from 'lucide-react'
+import { CalendarDays, GraduationCap, Info, Layers, Phone, Plus, School, UserPlus, UserRound, Users } from 'lucide-react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { classGrades } from '../../classes/create/types/classSetup'
 import { createStudent, getStudentCreateOptions, type StudentCreateOptions } from '../services/studentCreateService'
@@ -90,16 +93,7 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
             onCancel={event => { if (savingRequest.current) event.preventDefault() }}>
             <form noValidate onSubmit={submit} onChange={() => setError('')} autoComplete="off">
                 <div className={s.body}>
-                    <header>
-                        <UserPlus aria-hidden="true" />
-                        <div>
-                            <h2 id="new-student-title">Thêm học sinh mới</h2>
-                            <p>Học sinh dùng số điện thoại để đăng nhập và phải đổi mật khẩu lần đầu.</p>
-                        </div>
-                        <button type="button" aria-label="Đóng" disabled={saving} onClick={() => dialog.current?.close()}>
-                            <X />
-                        </button>
-                    </header>
+                    <DialogHead icon={UserPlus} title="Thêm học sinh mới" id="new-student-title" note="Học sinh dùng số điện thoại để đăng nhập và phải đổi mật khẩu lần đầu." flush busy={saving} />
                     <fieldset disabled={saving}>
                         <legend>
                             <span>
@@ -231,10 +225,10 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                         </div>
                         {lookups === 'failed' && <p role="status">
                             Không tải được danh sách lớp.{' '}
-                            <button type="button" className="underline" onClick={() => {
+                            <RetryButton onClick={() => {
                                 setLookups(null)
                                 setLookupRevision(value => value + 1)
-                            }}>Thử lại</button>
+                            }} />
                         </p>}
                     </fieldset>
                     <aside>
@@ -246,10 +240,10 @@ export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => v
                 </div>
                 <footer>
                     {error && <p role="alert" className={s.error}>{error}</p>}
-                    <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>
+                    <button className={secondaryButton} type="button" disabled={saving} onClick={() => dialog.current?.close()}>
                         Hủy
                     </button>
-                    <button type="submit" disabled={saving || !options || (options.class_required !== false && !classId)}>
+                    <button className={primaryButton} type="submit" disabled={saving || !options || (options.class_required !== false && !classId)}>
                         <Plus />
                         {saving ? 'Đang lưu…' : 'Thêm học sinh'}
                     </button>

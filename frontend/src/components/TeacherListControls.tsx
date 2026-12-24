@@ -28,8 +28,8 @@ export function TeacherExcelButton({ busy, disabled, onClick }: {
     onClick: () => void
 }) {
     return <button type="button" disabled={busy || disabled} onClick={onClick}
-        className="flex min-h-[2.45rem] items-center justify-center gap-[.65rem] rounded-[.65rem] border-none bg-[#1157b5] px-4 py-0
-            text-[.9rem] leading-[1.4] font-[650] whitespace-nowrap text-white hover:bg-[#0c468f]
+        className="flex min-h-[42px] items-center justify-center gap-[.65rem] rounded-[.65rem] border-none bg-[#235e9f] px-4 py-0
+            text-[.9rem] leading-[1.4] font-[650] whitespace-nowrap text-white hover:bg-[#174c85]
             [@media(max-width:580px)]:px-[.55rem] [@media(max-width:580px)]:text-[.8rem]">
         <Download size={17} aria-hidden />
         {busy ? 'Đang xuất…' : 'Xuất Excel'}

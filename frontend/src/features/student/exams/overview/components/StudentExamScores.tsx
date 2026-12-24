@@ -4,19 +4,11 @@ import { EmptyState } from '../../../../../components/EmptyState'
 import { useExamScores } from './useExamScores'
 import styles from './studentExamOverviewClasses'
 
-export type StudentScoreSummary = {
-    average: number
-    bestRank: string
-    accuracy: number
-    trend: number[]
-}
-
 const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export function StudentExamScores({ preview }: { preview?: StudentScoreSummary }) {
-    const { rows, graded, average, best, retry } = useExamScores(preview ? [] : undefined)
-    const mean = preview?.average ?? average
-    const trend = preview?.trend ?? graded.slice(-5).map(item => item.value)
+export function StudentExamScores() {
+    const { rows, graded, average, best, retry } = useExamScores()
+    const trend = graded.slice(-5).map(item => item.value)
 
     return (
         <aside className={styles.panel} aria-labelledby="student-exam-score-title">
@@ -28,21 +20,21 @@ export function StudentExamScores({ preview }: { preview?: StudentScoreSummary }
                     Chưa tải được điểm thi.
                     <button type="button" className={styles.enter} onClick={retry}>Thử lại</button>
                 </div>
-            ) : mean !== null ? (
+            ) : average !== null ? (
                 <>
                     <div className={styles.progress}>
-                        <div className={styles.ring} style={{ '--score-angle': `${mean * 29.4}deg` } as CSSProperties}>
-                            <strong>{number.format(mean)}</strong>
+                        <div className={styles.ring} style={{ '--score-angle': `${average * 29.4}deg` } as CSSProperties}>
+                            <strong>{number.format(average)}</strong>
                             <span>Điểm TB / 10</span>
                         </div>
                         <dl className={styles.metrics}>
                             <div className={styles.metric}>
-                                <dt><Trophy className={styles.rankIcon} aria-hidden="true" /><span>{preview ? 'Xếp hạng cao nhất' : 'Điểm cao nhất'}</span></dt>
-                                <dd>{preview ? preview.bestRank : best === null ? '—' : number.format(best) + ' / 10'}</dd>
+                                <dt><Trophy className={styles.rankIcon} aria-hidden="true" /><span>Điểm cao nhất</span></dt>
+                                <dd>{best === null ? '—' : number.format(best) + ' / 10'}</dd>
                             </div>
                             <div className={styles.metric}>
-                                <dt><Target className={styles.accuracyIcon} aria-hidden="true" /><span>{preview ? 'Tỉ lệ đúng trung bình' : 'Lượt đã chấm'}</span></dt>
-                                <dd>{preview ? preview.accuracy + '%' : graded.length}</dd>
+                                <dt><Target className={styles.accuracyIcon} aria-hidden="true" /><span>Lượt đã chấm</span></dt>
+                                <dd>{graded.length}</dd>
                             </div>
                         </dl>
                     </div>

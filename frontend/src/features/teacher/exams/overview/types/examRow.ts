@@ -7,7 +7,7 @@ export type ExamRow = {
     id: number
     title: string
     audience: string
-    classIds?: number[]
+    classIds: number[]
     groups: string[]
     date: string
     time: string

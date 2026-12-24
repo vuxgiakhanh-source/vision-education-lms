@@ -1,5 +1,5 @@
 import { examKindLabels } from '../../../../../components/exams/examKind'
-import { CalendarDays, ChevronDown, ChevronRight, Clock3, FileText, GraduationCap, Play, SquareCheck, type LucideIcon } from 'lucide-react'
+import { CalendarDays, ChevronRight, Clock3, FileText, GraduationCap, Play, SquareCheck, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { EmptyState } from '../../../../../components/EmptyState'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
@@ -74,14 +74,12 @@ export function StudentExamList({
                                 <option value="all">Tất cả loại bài</option>
                                 {Object.entries(examKindLabels).filter(([kind]) => kind !== 'practice').map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                             </select>
-                            <ChevronDown aria-hidden="true" />
                         </span>
                         <span className={styles.selectWrap}>
                             <select aria-label="Lọc kỳ thi theo trạng thái" value={filter} onChange={event => onFilterChange(event.target.value)} disabled={!sorted.length}>
                                 <option value="all">Tất cả trạng thái</option>
                                 {Object.entries(states).map(([id, state]) => <option key={id} value={id}>{state.label}</option>)}
                             </select>
-                            <ChevronDown aria-hidden="true" />
                         </span>
                     </div>
                 )}
@@ -146,7 +144,7 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
             <div className={styles.examCopy}>
                 <div className={styles.examHeading}>
                     <h3 className={`${styles.examTitle} text-[.95rem]! font-bold! leading-[1.35]! tracking-[-.02em]!`}>{exam.title}</h3>
-                    <span className={`${styles.kindBadge} px-[.4rem]! py-[.1rem]! text-[.69rem]! tracking-normal! ${kindColors[kind]}`} data-kind={kind}>{examKindLabels[kind]}{isHomework && exam.homework_week ? ` · Tuần ${exam.homework_week}` : null}</span>
+                    <span className={`${styles.kindBadge} px-[.4rem]! py-[.1rem]! text-[.69rem]! tracking-normal! ${kindColors[kind]}`} data-kind={kind}>{examKindLabels[kind]}{isHomework && exam.homework_week ? ` · Buổi ${exam.homework_week}` : null}</span>
                 </div>
                 <div className={`${styles.examMeta} mt-[.28rem]! text-[.82rem]! tracking-normal!`}>
                     {isHomework ? (

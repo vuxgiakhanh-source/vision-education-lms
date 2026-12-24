@@ -1,3 +1,5 @@
+import { RetryButton } from '../../../../components/RetryButton'
+import { DateInput } from '../../../../components/DateInput'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -59,7 +61,7 @@ export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props
 
     if (!draft || !original) {
         return loading ? <p className="profile-panel-copy">Đang tải thông tin…</p> :
-            <p className="profile-panel-copy" role="alert">Không tải được hồ sơ. <button className="underline" onClick={reload}>Thử lại</button></p>
+            <p className="profile-panel-copy" role="alert">Không tải được hồ sơ. <RetryButton onClick={reload} /></p>
     }
 
     function change(values: Partial<StudentDetails>) {
@@ -112,8 +114,8 @@ export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props
                 </label>
                 <div className="student-details-pair">
                     <label>Ngày sinh
-                        <input type="date" min="1000-01-01" value={draft.date_of_birth ?? ''}
-                            onChange={e => change({ date_of_birth: e.target.value || null })} />
+                        <DateInput label="Ngày sinh" value={draft.date_of_birth ?? ''}
+                            onChange={day => change({ date_of_birth: day || null })} />
                     </label>
                     <label>SĐT phụ huynh
                         <input type="tel" inputMode="numeric" pattern="0[0-9]{9}" maxLength={10}
@@ -126,7 +128,7 @@ export function TeacherStudentDetails({ studentId, focusNote, onRefresh }: Props
                         onChange={e => change({ teacher_note: e.target.value || null })} />
                 </label>
             </fieldset>
-            {readFailed && <p role="alert">Chưa tải được hồ sơ mới nhất. <button type="button" disabled={loading || busy} onClick={reload}>Thử lại</button></p>}
+            {readFailed && <p role="alert">Chưa tải được hồ sơ mới nhất. <RetryButton disabled={loading || busy} onClick={reload} /></p>}
             {conflict ? <p role="alert" className="profile-account-error">Hồ sơ đã được sửa ở nơi khác. Bản nháp của bạn vẫn còn. Hãy sao chép phần cần giữ trước khi tải lại.</p>
                 : error && <p role="alert" className="profile-account-error">{error}</p>}
             {message && <p role="status">{message}</p>}

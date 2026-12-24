@@ -1,17 +1,11 @@
+import { primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { RetryButton } from '../../../../components/RetryButton'
+import { confirmDialog } from '../../../../components/confirmDialog'
 import { MaterialFileBadge } from '../../../../components/materials/MaterialFileBadge'
 import { isAxiosError } from 'axios'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import {
-    ArrowDownUp,
-    ClipboardList,
-    FileText,
-    GraduationCap,
-    Layers,
-    Pencil,
-    Plus,
-    Upload,
-} from 'lucide-react'
+import { ArrowDownUp, ClipboardList, FileText, GraduationCap, Layers, Pencil, Plus, Upload, FilePlus, Tags } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { searchText } from '../../../../lib/text'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -187,7 +181,7 @@ export function TeacherPaperBank() {
                         </select>
                     </label>
                 </div>
-                {failed && <button onClick={() => refresh((n) => n + 1)}>Chưa tải được kho đề. Thử lại</button>}
+                {failed && <p role="alert">Chưa tải được kho đề. <RetryButton onClick={() => refresh((n) => n + 1)} /></p>}
                 {visible.length ? (
                     <div className={b.wrap + ' ' + b.paperWrap}>
                         <table className={b.papers}>
@@ -291,7 +285,7 @@ export function TeacherPaperBank() {
                 </TeacherBankDialog>
             )}
             {adding && (
-                <TeacherBankDialog title="Tạo đề mới" close={() => add(false)}>
+                <TeacherBankDialog icon={FilePlus} title="Tạo đề mới" close={() => add(false)}>
                     <button className={b.choice} onClick={() => router.push('/teacher-materials/import')}>
                         <Upload />
                         <div>
@@ -347,7 +341,7 @@ function CategoryEditor({ catalog, close, changed }: {
             setBusy(false)
         }
     }
-    return <TeacherBankDialog title="Chỉnh sửa loại đề" busy={busy} close={close}>
+    return <TeacherBankDialog icon={Tags} title="Chỉnh sửa loại đề" busy={busy} close={close}>
         <p className="mb-3 text-sm text-slate-600">Đổi tên sẽ cập nhật tất cả đề dùng loại này, kể cả đề của học sinh.</p>
         <form onSubmit={e => { e.preventDefault(); void save() }}>
             <label>{editing ? 'Đổi tên loại đề' : 'Thêm loại đề'}
@@ -355,13 +349,13 @@ function CategoryEditor({ catalog, close, changed }: {
                     onChange={e => setName(e.target.value)} />
             </label>
             <div className="flex flex-wrap gap-2">
-                <button className={b.primary} disabled={busy || !name.trim() || name.trim() === editing?.name}>
+                <button className={primaryButton} disabled={busy || !name.trim() || name.trim() === editing?.name}>
                     {editing ? 'Lưu tên' : 'Thêm loại đề'}
                 </button>
                 {editing && <>
-                    <button type="button" disabled={busy} className={b.outline} onClick={() => select()}>Hủy</button>
-                    <button type="button" disabled={busy} className="ml-auto text-red-700" onClick={() => {
-                        if (window.confirm('Xóa loại đề “' + editing.name + '” khỏi danh sách chung?')) void save(true)
+                    <button type="button" disabled={busy} className={secondaryButton} onClick={() => select()}>Hủy</button>
+                    <button type="button" disabled={busy} className="ml-auto text-red-700" onClick={async () => {
+                        if (await confirmDialog('Xóa loại đề “' + editing.name + '” khỏi danh sách chung?', 'Xóa loại đề')) void save(true)
                     }}>Xóa loại đề</button>
                 </>}
             </div>

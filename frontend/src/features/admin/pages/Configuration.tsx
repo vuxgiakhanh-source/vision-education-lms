@@ -1,3 +1,4 @@
+import { DateTimeInput } from '../../../components/DateInput'
 import { useScreenCache } from '../services/workspace'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Save, RotateCcw, Bell, Building2, Clock, FolderUp, ShieldCheck, SlidersHorizontal } from 'lucide-react'
@@ -85,24 +86,35 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         return (
             <label className={time ? timeLabel : labels[group]}>
                 {text}
-                <input
-                    className={control + ' max-[720.98px]:text-[14px]!'}
-                    name={key}
-                    aria-invalid={invalidKey === key}
-                    aria-describedby={invalidKey === key ? 'setting-error' : undefined}
-                    value={String(draft[key] ?? '').slice(0, time ? 16 : 300)}
-                    type={time ? 'datetime-local' : range ? 'number' : 'text'}
-                    maxLength={key === 'name' ? 80 : undefined}
-                    required={!!range || key === 'name'}
-                    pattern={key === 'name' ? '.*\\S.*' : undefined}
-                    disabled={time && !draft.maintenance}
-                    min={range?.[0]}
-                    max={range?.[1]}
-                    onChange={(e) => {
-                        const value = e.target.value
-                        change(key, range && value !== '' ? Number(value) : time ? value || null : value)
-                    }}
-                />
+                {time ? (
+                    <DateTimeInput
+                        fieldName={key}
+                        label={text}
+                        invalid={invalidKey === key}
+                        describedBy={invalidKey === key ? 'setting-error' : undefined}
+                        value={String(draft[key] ?? '').slice(0, 16)}
+                        disabled={!draft.maintenance}
+                        onChange={(moment) => change(key, moment || null)}
+                    />
+                ) : (
+                    <input
+                        className={control + ' max-[720.98px]:text-[14px]!'}
+                        name={key}
+                        aria-invalid={invalidKey === key}
+                        aria-describedby={invalidKey === key ? 'setting-error' : undefined}
+                        value={String(draft[key] ?? '').slice(0, 300)}
+                        type={range ? 'number' : 'text'}
+                        maxLength={key === 'name' ? 80 : undefined}
+                        required={!!range || key === 'name'}
+                        pattern={key === 'name' ? '.*\\S.*' : undefined}
+                        min={range?.[0]}
+                        max={range?.[1]}
+                        onChange={(e) => {
+                            const value = e.target.value
+                            change(key, range && value !== '' ? Number(value) : value)
+                        }}
+                    />
+                )}
                 {invalidKey === key && (
                     <span role="alert" id="setting-error" className="col-span-full text-[13px] font-[600] text-[#b91c35]">
                         {range ? `Nhập số nguyên từ ${range[0]} đến ${range[1]}.` : time ? 'Kiểm tra lại thời gian.' : 'Nhập tên trung tâm.'}

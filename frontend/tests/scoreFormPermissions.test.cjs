@@ -21,6 +21,7 @@ function mount() {
     const state = []
     let slot, receive
     const mocks = {
+        '../../../../../components/RetryButton': { RetryButton: () => null },
         react: {
             useState(initial) {
                 const i = slot++
@@ -35,6 +36,8 @@ function mount() {
         '../../../../score-forms/scoreFormClasses': scoreFormClasses,
         '../../../../score-forms/ScoreEntry': loadComponent('score-forms/ScoreEntry.tsx', {
             './scoreFormClasses': scoreFormClasses,
+            '../../components/DialogHead': { DialogHead: () => null },
+            '../../components/buttonClasses': loadComponent('../components/buttonClasses.ts', {}),
             '../auth/session/authenticatedApi': {},
         }),
         '../services/teacherScoreFormService': { scoreCorrectionUrl: () => '/score' },
@@ -100,31 +103,28 @@ test('cover and swap shortcuts open only the selected session form, without clas
                 return jsx.jsx(type, props, key)
             },
         },
+        '../../../../../components/RetryButton': { RetryButton: () => null },
         react: {
             useState: initial => initial === 'attendance' ? [active, value => { active = value }] :
                 require('react').useState(initial),
         },
         '../../../auth/guards/AuthGuard': { useAuthProfile: () => ({ role: 'teaching_assistant' }) },
-        '../../students/components/TeacherStudentPreviewProvider': { useTeacherStudentPreview: () => ({ newStudents: [] }) },
-        '../../students/mock/teacherClassStudents.mock': { classStudentPreview: {} },
         '../attendance/components/TeacherLiveClassAttendance': {
             TeacherLiveClassAttendance: ({ active }) => active ? 'Attendance active' : null,
         },
         '../grades/components/TeacherScoreForm': { TeacherScoreForm: ({ sid }) => 'Form ' + sid },
         '../../sessions/components/TeacherSessionDialog': { formatLessonDate: date => date },
-        '../../../../lib/date': { formatCenterDateTime: () => '' },
         './teacherClassesPageClasses': loadComponent('teacher/classes/components/teacherClassesPageClasses.ts', {}),
         ...Object.fromEntries([
-            '../attendance/components/TeacherClassAttendance', '../attendance/components/TeacherClassAttendanceSchedule',
-            '../attendance/mock/teacherClassAttendance.mock', '../files/components/TeacherClassFiles',
+            '../attendance/components/TeacherClassAttendanceSchedule',
             '../files/components/TeacherGradeFiles', '../grades/components/TeacherClassGrades',
-            '../reports/components/TeacherClassReport', '../students/components/TeacherClassStudents',
-            '../students/components/TeacherOfficialRoster', '../sessions/components/TeacherClassSessions',
+            '../reports/components/TeacherClassReport',
+            '../students/components/TeacherOfficialRoster',
             '../sessions/components/TeacherScheduledSessions',
         ].map(id => [id, {}])),
     })
     for (const [duty, id] of [['cover', 42], ['swap', 56]]) {
-        const props = { liveOnly: true, added: [], initialAttendance: { duty, id, classId: 3, date: '2026-12-26' } }
+        const props = { classId: 3, initialAttendance: { duty, id, classId: 3, date: '2026-12-26' } }
         const render = () => renderToStaticMarkup(require('react').createElement(TeacherClassDetail, props))
         active = 'attendance'
         const initial = render()

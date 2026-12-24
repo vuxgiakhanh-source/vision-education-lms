@@ -1,5 +1,6 @@
 'use client'
 
+import { RetryButton } from '../../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
@@ -119,7 +120,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
     const exam = data?.exam
     const students = data?.students ?? []
     const schedule = exam?.kind === 'practice' ? 'Tự luyện · Không hạn nộp'
-        : exam?.kind === 'homework' ? (exam.homework_week ? `Tuần ${exam.homework_week} · ` : '') +
+        : exam?.kind === 'homework' ? (exam.homework_week ? `Buổi ${exam.homework_week} · ` : '') +
             (exam.homework_mode === 'fixed'
                 ? `Hạn chung ${exam.closes_at.slice(11, 16)} ngày ${formatDayMonthYear(exam.closes_at.slice(0, 10))}`
                 : 'Nộp trước buổi học tiếp theo của từng em')
@@ -158,7 +159,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
             {error === 'missing' && <p className={styles.notice} role="alert">Không tìm thấy kỳ thi.</p>}
             {error === 'network' && <div className={styles.notice} role="status">
                 {data ? 'Chưa cập nhật được dữ liệu kỳ thi.' : 'Chưa tải được dữ liệu kỳ thi.'}{' '}
-                <button type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
+                <RetryButton onClick={() => setRevision(value => value + 1)} />
             </div>}
             {!data && !error && <p className={styles.notice} role="status">Đang tải kỳ thi…</p>}
             {exam && <>

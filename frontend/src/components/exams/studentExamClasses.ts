@@ -136,13 +136,13 @@ export const footer = join(
 export const footerActions = join(rowGap, '@max-[42rem]/exam-room:gap-[.35rem] @max-[42rem]/exam-room:flex-wrap')
 
 const button = 'inline-flex items-center justify-center gap-[.5rem] min-h-[2.75rem] min-w-[2.75rem] border cursor-pointer font-[750]'
-export const primary = join(button, 'px-[.85rem] rounded-[.85rem] border-transparent [background:var(--dashboard-action-fill)] text-white')
-export const secondary = join(button, 'px-[.85rem] rounded-[.85rem] border-[#cadcff] bg-white text-[#074bcc]')
+export const primary = join(button, 'px-[.85rem] rounded-[10px] border-transparent [background:#235e9f] text-white')
+export const secondary = join(button, 'px-[.85rem] rounded-[10px] border-[#cadcff] bg-white text-[#074bcc]')
 // Nút ở chân phòng: bo tròn, đệm ngang rộng hơn.
-export const footerPrimary = join(button, 'rounded-[999px] px-[clamp(.8rem,2vw,2rem)] border-transparent [background:var(--dashboard-action-fill)] text-white')
-export const footerSecondary = join(button, 'rounded-[999px] px-[clamp(.8rem,2vw,2rem)] border-[#cadcff] bg-white text-[#074bcc]')
-export const textButton = join(button, 'px-[.85rem] rounded-[.85rem] border-transparent text-(--ink)')
-export const iconButton = join(button, 'p-0 rounded-[.85rem] border-transparent text-(--ink)')
+export const footerPrimary = join(button, 'rounded-[10px] px-[clamp(.8rem,2vw,2rem)] border-transparent [background:#235e9f] text-white')
+export const footerSecondary = join(button, 'rounded-[10px] px-[clamp(.8rem,2vw,2rem)] border-[#cadcff] bg-white text-[#074bcc]')
+export const textButton = join(button, 'px-[.85rem] rounded-[10px] border-transparent text-(--ink)')
+export const iconButton = join(button, 'p-0 rounded-[10px] border-transparent text-(--ink)')
 export const viewOption = join(secondary, 'aria-pressed:bg-[#e2ecff] aria-pressed:border-[#6f9ef5]')
 export const viewOptions = 'flex flex-wrap gap-[.5rem] py-[.55rem] px-[1rem]'
 export const viewNotice = 'basis-full m-0 text-[#8a4b00] text-[.85rem]'

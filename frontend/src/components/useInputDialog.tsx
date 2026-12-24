@@ -1,6 +1,8 @@
+import { dangerButton, dialogFooter, primaryButton, secondaryButton } from './buttonClasses'
+import { DialogHead } from './DialogHead'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { TriangleAlert, CircleHelp, Pencil } from 'lucide-react'
 
 type Field = {
     title: string
@@ -53,19 +55,16 @@ export function useInputDialog() {
             const value = String(new FormData(event.currentTarget).get('value')).trim()
             if (field.optional || value) finish(value)
         }}>
-            <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-bold">{field.title}</h2>
-                <button type="button" aria-label="Đóng" className="grid size-11 place-items-center rounded-xl hover:bg-blue-50" onClick={() => finish(null)}><X size={19} /></button>
-            </div>
+            <DialogHead icon={field.danger ? TriangleAlert : field.confirmation ? CircleHelp : Pencil} title={field.title} flush onClose={() => finish(null)} />
             {field.confirmation ? <p>{field.label}</p> : <label className="grid gap-2 text-sm font-semibold">{field.label}
                 <input className="min-h-11 min-w-0 rounded-xl border border-blue-200 px-3 text-base font-normal focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                     name="value" defaultValue={field.initial} required={!field.optional}
                     type={field.max ? 'number' : 'text'} min={field.max ? 1 : undefined} max={field.max}
                     pattern={field.max || field.optional ? undefined : '.*\\S.*'} maxLength={field.maxLength} />
             </label>}
-            <div className="flex flex-wrap justify-end gap-2 font-semibold">
-                <button type="button" className="min-h-11 rounded-xl border border-blue-100 px-4" onClick={() => finish(null)}>Quay lại</button>
-                <button className={`min-h-11 rounded-xl px-4 text-white ${field.danger ? 'bg-red-700' : 'bg-blue-700'}`}>{field.submit}</button>
+            <div className={dialogFooter}>
+                <button type="button" className={secondaryButton} onClick={() => finish(null)}>Quay lại</button>
+                <button className={field.danger ? dangerButton : primaryButton}>{field.submit}</button>
             </div>
         </form>
     </dialog>, document.body)

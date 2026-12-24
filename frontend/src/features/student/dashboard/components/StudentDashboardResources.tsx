@@ -1,3 +1,4 @@
+import { RetryButton } from '../../../../components/RetryButton'
 import Link from 'next/link'
 import { Activity, ArrowRight, ClipboardList, Download, Ellipsis, FileText, Folder } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -66,7 +67,7 @@ export function StudentDashboardResources({ onDocumentDetails }: {
             <Link href={`/student-exams#exam-${item.exam_id}`} className={`${styles.itemRow} ${styles.task} ${styles.homeworkRowLink}`}>
               <span className={styles.homeworkIcon}><ClipboardList className={styles.icon} aria-hidden="true" /></span>
               <div className={styles.itemSummary}>
-                <p className={styles.homeworkTitle}>{item.homework_week ? `Tuần ${item.homework_week} · ` : null}{item.title}</p>
+                <p className={styles.homeworkTitle}>{item.homework_week ? `Buổi ${item.homework_week} · ` : null}{item.title}</p>
                 <p className={styles.homeworkMeta}><span>Hạn {formatDayMonthYear(due.slice(0, 10))} · {due.slice(11, 16)}</span>
                   <span className={styles.homeworkStatus} data-status={homeworkColors[status]}>{homeworkLabels[status]}</span>
                 </p>
@@ -122,7 +123,7 @@ export function StudentDashboardMaterialList({ files, empty = 'Chưa có tài li
 
   if (!files) return <p className={styles.resourceMessage} role="status">Đang tải tài liệu…</p>
   if (files === 'failed') return <p className={styles.resourceMessage} role="alert">Chưa tải được tài liệu.{' '}
-    {onRetry && <button type="button" className={styles.textLink} onClick={onRetry}>Thử lại</button>}
+    {onRetry && <RetryButton onClick={onRetry} />}
   </p>
   if (files.length === 0) return <p className={styles.resourceMessage}>{empty}</p>
 

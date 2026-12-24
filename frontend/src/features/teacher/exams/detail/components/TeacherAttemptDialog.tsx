@@ -1,3 +1,6 @@
+import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
+import { ClipboardList } from 'lucide-react'
+import { DialogHead } from '../../../../../components/DialogHead'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { applyAttemptAction, type AttemptAction } from '../services/teacherAttemptService'
@@ -60,7 +63,7 @@ export function TeacherAttemptDialog({ examId, action, changed, onClose, onCompl
     return <dialog ref={dialog} className={styles.dialog} aria-labelledby="attempt-action-title"
         onClose={onClose} onCancel={event => { if (busy) event.preventDefault() }}>
         <form onSubmit={submit}>
-            <h2 id="attempt-action-title">{title}</h2>
+            <DialogHead icon={ClipboardList} title={title} id="attempt-action-title" flush busy={busy} onClose={onClose} />
             <strong>{action.name}</strong>
             {'item' in action && <p>Lượt {action.item.attempt_no} · Bản chính {action.item.official_count} câu · Bản muộn {action.item.late_count} câu · Khác {action.item.changed_count} câu</p>}
             <p>{explanation}</p>
@@ -73,8 +76,8 @@ export function TeacherAttemptDialog({ examId, action, changed, onClose, onCompl
             <label>Lý do<textarea required maxLength={200} rows={2} disabled={busy} value={reason} onChange={e => setReason(e.target.value)} /></label>
             {(changed || error) && <p role="alert" className={styles.error}>{changed ? 'Dữ liệu đã thay đổi. Hãy đóng và kiểm tra lại.' : error}</p>}
             <div className={styles.actions}>
-                <button type="button" className={styles.action} disabled={busy} onClick={onClose}>Quay lại</button>
-                <button type="submit" className={styles.primary} disabled={!valid || busy}>{busy ? 'Đang lưu…' : 'Xác nhận'}</button>
+                <button type="button" className={secondaryButton} disabled={busy} onClick={onClose}>Quay lại</button>
+                <button type="submit" className={primaryButton} disabled={!valid || busy}>{busy ? 'Đang lưu…' : 'Xác nhận'}</button>
             </div>
         </form>
     </dialog>

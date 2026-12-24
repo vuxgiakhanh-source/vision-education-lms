@@ -1,5 +1,8 @@
+import { dangerButton, primaryButton, secondaryButton } from '../../../../components/buttonClasses'
+import { DialogHead } from '../../../../components/DialogHead'
+import { DateInput } from '../../../../components/DateInput'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { ReceiptText } from 'lucide-react'
 import { receiptStatus, methods, type Receipt } from '../types/receipt'
 import { money, period, showDate, type Balance } from '../finance'
 import s from '../teacherFinanceClasses'
@@ -66,16 +69,9 @@ export function TeacherReceiptDialog({
                     }
                 }}
             >
-                <header>
-                    <h2 id="receipt-title" title={String(receipt?.id ?? "")}>
-                        {receiptCancelled ? 'Phiếu thu đã hủy' : receipt
+                <DialogHead icon={ReceiptText} title={<span title={String(receipt?.id ?? "")}>{receiptCancelled ? 'Phiếu thu đã hủy' : receipt
                             ? (cancelling ? 'Hủy phiếu thu #' : receipt.kind === 'carry' ? 'Chuyển dư #' : receipt.kind === 'refund' ? 'Hoàn tiền #' : 'Phiếu thu #') + String(receipt.id).slice(0, 8)
-                            : 'Xác nhận thu học phí'}
-                    </h2>
-                    <button type="button" aria-label="Đóng" disabled={busy} onClick={onClose}>
-                        <X size={20} />
-                    </button>
-                </header>
+                            : 'Xác nhận thu học phí'}</span>} id="receipt-title" flush busy={busy} onClose={onClose} />
                 <div className={s.identity}>
                     <strong>{student.name}</strong>
                     <p>
@@ -86,7 +82,7 @@ export function TeacherReceiptDialog({
                     <>
                         <p role="alert">{error}</p>
                         <footer>
-                            <button type="button" className={s.primary} onClick={onClose}>Quay lại</button>
+                            <button type="button" className={primaryButton} onClick={onClose}>Quay lại</button>
                         </footer>
                     </>
                 ) : receipt && !cancelling ? (
@@ -106,12 +102,12 @@ export function TeacherReceiptDialog({
                         </div>
                         <footer>
                             {editable && (
-                                <button className={s.cancel} type="button" onClick={() => setCancelling(true)}>
+                                <button className={dangerButton} type="button" onClick={() => setCancelling(true)}>
                                     Hủy phiếu
                                 </button>
                             )}
-                            <button type="button" onClick={onClose}>Đóng</button>
-                            {editable && <button type="button" className={s.primary} disabled={unavailable} onClick={onEdit}>Sửa phiếu</button>}
+                            <button className={secondaryButton} type="button" onClick={onClose}>Đóng</button>
+                            {editable && <button type="button" className={primaryButton} disabled={unavailable} onClick={onEdit}>Sửa phiếu</button>}
                         </footer>
                     </>
                 ) : (
@@ -143,7 +139,7 @@ export function TeacherReceiptDialog({
                                 <div className={s.pair}>
                                     <label>
                                         Ngày thu
-                                        <input name="date" type="date" min="2000-01-01" required defaultValue={today} max={today < '2100-12-31' ? today : '2100-12-31'} />
+                                        <DateInput name="date" label="Ngày thu" min="2000-01-01" required defaultValue={today} max={today < '2100-12-31' ? today : '2100-12-31'} />
                                     </label>
                                     <label>
                                         Hình thức
@@ -167,10 +163,10 @@ export function TeacherReceiptDialog({
                         </label>}
                         {error && <p role="alert">{error}</p>}
                         <footer>
-                            <button type="button" disabled={busy} onClick={() => (cancelling ? setCancelling(false) : onClose())}>
+                            <button className={secondaryButton} type="button" disabled={busy} onClick={() => (cancelling ? setCancelling(false) : onClose())}>
                                 Quay lại
                             </button>
-                            <button className={s.primary} disabled={busy || unavailable || (!receipt && !valid)}>
+                            <button className={receipt ? dangerButton : primaryButton} disabled={busy || unavailable || (!receipt && !valid)}>
                                 {receipt ? 'Xác nhận hủy' : 'Xác nhận thu'}
                             </button>
                         </footer>

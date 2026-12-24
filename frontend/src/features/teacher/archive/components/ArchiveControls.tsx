@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { TeacherExcelButton } from '../../../../components/TeacherListControls'
 import { numberText, saveWorkbook, type Sheet } from '../services/archiveService'
 
@@ -8,19 +8,16 @@ export function Filter({ label, icon, value, options, change }: {
 }) {
     return <label className="relative grid min-h-[2.45rem] items-center rounded-[.65rem] border border-[#ccd9ed] bg-white text-[#314767]
         [&>svg]:pointer-events-none [&>svg]:absolute [&>svg]:left-[15px] [&>svg]:w-[19px]
-        [&>svg:last-child]:right-[13px] [&>svg:last-child]:left-auto [&>svg:last-child]:w-[16px]
         max-[780.98px]:[&>svg]:left-[8px] max-[780.98px]:[&>svg]:w-[15px]
-        max-[780.98px]:[&>svg:last-child]:right-[6px] max-[780.98px]:[&>svg:last-child]:w-[14px]
         max-[380.98px]:[&>svg:first-child]:hidden">
         {icon}
         <select aria-label={label} value={value} onChange={e => change(e.target.value)}
             className="min-h-[2.3rem] w-full cursor-pointer appearance-none rounded-[inherit] [border:0] bg-transparent py-0 pr-[39px] pl-[44px]
-                font-semibold text-[#132848] [&::picker-icon]:hidden
+                font-semibold text-[#132848]
                 max-[780.98px]:pr-[20px] max-[780.98px]:pl-[29px] max-[780.98px]:text-[.81rem] max-[380.98px]:pl-[7px]">
             <option value="">{label}</option>
             {options.map(v => <option key={v}>{v}</option>)}
         </select>
-        <ChevronDown size={18} aria-hidden />
     </label>
 }
 

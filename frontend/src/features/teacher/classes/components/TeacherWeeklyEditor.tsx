@@ -1,3 +1,5 @@
+import { summaryArrow } from '../../../../components/selectArrowClasses'
+import { DateInput } from '../../../../components/DateInput'
 import { isAxiosError } from 'axios'
 import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -19,11 +21,7 @@ function errorText(error: unknown) {
 function ScheduleDate({ min, value, onChange, disabled }: {
     min: string; value: string; onChange: (value: string) => void; disabled: boolean
 }) {
-    return <span className={ui.date}>
-        <input type="date" required min={min} max={scheduleHorizon()} disabled={disabled}
-            value={value} onChange={e => onChange(e.target.value)} />
-        <span aria-hidden="true">{value ? date(value) : 'DD/MM/YYYY'}</span>
-    </span>
+    return <DateInput required min={min} max={scheduleHorizon()} disabled={disabled} value={value} onChange={onChange} />
 }
 
 type Props = {
@@ -149,10 +147,10 @@ export function TeacherWeeklyEditor({ id, slot, onClose, onSaved, onBusy }: Prop
                 {alert ? <p className={styles.error} role="alert">{alert}</p> : draft && !plan ?
                     <p className={styles.help}>{ready ? 'Đang kiểm tra lịch…' : 'Chọn khoảng ngày hợp lệ.'}</p> :
                     plan && draft && (summary ? <details>
-                        <summary className={ui.summary}>{summary[0].toUpperCase() + summary.slice(1)} buổi{slot && ` · ${date(draft.first)} – ${date(draft.last)}`} · Xem chi tiết</summary>
+                        <summary className={`${summaryArrow} ${ui.summary}`}>{summary[0].toUpperCase() + summary.slice(1)} buổi{slot && ` · ${date(draft.first)} – ${date(draft.last)}`} · Xem chi tiết</summary>
                         <ul className={ui.list}>{plan.details.map(d => <li key={d}>{d}</li>)}</ul>
                     </details> : <p className={styles.help}>Chưa có thay đổi trong khoảng ngày này.</p>)}
-                {!!plan?.renumbered && <p className={styles.help}>{plan.renumbered} buổi sẽ đổi số tuần theo thứ tự mới.</p>}
+                {!!plan?.renumbered && <p className={styles.help}>{plan.renumbered} buổi sẽ được đánh số lại theo thứ tự mới.</p>}
             </div>
             {!slot && <p className={ui.notice}>Sau khi lưu, học sinh và trợ giảng có lịch thay đổi sẽ nhận một thông báo tổng hợp.</p>}
         </div>

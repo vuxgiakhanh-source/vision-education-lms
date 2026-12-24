@@ -1,5 +1,7 @@
 'use client'
 
+import { secondaryButton } from '../../../../../components/buttonClasses'
+import { DialogHead } from '../../../../../components/DialogHead'
 import room from '../pages/teacherExamOverviewClasses'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
@@ -11,7 +13,6 @@ import { examClassLabels } from '../../examClasses'
 import { TeacherExamClassFilter, TeacherExamGroups } from './TeacherExamGroups'
 import { useTeacherExamList } from '../useTeacherExamList'
 import type { ExamRow } from '../types/examRow'
-import { previewExams } from '../mock/teacherExamTable.mock'
 
 const statuses = [
     { value: 'open', label: 'Đang diễn ra' },
@@ -20,12 +21,11 @@ const statuses = [
     { value: 'cancelled', label: 'Đã hủy' },
 ] as const
 
-export function TeacherExamTable({ preview, initialQuery, createdId }: {
-    preview: boolean
+export function TeacherExamTable({ initialQuery, createdId }: {
     initialQuery: string
     createdId: number | null
 }) {
-    const { exams, catalog, failed, retry } = useTeacherExamList(preview)
+    const { exams, catalog, failed, retry } = useTeacherExamList()
     const [selectedStatus, setSelectedStatus] = useState('')
     const [selectedGroup, setSelectedGroup] = useState('')
     const [query, setQuery] = useState(initialQuery)
@@ -35,9 +35,9 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
     const classLabels = examClassLabels((exams ?? []).flatMap(exam => exam.class_ids.map((id, index) => ({
         class_id: id, class_name: exam.class_names[index],
     }))), 'Giao riêng')
-    const rows = preview ? previewExams : (exams ?? []).map((exam): ExamRow => ({
+    const rows = (exams ?? []).map((exam): ExamRow => ({
         id: exam.exam_id,
-        title: exam.homework_week ? `Tuần ${exam.homework_week} · ${exam.title}` : exam.title,
+        title: exam.homework_week ? `Buổi ${exam.homework_week} · ${exam.title}` : exam.title,
         kind: exam.kind,
         audience: exam.class_names.join(', ') || 'Giao riêng',
         classIds: exam.class_ids,
@@ -52,14 +52,14 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
         submitted: exam.submitted_students,
         total: exam.participants,
     }))
-    const justCreated = preview ? undefined : rows.find((row) => row.id === createdId)
+    const justCreated = rows.find((row) => row.id === createdId)
     const ordered = justCreated ? [justCreated, ...rows.filter((row) => row.id !== justCreated.id)] : rows
     const dialogRow = rows.find((row) => row.id === selectedExam)
-    const groups = preview ? [...new Set(rows.flatMap(row => row.groups))].sort() : [...classLabels.keys()]
+    const groups = [...classLabels.keys()]
     const normalizedQuery = searchText(query)
     const visible = ordered.filter(
         (row) =>
-            (!selectedGroup || (preview ? row.groups.includes(selectedGroup) : row.classIds?.includes(Number(selectedGroup)))) &&
+            (!selectedGroup || row.classIds.includes(Number(selectedGroup))) &&
             (!selectedStatus || row.state === selectedStatus) &&
             searchText(row.title).includes(normalizedQuery),
     )
@@ -144,15 +144,9 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                                     <th scope="row">
                                         <div className={room.paperName}>
                                             <FileText size={17} aria-hidden="true" />
-                                            {preview ? (
-                                                <button type="button" className={room.rowTitle} aria-haspopup="dialog" onClick={() => openDetails(row.id)}>
-                                                    {row.title}
-                                                </button>
-                                            ) : (
-                                                <Link className={room.rowTitle} href={`/teacher-exams/${row.id}`}>
-                                                    {row.title}
-                                                </Link>
-                                            )}
+                                            <Link className={room.rowTitle} href={`/teacher-exams/${row.id}`}>
+                                                {row.title}
+                                            </Link>
                                             <span className="shrink-0 whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-800">{examKindLabels[row.kind ?? 'exam']}</span>
                                         </div>
                                     </th>
@@ -182,7 +176,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                     </tbody>
                 </table>
             </div>
-            {!preview && failed && (
+            {failed && (
                 <div className={room.empty}>
                     <p role="status">{exams ? 'Chưa cập nhật được danh sách kỳ thi.' : 'Chưa tải được danh sách kỳ thi.'}</p>
                     <button type="button" className={[room.outline, "mt-2"].join(' ')} onClick={retry}>
@@ -190,18 +184,17 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                     </button>
                 </div>
             )}
-            {!preview && exams === null && !failed && <p className={room.empty}>Đang tải danh sách kỳ thi…</p>}
-            {(preview || exams !== null) && !visible.length && (
+            {exams === null && !failed && <p className={room.empty}>Đang tải danh sách kỳ thi…</p>}
+            {exams !== null && !visible.length && (
                 <p className={room.empty}>
                     {rows.length
                         ? 'Không tìm thấy kỳ thi phù hợp.'
                         : 'Chưa có dữ liệu kỳ thi để hiển thị.'}
                 </p>
             )}
-            {preview && <p className="sr-only">Dữ liệu mẫu từ bản thiết kế</p>}
             <dialog ref={dialog} className={[room.dialog, room.examDetails].join(' ')} aria-labelledby="room-details-title"
                 onClose={() => setSelectedExam(null)}>
-                <h1 id="room-details-title">{dialogRow?.title ?? 'Lịch thi'}</h1>
+                <DialogHead icon={CalendarDays} title={dialogRow?.title ?? 'Lịch thi'} id="room-details-title" flush />
                 {dialogRow ? (
                     <>
                         <p className={room.detailsMeta}>
@@ -220,9 +213,8 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                 ) : (
                     <p className="mt-4">Chưa có kỳ thi trong lịch.</p>
                 )}
-                {preview && <p className={room.previewNote}>Xem trước bằng dữ liệu mẫu</p>}
-                <form method="dialog" className="mt-5">
-                    <button className={room.outline}>Đóng</button>
+                <form method="dialog" className="mt-5 flex justify-end">
+                    <button className={secondaryButton}>Đóng</button>
                 </form>
             </dialog>
         </section>
