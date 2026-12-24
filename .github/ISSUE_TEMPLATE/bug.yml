@@ -1,0 +1,53 @@
+name: Báo lỗi
+description: Mô tả hành vi sai và cách tái hiện bằng dữ liệu mẫu.
+title: "[Lỗi] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Chỉ dùng dữ liệu giả lập. Nếu liên quan đến truy cập trái phép hoặc lộ dữ liệu, hãy dừng tại đây và đọc [hướng dẫn báo cáo riêng](https://github.com/vuxgiakhanh-source/vision-education-lms/blob/main/SECURITY.md).
+  - type: dropdown
+    id: role
+    attributes:
+      label: Vai trò liên quan
+      multiple: true
+      options:
+        - Học sinh
+        - Giáo viên
+        - Trợ giảng
+        - Quản trị viên
+        - Chưa đăng nhập
+        - Khác
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Màn hình và môi trường
+      placeholder: Lịch học tuần, Chrome trên Android, màn hình 390 px, bản rt59
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện
+      description: Ghi điều kiện ban đầu và từng thao tác theo thứ tự.
+      placeholder: |
+        1. Mở lớp mẫu có hai ca học.
+        2. Chọn tuần kế tiếp.
+        3. Chuyển sang tab khác rồi quay lại.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kết quả mong đợi
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Điều thực tế xảy ra
+      description: Cho biết tần suất và ảnh hưởng. Chỉ đính kèm ảnh chụp từ dữ liệu mẫu.
+    validations:
+      required: true

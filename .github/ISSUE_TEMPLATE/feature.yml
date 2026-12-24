@@ -1,0 +1,43 @@
+name: Đề xuất cải tiến
+description: Mô tả công việc đang gặp khó khăn và kết quả mong muốn.
+title: "[Đề xuất] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Chỉ dùng dữ liệu giả lập. Nếu liên quan đến truy cập trái phép hoặc lộ dữ liệu, hãy dừng tại đây và đọc [hướng dẫn báo cáo riêng](https://github.com/vuxgiakhanh-source/vision-education-lms/blob/main/SECURITY.md).
+  - type: dropdown
+    id: role
+    attributes:
+      label: Vai trò liên quan
+      multiple: true
+      options:
+        - Học sinh
+        - Giáo viên
+        - Trợ giảng
+        - Quản trị viên
+        - Chưa đăng nhập
+        - Khác
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: Công việc nào đang bất tiện?
+      description: Nêu màn hình, cách đang làm và tần suất gặp vấn đề.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Mong muốn thay đổi điều gì?
+      placeholder: Khi chọn một lớp, giáo viên có thể xem những buổi chưa điểm danh trong tuần.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Cách kiểm tra khi hoàn thành
+      description: Nêu một tình huống thành công và một trường hợp ngoại lệ hoặc giới hạn quyền.
+    validations:
+      required: true
