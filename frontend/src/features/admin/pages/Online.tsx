@@ -14,7 +14,8 @@ import {
     TrendingUp,
     RefreshCw,
 } from 'lucide-react'
-import { avatar, button, Chart, chip, date, empty, Load, opLine, Pages, panel, Ring, Stat, Title } from '../components/Widgets'
+import { Chart, Ring } from '../components/Charts'
+import { avatar, button, chip, date, empty, Load, opLine, Pages, panel, Stat, Title } from '../components/Widgets'
 import { useMonitor } from '../services/useMonitor'
 import { names, type OnlineData } from '../types/admin'
 

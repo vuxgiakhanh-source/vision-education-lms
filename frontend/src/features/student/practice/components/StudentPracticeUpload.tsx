@@ -3,12 +3,12 @@ import { ChevronLeft, ChevronRight, Pencil, RotateCcw, Save } from 'lucide-react
 import { useEffect, useRef, useState } from 'react'
 import { questionEditText, splitQuestionEdit } from '../../../../components/exams/ExamQuestionText'
 import { MathFormula } from '../../../../lib/math'
-import { TeacherDocxBlocks } from '../../../teacher/exams/imports/review/docx/components/TeacherDocxBlocks'
-import type { DocxReviewBlock, UploadedExamSource } from '../../../teacher/exams/imports/services/sourceFileService'
+import { ExamDocxBlocks } from '../../../../components/exams/ExamDocxBlocks'
+import type { DocxReviewBlock, UploadedExamSource } from '../../../../components/exams/examSourceService'
 import { practiceError, previewPractice, savePracticePreview, type PracticeLabels, type PracticeTextEdits, type PreviewSection } from '../services/studentPracticeService'
-import { TeacherReviewQuestionStrip } from '../../../teacher/exams/imports/review/components/TeacherReviewQuestionStrip'
-import examForm from '../../../teacher/exams/teacherExamFormClasses'
-import examReview from '../../../teacher/exams/imports/review/components/teacherExamReviewClasses'
+import { ExamQuestionStrip } from '../../../../components/exams/ExamQuestionStrip'
+import examForm from '../../../../components/exams/examFormClasses'
+import examReview from '../../../../components/exams/examReviewClasses'
 import styles from './studentPracticeUploadClasses'
 
 const labels = { multiple_choice: 'Trắc nghiệm', true_false: 'Đúng / Sai', short_answer: 'Trả lời ngắn', unknown: 'Chưa rõ loại câu' }
@@ -159,7 +159,7 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
                 Phần {i + 1} · {part.questions.every(q => q.type === part.questions[0].type) ? labels[part.questions[0].type] : 'Hỗn hợp'} · {part.questions.length} câu
               </option>)}
             </select>
-            <TeacherReviewQuestionStrip currentIndex={index - start} completedLabel="Đã có đáp án"
+            <ExamQuestionStrip currentIndex={index - start} completedLabel="Đã có đáp án"
               questions={parts[active.part].questions.map(q => ({ number: q.number, reviewed: q.has_answer }))}
               onSelect={j => setIndex(start + j)} />
           </div>
@@ -220,13 +220,13 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
 }
 
 function EditedBlocks({ blocks, edit, sourceId }: { blocks: DocxReviewBlock[]; edit?: string; sourceId: number }) {
-  if (edit === undefined) return <TeacherDocxBlocks blocks={blocks} sourceFileId={sourceId} />
+  if (edit === undefined) return <ExamDocxBlocks blocks={blocks} sourceFileId={sourceId} />
   const { parts, rest } = splitQuestionEdit(edit, blocks)
   return <>{parts.map((part, index) => {
     if (typeof part === 'string') return part
     if ('latex' in part) return <MathFormula key={index} latex={part.latex} className="exam-docx-math" />
-    return <TeacherDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceId} />
-  })}<TeacherDocxBlocks blocks={rest} sourceFileId={sourceId} /></>
+    return <ExamDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceId} />
+  })}<ExamDocxBlocks blocks={rest} sourceFileId={sourceId} /></>
 }
 
 function QuestionBody({ question, edits, sourceId }: { question: PreviewQuestion; edits: Record<string, string>; sourceId: number }) {

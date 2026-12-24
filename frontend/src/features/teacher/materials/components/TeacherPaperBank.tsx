@@ -19,7 +19,7 @@ import {
 } from '../../exams/exam_bank/services/examBankService'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
 import { TeacherPaperSettings } from './TeacherPaperSettings'
-import { TeacherDocxBlocks } from '../../exams/imports/review/docx/components/TeacherDocxBlocks'
+import { ExamDocxBlocks } from '../../../../components/exams/ExamDocxBlocks'
 import { TeacherBankDialog, TeacherBankFilter, TeacherBankSearch } from './TeacherBankLayout'
 import b from './teacherBankClasses'
 
@@ -70,14 +70,14 @@ function Preview({ paper }: { paper: BankPaper }) {
                             <b>Câu {q.number}. </b>
                             {q.content ? (
                                 <>
-                                    <TeacherDocxBlocks
+                                    <ExamDocxBlocks
                                         blocks={q.content.stem}
                                         sourceFileId={view.data.source_file_id ?? 0}
                                     />
                                     {Object.entries(q.content.options).map(([key, blocks]) => (
                                         <p key={key}>
                                             {key}.{' '}
-                                            <TeacherDocxBlocks
+                                            <ExamDocxBlocks
                                                 blocks={blocks}
                                                 sourceFileId={view.data.source_file_id ?? 0}
                                             />

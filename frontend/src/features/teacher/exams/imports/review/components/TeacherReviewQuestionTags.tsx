@@ -1,4 +1,4 @@
-import examReview from './teacherExamReviewClasses'
+import examReview from '../../../../../../components/exams/examReviewClasses'
 import { useState } from 'react'
 import { useTeacherFolders } from '../../../../materials/components/TeacherFolders'
 import type { QuestionClassification } from '../services/reviewPaperService'

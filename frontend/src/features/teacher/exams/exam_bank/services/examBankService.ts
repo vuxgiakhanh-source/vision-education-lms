@@ -59,7 +59,7 @@ export async function previewBankPaper(paperId: number, signal: AbortSignal) {
         '/teacher/exams/papers/' + paperId, { signal },
     )
     if (data.kind !== 'pdf' || !data.source_file_id) return { data, pdf: null }
-    const { getExamSource, getExamSourceFile } = await import('../../imports/services/sourceFileService')
+    const { getExamSource, getExamSourceFile } = await import('../../../../../components/exams/examSourceService')
     const source = await getExamSource(data.source_file_id, signal)
     const file = await getExamSourceFile(source, signal)
     return { data, pdf: file.slice(0, file.size, 'application/pdf') }

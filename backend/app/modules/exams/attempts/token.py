@@ -21,7 +21,7 @@ from jose import JWTError
 
 from app.core.clock import CENTER_TZ
 from app.core.security import create_scoped_token, decode_scoped_token
-from app.modules.exams.domain.errors import NotAllowedToEnter
+from app.modules.exams.domain.exceptions import NotAllowedToEnter
 
 SCOPE = "exam_attempt"
 TOKEN_BUFFER = timedelta(minutes=60)

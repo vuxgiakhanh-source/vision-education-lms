@@ -8,7 +8,7 @@ import { examKindLabels, type ExamKind } from '../../../../../components/exams/e
 import { examPublishProblems } from '../../drafts/services/draftService'
 import type { useExamDraft } from '../../drafts/useExamDraft'
 import type { AttachedExamPaper } from '../../imports/review/services/reviewPaperService'
-import type { UploadedExamSource } from '../../imports/services/sourceFileService'
+import type { UploadedExamSource } from '../../../../../components/exams/examSourceService'
 import { TeacherExamAudience } from './TeacherExamAudience'
 import { TeacherExamConfig } from './TeacherExamConfig'
 import { loadCategories, practiceDefaults, type BankLabels } from '../../exam_bank/services/examBankService'

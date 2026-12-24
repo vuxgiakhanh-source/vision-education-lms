@@ -5,7 +5,7 @@ import { CalendarDays, CircleCheck, Clock3, FileText, Folder, PencilLine, Plus, 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { teacherClassLabel, UNSET_TOPIC } from '../services/teacherSessionService'
 import type { TeacherSessionDetails } from '../types/teacherSessionTypes'
-import { TopicSaveError } from '../update_topic/services/updateTopicService'
+import { TopicSaveError } from '../services/updateTopicService'
 import { CENTER_TIME_ZONE } from '../../../../lib/date'
 import styles from './teacherSessionDialogClasses'
 import { TeacherSessionMaterials } from './TeacherSessionMaterials'

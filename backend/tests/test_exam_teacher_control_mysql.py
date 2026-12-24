@@ -19,7 +19,7 @@ from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent, ExamGradeHist
 from app.models.user import User
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService, Progress
-from app.modules.exams.domain.errors import (
+from app.modules.exams.domain.exceptions import (
     AttemptClosed,
     EpochMismatch,
     ExamExtensionBusy,
@@ -27,11 +27,9 @@ from app.modules.exams.domain.errors import (
     InvalidTeacherAction,
     NotAllowedToEnter,
 )
+from app.modules.exams.teacher.control.service import TeacherControlService
 from app.modules.exams.teacher.monitor.repository import MonitorRepository
-from app.modules.exams.teacher.monitor.service import (
-    MonitorService,
-    TeacherControlService,
-)
+from app.modules.exams.teacher.monitor.service import MonitorService
 from exam_attempts import (
     CLOSES,
     FULL_MARKS,

@@ -1,6 +1,6 @@
 import type { ReviewPaperQuestion, SavedReviewPaper } from '../services/reviewPaperService'
 import { reviewPartScore, type ReviewPartScore } from '../reviewScoring'
-import type { PdfReviewQuestion, PdfReviewResult } from '../../services/sourceFileService'
+import type { PdfReviewQuestion, PdfReviewResult } from '../../../../../../components/exams/examSourceService'
 import { readPdfWorksheetQuestions, type WorksheetQuestionKind } from './components/TeacherPdfWorksheet'
 
 type PdfLocation = Pick<PdfReviewQuestion, 'page' | 'top'>

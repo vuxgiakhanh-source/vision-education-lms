@@ -1,10 +1,10 @@
 import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
 import { DialogHead } from '../../../../../components/DialogHead'
-import { TeacherAssistantSelect } from '../../../schedule/shift_transfers/TeacherAssistantSelect'
+import { TeacherAssistantSelect } from '../../../schedule/shift_transfers/components/TeacherAssistantSelect'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { UserCheck } from 'lucide-react'
-import { changeDuty, type ClassDuties, type ClassDuty } from '../../../schedule/shift_transfers/shiftService'
+import { changeDuty, type ClassDuties, type ClassDuty } from '../../../schedule/shift_transfers/services/shiftService'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import styles from './teacherClassSessionsClasses'
 

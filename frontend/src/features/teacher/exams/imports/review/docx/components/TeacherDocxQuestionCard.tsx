@@ -3,9 +3,9 @@ import { useId, useState } from 'react'
 import { questionEditText, splitQuestionEdit } from '../../../../../../../components/exams/ExamQuestionText'
 import { MathFormula } from '../../../../../../../lib/math'
 import { questionKindLabel } from '../../components/TeacherReviewPartOptions'
-import type { DocxReviewBlock, DocxReviewQuestion } from '../../../services/sourceFileService'
+import type { DocxReviewBlock, DocxReviewQuestion } from '../../../../../../../components/exams/examSourceService'
 import { docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from '../docxPaper'
-import { TeacherDocxBlocks } from './TeacherDocxBlocks'
+import { ExamDocxBlocks } from '../../../../../../../components/exams/ExamDocxBlocks'
 
 // contentLocked: đề đã phát hành, chỉ đổi đáp án; nội dung câu giữ như học sinh đang thấy.
 export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChange, sourceFileId }: {
@@ -26,13 +26,13 @@ export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChan
     const textFor = (id: string, blocks: DocxReviewBlock[]) => draft.edits[id] ?? questionEditText(blocks)
     const contentFor = (id: string, blocks: DocxReviewBlock[]) => {
         const edit = draft.edits[id]
-        if (edit === undefined) return <TeacherDocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
+        if (edit === undefined) return <ExamDocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
         const { parts, rest } = splitQuestionEdit(edit, blocks)
         return <>{parts.map((part, index) => {
             if (typeof part === 'string') return part
             if ('latex' in part) return <MathFormula key={index} latex={part.latex} className="exam-docx-math" />
-            return <TeacherDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceFileId} />
-        })}<TeacherDocxBlocks blocks={rest} sourceFileId={sourceFileId} /></>
+            return <ExamDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceFileId} />
+        })}<ExamDocxBlocks blocks={rest} sourceFileId={sourceFileId} /></>
     }
     const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
     const suggestion = question.answer.status === 'suggested' ? question.answer.value : null

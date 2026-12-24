@@ -1,7 +1,7 @@
 import { RetryButton } from '../../../../../components/RetryButton'
 import { useEffect, useState } from 'react'
 import { getTeacherClassAttendanceSchedule } from '../../attendance/services/teacherAttendanceService'
-import { getCancelledSessions } from '../../../sessions/makeup_session/services/makeupSessionService'
+import { getCancelledSessions } from '../../../sessions/services/makeupSessionService'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import type { ClassSessionPreview } from '../types/classSessionPreview'
 import { TeacherClassSessions } from './TeacherClassSessions'

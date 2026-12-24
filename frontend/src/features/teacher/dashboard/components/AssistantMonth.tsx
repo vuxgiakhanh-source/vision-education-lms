@@ -2,7 +2,7 @@ import { summaryArrow } from '../../../../components/selectArrowClasses'
 import { RetryButton } from '../../../../components/RetryButton'
 import { ArrowLeftRight, CalendarClock, CircleCheck, UserRoundCheck } from 'lucide-react'
 import { useTeacherScheduleData } from '../../schedule/services/useTeacherScheduleData'
-import { loadMonth, shiftLabel } from '../../schedule/shift_transfers/shiftService'
+import { loadMonth, shiftLabel } from '../../schedule/shift_transfers/services/shiftService'
 
 export function AssistantMonth({ today, now }: { today: string; now: number }) {
     const { data, failed, retry } = useTeacherScheduleData(false, today, loadMonth)

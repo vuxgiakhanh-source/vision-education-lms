@@ -1,7 +1,7 @@
 import { examKindLabels } from '../../../../../components/exams/examKind'
 import { CalendarDays, ChevronRight, Clock3, FileText, GraduationCap, Play, SquareCheck, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { EmptyState } from '../../../../../components/EmptyState'
+import { StudentExamEmptyState } from './StudentExamEmptyState'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import type { StudentExam } from '../../room/types/studentExamRoomTypes'
 import styles from './studentExamOverviewClasses'
@@ -94,11 +94,11 @@ export function StudentExamList({
                 </div>
             ) : visible.length === 0 ? (
                 view === 'history' ? (
-                    <EmptyState icon={Clock3} title="Chưa có kỳ thi đã nộp hoặc đã đóng.">Bài em đã nộp sẽ hiện ở đây để xem lại.</EmptyState>
+                    <StudentExamEmptyState icon={Clock3} title="Chưa có kỳ thi đã nộp hoặc đã đóng.">Bài em đã nộp sẽ hiện ở đây để xem lại.</StudentExamEmptyState>
                 ) : exams.length ? (
-                    <EmptyState icon={CalendarDays} title="Không có bài phù hợp với bộ lọc.">Thử chọn loại bài hoặc trạng thái khác.</EmptyState>
+                    <StudentExamEmptyState icon={CalendarDays} title="Không có bài phù hợp với bộ lọc.">Thử chọn loại bài hoặc trạng thái khác.</StudentExamEmptyState>
                 ) : (
-                    <EmptyState icon={CalendarDays} title="Bạn chưa có kỳ thi được giao.">Khi cô giao bài thi, kỳ thi sẽ hiện ở đây.</EmptyState>
+                    <StudentExamEmptyState icon={CalendarDays} title="Bạn chưa có kỳ thi được giao.">Khi cô giao bài thi, kỳ thi sẽ hiện ở đây.</StudentExamEmptyState>
                 )
             ) : (
                 <ul className={`${styles.examList} gap-0! border-t border-[#e3ebf7]`}>

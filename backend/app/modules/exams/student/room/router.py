@@ -30,7 +30,7 @@ from app.modules.exams.attempts.token import (
     renewed_token,
     verify_attempt_token,
 )
-from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
+from app.modules.exams.domain.exceptions import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.http_errors import ExamDomainRoute
 from app.modules.exams.source_files.responses import (
     accepts_zstd,

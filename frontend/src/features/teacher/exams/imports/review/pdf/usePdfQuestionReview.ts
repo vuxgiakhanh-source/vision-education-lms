@@ -1,6 +1,6 @@
 import { confirmDialog } from '../../../../../../components/confirmDialog'
 import { useEffect, useState } from 'react'
-import { loadPdfReview, type PdfQuestionKind, type PdfReviewResult } from '../../services/sourceFileService'
+import { loadPdfReview, type PdfQuestionKind, type PdfReviewResult } from '../../../../../../components/exams/examSourceService'
 import type { PdfQuestionDraft } from './components/TeacherPdfQuestionCard'
 import { withMissingQuestions, type WorksheetPart } from './pdfWorksheetParts'
 

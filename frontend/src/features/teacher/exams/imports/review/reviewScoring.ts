@@ -1,6 +1,6 @@
 import { scoreFormat } from '../../../../../lib/score'
 import type { PaperScoring, PaperScoringSection, TrueFalseRule } from '../../scoring/services/paperScoringService'
-import type { PdfQuestionKind } from '../services/sourceFileService'
+import type { PdfQuestionKind } from '../../../../../components/exams/examSourceService'
 
 export type ReviewPartScore = {
     points: string

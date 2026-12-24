@@ -4,7 +4,7 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
-from app.modules.exams.domain.errors import (
+from app.modules.exams.domain.exceptions import (
     AnswerKeyIncomplete,
     AttemptClosed,
     EpochMismatch,

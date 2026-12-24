@@ -8,7 +8,7 @@ chưa khai báo vẫn ra 409.
 from fastapi import status
 
 from app.core.http_errors import mapped_error_route
-from app.modules.exams.domain.errors import (
+from app.modules.exams.domain.exceptions import (
     AnswerKeyIncomplete,
     AttemptClosed,
     EpochMismatch,

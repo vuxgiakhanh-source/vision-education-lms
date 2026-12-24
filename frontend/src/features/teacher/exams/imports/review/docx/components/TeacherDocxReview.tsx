@@ -3,7 +3,7 @@ import { Check, ChevronLeft, Download } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { getPaperScoring, type PaperScoring } from '../../../../scoring/services/paperScoringService'
 import { TeacherReviewPartOptions } from '../../components/TeacherReviewPartOptions'
-import { TeacherReviewQuestionStrip } from '../../components/TeacherReviewQuestionStrip'
+import { ExamQuestionStrip } from '../../../../../../../components/exams/ExamQuestionStrip'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from '../../components/TeacherReviewSectionScoring'
 import {
     buildDocxPaperQuestion, docxPartScore, emptyDraft, hasCompleteDocxAnswer, publishedDocxAnswers, publishedDocxReview,
@@ -20,7 +20,7 @@ import { TeacherReviewQuestionTags } from '../../components/TeacherReviewQuestio
 import type { QuestionClassification, QuestionLevel } from '../../services/reviewPaperService'
 import { TeacherDocxQuestionCard } from './TeacherDocxQuestionCard'
 import { TeacherDocxSourcePreview } from './TeacherDocxSourcePreview'
-import { loadDocxReview, type DocxReviewResult } from '../../../services/sourceFileService'
+import { loadDocxReview, type DocxReviewResult } from '../../../../../../../components/exams/examSourceService'
 
 const levelCodes: Record<string, QuestionLevel> = {
     '1': 'Nhận biết', '2': 'Thông hiểu', '3': 'Vận dụng', '4': 'Vận dụng cao',
@@ -397,7 +397,7 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
                                 {part.flags?.map(flag => <p key={flag.code} className="exam-review-note">{flag.message}</p>)}
                                 {activeScore.trueFalse && <TeacherReviewTrueFalseScoring
                                     score={activeScore.score} onChange={published ? undefined : editPartScore} />}
-                                <TeacherReviewQuestionStrip
+                                <ExamQuestionStrip
                                     questions={part.questions.map((item, index) => ({
                                         number: item.number,
                                         reviewed: hasCompleteDocxAnswer(item, drafts[`${partIndex}:${index}`]),

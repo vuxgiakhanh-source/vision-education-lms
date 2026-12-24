@@ -307,13 +307,8 @@ const styles = {
         '[&_footer]:flex [&_footer]:items-center [&_footer]:gap-[0.9rem]',
         '[&_h2]:m-0',
         '[&_footer]:justify-end',
-        '[&_.ve-teacher-finance-chargeStudent]:p-[0.6rem] [&_.ve-teacher-finance-chargeStudent]:[border:1px_solid_#c4d2e6]',
-        '[&_.ve-teacher-finance-chargeStudent]:rounded-[0.55rem] [&_.ve-teacher-finance-chargeStudent]:w-full',
-        '[&_.ve-teacher-finance-chargeStudent]:h-[2.55rem] [&_.ve-teacher-finance-chargeStudent]:font-normal',
-        '[&_.ve-teacher-finance-chargeStudent]:min-w-0',
         '[&_input]:p-[0.6rem] [&_input]:[border:1px_solid_#c4d2e6] [&_input]:rounded-[0.55rem] [&_input]:w-full',
         '[&_input]:h-[2.55rem] [&_input]:cursor-text [&_input]:font-normal [&_input]:min-w-0',
-        '[&_.ve-teacher-finance-chargeStudent]:cursor-pointer [&_.ve-teacher-finance-chargeStudent]:text-[1rem]',
         '[&_p]:text-[0.84rem] [&_p]:text-[#415e80]',
         '[@media(max-width:580px)]:[&_input]:text-[1rem]',
     ].join(' '),
@@ -363,7 +358,6 @@ const styles = {
     amountCell: 've-teacher-finance-amountCell',
     view: 've-teacher-finance-view',
     note: 've-teacher-finance-note',
-    chargeStudent: 've-teacher-finance-chargeStudent',
 }
 
 export default styles

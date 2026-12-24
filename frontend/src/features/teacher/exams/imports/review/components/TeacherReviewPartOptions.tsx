@@ -1,4 +1,4 @@
-import type { PdfQuestionKind } from '../../services/sourceFileService'
+import type { PdfQuestionKind } from '../../../../../../components/exams/examSourceService'
 
 // Dùng chung cho màn duyệt Word và PDF: nhãn phần ngắn và gom phần theo đề khi tệp gộp nhiều đề.
 export const questionKindLabel: Record<PdfQuestionKind, string> = {

@@ -1,7 +1,7 @@
 import { TeacherReviewPartOptions } from '../../components/TeacherReviewPartOptions'
 import type { ReviewPartScore, ReviewPartScoring } from '../../reviewScoring'
 import type { usePdfDocument } from '../../components/TeacherPdfPages'
-import { TeacherReviewQuestionStrip } from '../../components/TeacherReviewQuestionStrip'
+import { ExamQuestionStrip } from '../../../../../../../components/exams/ExamQuestionStrip'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from '../../components/TeacherReviewSectionScoring'
 import { nextQuestionPosition } from '../pdfWorksheetParts'
 import { TeacherPdfQuestionCard, type PdfQuestionDraft } from './TeacherPdfQuestionCard'
@@ -63,7 +63,7 @@ export function TeacherPdfQuestionReview({ review, document, partScore, workshee
                 </div>
             )}
             {partScore?.trueFalse && <TeacherReviewTrueFalseScoring score={partScore.score} onChange={onPartScore} />}
-            <TeacherReviewQuestionStrip
+            <ExamQuestionStrip
                 questions={section.questions.map((item, index) => {
                     const draft = drafts[`${sectionIndex}:${index}`]
                     const reviewed = Boolean(draft && (draft.checked ||

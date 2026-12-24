@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { loadDocxPreviewPdf, type DocxPreviewProblem } from '../../../services/sourceFileService'
+import { loadDocxPreviewPdf, type DocxPreviewProblem } from '../../../../../../../components/exams/examSourceService'
 import { TeacherPdfPages, usePdfDocument } from '../../components/TeacherPdfPages'
 
 type PreviewView = { pdfUrl: string } | { problem: string }

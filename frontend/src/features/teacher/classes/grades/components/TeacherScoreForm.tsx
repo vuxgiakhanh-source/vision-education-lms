@@ -7,9 +7,9 @@ import {
     addScoreItems, closeScoreForm, deleteScoreForm, deleteScoreItem, getScoreForm, renameScoreItem, scoreCorrectionUrl, scoreFormLoadError,
     type ScoreRow, type TeacherSheet,
 } from '../services/teacherScoreFormService'
-import { errorText, ScoreEntry, SheetDialog } from '../../../../score-forms/ScoreEntry'
-import { useScoreUpdates } from '../../../../score-forms/useScoreUpdates'
-import s from '../../../../score-forms/scoreFormClasses'
+import { errorText, ScoreEntry, SheetDialog } from '../../../../score_forms/ScoreEntry'
+import { useScoreUpdates } from '../../../../score_forms/useScoreUpdates'
+import s from '../../../../score_forms/scoreFormClasses'
 
 export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemoved }: {
     actions: HTMLSpanElement | null; sid: number; revision: number; changed: () => void

@@ -70,7 +70,7 @@ def test_release_results_updates_all_three_student_views(api, monkeypatch, sched
     from app.modules.exams.attempts.repository import AttemptRepository
     from app.modules.exams.attempts.service import AttemptService
     from app.modules.exams.teacher.monitor.router import get_control_service
-    from app.modules.exams.teacher.monitor.service import TeacherControlService
+    from app.modules.exams.teacher.control.service import TeacherControlService
 
     now = NOW.replace(microsecond=900_000)
 

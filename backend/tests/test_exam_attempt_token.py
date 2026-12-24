@@ -16,7 +16,7 @@ from app.modules.exams.attempts.token import (
     token_expiry,
     verify_attempt_token,
 )
-from app.modules.exams.domain.errors import NotAllowedToEnter
+from app.modules.exams.domain.exceptions import NotAllowedToEnter
 
 
 def test_roundtrip_returns_attempt_and_student():

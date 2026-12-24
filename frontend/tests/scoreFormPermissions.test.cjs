@@ -17,7 +17,7 @@ function loadComponent(file, mocks) {
 
 // Render the actual form with a controlled stream, retaining its dialog across updates.
 function mount() {
-    const scoreFormClasses = loadComponent('score-forms/scoreFormClasses.ts', {})
+    const scoreFormClasses = loadComponent('score_forms/scoreFormClasses.ts', {})
     const state = []
     let slot, receive
     const mocks = {
@@ -32,9 +32,9 @@ function mount() {
             useRef: current => ({ current }),
         },
         'react-dom': { createPortal: child => child },
-        '../../../../score-forms/useScoreUpdates': { useScoreUpdates: (_, listener) => { receive = listener } },
-        '../../../../score-forms/scoreFormClasses': scoreFormClasses,
-        '../../../../score-forms/ScoreEntry': loadComponent('score-forms/ScoreEntry.tsx', {
+        '../../../../score_forms/useScoreUpdates': { useScoreUpdates: (_, listener) => { receive = listener } },
+        '../../../../score_forms/scoreFormClasses': scoreFormClasses,
+        '../../../../score_forms/ScoreEntry': loadComponent('score_forms/ScoreEntry.tsx', {
             './scoreFormClasses': scoreFormClasses,
             '../../components/DialogHead': { DialogHead: () => null },
             '../../components/buttonClasses': loadComponent('../components/buttonClasses.ts', {}),

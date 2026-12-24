@@ -23,7 +23,7 @@ from app.models.practice import (
 )
 from app.modules.exams.domain.answers import validate_answers
 from app.modules.exams.domain.deadline import DEFAULT_GRACE_SECONDS
-from app.modules.exams.domain.errors import InvalidAnswers
+from app.modules.exams.domain.exceptions import InvalidAnswers
 from app.modules.exams.domain.grading import question_result
 from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.domain.question_edits import edit_plain_text

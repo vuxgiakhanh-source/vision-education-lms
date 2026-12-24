@@ -3,7 +3,7 @@ import { FileInput } from '../../../../../components/FileInput'
 import { useUploadLimits } from '../../../../../components/ActivityPulse'
 import { fileBrowser, fileFields, fileCard, libraryCard, fileGrid, fileHeading, fileSelection, fileToolbar, fileTools } from '../../../../../components/materials/materialWorkspace'
 import { DocumentFolders, documentWorkspace } from '../../../../../components/materials/DocumentFolders'
-import { MaterialFolders, type FileLibraryNavigation } from '../../../../../components/materials/MaterialFolders'
+import { TeacherMaterialFolders, type FileLibraryNavigation } from './TeacherMaterialFolders'
 import { MaterialFileBadge } from '../../../../../components/materials/MaterialFileBadge'
 import { MaterialFilesTable } from '../../../../../components/materials/MaterialFilesTable'
 import { Download, FileText, FolderOpen, Pencil, Plus, Search, Upload } from 'lucide-react'
@@ -205,7 +205,7 @@ export function TeacherClassFiles({ grade, active, source, library, classTree, a
                     folder={folder} files={files}
                     folderName={folderName} onSelect={selectFolder} collapsed={collapsed}
                     onToggle={() => setCollapsed(value => !value)} />
-                    : <MaterialFolders grade={grade} active={active} folder={folder} files={files} library={library}
+                    : <TeacherMaterialFolders grade={grade} active={active} folder={folder} files={files} library={library}
                         hideReferenceFolder={Boolean(library)} weeks={weeks} topics={topics}
                         folderName={folderName} onSelect={selectFolder} />}
                 <section className={library ? libraryCard(library.referenceOnly) : fileCard} aria-labelledby="class-file-heading">

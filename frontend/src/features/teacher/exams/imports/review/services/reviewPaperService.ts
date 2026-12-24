@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import { examWorkspaceUrl, type DocxReviewBlock } from '../../services/sourceFileService'
+import { examWorkspaceUrl, type DocxReviewBlock } from '../../../../../../components/exams/examSourceService'
 import { authenticatedApi } from '../../../../../auth/session/authenticatedApi'
 import type { PaperScoring } from '../../../scoring/services/paperScoringService'
 

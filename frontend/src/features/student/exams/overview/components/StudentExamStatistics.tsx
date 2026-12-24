@@ -2,7 +2,7 @@ import { Award, ChartNoAxesColumnIncreasing, SquareCheck, Target, TrendingUp } f
 import { useEffect, useId, useRef, useState } from 'react'
 import { useExamScores } from './useExamScores'
 import type { ExamScore } from '../services/studentExamStatisticsService'
-import { EmptyState } from '../../../../../components/EmptyState'
+import { StudentExamEmptyState } from './StudentExamEmptyState'
 import { formatDayMonth } from '../../../../../lib/date'
 import layout from './studentExamOverviewClasses'
 import styles from './studentExamStatisticsClasses'
@@ -60,9 +60,9 @@ export function StudentExamStatistics() {
                         {graded.length > 0 && <span className={styles.scale}>Thang điểm 10</span>}
                     </div>
                     {graded.length > 0 ? <ScoreTrend scores={graded.slice(-12)} /> : Array.isArray(rows) &&
-                        <EmptyState icon={TrendingUp} title="Chưa có điểm thi.">
+                        <StudentExamEmptyState icon={TrendingUp} title="Chưa có điểm thi.">
                             Mỗi lần thi được chấm sẽ thêm một điểm vào biểu đồ.
-                        </EmptyState>}
+                        </StudentExamEmptyState>}
                     {graded.length > 12 && <p className={styles.note}>Hiển thị 12 lần thi gần nhất.</p>}
                 </section>
                 <section className={layout.panel} aria-labelledby="exam-topics-title">

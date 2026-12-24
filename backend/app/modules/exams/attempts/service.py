@@ -32,7 +32,7 @@ from app.modules.exams.domain.deadline import (
     grace_floor,
     is_within_grace,
 )
-from app.modules.exams.domain.errors import (
+from app.modules.exams.domain.exceptions import (
     AttemptClosed,
     EpochMismatch,
     NotAllowedToEnter,

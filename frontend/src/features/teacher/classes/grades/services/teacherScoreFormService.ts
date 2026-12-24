@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../../auth/session/authenticatedApi'
-import type { Scores, Sheet } from '../../../../score-forms/ScoreEntry'
+import type { Scores, Sheet } from '../../../../score_forms/ScoreEntry'
 
 export type ScoreRow = { id: number; name: string; present: boolean; absent: boolean; scores: Scores }
 type ScoreFormPermissions = {

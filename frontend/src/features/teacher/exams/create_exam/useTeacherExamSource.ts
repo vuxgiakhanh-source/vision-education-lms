@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../imports/services/sourceFileService'
+import { getExamSource, getExamSourceFile, uploadExamSource, type ExamSourceInfo } from '../../../../components/exams/examSourceService'
 
 import { useUploadLimits } from '../../../../components/ActivityPulse'
 

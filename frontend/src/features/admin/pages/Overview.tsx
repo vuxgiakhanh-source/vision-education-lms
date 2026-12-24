@@ -17,7 +17,8 @@ import {
     Trophy,
     Users,
 } from 'lucide-react'
-import { Chart, chip, date, empty, lineRow, Load, num, panel, Period, Ring, Stat, Title } from '../components/Widgets'
+import { Chart, Ring } from '../components/Charts'
+import { chip, date, empty, lineRow, Load, num, panel, Period, Stat, Title } from '../components/Widgets'
 import { useMonitor } from '../services/useMonitor'
 import type { Alert } from '../types/admin'
 

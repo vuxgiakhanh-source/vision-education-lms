@@ -569,7 +569,7 @@ def test_lobby_stream_and_snapshot_are_private_and_do_not_start_attempts(room, m
 def test_simultaneous_receipts(room, monkeypatch, scenario):
     from app.modules.exams.attempts import service
     from app.modules.exams.attempts.token import verify_attempt_token
-    from app.modules.exams.domain.errors import EpochMismatch
+    from app.modules.exams.domain.exceptions import EpochMismatch
     from app.modules.exams.student.room.router import _submissions
     from app.modules.exams.student.room.schemas import SubmitRequest
 
@@ -618,7 +618,7 @@ def test_simultaneous_receipts(room, monkeypatch, scenario):
 def test_batch_finalization_does_not_wait_for_unrelated_attempt(room, forced):
     from app.modules.exams.attempts.token import verify_attempt_token
     from app.modules.exams.student.room.schemas import SubmitRequest
-    from app.modules.exams.teacher.monitor.service import TeacherControlService
+    from app.modules.exams.teacher.control.service import TeacherControlService
 
     client, ids = room
     eid = publish_exam(client, ids)
@@ -1200,7 +1200,7 @@ def test_second_device_and_teacher_extension_renew_the_token(room):
     assert old.status_code == 409 and old.json()["detail"]["code"] == "epoch_mismatch"
 
     # Giáo viên gia hạn 120 phút: lần lưu kế tiếp trả token mới có hạn đủ dài.
-    from app.modules.exams.teacher.monitor.service import TeacherControlService
+    from app.modules.exams.teacher.control.service import TeacherControlService
     with Session(engine) as db:
         TeacherControlService(AttemptService(AttemptRepository(db))).extend_attempt(
             first["attempt_id"], minutes=120, teacher_id=ids["teacher"], reason="Mất điện")
@@ -1351,7 +1351,7 @@ def test_room_extension_rolls_back_deadlock_before_retry(room, monkeypatch):
     from sqlalchemy.exc import OperationalError
 
     from app.models.notification import Notification
-    from app.modules.exams.teacher.monitor.service import TeacherControlService
+    from app.modules.exams.teacher.control.service import TeacherControlService
 
     client, ids = room
     eid = publish_exam(client, ids)

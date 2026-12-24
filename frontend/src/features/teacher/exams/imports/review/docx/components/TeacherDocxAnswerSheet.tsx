@@ -1,7 +1,7 @@
 import { partGroups, partLabel } from '../../components/TeacherReviewPartOptions'
 import { TeacherReviewSectionPoints, TeacherReviewTrueFalseScoring } from '../../components/TeacherReviewSectionScoring'
 import type { ReviewPartScore, ReviewPartScoring } from '../../reviewScoring'
-import type { DocxReviewQuestion, DocxReviewResult } from '../../../services/sourceFileService'
+import type { DocxReviewQuestion, DocxReviewResult } from '../../../../../../../components/exams/examSourceService'
 import { docxQuestionOptions, emptyDraft, type DocxDraft } from '../docxPaper'
 
 type DocxPart = DocxReviewResult['sections'][number]

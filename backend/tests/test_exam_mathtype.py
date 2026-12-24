@@ -10,7 +10,7 @@ import zipfile
 
 import pytest
 
-from app.modules.exams.teacher.imports.readers import docx_reader
+from app.modules.exams.teacher.imports.readers import docx_cells
 from app.modules.exams.teacher.imports.readers.docx_reader import read_docx
 from app.modules.exams.teacher.imports.readers.mathtype import (
     MAX_OBJECT_BYTES,
@@ -102,7 +102,7 @@ def stem_formulas(doc):
 def test_latex_from_the_embedded_object_is_attached_to_the_formula_block(monkeypatch):
     seen = []
     monkeypatch.setattr(
-        docx_reader, "formula_from_ole", lambda data: (seen.append(data), Formula(r"\frac{1}{2}", "mathtype_tex"))[1]
+        docx_cells, "formula_from_ole", lambda data: (seen.append(data), Formula(r"\frac{1}{2}", "mathtype_tex"))[1]
     )
     doc = read_docx(docx_with_formula(b"du-lieu-nhung"))
     (formula,) = stem_formulas(doc)
@@ -134,7 +134,7 @@ def test_ole_object_without_relationship_id_is_not_an_error():
 
 def test_same_embedding_is_parsed_once(monkeypatch):
     calls = []
-    monkeypatch.setattr(docx_reader, "formula_from_ole", lambda data: (calls.append(1), Formula("x", "mathtype_tex"))[1])
+    monkeypatch.setattr(docx_cells, "formula_from_ole", lambda data: (calls.append(1), Formula("x", "mathtype_tex"))[1])
     formula = (
         '<w:r><w:object><v:shape><v:imagedata r:id="rId1"/></v:shape>'
         '<o:OLEObject ProgID="Equation.DSMT4" r:id="rId5"/></w:object></w:r>'

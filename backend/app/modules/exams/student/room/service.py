@@ -19,7 +19,7 @@ from app.modules.exams.attempts.token import (
     verify_attempt_token,
 )
 from app.modules.exams.domain.deadline import EARLY_ENTRY_MINUTES, in_lobby
-from app.modules.exams.domain.errors import ExamNotFound, NotAllowedToEnter
+from app.modules.exams.domain.exceptions import ExamNotFound, NotAllowedToEnter
 from app.modules.exams.domain.grading import question_result, short_matches
 from app.modules.exams.domain.paper_view import build_exam_paper
 from app.modules.exams.source_files.docx_images import (

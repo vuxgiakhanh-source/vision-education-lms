@@ -15,15 +15,21 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from app.core.clock import center_local_now, to_center_iso
+from app.core.dependencies import (
+    LoginIdentity,
+    assigned_assistant,
+    live_identity,
+    require_teacher_access,
+)
 from app.core.enums.user_role import UserRole
-from app.core.dependencies import LoginIdentity, assigned_assistant, live_identity, require_teacher_access
 from app.core.realtime import notify_change
 from app.database.database import DbSession, get_session_factory
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
-from app.modules.exams.domain.errors import AttemptClosed
+from app.modules.exams.domain.exceptions import AttemptClosed
 from app.modules.exams.http_errors import ExamDomainRoute
 
+from ..control.service import TeacherControlService
 from .repository import MonitorRepository
 from .schemas import (
     ActionResult,
@@ -31,11 +37,11 @@ from .schemas import (
     AddExamStudentRequest,
     AddExamStudentResult,
     ExamInfoChange,
-    HomeworkDeadlineChange,
     ExamResultExportRow,
     ExamResultReview,
     ExamResultRow,
     ExtraAttemptRequest,
+    HomeworkDeadlineChange,
     LateDecisionRequest,
     LateSubmissionItem,
     MinutesAndReason,
@@ -46,7 +52,7 @@ from .schemas import (
     StudentRow,
     TeacherExamItem,
 )
-from .service import MonitorService, TeacherControlService
+from .service import MonitorService
 
 exam_monitor_router = APIRouter(prefix="/teacher/exams", route_class=ExamDomainRoute)
 

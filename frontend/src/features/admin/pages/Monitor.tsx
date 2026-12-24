@@ -16,7 +16,8 @@ import {
     X,
 } from 'lucide-react'
 import { useMonitor } from '../services/useMonitor'
-import { Chart, chip, date, lineRow, Load, num, panel, Period, Ring, Stat, Title } from '../components/Widgets'
+import { Chart, Ring } from '../components/Charts'
+import { chip, date, lineRow, Load, num, panel, Period, Stat, Title } from '../components/Widgets'
 import { Alerts } from './Overview'
 
 const value = (n: number | null | undefined, unit = '') => (n == null ? '—' : num(n) + unit)

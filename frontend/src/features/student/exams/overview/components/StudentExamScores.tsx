@@ -1,6 +1,6 @@
 import { BarChart3, Target, Trophy } from 'lucide-react'
 import { useId, type CSSProperties } from 'react'
-import { EmptyState } from '../../../../../components/EmptyState'
+import { StudentExamEmptyState } from './StudentExamEmptyState'
 import { useExamScores } from './useExamScores'
 import styles from './studentExamOverviewClasses'
 
@@ -41,9 +41,9 @@ export function StudentExamScores() {
                     {trend.length > 0 && <ScoreChart scores={trend} offset={Math.max(0, graded.length - trend.length)} />}
                 </>
             ) : (
-                <EmptyState icon={BarChart3} title="Chưa có điểm thi." className={styles.scoreEmpty}>
+                <StudentExamEmptyState icon={BarChart3} title="Chưa có điểm thi." className={styles.scoreEmpty}>
                     Điểm sẽ hiện sau khi em nộp bài và bài được chấm.
-                </EmptyState>
+                </StudentExamEmptyState>
             )}
         </aside>
     )

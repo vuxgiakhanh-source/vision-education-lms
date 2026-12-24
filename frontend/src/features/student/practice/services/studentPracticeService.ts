@@ -1,5 +1,5 @@
 import type { KnowledgeFolder } from '../types/studentPracticeTypes'
-import type { DocxReviewBlock, PdfQuestionKind, UploadedExamSource } from '../../../teacher/exams/imports/services/sourceFileService'
+import type { DocxReviewBlock, PdfQuestionKind, UploadedExamSource } from '../../../../components/exams/examSourceService'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { readStudentLive } from '../../studentLiveReads'

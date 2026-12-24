@@ -11,7 +11,7 @@ from app.core.http_errors import mapped_error_route
 from app.core.realtime import read_for_user
 from app.core.responses import private_json
 from app.database.database import DbSession, get_session_factory
-from app.modules.exams.domain.errors import InvalidAnswers
+from app.modules.exams.domain.exceptions import InvalidAnswers
 from app.modules.exams.source_files.responses import image_response, pdf_response
 from app.modules.exams.teacher.papers.router import PaperRoute, get_paper_service
 from app.modules.exams.teacher.papers.schemas import (

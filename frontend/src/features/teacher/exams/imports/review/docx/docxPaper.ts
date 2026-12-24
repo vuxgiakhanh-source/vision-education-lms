@@ -2,7 +2,7 @@
 import { questionEditWithMissingTokens, rebaseQuestionEdit } from '../../../../../../components/exams/ExamQuestionText'
 import type { PaperAnswer, SavedReviewPaper } from '../services/reviewPaperService'
 import { reviewPartScore, type ReviewPartScore } from '../reviewScoring'
-import type { DocxReviewQuestion, DocxReviewResult, PdfQuestionKind } from '../../services/sourceFileService'
+import type { DocxReviewQuestion, DocxReviewResult, PdfQuestionKind } from '../../../../../../components/exams/examSourceService'
 
 export type DocxQuestionKind = Exclude<PdfQuestionKind, 'unknown'>
 export type DocxDraft = {

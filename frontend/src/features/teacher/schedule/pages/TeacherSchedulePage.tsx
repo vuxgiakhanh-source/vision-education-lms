@@ -2,7 +2,7 @@
 
 import { RetryButton } from '../../../../components/RetryButton'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
-import { AssistantShiftDialog } from '../shift_transfers/AssistantShiftDialog'
+import { AssistantShiftDialog } from '../shift_transfers/components/AssistantShiftDialog'
 import { useTeacherScheduleData } from '../services/useTeacherScheduleData'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { isAxiosError } from 'axios'

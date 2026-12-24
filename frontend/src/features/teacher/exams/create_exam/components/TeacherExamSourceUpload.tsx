@@ -3,7 +3,7 @@
 import { CloudUpload, Eye, FileText, FileUp, FolderOpen, Trash2 } from 'lucide-react'
 import { useImperativeHandle, useRef, type Ref } from 'react'
 import { useTeacherExamSource } from '../useTeacherExamSource'
-import type { ExamSourceInfo } from '../../imports/services/sourceFileService'
+import type { ExamSourceInfo } from '../../../../../components/exams/examSourceService'
 import type { AttachedExamPaper } from '../../imports/review/services/reviewPaperService'
 
 const fileNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 })

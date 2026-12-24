@@ -19,7 +19,6 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
 from app.core import clock
-from app.modules.classes.repository import assigned_students
 from app.core.enums.user_role import UserRole
 from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
@@ -29,6 +28,7 @@ from app.models.exam_paper import ExamPaper
 from app.models.exam_source import ExamSourceFile
 from app.models.student import Student
 from app.models.user import User
+from app.modules.classes.repository import assigned_students
 from app.modules.exams.domain.shuffle import DOCX_SHUFFLE_VERSION
 
 

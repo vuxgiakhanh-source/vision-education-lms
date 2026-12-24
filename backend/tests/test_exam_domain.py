@@ -570,7 +570,7 @@ def test_options_referring_to_each_other_are_not_shufflable(texts, ok):
 )
 def test_malformed_answers_are_rejected(answers):
     from app.modules.exams.domain.answers import validate_answers
-    from app.modules.exams.domain.errors import InvalidAnswers
+    from app.modules.exams.domain.exceptions import InvalidAnswers
 
     with pytest.raises(InvalidAnswers):
         validate_answers(answers)
@@ -689,7 +689,7 @@ def test_paper_file_serves_the_pdf_prepared_at_publish_for_page_view(tmp_path):
     (True, True, True),
 ])
 def test_paper_file_refuses_word_exam_without_page_view_or_pdf(tmp_path, page_view, shuffle_questions, prepared):
-    from app.modules.exams.domain.errors import ExamNotFound
+    from app.modules.exams.domain.exceptions import ExamNotFound
     from app.modules.exams.source_files.docx_preview import PREVIEW_NAME
     from app.modules.exams.source_files.libreoffice import derived_root
 

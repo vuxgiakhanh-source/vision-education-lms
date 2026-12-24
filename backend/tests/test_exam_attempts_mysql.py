@@ -22,7 +22,7 @@ from app.models.exam_paper import ExamPaper
 from app.modules.exams.attempts import service as service_module
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import Progress
-from app.modules.exams.domain.errors import (
+from app.modules.exams.domain.exceptions import (
     AttemptClosed,
     EpochMismatch,
     InvalidAnswers,

@@ -24,7 +24,7 @@ from app.core.clock import center_local_now
 from app.core.config import settings
 from app.main import app
 from app.modules.exams.attempts.token import AttemptClaims, issue_attempt_token
-from app.modules.exams.domain.errors import ExamNotFound
+from app.modules.exams.domain.exceptions import ExamNotFound
 from app.modules.exams.source_files import (
     docx_images,
     docx_preview,
@@ -200,7 +200,7 @@ def test_preview_without_libreoffice_is_503_unavailable(upload_client, monkeypat
 def test_preview_timeout_kills_the_process_tree(upload_client, stub_soffice, monkeypatch):
     marker = stub_soffice.directory / "finished.txt"
     monkeypatch.setenv("STUB_SOFFICE_MODE", "hang")
-    monkeypatch.setenv("STUB_SOFFICE_SLEEP", "2")
+    monkeypatch.setenv("STUB_SOFFICE_SLEEP", "6")
     monkeypatch.setenv("STUB_SOFFICE_MARKER", str(marker))
     monkeypatch.setattr(docx_preview, "PREVIEW_TIMEOUT_SECONDS", 0.5)
     source_id = upload(upload_client, make_docx())
@@ -210,10 +210,11 @@ def test_preview_timeout_kills_the_process_tree(upload_client, stub_soffice, mon
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "preview_timeout"
     assert time.monotonic() - started < 10
-    time.sleep(2.5)
+    time.sleep(max(0, 7 - (time.monotonic() - started)))
     assert not marker.exists(), "tiến trình con của soffice vẫn chạy sau khi quá hạn"
 
     # Khóa đã được trả: lần sau chuyển bình thường.
+    monkeypatch.setattr(docx_preview, "PREVIEW_TIMEOUT_SECONDS", 30)
     monkeypatch.setenv("STUB_SOFFICE_MODE", "ok")
     assert upload_client.get(preview_url(source_id), headers=authorization(1)).status_code == 200
 

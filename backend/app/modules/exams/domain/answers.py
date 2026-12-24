@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .errors import InvalidAnswers
+from .exceptions import InvalidAnswers
 
 MAX_QUESTIONS = 300
 MAX_KEY_LENGTH = 40

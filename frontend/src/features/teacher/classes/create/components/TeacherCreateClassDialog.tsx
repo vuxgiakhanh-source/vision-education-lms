@@ -1,5 +1,5 @@
 import { DialogHead } from '../../../../../components/DialogHead'
-import { TeacherAssistantAssignment } from '../../../schedule/shift_transfers/TeacherAssistantAssignment'
+import { TeacherAssistantAssignment } from '../../../schedule/shift_transfers/components/TeacherAssistantAssignment'
 import { BookOpen } from 'lucide-react'
 import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { formatCenterDate } from '../../../../../lib/date'

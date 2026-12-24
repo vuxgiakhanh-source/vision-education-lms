@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Database, DatabaseBackup, Folder, CodeXml, Layers, Brush, TriangleAlert, ChartSpline, CalendarDays, CircleCheck, CircleX, ShieldCheck, ExternalLink, Leaf, Trash2 } from 'lucide-react'
+import { Chart, Ring } from '../components/Charts'
 import {
-    Chart,
     chip,
     date,
     empty,
@@ -12,7 +12,6 @@ import {
     opLine,
     panel,
     Period,
-    Ring,
     Stat,
     Title,
     tones,
