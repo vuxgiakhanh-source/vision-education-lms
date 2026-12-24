@@ -188,7 +188,7 @@ class ReportService:
                     label = ATTENDANCE_LABELS[cell.status]
                     if cell.moved_result:
                         label += f" · {ATTENDANCE_LABELS[cell.moved_result]}"
-                    rows.append([f"{lesson.starts_at:%d/%m %H:%M}", f"HS{student.student_id}", student.full_name, label])
+                    rows.append([f"{lesson.starts_at:%d/%m/%Y %H:%M}", f"HS{student.student_id}", student.full_name, label])
         return "Điểm danh", ["Buổi học", "Mã HS", "Học sinh", "Trạng thái"], rows
 
     def _note_table(self, lessons):
@@ -199,7 +199,7 @@ class ReportService:
                 by_session[row.session_id].append(row)
         rows = []
         for lesson in lessons:
-            when = f"{lesson.starts_at:%d/%m %H:%M}"
+            when = f"{lesson.starts_at:%d/%m/%Y %H:%M}"
             if lesson.attendance_note:
                 rows.append([when, "—", "Cả lớp", lesson.attendance_note])
             rows += [[when, f"HS{row.student_id}", row.full_name, row.note] for row in by_session[lesson.id]]

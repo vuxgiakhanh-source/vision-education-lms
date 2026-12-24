@@ -242,6 +242,23 @@ def test_admin_settings_version_and_delegation(admin):
     assert client.put("/teacher/students/4/account/active", headers=auth(2), json={"is_active": True}).status_code == 200
 
 
+def test_account_support_names_the_student_and_the_change_in_the_journal(admin):
+    client, _ = admin
+    account = "/teacher/students/4/account"
+    phone = client.get(account, headers=auth(2)).json()["phone_number"]
+    for active in (False, False, True):  # Bấm lặp khi đã khóa không sinh thêm dòng nhật ký.
+        assert client.put(account + "/active", headers=auth(2), json={"is_active": active}).status_code == 200
+    assert client.put(account + "/phone", headers=auth(2), json={"phone_number": "0977000999"}).status_code == 200
+    assert client.post(account + "/reset-password", headers=auth(2)).status_code == 200
+    today = center_local_now().date().isoformat()
+    rows = client.get("/admin/journal", params={"start": today, "end": today, "actor": 2}).json()["items"]
+    assert [(row["action"], row["changes"]) for row in reversed(rows)] == [
+        ("Khóa", {"Cho phép đăng nhập": [True, False]}), ("Mở khóa", {"Cho phép đăng nhập": [False, True]}),
+        ("Sửa số đăng nhập", {"Điện thoại": [phone, "0977000999"]}), ("Đặt lại mật khẩu", {}),
+    ]
+    assert all(row["area"] == "Tài khoản" and row["target"].startswith("#4 · ") for row in rows)
+
+
 @pytest.mark.parametrize("revoke", ["settings", "password", "session"])
 def test_support_rechecks_access_after_hashing(admin, monkeypatch, revoke):
     client, factory = admin

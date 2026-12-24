@@ -81,7 +81,7 @@ def lock_preview(uid: int, service: Admin, response: Response):
 def lock_assistant(uid: int, version: Annotated[int, Query(ge=0)], service: Admin, request: Request):
     service.lock_assistant(uid, version)
     # Service đã ghi nhật ký chi tiết "Khóa"; không để middleware ghi thêm một dòng chung chung.
-    request.state.attendance_audited = True
+    request.state.audited = True
     publish(("directory", "admin_access", "account", f"account-{uid}", f"profile-{uid}", "roster", "schedule"))
 
 

@@ -241,7 +241,7 @@ def set_attendance_status(
         actor=(identity.user_id, identity.role.value, http.client.host if http.client else None),
     )
     if recorded:
-        http.state.attendance_audited = True
+        http.state.audited = True
 
 
 @teacher_attendance_router.delete("/sessions/{session_id}/attendance/{student_id}/present", status_code=204)

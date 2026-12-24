@@ -164,7 +164,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                 name: 'Nhật ký',
                 columns: [
                     { label: 'Thời gian', width: 20 }, { label: 'Người thực hiện', width: 28 }, { label: 'Vai trò', width: 14 },
-                    { label: 'Nghiệp vụ', width: 18 }, { label: 'Hành động', width: 24 }, { label: 'Đối tượng', width: 46 },
+                    { label: 'Phân hệ', width: 18 }, { label: 'Hành động', width: 24 }, { label: 'Đối tượng', width: 46 },
                     { label: 'Kết quả', width: 16 }, { label: 'IP', width: 18 }, { label: 'Mã truy vết', width: 38 },
                 ],
                 rows: rows.map((r) => [

@@ -38,9 +38,9 @@ router = APIRouter(
 StudentId = Annotated[int, Path(gt=0)]
 
 
-def get_service(db: DbSession, identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> StudentAccountService:
+def get_service(request: Request, db: DbSession, identity: Annotated[LoginIdentity, Depends(get_login_identity)]) -> StudentAccountService:
     return StudentAccountService(StudentAccountRepository(
-        db, identity.user_id, identity.role, identity.access_version,
+        db, identity.user_id, identity.role, identity.access_version, request.client.host if request.client else None,
     ))
 
 
@@ -55,15 +55,21 @@ def get_account(student_id: StudentId, service: AccountService, response: Respon
 
 
 @router.put("/phone")
-def change_login_phone(student_id: StudentId, request: ChangeLoginPhone, service: AccountService) -> StudentAccount:
-    return service.change_phone(student_id, request.phone_number, request.expected_phone)
+def change_login_phone(student_id: StudentId, request: ChangeLoginPhone, service: AccountService, http: Request) -> StudentAccount:
+    account = service.change_phone(student_id, request.phone_number, request.expected_phone)
+    http.state.audited = True  # Service đã ghi dòng nhật ký rõ hơn dòng chung.
+    return account
 
 
 @router.post("/reset-password")
-def reset_password(student_id: StudentId, service: AccountService) -> StudentAccount:
-    return service.reset_password(student_id)
+def reset_password(student_id: StudentId, service: AccountService, http: Request) -> StudentAccount:
+    account = service.reset_password(student_id)
+    http.state.audited = True
+    return account
 
 
 @router.put("/active")
-def set_account_active(student_id: StudentId, request: SetStudentAccountActive, service: AccountService) -> StudentAccount:
-    return service.set_active(student_id, request.is_active)
+def set_account_active(student_id: StudentId, request: SetStudentAccountActive, service: AccountService, http: Request) -> StudentAccount:
+    account = service.set_active(student_id, request.is_active)
+    http.state.audited = True
+    return account

@@ -31,6 +31,7 @@ class StudentAccountService:
                 if phone != account.phone_number:
                     if self.repository.has_other_phone(phone, student_id):
                         raise LoginPhoneTaken("Số điện thoại đã tồn tại")
+                    self.repository.log("Sửa số đăng nhập", account, {"Điện thoại": [account.phone_number, phone]})
                     account.phone_number = phone
                     account.access_version += 1
                 return StudentAccount.model_validate(account)
@@ -50,6 +51,7 @@ class StudentAccountService:
             account.failed_login_count = 0
             account.last_failed_login_at = None
             account.access_version += 1
+            self.repository.log("Đặt lại mật khẩu", account)
             return StudentAccount.model_validate(account)
 
     def set_active(self, student_id: int, active: bool) -> StudentAccount:
@@ -57,5 +59,7 @@ class StudentAccountService:
             account = self._account(student_id, lock=True)
             if account.is_active and not active:
                 account.access_version += 1
+            if account.is_active != active:
+                self.repository.log("Mở khóa" if active else "Khóa", account, {"Cho phép đăng nhập": [account.is_active, active]})
             account.is_active = active
             return StudentAccount.model_validate(account)

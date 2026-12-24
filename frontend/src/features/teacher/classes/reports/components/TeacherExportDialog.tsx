@@ -37,7 +37,7 @@ export function TeacherExportDialog({ classId, title, month, onClose }: Props) {
         setBusy(true)
         setError('')
         try {
-            await exportReport(exportMonth, selected, exportSession, sections, fileType)
+            await exportReport(exportMonth, selected, exportSession, sections, fileType, caption ?? title)
             dialog.current?.close()
         } catch {
             setError('Chưa xuất được báo cáo. Kiểm tra lại lựa chọn và thử lại.')

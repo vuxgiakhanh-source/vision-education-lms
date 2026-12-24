@@ -39,7 +39,7 @@ export async function getReportWeeks(classIds: number[], signal: AbortSignal) {
 }
 
 export async function exportReport(month: string, classIds: number[], sessionId: number | null,
-    sections: ExportSection[], fileType: 'xlsx' | 'pdf') {
+    sections: ExportSection[], fileType: 'xlsx' | 'pdf', caption: string) {
     if (!classIds.length) throw new Error('Chưa chọn lớp')
     const classId = classIds.length === 1 ? classIds[0] : null
     const params = new URLSearchParams({ month, file_type: fileType })
@@ -49,5 +49,6 @@ export async function exportReport(month: string, classIds: number[], sessionId:
     const { data } = await authenticatedApi.get<Blob>(url + '/export', {
         params, responseType: 'blob', timeout: 60000,
     })
-    downloadBlob(data, `Bao-cao-${classId ?? `${classIds.length}-lop`}-${sessionId ? `${classId ? 'buoi' : 'tuan'}-${sessionId}` : month}.${fileType}`)
+    const period = month + (sessionId === null ? '' : classId ? ' - một buổi' : ' - buổi ' + sessionId)
+    downloadBlob(data, `Báo cáo - ${caption.replace(/[\\/:*?"<>|]/g, '-')} - ${period}.${fileType}`)
 }

@@ -115,7 +115,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                             <RotateCcw size={16} aria-hidden="true" />Khôi phục lớp
                         </button> : !canEditClass ? null : realClass ? <TeacherClassSettingsDialog key={realClass.id} classroom={realClass} canAssign={canManage}
                             onSaved={refreshClasses}
-                            onEnded={result => { setEndedNotice({ classId: realClass.id, result }); refreshClasses() }} /> :
+                            onEnded={result => { setRestoreState(undefined); setEndedNotice({ classId: realClass.id, result }); refreshClasses() }} /> :
                         <button type="button" className={styles.button} disabled>
                             <Settings size={16} aria-hidden="true" />Cài đặt lớp
                         </button>}
