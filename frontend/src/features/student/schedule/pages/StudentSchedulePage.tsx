@@ -13,7 +13,7 @@ import type { UpcomingSession } from '../upcoming/services/upcomingScheduleServi
 import { StudentWeeklyGrid } from '../weekly/components/StudentWeeklyGrid'
 import { weeklyScheduleService } from '../weekly/services/weeklyScheduleService'
 import type { WeeklyPreview, WeeklySchedule } from '../weekly/types/weeklyScheduleTypes'
-import styles from '../StudentSchedule.module.css'
+import styles from '../studentScheduleClasses'
 
 export function StudentSchedulePage({ preview, initialDate }: { preview?: WeeklyPreview; initialDate?: string }) {
     const [scheduleRevision, setScheduleRevision] = useState(0)

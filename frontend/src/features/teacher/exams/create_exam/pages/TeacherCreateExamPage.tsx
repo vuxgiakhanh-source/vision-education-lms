@@ -15,9 +15,10 @@ import type { UploadedExamSource } from '../../imports/services/sourceFileServic
 import { TeacherExamShuffleDialog } from '../components/TeacherExamShuffleDialog'
 import { TeacherExamWizard } from '../components/TeacherExamWizard'
 import { useConfirmLeave } from './useConfirmLeave'
-import '../../TeacherExamForm.css'
-import '../../imports/review/components/TeacherExamReview.css'
-import './TeacherCreateExamPage.css'
+import examForm from '../../teacherExamFormClasses'
+import examReview from '../../imports/review/components/teacherExamReviewClasses'
+import examCreate from './teacherCreateExamClasses'
+import { teacherReferenceMain } from '../../../../../components/layout/teacher/teacherShellClasses'
 
 type Props = { examId: number | null; draftKey: string | null; start: boolean }
 
@@ -113,8 +114,8 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
     }
 
     return (
-        <main className="teacher-reference-main" data-exam-review={reviewingCurrentSource ? '' : undefined}>
-            <div id="teacher-exams-view">
+        <main className={[teacherReferenceMain, examReview.layout].join(' ')} data-exam-review={reviewingCurrentSource ? '' : undefined}>
+            <div id="teacher-exams-view" className={[examForm.form, examCreate.create, examReview.review].join(' ')}>
                 <TeacherExamShuffleDialog open={askShuffle !== null} onChoose={chooseShuffle} onCancel={() => setAskShuffle(null)} />
                 <div className="exam-wizard" id="exam-wizard" hidden={reviewingCurrentSource}>
                     <header className="teacher-page-heading detail-id">

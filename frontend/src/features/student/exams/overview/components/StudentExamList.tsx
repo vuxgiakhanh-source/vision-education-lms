@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { EmptyState } from '../../../../../components/EmptyState'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import type { StudentExam } from '../../room/types/studentExamRoomTypes'
-import styles from './StudentExamOverview.module.css'
+import styles from './studentExamOverviewClasses'
 
 const states = {
     in_progress: { label: 'Đang làm', priority: 0, icon: FileText, color: 'blue' },

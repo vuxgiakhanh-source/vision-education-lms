@@ -47,16 +47,16 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
         router.replace('/login')
     }
 
-    const iconButton = 'grid size-10 shrink-0 place-items-center rounded-full hover:bg-[#e6eef9] max-[480px]:size-8'
+    const iconButton = 'grid shrink-0 place-items-center rounded-full hover:bg-[#e6eef9] [@media(max-width:480px)]:w-8 [@media(max-width:480px)]:h-[2.2rem]'
     const popoverClass = 'fixed top-16 right-4 left-auto m-0 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[#e6edf7] bg-white p-4 text-[#091a38] shadow-[0_12px_24px_#21457918]'
 
     return (
-    <header className="relative z-10 flex min-h-[62px] items-center justify-between gap-2.5 bg-[#f2f5fb] px-[clamp(1rem,1.48vw+0.38rem,1.93rem)] py-1 text-[#091a38] max-lg:px-3 max-[480px]:min-h-[54px] max-[480px]:gap-1.5">
-        <button type="button" aria-label="Mở menu" aria-controls="teacher-mobile-menu" aria-expanded={menuOpen} className={`${iconButton} lg:hidden`} onClick={onOpenMenu}>
+    <header className="relative z-10 flex min-h-[62px] items-center justify-between gap-2.5 bg-[#f2f5fb] px-3 lg:px-[var(--teacher-header-gutter)] [zoom:var(--chrome-scale,1)] py-1 text-[#091a38] max-[480px]:min-h-[54px] [@media(max-width:480px)]:px-[.72rem] [@media(max-width:480px)]:gap-[.45rem]">
+        <button type="button" aria-label="Mở menu" aria-controls="teacher-mobile-menu" aria-expanded={menuOpen} className={`${iconButton} size-10 lg:hidden`} onClick={onOpenMenu}>
             <Menu size={21} aria-hidden="true" />
         </button>
         <div className="relative min-w-0 flex-1 lg:max-w-[39.2rem]" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false) }}>
-            <form role="search" className="flex min-h-12 items-center gap-3.5 rounded-full border border-[#e4ecf8] bg-[#fbfcfe] px-[17px] text-[#314d72] shadow-[0_5px_12px_#274a7808] focus-within:border-[#8cb8ef] max-[480px]:min-h-10 max-[480px]:gap-1.5 max-[480px]:px-2.5" onSubmit={event => {
+            <form role="search" className="flex min-h-12 items-center gap-[.86rem] rounded-full border border-[#e4ecf8] bg-[#fbfcfe] px-[1.07rem] text-[#314d72] shadow-[0_5px_12px_#274a7808] focus-within:border-[#8cb8ef] [@media(max-width:480px)]:min-h-[2.55rem] [@media(max-width:480px)]:gap-[.4rem] [@media(max-width:480px)]:px-[.62rem]" onSubmit={event => {
                 event.preventDefault()
                 if (isExamPage) {
                     const searchParams = new URLSearchParams()
@@ -68,21 +68,21 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
                     setSearchOpen(true)
                 }
             }}>
-                <Search className="size-[23px] shrink-0 max-[480px]:size-4" strokeWidth={1.8} aria-hidden="true" />
-                <input type="search" aria-label="Tìm kiếm" value={search} onChange={event => { setSearch(event.target.value); setSearchOpen(true) }} onFocus={() => setSearchOpen(true)} onKeyDown={event => { if (event.key === 'Escape') setSearchOpen(false) }} className="min-w-0 flex-1 bg-transparent py-2 text-[15.5px] tracking-[-.04em] outline-none placeholder:text-[#526a8b] max-[480px]:text-[13px]" placeholder={placeholder} />
+                <Search className="size-[1.43rem] shrink-0 [@media(max-width:480px)]:size-[1.05rem]" strokeWidth={1.8} aria-hidden="true" />
+                <input type="search" aria-label="Tìm kiếm" value={search} onChange={event => { setSearch(event.target.value); setSearchOpen(true) }} onFocus={() => setSearchOpen(true)} onKeyDown={event => { if (event.key === 'Escape') setSearchOpen(false) }} className="min-w-0 flex-1 bg-transparent py-[.55rem] text-[.97rem] leading-[1.5] tracking-[-.04em] outline-none placeholder:text-[#526a8b] [@media(max-width:480px)]:text-[.83rem]" placeholder={placeholder} />
             </form>
             {!isExamPage && searchOpen && query && (
                 <TeacherSearchResults query={query} close={() => { setSearchOpen(false); setSearch('') }} />
             )}
         </div>
-        <div data-teacher-header-actions className="flex shrink-0 items-center gap-6 max-lg:gap-2 max-[480px]:gap-1.5">
-            <button type="button" aria-label="Thông báo" popoverTarget="teacher-notifications" className={`relative ${iconButton}`}>
+        <div data-teacher-header-actions className="flex shrink-0 items-center gap-[.45rem] lg:gap-[1.65rem]">
+            <button type="button" aria-label="Thông báo" popoverTarget="teacher-notifications" className={`relative ${iconButton} size-[2.65rem]`}>
                 <Bell className="size-[26px] max-[480px]:size-5" strokeWidth={1.8} aria-hidden="true" />
-                {history.unread && <span className="absolute top-[5px] right-[1px] size-3 rounded-full border-2 border-white bg-[#fa515b]" aria-hidden="true" />}
+                {history.unread && <span className="absolute top-[.34rem] right-[.28rem] size-[.78rem] rounded-full border-2 border-white bg-[#fa515b]" aria-hidden="true" />}
             </button>
-            <button type="button" popoverTarget="teacher-profile" aria-label={`Tài khoản ${teacherName}`} className="flex items-center gap-3.5">
-                <span aria-hidden="true" className="grid size-[48px] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[20px] font-extrabold tracking-[-.08em] text-[#153568] max-[480px]:size-[37px] max-[480px]:text-base">{initials}</span>
-                <strong className="hidden whitespace-nowrap text-[16px] font-extrabold tracking-[-.045em] sm:inline">{title} {teacherName}</strong>
+            <button type="button" popoverTarget="teacher-profile" aria-label={`Tài khoản ${teacherName}`} className="flex items-center gap-[.45rem] lg:gap-[.8rem]">
+                <span aria-hidden="true" className="grid size-[3.05rem] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[1.23rem] font-extrabold tracking-[-.08em] text-[#153568] [@media(max-width:480px)]:size-[2.35rem] [@media(max-width:480px)]:text-[.98rem]">{initials}</span>
+                <strong className="hidden whitespace-nowrap text-[1.02rem] font-extrabold tracking-[-.045em] sm:inline">{title} {teacherName}</strong>
                 <ChevronDown size={13} className="hidden sm:block" aria-hidden="true" />
             </button>
             <NotificationPopover id="teacher-notifications" history={history} teacher />

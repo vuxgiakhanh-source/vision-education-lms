@@ -2,7 +2,7 @@ import { useScreenCache } from '../services/workspace'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Save, RotateCcw, Bell, Building2, Clock, FolderUp, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useInputDialog } from '../../../components/useInputDialog'
-import { Load, Title } from '../components/Widgets'
+import { box, button, chip, feedback, lineRow, Load, primary, secondary, Title } from '../components/Widgets'
 import { adminApi, message, useRead } from '../services/admin'
 import type { Settings, Options, Rights } from '../types/admin'
 
@@ -15,6 +15,37 @@ const groups = {
     alerts: ['Ngưỡng cảnh báo', SlidersHorizontal, ['cpu', 'memory', 'disk', 'latency', 'errors', 'sweeper']],
 } as const
 type Group = keyof typeof groups
+const label = 'font-[500]! tracking-[-0.02em]'
+// Bố cục nhãn và ô nhập theo từng nhóm cấu hình.
+const labels: Record<Group, string> = {
+    center: label,
+    sessions: label + ' grid-cols-[minmax(0,1fr)_29%] items-center',
+    roles: label,
+    notice: label,
+    files: label + ' grid-cols-[minmax(0,1fr)_29%] items-center',
+    alerts: label + ' grid-cols-[1fr_42%] items-center',
+}
+const timeLabel =
+    label + ' items-center min-[721px]:grid-cols-[auto_minmax(0,60%)] max-[720.98px]:grid-cols-[minmax(0,1fr)]'
+const fieldsets: Record<Group, string> = {
+    center: 'grid-cols-[minmax(0,1fr)]',
+    sessions: '',
+    roles: 'min-[1451px]:grid-cols-[1fr_1fr] max-[1450.98px]:grid-cols-[1fr]',
+    notice: '',
+    files: '',
+    alerts: 'min-[721px]:grid-cols-[repeat(2,minmax(0,1fr))] max-[720.98px]:grid-cols-[minmax(0,1fr)]',
+}
+const control =
+    '[background-color:transparent]! [background-image:linear-gradient(#f5f7fd,#fff)]! rounded-[7px]! min-h-[31px]! [padding:5px_9px]! aria-invalid:[border-color:#c42539]!'
+const toggleLabel = 'flex! items-center gap-[9px]! [margin:6px_0] font-[500]! tracking-[-0.02em]'
+const toggle =
+    "flex! cursor-pointer appearance-none! items-center rounded-[22px]! [border:none]! bg-[#bfcbdb]! h-[19px]! min-h-[19px]! w-[35px]! p-[2px]! max-[720.98px]:text-[14px]! checked:[background:linear-gradient(90deg,#0757ff,#1894ff)]! disabled:cursor-default disabled:opacity-[0.55] before:block before:h-[15px] before:w-[15px] before:rounded-[50%] before:bg-white before:[box-shadow:0_1px_4px_#1e366b40] before:content-[''] checked:before:ml-auto"
+const hint = 'col-span-full leading-[1.2]'
+const asideLine = lineRow + ' [padding:9px_0]'
+const asideIcon = 'w-[17px] text-[color:var(--blue)]'
+const asideValue =
+    'max-w-[65%] rounded-[22px] [background:#e6efff] [padding:2px_10px] text-right text-[12px] font-[600] text-[#074bba] wrap-anywhere'
+const saveButton = button + ' min-[721px]:min-w-[160px] max-[720.98px]:min-w-0 max-[720.98px]:flex-auto max-[720.98px]:p-[8px]'
 const keys = Object.keys(groups) as Group[]
 
 export function Configuration() {
@@ -27,7 +58,7 @@ export function Configuration() {
     ) : (
         <>
             <Load error={error} />
-            {error && <button className="btn" onClick={() => reload((n) => n + 1)}>Thử lại</button>}
+            {error && <button className={button + ' ' + secondary} onClick={() => reload((n) => n + 1)}>Thử lại</button>}
         </>
     )
 }
@@ -50,11 +81,12 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         setDraft({ ...draft, [key]: val })
         setNote('')
     }
-    function field(key: keyof Options, label: string, range?: [number, number], time = false) {
+    function field(group: Group, key: keyof Options, text: string, range?: [number, number], time = false) {
         return (
-            <label>
-                {label}
+            <label className={time ? timeLabel : labels[group]}>
+                {text}
                 <input
+                    className={control + ' max-[720.98px]:text-[14px]!'}
                     name={key}
                     aria-invalid={invalidKey === key}
                     aria-describedby={invalidKey === key ? 'setting-error' : undefined}
@@ -72,7 +104,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                     }}
                 />
                 {invalidKey === key && (
-                    <span role="alert" id="setting-error">
+                    <span role="alert" id="setting-error" className="col-span-full text-[13px] font-[600] text-[#b91c35]">
                         {range ? `Nhập số nguyên từ ${range[0]} đến ${range[1]}.` : time ? 'Kiểm tra lại thời gian.' : 'Nhập tên trung tâm.'}
                     </span>
                 )}
@@ -148,11 +180,18 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
     function group(k: Group, children: ReactNode) {
         const [title, Icon] = groups[k]
         return (
-            <section className="box" id={k}>
-                <Title icon={Icon} extra={changed(k) && <span className="chip orange">Chưa lưu</span>}>
+            <section
+                className={box + ' scroll-mt-[60px] [padding:10px_15px] target:[border-color:#438dfa]'}
+                id={k}
+            >
+                <Title
+                    icon={Icon}
+                    variant="config"
+                    extra={changed(k) && <span className={chip('orange')}>Chưa lưu</span>}
+                >
                     {title}
                 </Title>
-                <fieldset disabled={busy} className="fields">
+                <fieldset disabled={busy} className={'mt-[8px] grid gap-[5px] ' + fieldsets[k]}>
                     {children}
                 </fieldset>
             </section>
@@ -162,11 +201,11 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
         <>
             {inputDialog}
             {(dirty || note || conflict) && (
-                <div className="feedback" role="status">
+                <div className={feedback} role="status">
                     {note || (conflict
                         ? 'Cấu hình đã thay đổi ở phiên khác. Bản nháp cũ chưa được áp dụng.'
                         : 'Chưa lưu. Bản nháp được giữ khi chuyển mục trong Admin.')}
-                    <button disabled={busy} onClick={async () => {
+                    <button className={button + ' ' + secondary} disabled={busy} onClick={async () => {
                         if (dirty && !(await confirmAction('Bỏ bản nháp và tải cấu hình đang áp dụng?', 'Bỏ bản nháp'))) return
                         cache?.keepDraft()
                         setInvalidKey(undefined)
@@ -177,12 +216,26 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                     }}>{dirty ? 'Bỏ bản nháp' : 'Tải lại'}</button>
                 </div>
             )}
-            <div className="config" inert={busy} ref={fields}>
-                <nav className="box">
+            <div
+                className="grid [align-items:start] gap-[10px] min-[1451px]:grid-cols-[200px_minmax(0,1fr)_minmax(230px,22%)] min-[1261px]:max-[1450.98px]:grid-cols-[1fr_260px] max-[1260.98px]:grid-cols-[minmax(0,1fr)]"
+                data-config
+                inert={busy}
+                ref={fields}
+            >
+                <nav
+                    className={
+                        box +
+                        ' [align-self:stretch] p-[8px] max-[1450.98px]:col-span-full max-[1450.98px]:flex max-[1450.98px]:flex-wrap'
+                    }
+                >
                     {keys.map((k) => {
                         const [label, Icon] = groups[k]
                         return (
-                            <a href={'#' + k} key={k}>
+                            <a
+                                className="[margin:4px_0] flex items-center rounded-[12px] font-[500] text-[color:var(--ink)] hover:[background:#ebf3ff] hover:text-[color:var(--blue)]! hover:underline focus:[background:#ebf3ff] focus:text-[color:var(--blue)]! min-[721px]:gap-[12px] min-[721px]:[padding:11px_7px] min-[721px]:text-[14px] max-[720.98px]:gap-[4px] max-[720.98px]:p-[5px] max-[720.98px]:text-[12px] max-[720.98px]:whitespace-nowrap [[data-config]:not(:has(:target))_&:first-child]:[background:#ebf3ff] [[data-config]:not(:has(:target))_&:first-child]:text-[#0053c7]"
+                                href={'#' + k}
+                                key={k}
+                            >
                                 <Icon size={17} />
                                 {label}
                                 {changed(k) ? ' •' : ''}
@@ -190,21 +243,21 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                         )
                     })}
                 </nav>
-                <div className="settingsGrid">
+                <div className="grid items-stretch gap-[10px] min-[721px]:grid-cols-[repeat(2,minmax(0,1fr))] max-[720.98px]:grid-cols-[minmax(0,1fr)]">
                     {group(
                         'center',
                         <>
-                            {field('name', 'Tên trung tâm')}
-                            <small>Tên hiển thị trên thanh điều hướng quản trị. Tối đa 80 ký tự.</small>
+                            {field('center', 'name', 'Tên trung tâm')}
+                            <small className={hint}>Tên hiển thị trên thanh điều hướng quản trị. Tối đa 80 ký tự.</small>
                         </>
                     )}
                     {group(
                         'sessions',
                         <>
-                            {field('student_days', 'Ghi nhớ học sinh (1–30 ngày)', [1, 30])}
-                            {field('staff_hours', 'Ghi nhớ nhân sự (1–24 giờ)', [1, 24])}
-                            {field('sessions', 'Phiên ghi nhớ tối đa (0–20)', [0, 20])}
-                            <small>
+                            {field('sessions', 'student_days', 'Ghi nhớ học sinh (1–30 ngày)', [1, 30])}
+                            {field('sessions', 'staff_hours', 'Ghi nhớ nhân sự (1–24 giờ)', [1, 24])}
+                            {field('sessions', 'sessions', 'Phiên ghi nhớ tối đa (0–20)', [0, 20])}
+                            <small className={hint}>
                                 0 là không giới hạn. Chỉ áp dụng khi cấp phiên ghi nhớ mới. Khi vượt giới hạn, phiên cũ
                                 nhất sẽ không được gia hạn. Người dùng có thể vẫn hoạt động đến khi hết hạn truy cập.
                             </small>
@@ -215,10 +268,11 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                         <>
                             {(['teacher_rights', 'assistant_rights'] as const).map((k) => (
                                 <div key={k}>
-                                    <h3>{k === 'teacher_rights' ? 'Giáo viên' : 'Trợ giảng'}</h3>
+                                    <h3 className="mt-[2px]! mb-[2px]! text-[#174582]">{k === 'teacher_rights' ? 'Giáo viên' : 'Trợ giảng'}</h3>
                                     {(['accounts', 'manage'] as const).map((right, i) => (
-                                        <label className="toggle" key={right}>
+                                        <label className={toggleLabel} key={right}>
                                             <input
+                                                className={toggle}
                                                 type="checkbox"
                                                 checked={draft[k][right]}
                                                 disabled={right === 'manage' && !draft[k].accounts}
@@ -242,14 +296,15 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                     ))}
                                 </div>
                             ))}
-                            <small>Chỉ giáo viên có thể được cấp quyền xem nhật ký cá nhân. Chỉ quản trị viên được vào Quản trị.</small>
+                            <small className={hint}>Chỉ giáo viên có thể được cấp quyền xem nhật ký cá nhân. Chỉ quản trị viên được vào Quản trị.</small>
                         </>
                     )}
                     {group(
                         'notice',
                         <>
-                            <label className="toggle">
+                            <label className={toggleLabel}>
                                 <input
+                                    className={toggle}
                                     type="checkbox"
                                     checked={draft.maintenance}
                                     onChange={(e) => {
@@ -262,9 +317,10 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                 />
                                 Hiện thông báo trong khoảng giờ
                             </label>
-                            <label>
+                            <label className={label}>
                                 Nội dung
                                 <textarea
+                                    className={control + ' h-[60px]'}
                                     disabled={!draft.maintenance}
                                     rows={3}
                                     maxLength={300}
@@ -272,72 +328,74 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                     onChange={(e) => change('notice', e.target.value)}
                                 />
                             </label>
-                            {field('start', 'Bắt đầu (giờ Việt Nam)', undefined, true)}
-                            {field('end', 'Kết thúc', undefined, true)}
-                            <small>Chỉ hiển thị thông báo trong thời gian đã chọn. Học sinh vẫn có thể đăng nhập và làm bài.</small>
+                            {field('notice', 'start', 'Bắt đầu (giờ Việt Nam)', undefined, true)}
+                            {field('notice', 'end', 'Kết thúc', undefined, true)}
+                            <small className={hint}>Chỉ hiển thị thông báo trong thời gian đã chọn. Học sinh vẫn có thể đăng nhập và làm bài.</small>
                         </>
                     )}
                     {group(
                         'files',
                         <>
-                            {field('material_mb', 'Tài liệu (1–50 MB)', [1, 50])}
-                            {field('exam_mb', 'Tệp đề (1–50 MB)', [1, 50])}
-                            <small>Áp dụng cho lượt tải lên mới.</small>
+                            {field('files', 'material_mb', 'Tài liệu (1–50 MB)', [1, 50])}
+                            {field('files', 'exam_mb', 'Tệp đề (1–50 MB)', [1, 50])}
+                            <small className={hint}>Áp dụng cho lượt tải lên mới.</small>
                         </>
                     )}
                     {group(
                         'alerts',
                         <>
-                            {field('cpu', 'CPU (%)', [1, 100])}
-                            {field('memory', 'RAM (%)', [1, 100])}
-                            {field('disk', 'Ổ đĩa (%)', [1, 100])}
-                            {field('latency', 'API P95 (ms)', [10, 60000])}
-                            {field('errors', 'Lỗi 5xx (%)', [1, 100])}
-                            {field('sweeper', 'Sweeper trễ (giây)', [60, 3600])}
-                            <small>Cảnh báo hiển thị trong Admin. Tăng ngưỡng sẽ giảm độ nhạy của cảnh báo.</small>
+                            {field('alerts', 'cpu', 'CPU (%)', [1, 100])}
+                            {field('alerts', 'memory', 'RAM (%)', [1, 100])}
+                            {field('alerts', 'disk', 'Ổ đĩa (%)', [1, 100])}
+                            {field('alerts', 'latency', 'API P95 (ms)', [10, 60000])}
+                            {field('alerts', 'errors', 'Lỗi 5xx (%)', [1, 100])}
+                            {field('alerts', 'sweeper', 'Sweeper trễ (giây)', [60, 3600])}
+                            <small className={hint}>Cảnh báo hiển thị trong Admin. Tăng ngưỡng sẽ giảm độ nhạy của cảnh báo.</small>
                         </>
                     )}
                 </div>
-                <aside className="box">
-                    <Title icon={ShieldCheck}>Thiết lập quan trọng</Title>
-                    <p>Thông số đang áp dụng cho trung tâm. Thay đổi sẽ có hiệu lực sau khi lưu.</p>
-                    <div className="line">
-                        <Building2 />
-                        Trung tâm<b>{saved.data.name}</b>
+                <aside className={box + ' [padding:10px_15px]'}>
+                    <Title icon={ShieldCheck} variant="config">
+                        Thiết lập quan trọng
+                    </Title>
+                    <p className="mb-[6px] pb-[13px] [border-bottom:1px_solid_var(--line)] text-[color:var(--muted)]">Thông số đang áp dụng cho trung tâm. Thay đổi sẽ có hiệu lực sau khi lưu.</p>
+                    <div className={asideLine}>
+                        <Building2 className={asideIcon} />
+                        Trung tâm<b className={asideValue}>{saved.data.name}</b>
                     </div>
-                    <div className="line">
-                        <Clock />
-                        Học sinh<b>{saved.data.student_days} ngày</b>
+                    <div className={asideLine}>
+                        <Clock className={asideIcon} />
+                        Học sinh<b className={asideValue}>{saved.data.student_days} ngày</b>
                     </div>
-                    <div className="line">
-                        <Clock />
-                        Nhân sự<b>{saved.data.staff_hours} giờ</b>
+                    <div className={asideLine}>
+                        <Clock className={asideIcon} />
+                        Nhân sự<b className={asideValue}>{saved.data.staff_hours} giờ</b>
                     </div>
-                    <div className="line">
-                        <Bell />
-                        Lịch thông báo<b>{saved.data.maintenance ? 'Đã bật' : 'Tắt'}</b>
+                    <div className={asideLine}>
+                        <Bell className={asideIcon} />
+                        Lịch thông báo<b className={asideValue}>{saved.data.maintenance ? 'Đã bật' : 'Tắt'}</b>
                     </div>
-                    <div className="line">
-                        <ShieldCheck />
-                        Phiên ghi nhớ<b>{saved.data.sessions || 'Không giới hạn'}</b>
+                    <div className={asideLine}>
+                        <ShieldCheck className={asideIcon} />
+                        Phiên ghi nhớ<b className={asideValue}>{saved.data.sessions || 'Không giới hạn'}</b>
                     </div>
-                    <div className="line">
-                        <FolderUp />
-                        Tài liệu<b>{saved.data.material_mb} MB</b>
+                    <div className={asideLine}>
+                        <FolderUp className={asideIcon} />
+                        Tài liệu<b className={asideValue}>{saved.data.material_mb} MB</b>
                     </div>
-                    <div className="line">
-                        <FolderUp />
-                        Tệp đề<b>{saved.data.exam_mb} MB</b>
+                    <div className={asideLine}>
+                        <FolderUp className={asideIcon} />
+                        Tệp đề<b className={asideValue}>{saved.data.exam_mb} MB</b>
                     </div>
                     <small>Phiên bản {saved.version}</small>
                 </aside>
             </div>
-            <div className="tools configSave">
-                <button disabled={busy} onClick={restore}>
+            <div className="flex flex-wrap items-end justify-end gap-[9px]">
+                <button className={saveButton + ' ' + secondary} disabled={busy} onClick={restore}>
                     <RotateCcw size={18} />
                     Khôi phục mặc định
                 </button>
-                <button className="primary" disabled={busy || conflict || !dirty} onClick={save}>
+                <button className={saveButton + ' ' + primary} disabled={busy || conflict || !dirty} onClick={save}>
                     <Save size={18} />
                     Lưu thay đổi
                 </button>

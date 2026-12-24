@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { ArrowLeftRight, ClipboardCheck } from 'lucide-react'
 import type { StudentAttendanceLesson } from '../services/studentAttendanceService'
-import styles from '../StudentDashboard.module.css'
+import styles from '../studentDashboardClasses'
 
 export function StudentSelfAttendance({ lesson, saving, refreshing, onCheckIn, onRefresh }: {
     lesson: StudentAttendanceLesson

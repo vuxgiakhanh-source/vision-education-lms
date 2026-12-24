@@ -5,7 +5,7 @@ import { useAuthProfile } from '../../../../auth/guards/AuthGuard'
 import { type TeachingSlot, teachingShiftIds, teachingShifts } from '../../../sessions/types/teacherSessionTypes'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
 import { TeacherWeeklySessionCard } from './TeacherWeeklySessionCard'
-import styles from '../../components/TeacherSchedule.module.css'
+import styles from '../../components/teacherScheduleClasses'
 
 const weekdays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 const shiftIconClass = 'mb-0.5 size-[26px] shrink-0'

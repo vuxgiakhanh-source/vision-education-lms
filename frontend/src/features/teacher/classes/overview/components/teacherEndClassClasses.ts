@@ -1,0 +1,98 @@
+const styles = {
+    layout: [
+        'flex flex-col max-h-[calc(100dvh_-_30px)] text-[.9rem] wrap-anywhere',
+        '[&_h2:focus]:[outline:none]',
+        '[&_h3]:text-[1rem] [&_h3]:font-[750]',
+        '[&_select]:block [&_select]:w-full [&_select]:min-w-0 [&_select]:h-[2.65rem] [&_select]:rounded-[.55rem]',
+        '[&_select]:[border:1px_solid_#ccdcfa] [&_select]:bg-white [&_select]:px-[.55rem] [&_select]:text-[#112a4a]',
+        '[@supports(appearance:base-select)]:[&_label_select]:flex',
+        '[@supports(appearance:base-select)]:[&_label_select]:items-center',
+        '[@supports(appearance:base-select)]:[&_label_select]:justify-between',
+        '[@supports(appearance:base-select)]:[&_label_select]:gap-[.35rem]',
+        '[@supports(appearance:base-select)]:[&_label_select]:h-auto',
+        '[@supports(appearance:base-select)]:[&_label_select]:min-h-[2.65rem]',
+        '[@supports(appearance:base-select)]:[&_label_select]:whitespace-normal',
+        '[@supports(appearance:base-select)]:[&_label_select::picker-icon]:[transition:none]',
+        '[@supports(appearance:base-select)]:[&_label_select::picker-icon]:[transform:none]',
+        '[@supports(appearance:base-select)]:[&_label_select:open::picker-icon]:[transition:none]',
+        '[@supports(appearance:base-select)]:[&_label_select:open::picker-icon]:[transform:none]',
+    ].join(' '),
+    body: [
+        '[padding:0_1.45rem_1.25rem] overflow-auto overscroll-contain',
+        '[@media(max-width:720px)]:[padding:0_.75rem_.8rem]',
+    ].join(' '),
+    reasons: [
+        'grid grid-cols-2 gap-3 mt-[.6rem]',
+        '[&_button]:[border:1px_solid_#ccdcfa] [&_button]:bg-white [&_button]:rounded-[.9rem] [&_button]:p-4',
+        '[&_button]:grid [&_button]:grid-cols-[auto_1fr_auto] [&_button]:gap-[.65rem] [&_button]:font-bold [&_button]:text-left',
+        '[&_button]:cursor-pointer',
+        "[&_button::after]:[content:''] [&_button::after]:[border:1px_solid_#a6bdeb] [&_button::after]:rounded-[50%]",
+        '[&_button::after]:w-4 [&_button::after]:h-4 [&_button::after]:mt-[.12rem]',
+        '[&_button[aria-pressed=true]]:border-[#3777ec] [&_button[aria-pressed=true]]:shadow-[0_0_0_1px_#3777ec]',
+        '[&_button[aria-pressed=true]]:text-[#104b9f] [&_button[aria-pressed=true]]:bg-[#edf5ff]',
+        '[&_button[aria-pressed=true]::after]:[border:5px_solid_#205fa8] [&_button[aria-pressed=true]::after]:bg-white',
+        '[&_small]:block [&_small]:text-[#536985] [&_small]:text-[.84rem] [&_small]:font-[450]',
+        '[&_small]:mt-1',
+        '[@media(max-width:720px)]:grid-cols-1',
+        '[@media(max-width:720px)]:[&_button]:p-3',
+    ].join(' '),
+    panel: [
+        '[border:1px_solid_#ccdcfa] bg-white rounded-[.9rem]',
+        'p-[1.1rem]',
+        '[section+&]:mt-4',
+        '[@media(max-width:720px)]:p-3',
+    ].join(' '),
+    note: [
+        'block text-[#536985] text-[.84rem] font-[450]',
+        'mt-[.7rem]',
+    ].join(' '),
+    step: [
+        'block text-[#536985] text-[.84rem] font-[450]',
+        'mr-auto',
+        '[@media(max-width:720px)]:hidden',
+    ].join(' '),
+    info: [
+        'mt-4',
+        'flex gap-[.6rem]',
+        'bg-[#eaf2ff] text-[#1b467f] rounded-[.8rem] [padding:.85rem_1rem] items-start text-[.84rem]',
+        '[&_svg]:shrink-0',
+    ].join(' '),
+    row: [
+        'flex items-center gap-[.6rem]',
+        'justify-between flex-wrap',
+    ].join(' '),
+    summary: [
+        'flex items-center gap-[.6rem]',
+        '[padding:.8rem_0] [border-bottom:1px_solid_#e1eafa] font-semibold',
+        '[&_span]:ml-auto [&_span]:rounded-[2rem] [&_span]:[padding:.3rem_.7rem] [&_span]:text-[#1353a3] [&_span]:bg-[#eaf2ff]',
+        '[&_span]:text-[.8rem]',
+        '[&_span[data-kind=finished]]:bg-[#dff8ef] [&_span[data-kind=finished]]:text-[#026852]',
+        '[&_span[data-kind=unplaced]]:bg-[#fff3d9] [&_span[data-kind=unplaced]]:text-[#874c08]',
+        '[@media(max-width:720px)]:flex-wrap',
+    ].join(' '),
+    edit: [
+        'flex items-center gap-[.6rem]',
+        'text-[#10539e] text-[.85rem] font-[650] cursor-pointer',
+    ].join(' '),
+    loading: [
+        'flex items-center gap-[.6rem]',
+        'justify-between flex-wrap',
+        '[padding:1rem_1.45rem]',
+    ].join(' '),
+    bulk: 'grid gap-[.45rem] font-semibold text-[.85rem] mt-[.85rem]',
+    student: [
+        'grid gap-[.45rem] font-semibold text-[.85rem] mt-[.85rem]',
+        'grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] items-center',
+        '[@media(max-width:720px)]:grid-cols-1',
+    ].join(' '),
+    confirm: [
+        'bg-[#b42330] text-white font-bold rounded-[.65rem] [padding:.7rem_1rem] cursor-pointer',
+        '[&:disabled]:opacity-[.65]',
+    ].join(' '),
+    error: [
+        '[padding:1rem_1.45rem]',
+        'text-[#a5232b]',
+    ].join(' '),
+}
+
+export default styles

@@ -8,7 +8,7 @@ import { downloadClassAttendanceMonth } from '../../attendance/services/teacherA
 import { TeacherExportDialog } from './TeacherExportDialog'
 import { getReportSummary, type Learner, type ReportSummary } from '../services/reportService'
 import { TeacherReportCharts } from './TeacherReportCharts'
-import s from './TeacherClassReport.module.css'
+import s from './teacherClassReportClasses'
 
 const fmt = (n: number | null) => n == null ? '—' : scoreFormat.format(n)
 

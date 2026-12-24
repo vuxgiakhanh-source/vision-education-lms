@@ -3,10 +3,10 @@ import { GraduationCap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { searchText } from '../../../../../lib/text'
-import buttons from '../../components/TeacherClassesPage.module.css'
-import styles from '../../create/components/TeacherCreateClassDialog.module.css'
+import buttons from '../../components/teacherClassesPageClasses'
+import styles from '../../create/components/teacherCreateClassDialogClasses'
 import { getPromotionStudents, promoteStudents, undoPromotion, type PromotionStudent } from '../services/promotionService'
-import layout from './TeacherPromotionDialog.module.css'
+import layout from './teacherPromotionDialogClasses'
 
 function statusText(student: PromotionStudent) {
     if (student.status === 'in_class') return 'Còn trong lớp'

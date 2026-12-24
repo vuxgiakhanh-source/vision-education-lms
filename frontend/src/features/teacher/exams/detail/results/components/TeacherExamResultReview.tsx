@@ -6,8 +6,8 @@ import { formatExamScore } from '../../../../../../lib/score'
 import { formatDayMonthYear } from '../../../../../../lib/date'
 import { loadDocxReviewImage, loadExamSourceContent } from '../../../imports/services/sourceFileService'
 import { getTeacherExamResultReview, type TeacherExamResultReview as ReviewData } from '../services/teacherExamResultsService'
-import detailStyles from '../../TeacherExamDetails.module.css'
-import styles from './TeacherExamResults.module.css'
+import detailStyles from '../../teacherExamDetailsClasses'
+import styles from './teacherExamResultsClasses'
 
 export function TeacherExamResultReview({ examId, attemptId }: { examId: number; attemptId: number }) {
     const [result, setResult] = useState<ReviewData | 'loading' | 'failed'>('loading')

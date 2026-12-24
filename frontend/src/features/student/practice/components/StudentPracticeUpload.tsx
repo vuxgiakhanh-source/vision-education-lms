@@ -1,15 +1,38 @@
 import { randomUuid } from '../../../../lib/randomUuid'
-import { ChevronLeft, ChevronRight, Save } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil, RotateCcw, Save } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { questionEditText, splitQuestionEdit } from '../../../../components/exams/ExamQuestionText'
+import { MathFormula } from '../../../../lib/math'
 import { TeacherDocxBlocks } from '../../../teacher/exams/imports/review/docx/components/TeacherDocxBlocks'
-import type { UploadedExamSource } from '../../../teacher/exams/imports/services/sourceFileService'
-import { practiceError, previewPractice, savePracticePreview, type PreviewSection, type PracticeLabels } from '../services/studentPracticeService'
+import type { DocxReviewBlock, UploadedExamSource } from '../../../teacher/exams/imports/services/sourceFileService'
+import { practiceError, previewPractice, savePracticePreview, type PracticeLabels, type PracticeTextEdits, type PreviewSection } from '../services/studentPracticeService'
 import { TeacherReviewQuestionStrip } from '../../../teacher/exams/imports/review/components/TeacherReviewQuestionStrip'
-import '../../../teacher/exams/TeacherExamForm.css'
-import '../../../teacher/exams/imports/review/components/TeacherExamReview.css'
-import styles from './StudentPracticeUpload.module.css'
+import examForm from '../../../teacher/exams/teacherExamFormClasses'
+import examReview from '../../../teacher/exams/imports/review/components/teacherExamReviewClasses'
+import styles from './studentPracticeUploadClasses'
 
 const labels = { multiple_choice: 'Trắc nghiệm', true_false: 'Đúng / Sai', short_answer: 'Trả lời ngắn', unknown: 'Chưa rõ loại câu' }
+type PreviewQuestion = PreviewSection['questions'][number] & { part: number; qid: string }
+
+function fieldsOf(question: PreviewQuestion) {
+  const content = question.content
+  if (!content) return []
+  return [['stem', 'Nội dung câu', content.stem] as const,
+    ...Object.entries(content.options).map(([letter, blocks]) => [letter, `${question.type === 'true_false' ? 'Ý' : 'Phương án'} ${letter}`, blocks] as const)]
+}
+
+// Chỉ gửi những ô thật sự khác chữ trích từ Word; ô sửa rồi trả về như cũ coi như chưa sửa.
+function changedEdits(questions: PreviewQuestion[], edits: PracticeTextEdits = {}) {
+  const result: PracticeTextEdits = {}
+  for (const question of questions) {
+    const changed = Object.fromEntries(fieldsOf(question).flatMap(([id, , blocks]) => {
+      const edit = edits[question.qid]?.[id]
+      return edit !== undefined && edit.trim() !== questionEditText(blocks).trim() ? [[id, edit]] : []
+    }))
+    if (Object.keys(changed).length) result[question.qid] = changed
+  }
+  return result
+}
 
 export default function StudentPracticeUpload({ filename, source, onBack, onSaved }: {
   filename: string
@@ -20,6 +43,9 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
   const [sections, setSections] = useState<PreviewSection[]>()
   const [categories, setCategories] = useState<string[]>([])
   const [edits, setEdits] = useState<Record<number, PracticeLabels>>({})
+  // Chữ em sửa theo từng đề, giữ nguyên khi chuyển câu, chuyển phần hoặc chuyển đề.
+  const [texts, setTexts] = useState<Record<number, PracticeTextEdits>>({})
+  const [editingKey, setEditingKey] = useState<string>()
   const [selectedExam, setExam] = useState<number>()
   const [index, setIndex] = useState(0)
   const [error, setError] = useState('')
@@ -42,7 +68,7 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
   const exams = [...new Set(sections?.map(s => s.exam))]
   const exam = selectedExam ?? exams[0]
   const parts = sections?.filter(s => s.exam === exam) ?? []
-  const questions = parts.flatMap((section, part) => section.questions.map(q => ({ ...q, part })))
+  const questions: PreviewQuestion[] = parts.flatMap((section, part) => section.questions.map((q, j) => ({ ...q, part, qid: `${part + 1}.${j + 1}` })))
   const paperLabels = edits[exam] ?? parts[0]?.paper_labels ?? { grade: null, category: null }
   function updateLabels(patch: Partial<PracticeLabels>) {
     setEdits(previous => ({ ...previous, [exam]: { ...paperLabels, ...patch } }))
@@ -61,7 +87,7 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
     try {
       const key = keys.current.get(exam) ?? randomUuid()
       keys.current.set(exam, key)
-      await savePracticePreview(source, exam, title, key, paperLabels)
+      await savePracticePreview(source, exam, title, key, paperLabels, changedEdits(questions, texts[exam]))
       onSaved()
     } catch (reason) {
       setError(practiceError(reason).detail.message || 'Chưa lưu được đề. Em hãy thử lại.')
@@ -75,13 +101,26 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
   useEffect(() => {
     pane.current?.scrollTo({ top: 0 })
   }, [index, exam])
+  // Ô sửa gắn với đúng một câu: chuyển câu hoặc đề thì tự đóng.
+  const editing = !!active && editingKey === `${exam}:${active.qid}`
+  const activeEdits = active ? texts[exam]?.[active.qid] ?? {} : {}
+  const activeChanged = !!active && !!changedEdits([active], texts[exam])[active.qid]
+  function setText(id: string, value: string | undefined) {
+    if (!active) return
+    setTexts(previous => {
+      const next = { ...previous[exam]?.[active.qid] }
+      if (value === undefined) delete next[id]
+      else next[id] = value
+      return { ...previous, [exam]: { ...previous[exam], [active.qid]: next } }
+    })
+  }
 
   const start = questions.findIndex(q => q.part === active?.part)
   const back = <button className="exam-button" disabled={saving} aria-label="Quay lại tải đề" onClick={onBack}>
     <ChevronLeft aria-hidden />
   </button>
 
-  return <div id="teacher-exams-view" className={`teacher-reference-main ${styles.preview}`} data-exam-review="" data-student-exam-active="">
+  return <div id="teacher-exams-view" className={['teacher-reference-main', styles.preview, examForm.form, examReview.layout, examReview.review].join(' ')} data-exam-review="" data-student-exam-active="">
     {!active ? <header className="exam-review-source-heading">{back}
       <p role="status">{error || (sections ? 'Không tìm thấy câu hỏi. Em hãy kiểm tra lại tệp.' : 'Đang đọc đề…')}</p>
     </header> :
@@ -124,26 +163,40 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
               questions={parts[active.part].questions.map(q => ({ number: q.number, reviewed: q.has_answer }))}
               onSelect={j => setIndex(start + j)} />
           </div>
-          {questions.some(q => q.classification?.issues.length) && <details className="my-2 text-sm text-amber-800">
-            <summary className="cursor-pointer">Cần kiểm tra mã phân loại ({questions.filter(q => q.classification?.issues.length).length} câu)</summary>
-            <div className="mt-2 flex max-h-28 flex-wrap gap-2 overflow-auto">
-              {questions.map((q, i) => q.classification?.issues.length ?
-                <button className="exam-button" key={i} onClick={() => setIndex(i)}>Phần {q.part + 1} · Câu {q.number}</button> : null)}
-            </div>
-          </details>}
           {source.kind === 'pdf' && <p className="exam-review-note">Bản xem trước PDF chỉ hiển thị phần đầu mỗi câu.</p>}
           <article className="exam-review-pdf-card" aria-live="polite" key={index}>
-            <header className="exam-review-pdf-card-title">
-              <h3>Câu {active.number}</h3><span className="exam-review-badge">{labels[active.type]}</span>
+            <header className="flex flex-wrap items-center justify-between gap-2">
+              <div className="exam-review-pdf-card-title">
+                <h3>Câu {active.number}</h3><span className="exam-review-badge">{labels[active.type]}</span>
+                {activeChanged && <span className="rounded-full bg-[#eaf2ff] px-2.5 py-0.5 text-xs font-semibold text-[#254782]">Đã sửa chữ</span>}
+              </div>
+              {active.content && <div className="flex flex-wrap gap-2">
+                {activeChanged && !editing && <button type="button" disabled={saving}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#d7e3f5] bg-white px-3 text-sm font-semibold text-[#5a6b85] hover:border-[#075dff] hover:text-[#075dff] disabled:opacity-50"
+                  onClick={() => setTexts(previous => ({ ...previous, [exam]: { ...previous[exam], [active.qid]: {} } }))}>
+                  <RotateCcw aria-hidden className="size-4" /> Bỏ sửa
+                </button>}
+                <button type="button" aria-expanded={editing} disabled={saving} onClick={() => setEditingKey(editing ? undefined : `${exam}:${active.qid}`)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#d7e3f5] bg-white px-3 text-sm font-semibold text-[#254782] hover:border-[#075dff] hover:text-[#075dff] aria-expanded:border-[#075dff] aria-expanded:bg-[#075dff] aria-expanded:text-white disabled:opacity-50">
+                  <Pencil aria-hidden className="size-4" /> {editing ? 'Xong' : 'Sửa đề'}
+                </button>
+              </div>}
             </header>
-            {active.classification && <div className="my-3 flex flex-wrap items-center gap-2">
+            {/* Lỗi thẻ LMS là việc của cô; màn học sinh chỉ giữ nhãn phân loại đọc được. */}
+            {!!active.classification?.labels.length && <div className="my-3 flex flex-wrap items-center gap-2">
               {active.classification.labels.map((label, i) =>
                 <span key={i} className="exam-review-badge">{label}</span>)}
-              {!!active.classification.issues.length && <p className="w-full text-sm text-amber-800">
-                Câu {active.number} · {active.classification.issues.join(' · ')}
-              </p>}
             </div>}
-            <QuestionBody question={active} sourceId={source.source_file_id} />
+            {editing ? <div className="mt-3 grid gap-3">
+              <p className="m-0 text-sm leading-relaxed text-[#5a6b85]">Em sửa lỗi chữ hoặc lỗi đề cho dễ đọc. Đáp án giữ nguyên.
+                Công thức ghi trong <code className="rounded bg-[#eef3fb] px-1">$...$</code>; mốc như [[hình 1]] giữ chỗ cho hình, bảng của tệp Word.</p>
+              {fieldsOf(active).map(([id, label, blocks]) => <label key={id} className="grid gap-1 text-sm font-semibold text-[#1f2f4d]">
+                {label}
+                <textarea value={activeEdits[id] ?? questionEditText(blocks)} maxLength={5000} disabled={saving}
+                  rows={id === 'stem' ? 4 : 2} onChange={event => setText(id, event.target.value)}
+                  className="w-full resize-y rounded-lg border border-[#d7e3f5] bg-white px-3 py-2 text-[0.95rem] font-normal leading-relaxed text-[#1f2f4d] outline-none focus:border-[#075dff] focus:ring-2 focus:ring-[#075dff]/15" />
+              </label>)}
+            </div> : <QuestionBody question={active} edits={activeEdits} sourceId={source.source_file_id} />}
           </article>
           <nav className={styles.navigation} aria-label="Chuyển câu">
             <button className="exam-button" disabled={!index} onClick={() => setIndex(index - 1)}>
@@ -166,16 +219,26 @@ export default function StudentPracticeUpload({ filename, source, onBack, onSave
   </div>
 }
 
-function QuestionBody({ question, sourceId }: { question: PreviewSection['questions'][number]; sourceId: number }) {
+function EditedBlocks({ blocks, edit, sourceId }: { blocks: DocxReviewBlock[]; edit?: string; sourceId: number }) {
+  if (edit === undefined) return <TeacherDocxBlocks blocks={blocks} sourceFileId={sourceId} />
+  const { parts, rest } = splitQuestionEdit(edit, blocks)
+  return <>{parts.map((part, index) => {
+    if (typeof part === 'string') return part
+    if ('latex' in part) return <MathFormula key={index} latex={part.latex} className="exam-docx-math" />
+    return <TeacherDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceId} />
+  })}<TeacherDocxBlocks blocks={rest} sourceFileId={sourceId} /></>
+}
+
+function QuestionBody({ question, edits, sourceId }: { question: PreviewQuestion; edits: Record<string, string>; sourceId: number }) {
   const { content, excerpt } = question
   if (!content) return excerpt || 'Không trích được văn bản.'
   const choice = question.type === 'multiple_choice'
   return <>
-    <div className="exam-review-pdf-card-copy"><TeacherDocxBlocks blocks={content.stem} sourceFileId={sourceId} /></div>
+    <div className="exam-review-pdf-card-copy whitespace-pre-line"><EditedBlocks blocks={content.stem} edit={edits.stem} sourceId={sourceId} /></div>
     {Object.keys(content.options).length > 0 && <div className={choice ? 'exam-review-pdf-card-options' : 'exam-review-pdf-card-statements'}>
       {Object.entries(content.options).map(([letter, blocks]) =>
         <div key={letter} className={choice ? 'exam-review-pdf-card-choice' : styles.statement}>
-          <span>{letter}. <TeacherDocxBlocks blocks={blocks} sourceFileId={sourceId} /></span>
+          <span>{letter}. <EditedBlocks blocks={blocks} edit={edits[letter]} sourceId={sourceId} /></span>
         </div>)}
     </div>}
   </>

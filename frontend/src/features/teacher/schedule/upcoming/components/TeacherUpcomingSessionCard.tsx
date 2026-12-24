@@ -1,7 +1,7 @@
 import { teacherClassLabel } from '../../../sessions/services/teacherSessionService'
 import { BookOpen, Calendar } from 'lucide-react'
 import { formatDayMonthYear } from '../../../../../lib/date'
-import styles from '../../components/TeacherSchedule.module.css'
+import styles from '../../components/teacherScheduleClasses'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
 
 type Props = {

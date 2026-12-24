@@ -14,7 +14,7 @@ import {
 import { StudentPracticeLibrary, StudentPracticePrompt, type PracticeQuestionFilter, type PracticeSource } from './StudentPracticeLibrary'
 import { practiceBreakdown } from './practiceStatistics'
 import { StudentPracticeStatistics } from './components/StudentPracticeStatistics'
-import styles from './StudentPractice.module.css'
+import styles from './studentPracticeClasses'
 
 const StudentRandomReview = dynamic(() => import('./components/StudentRandomReview'))
 const StudentPracticeUpload = dynamic(() => import('./components/StudentPracticeUpload'))
@@ -62,8 +62,9 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
 
   async function selectFile(file: File) {
     if (upload.current) return
-    if (!/\.(pdf|docx)$/i.test(file.name) || file.size > 50_000_000) {
-      setUploadError('Chọn tệp PDF hoặc DOCX tối đa 50 MB.')
+    // Tạm thời chỉ nhận đề Word (người dùng chốt 24/12/2026); máy chủ cũng từ chối PDF.
+    if (!/\.docx$/i.test(file.name) || file.size > 50_000_000) {
+      setUploadError('Tự luyện tạm thời chỉ nhận đề Word (.docx) tối đa 50 MB.')
       return
     }
     const controller = new AbortController()
@@ -152,7 +153,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
           <ChevronDown aria-hidden="true" />
         </label>}
       </nav>
-      <input hidden type="file" ref={picker} accept=".pdf,.docx" onChange={event => {
+      <input hidden type="file" ref={picker} accept=".docx" onChange={event => {
         const file = event.currentTarget.files?.[0]
         event.currentTarget.value = ''
         if (file) void selectFile(file)

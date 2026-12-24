@@ -5,7 +5,7 @@ import { teacherClassLabel, UNSET_TOPIC } from '../services/teacherSessionServic
 import type { TeacherSessionDetails } from '../types/teacherSessionTypes'
 import { TopicSaveError } from '../update_topic/services/updateTopicService'
 import { CENTER_TIME_ZONE } from '../../../../lib/date'
-import styles from './TeacherSessionDialog.module.css'
+import styles from './teacherSessionDialogClasses'
 import { TeacherSessionMaterials } from './TeacherSessionMaterials'
 
 type Props = {

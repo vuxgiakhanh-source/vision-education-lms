@@ -6,7 +6,7 @@ import { formatDayMonth, formatDayMonthYear } from '../../../../lib/date'
 import { watchStudentExams } from '../../exams/room/services/watchStudentExams'
 import type { StudentExam } from '../../exams/room/types/studentExamRoomTypes'
 import { downloadStudentMaterial, getStudentMaterials, type StudentMaterial } from '../../materials/services/studentMaterialService'
-import styles from '../StudentDashboard.module.css'
+import styles from '../studentDashboardClasses'
 
 const homeworkLabels = { pending: 'Chưa nộp', due_soon: 'Sắp đến hạn', overdue: 'Quá hạn', submitted: 'Đã nộp', finalizing: 'Đang chốt bài' }
 const homeworkColors = { pending: 'pending', due_soon: 'due-soon', overdue: 'overdue', submitted: 'submitted', finalizing: 'pending' }

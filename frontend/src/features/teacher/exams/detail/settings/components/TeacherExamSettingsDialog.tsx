@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatCenterDateTime, formatDayMonthYear } from '../../../../../../lib/date'
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
 import { applyExamSetting, examSettingsError, type ExamSettingAction } from '../services/teacherExamSettingsService'
-import styles from './TeacherExamSettings.module.css'
+import styles from './teacherExamSettingsClasses'
 
 const titles: Record<ExamSettingAction, string> = {
     room: 'Gia hạn cả phòng', student: 'Gia hạn riêng', cancel: 'Hủy kỳ thi',

@@ -1,27 +1,19 @@
 'use client'
 
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
-import Link from 'next/link'
-import { Bookmark, BookOpen, Download, FileText, Folder, FolderOpen, Search, X } from 'lucide-react'
+import { MaterialTabs, type StudentMaterialTab } from '../../../../components/materials/MaterialTabs'
+import { Download, FileText, Folder, FolderOpen, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
 import { MaterialFilesTable } from '../../../../components/materials/MaterialFilesTable'
-import { DocumentFolders } from '../../../../components/materials/DocumentFolders'
+import { fileBrowser, fileFields, fileCard, fileHeading, fileSelection, fileToolbar, fileTools, workspaceContainer } from '../../../../components/materials/materialWorkspace'
+import { DocumentFolders, documentWorkspace } from '../../../../components/materials/DocumentFolders'
 import { folderIndex } from '../../../../components/materials/folderIndex'
-import folderStyles from '../../../../components/materials/DocumentFolders.module.css'
 import { fileSize, kinds, materialFolders, updatedDate } from '../../../../components/materials/materialFormatting'
 import { parseCenterDateTime } from '../../../../lib/date'
 import { searchText } from '../../../../lib/text'
 import { downloadStudentMaterial, getStudentMaterials, type StudentMaterial, type StudentMaterialLibrary } from '../services/studentMaterialService'
-import '../../../../components/materials/MaterialWorkspace.css'
-import styles from './StudentMaterialsPage.module.css'
-
-const tabs = [
-    ['documents', 'Tài liệu giảng dạy', BookOpen],
-    ['reference', 'Tài liệu tham khảo', Bookmark],
-] as const
-
-type MaterialTab = (typeof tabs)[number][0]
+import styles from './studentMaterialsPageClasses'
 
 function standardFolderName(folder: string) {
     if (folder === 'all') return 'Tất cả tài liệu'
@@ -118,19 +110,19 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
     }
 
     return (
-        <div className="material-file-browser">
-            <div className={folderStyles.workspace} data-collapsed={collapsed}>
+        <div className={fileBrowser}>
+            <div className={documentWorkspace} data-collapsed={collapsed}>
                 <DocumentFolders custom={custom} referenceOnly={referenceOnly} grade={grade} grades={availableGrades} onGrade={onGrade}
                     folder={currentFolder} files={files} folderName={folderName}
                     collapsed={collapsed} onToggle={() => setCollapsed(value => !value)}
                     onSelect={id => { setFolder(id); setChecked([]) }} />
-                <section className="class-card files-card" aria-labelledby="student-materials-title">
-                    <header className="files-toolbar">
-                        <div className="files-heading">
+                <section className={fileCard} aria-labelledby="student-materials-title">
+                    <header className={fileToolbar}>
+                        <div className={fileHeading}>
                             <span className="class-row-icon"><FolderOpen aria-hidden="true" /></span>
                             <div><h2 id="student-materials-title">{heading}</h2><p aria-live="polite">{grade ? 'Khối ' + grade : 'Tất cả khối'} · {inFolder.length} tài liệu{latest !== undefined ? ' · Cập nhật: ' + updatedDate.format(latest) : ''}</p></div>
                         </div>
-                        <div className="files-tools">
+                        <div className={fileTools}>
                             <label className="class-search"><Search aria-hidden="true" /><input type="search" aria-label="Tìm trong thư mục"
                                 placeholder={currentFolder === 'all' ? 'Tìm tài liệu…' : 'Tìm trong ' + folderName(currentFolder) + '…'} value={query}
                                 onChange={event => { setQuery(event.target.value); setChecked([]) }} /></label>
@@ -141,8 +133,8 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
                             </select>}
                         </div>
                     </header>
-                    {downloadError && <p className="files-error" role="alert">{downloadError}</p>}
-                    {selected.length > 0 && <div className="files-selection">
+                    {downloadError && <p className="text-[#a5232b]" role="alert">{downloadError}</p>}
+                    {selected.length > 0 && <div className={fileSelection}>
                         <span role="status">Đã chọn {selected.length} tài liệu</span>
                         <button type="button" className="class-text-button" disabled={!!downloading} onClick={() => void download(selected)}><Download aria-hidden="true" />Tải các tệp đã chọn</button>
                         <button type="button" className="class-text-button" onClick={() => setChecked([])}>Bỏ chọn</button>
@@ -155,14 +147,14 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
                         : library.grade === null ? 'Chưa có kho tài liệu dành cho tài khoản này.' : 'Thư mục này chưa có tài liệu.'}</p>}
                 </section>
             </div>
-            <dialog ref={dialog} className="lesson-dialog class-files-form-dialog" aria-labelledby="student-file-details" onClose={() => setPreview(undefined)}>
+            <dialog ref={dialog} className="lesson-dialog" aria-labelledby="student-file-details" onClose={() => setPreview(undefined)}>
                 {preview && <>
                     <header className="dialog-head">
                         <span className="dialog-avatar"><FileText aria-hidden="true" /></span>
                         <div><h2 id="student-file-details">Thông tin tài liệu</h2><p className="class-meta">{[kinds[preview.kind], preview.size === undefined ? null : fileSize(preview.size)].filter(Boolean).join(' · ')}</p></div>
                         <form method="dialog"><button type="submit" className="dialog-close" aria-label="Đóng thông tin tài liệu" autoFocus><X aria-hidden="true" /></button></form>
                     </header>
-                    <div className="dialog-body"><section className="files-fields"><h3>{preview.name}</h3><p>{preview.description || 'Chưa có mô tả.'}</p>
+                    <div className="dialog-body"><section className={fileFields}><h3>{preview.name}</h3><p>{preview.description || 'Chưa có mô tả.'}</p>
                         {preview.folders.length > 0 && <p>{preview.folders.map(folderName).join(' · ')}</p>}
                     </section></div>
                     <footer className="dialog-footer"><button type="button" className="class-button" disabled={!!downloading}
@@ -173,7 +165,7 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade }: 
     )
 }
 
-export function StudentMaterialsPage({ tab, week }: { tab: MaterialTab; week?: string }) {
+export function StudentMaterialsPage({ tab, week }: { tab: StudentMaterialTab; week?: string }) {
     const [library, setLibrary] = useState<StudentMaterialLibrary>()
     const [selectedGrade, setSelectedGrade] = useState<number>()
     const grade = selectedGrade !== undefined && ((tab === 'documents' && selectedGrade === 0) || libraryGrades(library?.grade).includes(selectedGrade))
@@ -215,14 +207,8 @@ export function StudentMaterialsPage({ tab, week }: { tab: MaterialTab; week?: s
     return (
         <div className={styles.library}>
             <StudentPageBanner compact title="Kho tài liệu" icon={<Folder aria-hidden="true" />} />
-            <nav className="materials-tabs" aria-label="Kho tài liệu">
-                {tabs.map(([key, label, Icon]) => <Link key={key}
-                    href={key === 'documents' ? '/student-materials' : '/student-materials?tab=reference'}
-                    aria-current={tab === key ? 'page' : undefined} scroll={false}>
-                    <Icon size={21} aria-hidden="true" />{label}
-                </Link>)}
-            </nav>
-            <div className="student-material-files">
+            <MaterialTabs role="student" tab={tab} />
+            <div className={'student-material-files ' + workspaceContainer}>
                 {loadFailed && <p className="class-card" role="alert">{library ? 'Không cập nhật được kho. Đang hiển thị tài liệu đã tải.' : 'Không tải được kho tài liệu.'}{' '}
                     <button className="underline" type="button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
                 </p>}

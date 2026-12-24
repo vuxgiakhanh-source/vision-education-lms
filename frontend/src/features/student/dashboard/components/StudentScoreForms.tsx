@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { errorText, ScoreEntry, SheetDialog, type Sheet, type Scores } from '../../../score-forms/ScoreEntry'
 import { useScoreUpdates } from '../../../score-forms/useScoreUpdates'
-import s from '../../../score-forms/ScoreForm.module.css'
+import s from '../../../score-forms/scoreFormClasses'
 
 type Lesson = { last_item: number; id: number; starts_at: string; name: string; closed_at: string | null }
 function lessonTime(row: Lesson) {

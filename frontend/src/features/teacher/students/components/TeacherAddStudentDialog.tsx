@@ -5,7 +5,7 @@ import { CalendarDays, GraduationCap, Info, Layers, Phone, Plus, School, UserPlu
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { classGrades } from '../../classes/create/types/classSetup'
 import { createStudent, getStudentCreateOptions, type StudentCreateOptions } from '../services/studentCreateService'
-import s from './TeacherAddStudentDialog.module.css'
+import s from './teacherAddStudentDialogClasses'
 
 export function TeacherAddStudentDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null)

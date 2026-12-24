@@ -4,8 +4,8 @@ import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { formatCenterDate } from '../../../../../lib/date'
 import { classGrades, type ClassSetup } from '../types/classSetup'
 import { readWeeklySchedule, TeacherWeeklyScheduleFields } from '../../components/TeacherWeeklyScheduleFields'
-import buttons from '../../components/TeacherClassesPage.module.css'
-import styles from './TeacherCreateClassDialog.module.css'
+import buttons from '../../components/teacherClassesPageClasses'
+import styles from './teacherCreateClassDialogClasses'
 
 export function TeacherCreateClassDialog({ dialog, onCreate }: {
     dialog: RefObject<HTMLDialogElement | null>

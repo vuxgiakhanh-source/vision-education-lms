@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isAxiosError } from 'axios'
 import { X } from 'lucide-react'
 import { authenticatedApi } from '../auth/session/authenticatedApi'
-import s from './ScoreForm.module.css'
+import s from './scoreFormClasses'
 
 export type Scores = (number | null)[]
 export type Sheet = { items: { id: number; title: string }[]; closed: boolean }

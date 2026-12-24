@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import styles from './TeacherClassOverview.module.css'
+import styles from './teacherClassOverviewClasses'
 
 export function TeacherClassGroup({ grade, count, action, children }: { grade: number; count: number; action?: ReactNode; children: ReactNode }) {
     const track = useRef<HTMLUListElement>(null)

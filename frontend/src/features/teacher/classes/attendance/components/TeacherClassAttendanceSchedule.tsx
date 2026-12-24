@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import { getTeacherClassAttendanceSchedule } from '../services/teacherAttendanceService'
 import { TeacherLiveClassAttendance } from './TeacherLiveClassAttendance'
-import './TeacherClassAttendance.css'
 
 type Schedule = Awaited<ReturnType<typeof getTeacherClassAttendanceSchedule>>
 

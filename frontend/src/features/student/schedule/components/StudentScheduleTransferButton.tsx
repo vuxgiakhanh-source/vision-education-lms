@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ScheduleTransferButton } from '../../../../components/ScheduleTransferButton'
 import { StudentTemporaryTransferPicker } from '../temporary_transfers/StudentTemporaryTransferPicker'
-import styles from '../StudentSchedule.module.css'
+import styles from '../studentScheduleClasses'
 
 export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermanentTransfer }: {
     onRefreshSchedule?: () => void

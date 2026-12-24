@@ -3,7 +3,7 @@ import { CircleCheck, ChevronRight } from 'lucide-react'
 import { period, money, showDate, type Balance } from '../finance'
 import { receiptStatus, type Receipt } from '../types/receipt'
 import type { Selection } from './TeacherReceiptDialog'
-import s from '../TeacherFinance.module.css'
+import s from '../teacherFinanceClasses'
 
 type SelectReceipt = (selection: Selection) => void
 

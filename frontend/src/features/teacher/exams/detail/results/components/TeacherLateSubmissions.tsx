@@ -4,7 +4,7 @@ import { formatDayMonthYear } from '../../../../../../lib/date'
 import type { ExamMonitorStudent } from '../../../overview/services/publishedExamService'
 import { TeacherAttemptDialog } from '../../components/TeacherAttemptDialog'
 import type { AttemptAction, LateSubmission } from '../../services/teacherAttemptService'
-import styles from '../../TeacherExamDetails.module.css'
+import styles from '../../teacherExamDetailsClasses'
 
 type Props = {
     examId: number

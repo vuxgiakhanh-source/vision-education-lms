@@ -1,5 +1,4 @@
 import { TeacherStudentProfile } from '../../../students/components/TeacherStudentProfile'
-import './TeacherClassStudents.css'
 import { previewStatus, TeacherStudentStatus } from '../../../students/components/TeacherStudentStatus'
 import { Eye, Plus, Search, UserPlus, Users } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'

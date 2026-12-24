@@ -15,8 +15,8 @@ import { classSessionRecords } from '../mock/teacherClassSessions.mock'
 import { TeacherAddSessionsDialog } from './TeacherAddSessionsDialog'
 import { TeacherMakeupSessionDialog } from './TeacherMakeupSessionDialog'
 import type { ClassSessionPreview } from '../types/classSessionPreview'
-import styles from '../../components/TeacherClassesPage.module.css'
-import layout from './TeacherClassSessions.module.css'
+import styles from '../../components/teacherClassesPageClasses'
+import layout from './teacherClassSessionsClasses'
 
 const sessionLabels = { upcoming: 'Sắp diễn ra', live: 'Đang diễn ra', past: 'Đã qua', cancelled: 'Đã nghỉ · cần buổi bù' }
 const previewToday = '2026-11-23'

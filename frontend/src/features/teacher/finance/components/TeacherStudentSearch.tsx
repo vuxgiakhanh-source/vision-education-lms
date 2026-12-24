@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { searchText } from '../../../../lib/text'
-import s from './TeacherAdjustment.module.css'
+import s from './teacherAdjustmentClasses'
 
 type Option = { id: number; label: string }
 

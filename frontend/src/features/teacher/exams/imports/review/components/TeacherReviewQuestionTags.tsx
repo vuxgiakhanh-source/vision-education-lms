@@ -1,3 +1,4 @@
+import examReview from './teacherExamReviewClasses'
 import { useState } from 'react'
 import { useTeacherFolders } from '../../../../materials/components/TeacherFolders'
 import type { QuestionClassification } from '../services/reviewPaperService'
@@ -13,7 +14,7 @@ export function TeacherReviewQuestionTags({ value, onChange, folders }: {
     const types = folders.options.filter(node => node.kind === 'type' && node.parent === lesson?.id)
     const type = types.find(node => node.id === value?.type_id)
 
-    return <div className="exam-review-question-tags">
+    return <div className={examReview.tags}>
         <div>
             <button type="button" aria-expanded={field === 'knowledge'}
                 onClick={() => setField(field === 'knowledge' ? undefined : 'knowledge')}>

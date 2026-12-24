@@ -1,3 +1,4 @@
+import { workspaceContainer } from '../../../../components/materials/materialWorkspace'
 import { useTeacherFolders } from './TeacherFolders'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
@@ -83,7 +84,7 @@ export function TeacherMaterialLibrary({ initialQuery, referenceOnly = false }: 
         <button type="button" className="underline" onClick={refresh}>Thử lại</button>
     </p> : !files ? <p className="class-empty" role="status">Đang tải tài liệu…</p> : undefined
 
-    return <div className="teacher-material-files">
+    return <div className={'teacher-material-files [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-default! ' + workspaceContainer}>
         <TeacherClassFiles key={grade} grade={grade} active initialQuery={initialQuery} status={status}
             library={{
                 grades: grades.map(id => ({ id, count: libraryFiles?.filter(file => file.grade === id).length })),

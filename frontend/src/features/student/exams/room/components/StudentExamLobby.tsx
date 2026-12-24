@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { preparePdfViewer } from '../../../../../components/exams/ExamPdf'
 import { loadLobby, preloadLobbyPdf, watchLobby } from '../services/studentExamRoomService'
 import type { LobbyState } from '../types/studentExamRoomTypes'
-import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
+import * as ui from '../../../../../components/exams/studentExamClasses'
 
 type LobbyProps = {
     title: string
@@ -117,29 +117,29 @@ export function StudentExamLobby({ title, examId, starting, error, onStart, onBa
     const ready = connected && room?.state === 'open'
 
     return (
-        <div className={styles.room}>
-            <section className={styles.receipt} aria-labelledby="student-exam-lobby-title">
+        <div className={ui.room}>
+            <section className={ui.receipt} aria-labelledby="student-exam-lobby-title">
                 <Clock3 aria-hidden="true" />
                 <h2 id="student-exam-lobby-title">Phòng chờ · {title}</h2>
                 {notice && <p role="status">{notice}</p>}
                 {!notice && room && room.state !== 'unavailable' && <p>Thời gian làm bài {room.duration_minutes} phút.</p>}
                 {!notice && <>
-                <p className={styles.timer} role="timer" aria-live={left === 0 ? 'polite' : 'off'}>
+                <p className={ui.timer(false)} role="timer" aria-live={left === 0 ? 'polite' : 'off'}>
                     {!connected ? 'Đang đồng bộ giờ thi…' : ready ? 'Đã đến giờ thi'
                         : left > 0 ? `${minutes}:${seconds}` : 'Đang xác nhận giờ mở…'}
                 </p>
-                <ul className={styles.lobbyRules}>
+                <ul className={ui.lobbyRules}>
                     <li>Làm bài ở chế độ toàn màn hình. Thoát toàn màn hình hoặc chuyển tab sẽ được ghi lại.</li>
                     <li>Đáp án tự lưu trong lúc làm bài.</li>
                     <li>Hết giờ, hệ thống tự nộp theo đáp án đã lưu.</li>
                 </ul>
                 </>}
-                {error && ready && <p className={styles.error} role="alert">{error}</p>}
+                {error && ready && <p className={ui.error} role="alert">{error}</p>}
                 <div className="flex flex-wrap justify-center gap-2">
-                    {!notice && <button type="button" className={styles.primary} disabled={!ready || starting} onClick={onStart}>
+                    {!notice && <button type="button" className={ui.primary} disabled={!ready || starting} onClick={onStart}>
                         {starting ? 'Đang vào…' : 'Bắt đầu làm bài'}
                     </button>}
-                    <button type="button" className={styles.secondary} disabled={starting} onClick={onBack}>Về danh sách</button>
+                    <button type="button" className={ui.secondary} disabled={starting} onClick={onBack}>Về danh sách</button>
                 </div>
             </section>
         </div>

@@ -19,7 +19,7 @@ import { TeacherStudentAttendance } from './TeacherStudentAttendance'
 import { TeacherStudentDetails } from './TeacherStudentDetails'
 import { TeacherStudentEnrollment } from './TeacherStudentEnrollment'
 import { TeacherStudentResults } from './TeacherStudentResults'
-import './TeacherStudentProfile.css'
+import profileStyles from './teacherStudentProfileClasses'
 
 export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start = 'history', onRefresh }: {
     profile: StudentPreview; onClose: () => void; onPhoneChanged?: (phone: string) => void
@@ -50,7 +50,7 @@ export function TeacherStudentProfile({ profile, onClose, onPhoneChanged, start 
     return (
         <dialog
             ref={profileDialog}
-            className="lesson-dialog"
+            className={'lesson-dialog ' + profileStyles.studentProfile}
             id="teacher-class-student-profile"
             closedby="any"
             aria-labelledby="class-profile-title"

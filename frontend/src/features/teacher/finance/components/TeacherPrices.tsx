@@ -5,8 +5,8 @@ import { GraduationCap, Info, Pencil, Plus, X } from 'lucide-react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { money, showDate } from '../finance'
 import { readPrices, saveRate, type Prices, type Rate } from '../services/teacherTuitionService'
-import s from '../TeacherFinance.module.css'
-import t from './TeacherPrices.module.css'
+import s from '../teacherFinanceClasses'
+import t from './teacherPricesClasses'
 
 type Editor = { data: Prices; grade?: number; item?: Rate }
 const filters = ['Tất cả', 'Học sinh', 'Buổi học']

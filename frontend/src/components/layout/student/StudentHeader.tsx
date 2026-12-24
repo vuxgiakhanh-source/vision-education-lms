@@ -9,7 +9,22 @@ import { useNotificationHistory } from '../NotificationHistory'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { StudentProfileDropdown } from './StudentProfileDropdown'
 import type { StudentHeaderData, UserProfile } from './layoutTypes'
-import styles from './StudentLayout.module.css'
+
+const topbar = [
+  '[--page-pad:clamp(var(--student-unit),1.48vw,1.55*var(--student-unit))] [--ink:#091a38] [--muted:#536b8d] [--line:#e6edf7]',
+  '[--shadow:0_12px_24px_#21457909,0_2px_5px_#21457904] flex items-center justify-between bg-[#f9fbfdaf] text-[color:var(--ink)] [&_button]:cursor-pointer',
+  'min-h-[calc(3.875*var(--student-unit))] gap-[calc(.45*var(--student-unit))] px-[calc(.72*var(--student-unit))] py-[calc(.25*var(--student-unit))]',
+  'lg:gap-[calc(.75*var(--student-unit))] lg:px-[calc(var(--page-pad)_+_.38*var(--student-unit))] wide:px-[var(--lms-wide-gutter)]',
+  '[@media(max-width:480px)]:min-h-[calc(3.375*var(--student-unit))]',
+].join(' ')
+const iconButton = [
+  'relative place-items-center rounded-[50%] p-0 hover:bg-[#e6eef9] size-[calc(2.65*var(--student-unit))]',
+  '[@media(max-width:480px)]:w-[calc(2*var(--student-unit))] [@media(max-width:480px)]:h-[calc(2.2*var(--student-unit))]',
+].join(' ')
+const resultsPanel = [
+  'absolute inset-x-0 top-[calc(100%_+_.5*var(--student-unit))] z-4 rounded-[calc(.9*var(--student-unit))] border border-[var(--line)] bg-white p-[calc(.55*var(--student-unit))] shadow-[0_10px_24px_#25436922]',
+  '[&>*]:block [&>*]:rounded-[calc(.5*var(--student-unit))] [&>*]:px-[calc(.8*var(--student-unit))] [&>*]:py-[calc(.65*var(--student-unit))] [&>*]:text-[length:calc(.9*var(--student-unit))] [&>a:hover]:bg-[#eaf2fd]',
+].join(' ')
 
 const studentNotices = {
   score_reminder: ['Cô nhắc em ôn lại bài sau 2 lần liên tiếp dưới 7 điểm.', '/student-practice'],
@@ -50,26 +65,30 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
   const resultsOpen = showResults && Boolean(normalized)
 
   return (
-    <header className={styles.topbar}>
+    <header className={topbar}>
       <button
-        type="button" className={styles.iconButton + ' ' + styles.mobileMenu} aria-label="Mở menu"
+        type="button" className={iconButton + ' grid flex-none lg:hidden'} aria-label="Mở menu"
         aria-expanded={menuOpen} aria-controls="student-menu" onClick={onOpenMobileMenu}
-      ><Menu className={styles.icon} aria-hidden="true" /></button>
+      ><Menu className="size-[calc(1.25*var(--student-unit))] stroke-[1.8]" aria-hidden="true" /></button>
       <div
-        className={styles.searchWrap}
+        className="relative min-w-0 flex-1 lg:flex-[0_1_calc(39.2*var(--student-unit))]"
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setShowResults(false) }}
         onKeyDown={event => { if (event.key === 'Escape') setShowResults(false) }}
       >
-        <form className={styles.search} role="search" onSubmit={event => { event.preventDefault(); setShowResults(true) }}>
-          <Search className={styles.icon} aria-hidden="true" />
+        <form className="flex min-h-[calc(3*var(--student-unit))] items-center gap-[calc(.86*var(--student-unit))] rounded-[calc(2*var(--student-unit))] border border-[#e4ecf8]
+          bg-[#fbfcfe] px-[calc(1.07*var(--student-unit))] leading-[1.5] text-[#314d72] shadow-[0_5px_12px_#274a7808] focus-within:border-[#8cb8ef]
+          [@media(max-width:480px)]:min-h-[calc(2.55*var(--student-unit))] [@media(max-width:480px)]:gap-[calc(.4*var(--student-unit))] [@media(max-width:480px)]:px-[calc(.62*var(--student-unit))]" role="search" onSubmit={event => { event.preventDefault(); setShowResults(true) }}>
+          <Search className="size-[calc(1.43*var(--student-unit))] flex-none stroke-[1.8] [@media(max-width:480px)]:size-[calc(1.05*var(--student-unit))]" aria-hidden="true" />
           <input
+            className="w-full min-w-0 border-0 bg-transparent px-0 py-[calc(.55*var(--student-unit))] text-[length:calc(.97*var(--student-unit))] leading-[1.5] tracking-[-.04em]
+              text-[color:var(--ink)] outline-none! placeholder:text-[#526a8b] placeholder:opacity-100 [@media(max-width:480px)]:text-[length:calc(.83*var(--student-unit))]"
             type="search" aria-label="Tìm kiếm trong lớp" aria-controls={resultsId}
             placeholder="Tìm kiếm…" autoComplete="off"
             value={query} onFocus={() => setShowResults(true)}
             onChange={event => { setQuery(event.target.value); setShowResults(true) }}
           />
         </form>
-        <div className={styles.searchResults} id={resultsId} hidden={!resultsOpen}>
+        <div className={resultsPanel} id={resultsId} hidden={!resultsOpen}>
           {results.length === 0 ? <p>Không tìm thấy kết quả.</p> : results.map(item => dashboard && (data || item.panel.startsWith('#')) ? (
             <a key={item.title} href={data ? '#' + item.panel : item.panel} onClick={() => setShowResults(false)}>{item.title}</a>
           ) : (
@@ -77,10 +96,10 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
           ))}
         </div>
       </div>
-      <div className={styles.headerActions}>
-        <button type="button" aria-label="Thông báo" popoverTarget={noticesId} className={styles.iconButton + ' ' + styles.noticeTrigger}>
-          <Bell className={styles.icon} aria-hidden="true" />
-          {history.unread && <span className={styles.redDot} />}
+      <div className="flex items-center gap-[calc(.45*var(--student-unit))] max-lg:ms-auto lg:gap-[calc(1.65*var(--student-unit))]">
+        <button type="button" aria-label="Thông báo" popoverTarget={noticesId} className={iconButton + ' inline-grid'}>
+          <Bell className="size-[calc(1.62*var(--student-unit))] stroke-[1.8]" aria-hidden="true" />
+          {history.unread && <span className="absolute top-[calc(.34*var(--student-unit))] right-[calc(.28*var(--student-unit))] size-[calc(.78*var(--student-unit))] rounded-[50%] border-2 border-white bg-[#fa515b]" />}
         </button>
         <NotificationPopover id={noticesId} history={history} />
         <StudentProfileDropdown user={user} />

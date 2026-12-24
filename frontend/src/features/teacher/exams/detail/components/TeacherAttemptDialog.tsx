@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { applyAttemptAction, type AttemptAction } from '../services/teacherAttemptService'
 import { examSettingsError } from '../settings/services/teacherExamSettingsService'
-import styles from '../settings/components/TeacherExamSettings.module.css'
+import styles from '../settings/components/teacherExamSettingsClasses'
 
 const prompts = {
     'force-submit': ['Nộp hộ', 'Hệ thống sẽ chốt và chấm những đáp án đã đồng bộ. Phần còn trên máy học sinh chưa được tính.'],
@@ -18,9 +18,11 @@ type Props = {
     onClose: () => void
     onComplete: (message: string) => void
     onRefresh: () => void
+    /** Kỳ thi đã công bố đáp án: mở lại vẫn được, nhưng phải cảnh báo cô (người dùng chốt 24/12/2026). */
+    answersReleased?: boolean
 }
 
-export function TeacherAttemptDialog({ examId, action, changed, onClose, onComplete, onRefresh }: Props) {
+export function TeacherAttemptDialog({ examId, action, changed, onClose, onComplete, onRefresh, answersReleased = false }: Props) {
     const dialog = useRef<HTMLDialogElement>(null)
     const submitting = useRef(false)
     const [reason, setReason] = useState('')
@@ -62,6 +64,9 @@ export function TeacherAttemptDialog({ examId, action, changed, onClose, onCompl
             <strong>{action.name}</strong>
             {'item' in action && <p>Lượt {action.item.attempt_no} · Bản chính {action.item.official_count} câu · Bản muộn {action.item.late_count} câu · Khác {action.item.changed_count} câu</p>}
             <p>{explanation}</p>
+            {action.kind === 'reopen' && answersReleased && <p role="alert" className={styles.error}>
+                Kỳ thi đã công bố đáp án. Học sinh có thể đã xem đáp án trước khi làm tiếp.
+            </p>}
             {action.kind === 'reopen' && <label>Thời gian làm tiếp (1–240 phút)
                 <input type="number" min={1} max={240} required disabled={busy} value={minutes} onChange={e => setMinutes(e.target.value)} />
             </label>}

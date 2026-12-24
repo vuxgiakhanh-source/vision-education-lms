@@ -2,9 +2,9 @@ import { isAxiosError } from 'axios'
 import { CalendarPlus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { addCalendarDays, formatCenterDate, formatDayMonthYear } from '../../../../../lib/date'
-import buttons from '../../components/TeacherClassesPage.module.css'
+import buttons from '../../components/teacherClassesPageClasses'
 import { readWeeklySchedule, TeacherWeeklyScheduleFields, type WeeklySlot } from '../../components/TeacherWeeklyScheduleFields'
-import styles from '../../create/components/TeacherCreateClassDialog.module.css'
+import styles from '../../create/components/teacherCreateClassDialogClasses'
 import { addClassSessions, readWeekly } from '../../overview/services/teacherClassesService'
 
 type Lesson = { date: string; startsAt: string }

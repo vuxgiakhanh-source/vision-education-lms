@@ -1,7 +1,17 @@
 import Image from 'next/image'
 import bgImage from '../../../../assets/images/background.webp'
 import { LoginForm } from "../components/LoginForm"
-import styles from './LoginPage.module.css'
+
+const formSlot = [
+    'flex w-full justify-center lg:ms-auto lg:w-1/2 [translate:clamp(0px,20vw_-_230px,60px)]',
+    '[@media(min-width:1600px)_and_(min-height:800px)]:[translate:112px]',
+    '[@media(min-width:1600px)_and_(min-height:800px)]:[&>div]:[--spacing:0.29rem]',
+    '[@media(min-width:1600px)_and_(min-height:800px)]:[&>div]:[--text-xs:0.87rem]',
+    '[@media(min-width:1600px)_and_(min-height:800px)]:[&>div]:[--text-sm:1.015rem]',
+    '[@media(min-width:1600px)_and_(min-height:800px)]:[&>div]:[max-inline-size:500px]',
+    '[@media(min-width:1600px)_and_(min-height:800px)]:[&_h2]:text-[1.8125rem]',
+    '[@media(min-width:1600px)_and_(min-height:800px)]:[&_label]:text-[0.9375rem]',
+].join(' ')
 
 export function LoginPage() {
     return (
@@ -16,7 +26,7 @@ export function LoginPage() {
                 className="pointer-events-none -z-10 object-cover object-[35%_center] lg:object-center"
             />
             <div className="flex w-full max-w-[1240px] sm:px-6">
-                <div className={`${styles.formSlot} flex w-full justify-center lg:ms-auto lg:w-1/2`}>
+                <div className={formSlot}>
                     <LoginForm />
                 </div>
             </div>

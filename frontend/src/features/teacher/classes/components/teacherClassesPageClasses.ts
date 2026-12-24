@@ -1,0 +1,65 @@
+const styles = {
+    page: [
+        '[--unit:clamp(.88px,100vw_/_1672,1px)] [--card-border:#e6edf7] [--card-fill:linear-gradient(150deg,#fbfcfe,#f8fafd)]',
+        '[--card-shadow:0_12px_24px_#21457909,0_2px_5px_#21457904] [container:class-workspace_/_inline-size] grid',
+        'gap-[clamp(.75rem,1.35vw,1.2rem)] max-w-[1660px] mx-auto',
+        '[padding:4px_calc(20_*_var(--unit))_calc(24_*_var(--unit))_calc(27_*_var(--unit))] text-[#101e43]',
+        'text-[calc(14_*_var(--unit))] leading-[1.3] tracking-normal',
+        '[&_:is(a,button):focus-visible]:[outline:2px_solid_#185da7] [&_:is(a,button):focus-visible]:outline-offset-[3px]',
+        '[&_button:disabled]:cursor-default [&_button:disabled]:opacity-[.68]',
+        '[@media(max-width:47rem)]:px-[clamp(.77rem,2.4vw,1rem)]',
+        '[@media(max-width:480px)]:pt-[12px]',
+    ].join(' '),
+    banner: [
+        'flex items-center flex-wrap',
+        'justify-between [gap:.55rem_1rem] [padding:.85rem_1rem_.65rem] rounded-[1.35rem] text-[#fff]',
+        '[background:linear-gradient(151deg,transparent_43%,#3e84c130_43.2%,transparent_74%),linear-gradient(100deg,#12294b,#1b3e6d_58%,#24558d)]',
+        '[&_:is(a,button):focus-visible:not(dialog_*)]:[outline-color:#fff]',
+        '[&:has(.ve-teacher-classes-page-detailTitle)]:min-h-16',
+        '[&:has(.ve-teacher-classes-page-detailTitle)>button]:min-h-10',
+    ].join(' '),
+    title: [
+        'flex items-center flex-wrap',
+        'gap-[.625rem] min-w-0 text-[19px] font-bold leading-[1.3] tracking-[-.025em]',
+        '[&_h1]:wrap-anywhere',
+        '[&_a:hover]:underline',
+        '[@media(min-width:40rem)]:text-[21px]',
+    ].join(' '),
+    pageIcon: 'grid place-items-center flex-none w-8 aspect-square rounded-[.75rem] bg-[#ffffff1f]',
+    button: [
+        'inline-flex items-center justify-center gap-[.45rem] min-h-[2.65rem] [padding:.48rem_.8rem] [border:1px_solid_#d7e4f4]',
+        'rounded-[.64rem] bg-[#f8fbff] text-[#205684] text-[.82rem] font-[750] leading-[1.3] cursor-pointer',
+        '[&:hover]:bg-[#e9f1fc] [&:hover]:border-[#b9cfe8]',
+    ].join(' '),
+    primary: [
+        'bg-[#235e9f]! border-[#235e9f]! text-[#fff]!',
+        '[&:hover]:bg-[#174c85]! [&:hover]:border-[#174c85]!',
+    ].join(' '),
+    danger: [
+        'bg-[#b42318] border-[#b42318] text-[#fff]',
+        '[&:hover]:bg-[#912018] [&:hover]:border-[#912018]',
+    ].join(' '),
+    detailTitle: 've-teacher-classes-page-detailTitle flex items-center flex-wrap [gap:.45rem_.65rem]',
+    separator: 'flex-none w-1 h-1 rounded-[50%] [background:currentColor]',
+    tabs: [
+        'flex flex-wrap gap-[.2rem] [border-block-end:1px_solid_#dde7f3]',
+        '[&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-[.42rem]',
+        '[&_button]:min-h-[2.85rem] [&_button]:[padding:.55rem_clamp(.45rem,1.5vw,1.3rem)]',
+        '[&_button]:[border-block-end:2px_solid_transparent] [&_button]:[background:transparent] [&_button]:text-[#385476]',
+        '[&_button]:text-[.85rem] [&_button]:font-[750] [&_button]:whitespace-nowrap',
+        '[&_[aria-selected=true]]:[border-block-end-color:#0955b9] [&_[aria-selected=true]]:text-[#0955b9]',
+        '[&_[aria-selected=true]]:bg-[#eaf2fd7c]',
+        '[&_button:disabled]:opacity-[1]',
+        '[@container_class-workspace_(max-width:33rem)]:[&_button]:px-[.45rem]',
+    ].join(' '),
+    sessionStatus: [
+        'justify-self-start [padding:.26rem_.48rem] rounded-[2rem] bg-[#dceafb] text-[#1a5095] text-[.75rem] font-[730]',
+        'whitespace-nowrap',
+        '[&[data-state=live]]:bg-[#def3e8] [&[data-state=live]]:text-[#146647]',
+        '[&[data-state=past]]:bg-[#e9eef7] [&[data-state=past]]:text-[#314a70]',
+        '[&[data-state=cancelled]]:bg-[#fdf1d6] [&[data-state=cancelled]]:text-[#8a5a00]',
+    ].join(' '),
+    empty: '[padding:.65rem_.1rem] text-[#526885] text-[.86rem]',
+}
+
+export default styles

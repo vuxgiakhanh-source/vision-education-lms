@@ -7,7 +7,7 @@ import type { WeeklySessionResponse } from '../../schedule/weekly/types/weeklySc
 import { getStudentMaterials, type StudentMaterialLibrary } from '../../materials/services/studentMaterialService'
 import type { StudentAttendanceResponse } from '../services/studentAttendanceService'
 import { StudentDashboardMaterialList } from './StudentDashboardResources'
-import styles from '../StudentDashboard.module.css'
+import styles from '../studentDashboardClasses'
 
 export function SessionResourceButton({ panelId, title, type, expanded, onToggle }: {
   panelId: string

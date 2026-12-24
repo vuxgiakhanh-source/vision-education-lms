@@ -17,7 +17,7 @@ import {
     X,
 } from 'lucide-react'
 import { folderIndex, type Folder, type Scope, type Tree } from '../services/teacherFolderService'
-import s from './TeacherFolderEditor.module.css'
+import s from './teacherFolderEditorClasses'
 
 const help = [
     [Plus, 'Thêm thư mục', 'Chọn khối để thêm chương, chọn chương để thêm bài.'],

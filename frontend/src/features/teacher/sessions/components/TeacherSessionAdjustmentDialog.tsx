@@ -11,7 +11,7 @@ import { swapTeacherSessions } from '../swap_sessions/services/swapSessionsServi
 import { updateTeacherSessionTopic } from '../update_topic/services/updateTopicService'
 import type { TeacherSessionRecord } from '../types/teacherSessionTypes'
 import { teachingShiftIds, teachingShifts, type TeachingShift, type TeachingSlot } from '../types/teacherSessionTypes'
-import styles from './TeacherSessionDialog.module.css'
+import styles from './teacherSessionDialogClasses'
 
 type Props = {
     session: TeacherSessionRecord

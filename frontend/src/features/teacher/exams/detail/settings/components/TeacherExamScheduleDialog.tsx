@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { scheduleChange, scheduleIssue } from '../schemas/examSchedule'
 import type { ExamMonitorInfo } from '../../../overview/services/publishedExamService'
 import { examSettingsError, updateExamSchedule } from '../services/teacherExamSettingsService'
-import styles from './TeacherExamSettings.module.css'
+import styles from './teacherExamSettingsClasses'
 
 type Props = {
     examId: number; exam: ExamMonitorInfo; serverNow: string; blocked: string

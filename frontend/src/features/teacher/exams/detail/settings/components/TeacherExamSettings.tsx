@@ -10,8 +10,8 @@ import { TeacherExamSettingsDialog } from './TeacherExamSettingsDialog'
 import { TeacherExtraExamAttemptDialog } from './TeacherExtraExamAttemptDialog'
 import { examSettingsError, releaseExamResults, scheduleExamResults, updateExamInfo, changeHomeworkDeadline, type ExamSettingAction } from '../services/teacherExamSettingsService'
 import { useInputDialog } from '../../../../../../components/useInputDialog'
-import styles from './TeacherExamSettings.module.css'
-import detailStyles from '../../TeacherExamDetails.module.css'
+import styles from './teacherExamSettingsClasses'
+import detailStyles from '../../teacherExamDetailsClasses'
 import { TeacherPaperTopicsDialog } from '../../../paper_topics/TeacherPaperTopicsDialog'
 
 function SettingsIcon({ children }: { children: ReactNode }) {
@@ -126,7 +126,7 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
 
     return (
         <div className={styles.layout}>
-            <section className={`${detailStyles.panel} ${styles.time}`} aria-labelledby="exam-settings-time">
+            <section className={detailStyles.panel} aria-labelledby="exam-settings-time">
                 <h2 id="exam-settings-time"><SettingsIcon><CalendarDays /></SettingsIcon>Thời gian thi</h2>
                 {inputDialog}
                 <div className={styles.row}>
@@ -251,7 +251,7 @@ export function TeacherExamSettings({ examId, exam, students, serverNow, onRefre
             {active === 'add-student' ? <TeacherAddExamStudentDialog examId={examId} key={exam.state} roomOpen={canControl} afterClose={exam.state === 'ended'} defaultMinutes={exam.duration_minutes}
                 onClose={() => setActive(null)} onComplete={complete} />
                 : active === 'extra-attempt' ? <TeacherExtraExamAttemptDialog examId={examId} exam={exam}
-                    students={finished} onClose={() => setActive(null)} onComplete={complete} />
+                    students={finished} released={released} onClose={() => setActive(null)} onComplete={complete} />
                 : active === 'schedule' ? <TeacherExamScheduleDialog examId={examId} exam={exam}
                     serverNow={serverNow} blocked={scheduleBlock} onClose={() => setActive(null)} onComplete={complete} />
                 : active && <TeacherExamSettingsDialog action={active} examId={examId} exam={exam} doing={doing}

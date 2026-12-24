@@ -11,7 +11,7 @@ import { ExamQuestionText } from '../../../../components/exams/ExamQuestionText'
 import { StudentExamQuestionList } from '../../../../components/exams/StudentExamQuestionList'
 import { StudentExamTimer } from '../../../../components/exams/StudentExamTimer'
 import { isAnswerComplete, studentExamQuestions } from '../../../../components/exams/studentExamQuestions'
-import styles from '../../../../components/exams/StudentExamAttempt.module.css'
+import * as ui from '../../../../components/exams/studentExamClasses'
 import type { PracticeAttemptState } from '../types/studentPracticeTypes'
 import { usePracticeAttempt } from './usePracticeAttempt'
 
@@ -80,50 +80,50 @@ export function StudentPracticeAttempt({ initial, onFinished, onPaperClosed }: {
     }
 
     return (
-        <section className={styles.room} data-student-exam-active>
-            <header className={styles.topbar}>
-                <div className={styles.brand}><Image src={logo} alt="" /><span>Vision<br />Education</span></div>
-                <div className={styles.identity}>
-                    <h1>{initial.paper_title}</h1>
-                    <div className={styles.badges}>
-                        <span><GraduationCap aria-hidden="true" />Tự luyện</span>
-                        <span><FileText aria-hidden="true" />{questions.length} câu</span>
+        <section className={ui.room} data-student-exam-active>
+            <header className={ui.topbar}>
+                <div className={ui.brand}><Image src={logo} alt="" className={ui.brandLogo} /><span>Vision<br />Education</span></div>
+                <div className={ui.identity}>
+                    <h1 className={ui.identityTitle}>{initial.paper_title}</h1>
+                    <div className={ui.badges}>
+                        <span className={ui.badge}><GraduationCap className={ui.badgeIcon} aria-hidden="true" />Tự luyện</span>
+                        <span className={ui.badge}><FileText className={ui.badgeIcon} aria-hidden="true" />{questions.length} câu</span>
                     </div>
                 </div>
-                <div className={styles.topActions}>
-                    <span className={styles.saveStatus} data-confirmed={confirmedSave || undefined} role="status">
-                        {confirmedSave && <CheckCircle2 aria-hidden="true" />}{status}
+                <div className={ui.topActions(false)}>
+                    <span className={ui.saveStatus(confirmedSave, false)} data-confirmed={confirmedSave || undefined} role="status">
+                        {confirmedSave && <CheckCircle2 className={ui.saveStatusIcon} aria-hidden="true" />}{status}
                     </span>
                     <StudentExamTimer {...attempt.timing} />
-                    <button type="button" className={styles.primary} disabled={working || !questions.length}
+                    <button type="button" className={ui.primary} disabled={working || !questions.length}
                         onClick={() => timeUp ? submit() : dialog.current?.showModal()}>
                         <Send aria-hidden="true" />{working ? 'Đang xử lý…' : timeUp ? 'Nộp lại' : 'Nộp bài'}
                     </button>
                 </div>
             </header>
-            {attempt.notice && <p className={styles.error} role="status">{attempt.notice}</p>}
-            {attempt.error && <p className={styles.error} role="alert">{attempt.error}</p>}
-            {timeUp && !attempt.error && <p className={styles.error} role="status">Đã hết giờ. Hệ thống đang nộp bài của em…</p>}
-            <div className={styles.workspace}>
-                <section className={styles.questionPanel} aria-labelledby="student-practice-question">
-                    <header className={styles.questionHeader}>
-                        <h2 ref={questionHeading} id="student-practice-question" tabIndex={-1}>
+            {attempt.notice && <p className={ui.error} role="status">{attempt.notice}</p>}
+            {attempt.error && <p className={ui.error} role="alert">{attempt.error}</p>}
+            {timeUp && !attempt.error && <p className={ui.error} role="status">Đã hết giờ. Hệ thống đang nộp bài của em…</p>}
+            <div className={ui.workspace}>
+                <section className={ui.questionPanel} aria-labelledby="student-practice-question">
+                    <header className={ui.questionHeader}>
+                        <h2 ref={questionHeading} id="student-practice-question" tabIndex={-1} className={ui.questionHeading}>
                             {question ? <>
                                 <strong>{entry.label}</strong>
                                 {entry.usesPrintedNumbers ? ` · ${questions.length} câu` : ` / ${questions.length}`}
                             </> : 'Đề luyện'}
                         </h2>
-                        {question && <button type="button" className={styles.iconButton} aria-label="Đánh dấu câu này"
+                        {question && <button type="button" className={ui.iconButton} aria-label="Đánh dấu câu này"
                             aria-pressed={marked.has(question.id)} onClick={() => toggleMark(question.id)}>
-                            <Bookmark aria-hidden="true" />
+                            <Bookmark className={ui.markIcon(marked.has(question.id))} aria-hidden="true" />
                         </button>}
                     </header>
                     {paper.kind === 'pdf' && paper.has_file &&
-                        <div className={styles.pdf}><ExamPdf loadPdf={attempt.loadPdf} allowExternal={false} allowZoom /></div>}
-                    {!question && <p className={styles.questionBody}>Đề chưa có phiếu trả lời.</p>}
-                    {question && <div className={styles.questionBody}>
+                        <div className={ui.pdf}><ExamPdf loadPdf={attempt.loadPdf} allowExternal={false} allowZoom /></div>}
+                    {!question && <p className={ui.questionBody}>Đề chưa có phiếu trả lời.</p>}
+                    {question && <div className={ui.questionBody}>
                         {paper.kind === 'structured' &&
-                            <div className={styles.stem}><ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={attempt.loadImage} /></div>}
+                            <div className={ui.stem}><ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={attempt.loadImage} /></div>}
                         <ExamAnswerFields key={question.id} question={question} answer={answers[question.id]} disabled={inputLocked}
                             onAnswer={value => attempt.setAnswer(question.id, value)} loadImage={attempt.loadImage} />
                     </div>}
@@ -131,31 +131,31 @@ export function StudentPracticeAttempt({ initial, onFinished, onPaperClosed }: {
                 <StudentExamQuestionList entries={questionEntries} answers={answers} marked={marked}
                     current={questionIndex} answered={answered} onSelect={goTo} />
             </div>
-            <footer className={styles.footer}>
-                <div className={styles.footerActions}>
-                    <Link href="/student-practice" className={styles.textButton} onClick={() => { void attempt.flush() }}>
+            <footer className={ui.footer}>
+                <div className={ui.footerActions}>
+                    <Link href="/student-practice" className={ui.textButton} onClick={() => { void attempt.flush() }}>
                         <LogOut aria-hidden="true" />Về Tự luyện
                     </Link>
-                    <button type="button" className={styles.textButton} disabled={!question || answers[question.id] === undefined || inputLocked}
+                    <button type="button" className={ui.textButton} disabled={!question || answers[question.id] === undefined || inputLocked}
                         onClick={() => attempt.setAnswer(question.id)}>
                         <Trash2 aria-hidden="true" />Xóa lựa chọn
                     </button>
                 </div>
-                <div className={styles.footerActions}>
-                    <button type="button" className={styles.secondary} disabled={questionIndex === 0} onClick={() => goTo(questionIndex - 1)}>
+                <div className={ui.footerActions}>
+                    <button type="button" className={ui.footerSecondary} disabled={questionIndex === 0} onClick={() => goTo(questionIndex - 1)}>
                         <ArrowLeft aria-hidden="true" />Câu trước
                     </button>
-                    <button type="button" className={styles.primary} disabled={questionIndex + 1 >= questions.length} onClick={() => goTo(questionIndex + 1)}>
+                    <button type="button" className={ui.footerPrimary} disabled={questionIndex + 1 >= questions.length} onClick={() => goTo(questionIndex + 1)}>
                         Câu tiếp theo<ArrowRight aria-hidden="true" />
                     </button>
                 </div>
             </footer>
-            <dialog ref={dialog} className={styles.confirm} aria-labelledby="student-practice-submit-title">
+            <dialog ref={dialog} className={ui.confirm} aria-labelledby="student-practice-submit-title">
                 <h2 id="student-practice-submit-title">Nộp bài luyện?</h2>
                 <p>Em đã làm {answered}/{questions.length} câu{answered < questions.length ? `, còn ${questions.length - answered} câu chưa làm` : ''}. Sau khi nộp, em xem được đáp án và có thể làm lại đề.</p>
                 <div>
-                    <button type="button" className={styles.secondary} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
-                    <button type="button" className={styles.primary} disabled={working} onClick={submit}>Xác nhận nộp</button>
+                    <button type="button" className={ui.secondary} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
+                    <button type="button" className={ui.primary} disabled={working} onClick={submit}>Xác nhận nộp</button>
                 </div>
             </dialog>
         </section>

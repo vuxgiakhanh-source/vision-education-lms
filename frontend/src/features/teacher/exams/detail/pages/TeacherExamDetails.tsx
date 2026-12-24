@@ -13,7 +13,8 @@ import { TeacherExamResults } from '../results/components/TeacherExamResults'
 import { TeacherExamSettings } from '../settings/components/TeacherExamSettings'
 import { TeacherPublishedExamReview } from '../settings/components/TeacherPublishedExamReview'
 import type { ExamStudentFilter } from '../teacherExamStatus'
-import styles from '../TeacherExamDetails.module.css'
+import styles from '../teacherExamDetailsClasses'
+import { teacherReferenceMain } from '../../../../../components/layout/teacher/teacherShellClasses'
 
 const views = [
     { id: 'overview', label: 'Tổng quan', icon: Home },
@@ -129,7 +130,7 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
     }
 
     return (
-        <main className={`teacher-reference-main ${styles.page}`}>
+        <main className={`${teacherReferenceMain} ${styles.page}`}>
             <header className={styles.banner}>
                 <nav aria-label="Vị trí trong Phòng thi ảo">
                     <ol className={styles.bannerPath}>
@@ -174,7 +175,9 @@ export function TeacherExamDetails({ examId, view, studentFilter, settingsStuden
                         serverNow={data?.server_now ?? ''} onRefresh={() => setRevision(value => value + 1)} />
                 ) : view === 'students' || (exam.read_only && view !== 'overview') ? (
                     <TeacherExamParticipants key={studentFilter} examId={examId} students={students} initialFilter={studentFilter}
-                        serverNow={data?.server_now ?? ''} readOnly={exam.read_only} canExtend={!exam.read_only && exam.state !== 'cancelled'}
+                        serverNow={data?.server_now ?? ''} readOnly={exam.read_only}
+                        answersReleased={Boolean(exam.results_visible_at && data?.server_now && Date.parse(exam.results_visible_at) <= Date.parse(data.server_now))}
+                        canExtend={!exam.read_only && exam.state !== 'cancelled'}
                         canRemove={!exam.read_only && exam.state !== 'cancelled'}
                         onRefresh={() => setRevision(value => value + 1)} />
                 ) : view === 'results' ? (

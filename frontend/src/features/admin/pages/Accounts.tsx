@@ -23,7 +23,30 @@ import {
 import { useInputDialog } from '../../../components/useInputDialog'
 import { adminApi, message, useRead } from '../services/admin'
 import { names, type Account, type Access } from '../types/admin'
-import { date, Load, Modal, Pages, Stat, Title } from '../components/Widgets'
+import {
+    button,
+    cellButton,
+    chip,
+    closeDetail,
+    date,
+    detailIcon,
+    detailLine,
+    details,
+    detailValue,
+    empty,
+    feedback,
+    Load,
+    Modal,
+    Pages,
+    panel,
+    primary,
+    splitTable,
+    Stat,
+    tableChip,
+    Title,
+    tones,
+    type Tone,
+} from '../components/Widgets'
 
 function domesticPhone(value: string) {
     const compact = value.replace(/[\s.-]/g, '').replace(/^(?:\(\+84\)|\+84)(?:\(0\))?/, '0')
@@ -37,6 +60,16 @@ const normalize = (s: string) =>
         .replace(/[\u0300-\u036f]/g, '')
         .replaceAll('đ', 'd')
 type Result = { id: number; temporary_password?: string }
+const tabButton =
+    'flex flex-auto items-center justify-center gap-[7px] whitespace-nowrap [border-bottom:3px_solid_transparent] font-[500] ' +
+    'min-[1501px]:[padding:9px_7px] min-[1501px]:text-[14px] min-[721px]:max-[1500.98px]:[padding:7px_4px] min-[721px]:max-[1500.98px]:text-[13px] max-[720.98px]:p-[6px] max-[720.98px]:text-[12px] ' +
+    'aria-pressed:[border-color:#095cdd] aria-pressed:[border-radius:24px_24px_0_0] aria-pressed:[background:linear-gradient(#e1edff,#f3f8ff)] aria-pressed:font-[700] aria-pressed:text-[#095cdd]'
+const toolSelect =
+    'w-auto! min-[1501px]:max-w-[148px]! min-[721px]:max-[1500.98px]:max-w-[128px]! max-[720.98px]:flex-auto'
+const actionButton =
+    button + ' [border:1px_solid_#86b5ff] [background:linear-gradient(#f1f7ff,#e1ecff)] text-[#1255cc]'
+const roleTone = (role: string): Tone =>
+    role === 'teacher' ? 'blue' : role === 'teaching_assistant' ? 'purple' : role === 'student' ? 'orange' : 'green'
 function TemporaryPassword({ password }: { password: string }) {
     const [state, setState] = useState<'ready' | 'copied' | 'manual'>('ready')
     const code = useRef<HTMLElement>(null)
@@ -54,8 +87,10 @@ function TemporaryPassword({ password }: { password: string }) {
 
     return (
         <>
-            <div className="secret">
-                <code ref={code}>{password}</code>
+            <div className="mt-[16px] flex flex-wrap items-center justify-between gap-[12px] rounded-[10px] [background:#edf4ff] p-[16px]">
+                <code ref={code} className="text-[18px] wrap-anywhere select-all">
+                    {password}
+                </code>
                 <button type="button" onClick={copy} aria-label="Sao chép mật khẩu tạm">
                     {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
                     {state === 'copied' ? 'Đã chép' : 'Sao chép'}
@@ -212,11 +247,17 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
         <>
             {inputDialog}
             {error && (
-                <p className="feedback" role="status">
+                <p className={feedback} role="status">
                     Chưa cập nhật được danh sách. Đang hiển thị dữ liệu lần trước.
                 </p>
             )}
-            <div className={'stats ' + (access.root ? 'five' : 'pair')}>
+            <div
+                className={
+                    access.root
+                        ? 'grid gap-[var(--gap)] min-[1261px]:grid-cols-[repeat(5,minmax(0,1fr))] min-[721px]:max-[1260.98px]:grid-cols-[repeat(3,minmax(0,1fr))] max-[720.98px]:grid-cols-[repeat(2,minmax(0,1fr))]'
+                        : 'grid grid-cols-[repeat(2,minmax(0,1fr))] gap-[var(--gap)]'
+                }
+            >
                 <Stat
                     action={card('')}
                     icon={Users}
@@ -262,16 +303,17 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                     value={locked}
                     color="red"
                     note="Chặn đăng nhập"
+                    wide={access.root}
                 />
             </div>
             {warning && !edit && (
-                <p className="feedback" role="status">
+                <p className={feedback} role="status">
                     {warning}
                 </p>
             )}
-            <div className="split">
-                <section className="box">
-                    <div className="tabs">
+            <div className="grid items-stretch gap-[var(--gap)] min-[1261px]:grid-cols-[minmax(0,1fr)_minmax(315px,25%)] max-[1260.98px]:grid-cols-[minmax(0,1fr)]">
+                <section className={panel}>
+                    <div className="mb-[16px] flex gap-[5px] overflow-auto [border-bottom:1px_solid_var(--line)] max-[1500.98px]:flex-wrap">
                         {Object.entries(
                             access.root
                                 ? {
@@ -283,7 +325,12 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                   }
                                 : { '': 'Học sinh', locked: 'Bị khóa' }
                         ).map(([v, n]) => (
-                            <button key={v} aria-pressed={v === currentTab} onClick={() => selectTab(v)}>
+                            <button
+                                key={v}
+                                className={tabButton}
+                                aria-pressed={v === currentTab}
+                                onClick={() => selectTab(v)}
+                            >
                                 {v === 'student' ? (
                                     <GraduationCap size={17} />
                                 ) : v === 'locked' ? (
@@ -295,8 +342,9 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             </button>
                         ))}
                     </div>
-                    <div className="tools">
+                    <div className="flex flex-wrap items-end gap-[9px]">
                         <input
+                            className="min-w-[150px]! min-[1501px]:[flex:1_1_134px] max-[1500.98px]:[flex:1_1_100%]"
                             type="search"
                             value={query}
                             placeholder="Họ tên, mã, số điện thoại…"
@@ -308,6 +356,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         />
                         {access.root && (
                             <select
+                                className={toolSelect}
                                 value={role}
                                 aria-label="Vai trò"
                                 onChange={(e) => {
@@ -324,6 +373,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             </select>
                         )}
                         <select
+                            className={toolSelect}
                             value={active}
                             aria-label="Trạng thái"
                             onChange={(e) => {
@@ -336,6 +386,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             <option value="no">Bị khóa</option>
                         </select>
                         <select
+                            className={toolSelect}
                             value={group}
                             aria-label="Lớp học"
                             onChange={(e) => {
@@ -351,7 +402,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         </select>
                         {access.root && (
                             <button
-                                className="primary"
+                                className={button + ' ' + primary + ' max-[720.98px]:flex-auto'}
                                 onClick={() => {
                                     warn('')
                                     show('new')
@@ -362,8 +413,13 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             </button>
                         )}
                     </div>
-                    <div className="scroll">
-                        <table>
+                    <div className="mt-[14px] overflow-auto">
+                        <table
+                            className={
+                                splitTable +
+                                ' max-[1360.98px]:[&_tr>:nth-child(4)]:hidden min-[721px]:max-[1500.98px]:[&_tr>:nth-child(6)]:hidden max-[720.98px]:[&_tr>:nth-child(n+4)]:hidden max-[385.98px]:[&_tr>:nth-child(2)]:hidden'
+                            }
+                        >
                             <thead>
                                 <tr>
                                     <th>Tài khoản</th>
@@ -379,17 +435,14 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                 {shown.map((u) => (
                                     <tr key={u.id} aria-selected={u === chosen} onClick={() => select(u.id)}>
                                         <td>
-                                            <button className="person" onClick={() => select(u.id)}>
+                                            <button
+                                                className="flex min-h-[33px] max-w-[235px] items-center gap-[8px] text-left font-[700] whitespace-normal wrap-anywhere"
+                                                onClick={() => select(u.id)}
+                                            >
                                                 <span
                                                     className={
-                                                        'avatar ' +
-                                                        (u.role === 'teacher'
-                                                            ? 'blue'
-                                                            : u.role === 'teaching_assistant'
-                                                              ? 'purple'
-                                                              : u.role === 'student'
-                                                                ? 'orange'
-                                                                : 'green')
+                                                        'h-[34px] w-[34px] max-w-[190px] flex-none place-items-center rounded-[50%] text-[14px] font-[800] [background:var(--tint)] text-[color:var(--tone)] min-[721px]:grid max-[720.98px]:hidden ' +
+                                                        tones[roleTone(u.role)]
                                                     }
                                                 >
                                                     {u.name
@@ -399,9 +452,9 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                                         .map((s) => s[0])
                                                         .join('')}
                                                 </span>
-                                                <span>
+                                                <span className="max-w-[190px]">
                                                     {u.name}
-                                                    <small>
+                                                    <small className="m-0! leading-[1.2] min-[721px]:whitespace-nowrap max-[720.98px]:text-[11px]! max-[720.98px]:whitespace-normal">
                                                         #{u.id} · {u.phone}
                                                     </small>
                                                 </span>
@@ -409,20 +462,20 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                         </td>
                                         <td>
                                             <span
-                                                className={
-                                                    'chip ' +
-                                                    (u.role === 'student'
+                                                className={chip(
+                                                    u.role === 'student'
                                                         ? 'orange'
                                                         : u.role === 'teaching_assistant'
                                                           ? 'purple'
-                                                          : '')
-                                                }
+                                                          : '',
+                                                    tableChip
+                                                )}
                                             >
                                                 {names[u.role]}
                                             </span>
                                         </td>
                                         <td>
-                                            <span className={'chip ' + (u.active ? 'green' : 'red')}>
+                                            <span className={chip(u.active ? 'green' : 'red', tableChip)}>
                                                 {u.active ? 'Đang mở' : 'Bị khóa'}
                                             </span>
                                         </td>
@@ -434,6 +487,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                                 <>
                                                     {access.root && (
                                                         <button
+                                                            className={cellButton}
                                                             title="Sửa tài khoản"
                                                             aria-label={'Sửa ' + u.name}
                                                             onClick={() => {
@@ -445,6 +499,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                                         </button>
                                                     )}
                                                     <button
+                                                        className={cellButton}
                                                         aria-label={(u.active ? 'Khóa ' : 'Mở khóa ') + u.name}
                                                         onClick={() =>
                                                             change(
@@ -458,7 +513,11 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                                     </button>
                                                 </>
                                             )}
-                                            <button onClick={() => select(u.id)} aria-label={'Chi tiết ' + u.name}>
+                                            <button
+                                                className={cellButton}
+                                                onClick={() => select(u.id)}
+                                                aria-label={'Chi tiết ' + u.name}
+                                            >
                                                 •••
                                             </button>
                                         </td>
@@ -467,7 +526,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             </tbody>
                         </table>
                     </div>
-                    {!found.length && <p className="empty">Không tìm thấy tài khoản</p>}
+                    {!found.length && <p className={empty}>Không tìm thấy tài khoản</p>}
                     <Pages
                         page={current}
                         change={go}
@@ -480,12 +539,13 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                     />
                 </section>
                 {chosen && (
-                    <section className={'box details ' + (selected === chosen.id ? 'opened' : '')}>
+                    <section className={selected === chosen.id ? details.opened : details.closed}>
                         <Title
                             icon={UserRound}
+                            variant="detail"
                             extra={
                                 <button
-                                    className="closeDetail"
+                                    className={closeDetail}
                                     aria-label="Đóng chi tiết"
                                     onClick={() => select(undefined)}
                                 >
@@ -495,8 +555,8 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         >
                             Thông tin tài khoản
                         </Title>
-                        <div className="identity">
-                            <span className="avatar">
+                        <div className="[margin:13px_0] flex items-center gap-[12px] pb-[13px] [border-bottom:1px_solid_var(--line)] wrap-anywhere">
+                            <span className="grid h-[56px] w-[56px] flex-none place-items-center rounded-[50%] text-[22px] font-[800] text-white [background:linear-gradient(135deg,#71c3ff,#1668f5)]">
                                 {chosen.name
                                     .trim()
                                     .split(/\s+/)
@@ -505,8 +565,8 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                     .join('')}
                             </span>
                             <div>
-                                <h2>{chosen.name}</h2>
-                                <span className={'chip ' + (chosen.active ? 'green' : 'red')}>
+                                <h2 className="mb-[4px]">{chosen.name}</h2>
+                                <span className={chip(chosen.active ? 'green' : 'red')}>
                                     {chosen.active ? 'Đang hoạt động' : 'Bị khóa'}
                                 </span>
                                 <small>
@@ -514,43 +574,46 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                 </small>
                             </div>
                         </div>
-                        <div className="line">
-                            <GraduationCap />
-                            Lớp<b>{chosen.classroom || '—'}</b>
+                        <div className={detailLine}>
+                            <GraduationCap className={detailIcon} />
+                            Lớp<b className={detailValue}>{chosen.classroom || '—'}</b>
                         </div>
-                        <div className="line">
-                            <Shield />
-                            Vai trò<b>{names[chosen.role]}</b>
+                        <div className={detailLine}>
+                            <Shield className={detailIcon} />
+                            Vai trò<b className={detailValue}>{names[chosen.role]}</b>
                         </div>
-                        <div className="line">
-                            <UserRound />
+                        <div className={detailLine}>
+                            <UserRound className={detailIcon} />
                             Kết nối
-                            <span className={'chip ' + (chosen.online ? 'green' : '')}>
+                            <span className={chip(chosen.online ? 'green' : '', { extra: 'ml-auto' })}>
                                 {chosen.online ? 'Online' : 'Không online'}
                             </span>
                         </div>
-                        <div className="line">
-                            <CalendarDays />
-                            Ngày tạo<b>{date(chosen.created)}</b>
+                        <div className={detailLine}>
+                            <CalendarDays className={detailIcon} />
+                            Ngày tạo<b className={detailValue}>{date(chosen.created)}</b>
                         </div>
-                        <div className="line">
-                            <Clock />
-                            Đăng nhập cuối<b>{date(chosen.last)}</b>
+                        <div className={detailLine}>
+                            <Clock className={detailIcon} />
+                            Đăng nhập cuối<b className={detailValue}>{date(chosen.last)}</b>
                         </div>
                         {access.manage && (
-                            <div className="line">
-                                <Monitor />
-                                Phiên ghi nhớ<b>{chosen.sessions.length} phiên</b>
+                            <div className={detailLine}>
+                                <Monitor className={detailIcon} />
+                                Phiên ghi nhớ<b className={detailValue}>{chosen.sessions.length} phiên</b>
                             </div>
                         )}
                         {access.journal && access.root && (
-                            <Link href={'/admin/journal?actor=' + chosen.id}>Xem nhật ký →</Link>
+                            <Link
+                                className="mt-[8px] block text-right text-[color:var(--blue)] hover:underline"
+                                href={'/admin/journal?actor=' + chosen.id}
+                            >Xem nhật ký →</Link>
                         )}
                         {access.manage && chosen.role !== 'admin' && (
-                            <div className="actions">
+                            <div className="mt-[17px] grid gap-[9px]">
                                 {access.root && (
                                     <button
-                                        className="editDetails"
+                                        className={actionButton + ' min-[721px]:hidden max-[720.98px]:flex'}
                                         onClick={() => {
                                             warn('')
                                             show(chosen)
@@ -560,12 +623,15 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                         Sửa tài khoản
                                     </button>
                                 )}
-                                <button onClick={() => change(chosen, 'reset', 'Đặt lại mật khẩu')}>
+                                <button className={actionButton} onClick={() => change(chosen, 'reset', 'Đặt lại mật khẩu')}>
                                     <KeyRound size={16} />
                                     Đặt lại mật khẩu
                                 </button>
                                 <button
-                                    className="danger"
+                                    className={
+                                        button +
+                                        ' [border:1px_solid_#ff939a] [background:linear-gradient(#fff5f5,#ffe5e7)] text-[#de1727]'
+                                    }
                                     onClick={() =>
                                         change(
                                             chosen,
@@ -577,16 +643,19 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                     <Lock size={16} />
                                     {chosen.active ? 'Khóa' : 'Mở khóa'} tài khoản
                                 </button>
-                                <button onClick={() => change(chosen, 'revoke', 'Thu hồi mọi phiên')}>
+                                <button className={actionButton} onClick={() => change(chosen, 'revoke', 'Thu hồi mọi phiên')}>
                                     <LogOut size={16} />
                                     Thu hồi mọi phiên
                                 </button>
                                 {chosen.sessions.map((t) => (
-                                    <div className="line" key={t.id}>
+                                    <div className={detailLine} key={t.id}>
                                         <small>
                                             Phiên #{t.id} · hết hạn {date(t.expires)}
                                         </small>
-                                        <button onClick={() => change(chosen, 'session', 'Thu hồi ghi nhớ', t.id)}>
+                                        <button
+                                            className={actionButton}
+                                            onClick={() => change(chosen, 'session', 'Thu hồi ghi nhớ', t.id)}
+                                        >
                                             Thu hồi
                                         </button>
                                     </div>
@@ -605,7 +674,12 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         show(undefined)
                     }}
                 >
-                    <form className="fields" autoComplete="off" noValidate onSubmit={submit}>
+                    <form
+                        className="mt-[17px] grid gap-[13px] [&:not(:has(select[name=role]_option[value=student]:checked))_[data-grade]]:hidden!"
+                        autoComplete="off"
+                        noValidate
+                        onSubmit={submit}
+                    >
                         <label>
                             Họ và tên
                             <input name="name" maxLength={150} defaultValue={edit === 'new' ? '' : edit.name} />
@@ -648,7 +722,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         </label>
                         {edit === 'new' ? (
                             <>
-                                <label className="grade">
+                                <label data-grade>
                                     Khối khi tạo học sinh
                                     <select name="grade">
                                         {[12, 11, 10].map((g) => (
@@ -656,7 +730,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                         ))}
                                     </select>
                                 </label>
-                                <label className="grade">
+                                <label data-grade>
                                     Ngày sinh (không bắt buộc)
                                     <BirthDateInput clearError={warning === birthDateError ? () => warn('') : undefined} />
                                 </label>
@@ -665,7 +739,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             <small>Lưu sẽ thu hồi các phiên đăng nhập cũ.</small>
                         )}
                         {warning && <p role="alert">{warning}</p>}
-                        <button className="primary" disabled={busy}>
+                        <button className={button + ' ' + primary} disabled={busy}>
                             Lưu tài khoản
                         </button>
                     </form>

@@ -11,7 +11,6 @@ import {
 import { searchText } from '../../../lib/text'
 import { MathFormula } from '../../../lib/math'
 import { questionEditText } from '../../../components/exams/ExamQuestionText'
-import controls from '../../../components/LearningLibrary.module.css'
 import { folderIndex } from '../../../components/materials/folderIndex'
 import { KnowledgeFilter, type KnowledgeNode } from '../../../components/KnowledgeFilter'
 import { LearningLibrarySearch } from '../../../components/LearningLibrarySearch'
@@ -19,7 +18,7 @@ import { StudentRandomPractice } from './components/StudentRandomPractice'
 import { StudentAddQuestion, StudentPracticeQuestion } from './components/StudentPracticeQuestion'
 import { getWordPrompt, saveCollection, replaceCollection, removeCollection, getPracticeQuestions, getStudentPracticePapers, practiceError, removePracticePaper, startStudentPractice } from './services/studentPracticeService'
 import type { SavedCollection, KnowledgeFolder, BankQuestion, StudentPracticePaper } from './types/studentPracticeTypes'
-import styles from './StudentPractice.module.css'
+import styles from './studentPracticeClasses'
 
 
 const sources = [
@@ -113,6 +112,8 @@ const paperFilters = [{ value: 'all', label: 'Tất cả' }, ...Object.entries(p
 )] as const
 
 const unclassified = 'Chưa phân loại'
+// Nút chuyển chế độ trong nhóm nút (Kho đề / Ngân hàng câu hỏi, thẻ / danh sách).
+const switcherButton = 'px-[1rem] py-[.52rem] rounded-[.8rem] font-semibold aria-pressed:text-[#0654df] aria-pressed:bg-[#e5efff]'
 
 function paperEntry(paper: StudentPracticePaper): Entry {
   return {
@@ -578,8 +579,8 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
         onClose={() => setLabelling(null)} onSaved={() => { setLabelling(null); reloadPapers() }} />}
       <div className={styles.libraryToolbar}>
         <div className={styles.libraryModes} role="group" aria-label="Loại nội dung">
-          <button className={controls.switcherButton} aria-pressed={!questions} onClick={() => switchMode(false)}><FileText size={17} aria-hidden="true" /> Kho đề</button>
-          <button className={controls.switcherButton} aria-pressed={questions} onClick={() => switchMode(true)}><Layers size={17} aria-hidden="true" /> Ngân hàng câu hỏi</button>
+          <button className={switcherButton} aria-pressed={!questions} onClick={() => switchMode(false)}><FileText size={17} aria-hidden="true" /> Kho đề</button>
+          <button className={switcherButton} aria-pressed={questions} onClick={() => switchMode(true)}><Layers size={17} aria-hidden="true" /> Ngân hàng câu hỏi</button>
         </div>
         {questions && <div className={styles.questionToolbar}>
           <LearningLibrarySearch className={styles.librarySearch} label="Tìm câu hỏi" value={filters.query}
@@ -605,8 +606,8 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
               <option value="count-desc">Nhiều câu trước</option>
             </select>
             <div className={styles.libraryModes} role="group" aria-label="Cách hiển thị đề">
-              <button className={`${controls.switcherButton} ${styles.paperViewButton}`} aria-label="Dạng thẻ" aria-pressed={showPaperCards} onClick={() => setPaperView('cards')}><LayoutGrid size={17} aria-hidden="true" /></button>
-              <button className={`${controls.switcherButton} ${styles.paperViewButton}`} aria-label="Dạng danh sách" aria-pressed={!showPaperCards} onClick={() => setPaperView('list')}><List size={18} aria-hidden="true" /></button>
+              <button className={`${switcherButton} ${styles.paperViewButton}`} aria-label="Dạng thẻ" aria-pressed={showPaperCards} onClick={() => setPaperView('cards')}><LayoutGrid size={17} aria-hidden="true" /></button>
+              <button className={`${switcherButton} ${styles.paperViewButton}`} aria-label="Dạng danh sách" aria-pressed={!showPaperCards} onClick={() => setPaperView('list')}><List size={18} aria-hidden="true" /></button>
             </div>
           </div>
         </div>}
@@ -699,7 +700,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
           </p>
           : !papers ? <p className={`${styles.libraryCard} p-4 text-[#526885]`} role="status">Đang tải danh sách đề…</p>
             : !papers.length && <p className={`${styles.libraryCard} p-4 text-[#526885]`}>
-              Chưa có đề để luyện. Em có thể tải lên đề Word hoặc PDF.
+              Chưa có đề để luyện. Em có thể tải lên đề Word (.docx).
             </p>)}
 
         <div className={showPaperCards ? styles.paperResults : `${styles.libraryCard} ${styles.libraryResults}`}>

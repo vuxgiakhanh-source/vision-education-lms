@@ -5,7 +5,7 @@ import { TeacherBankDialog } from './TeacherBankLayout'
 import type { useTeacherFolders } from './TeacherFolders'
 import { matchMatrix } from './questionMatrix'
 import { answerIssue, formatOf, formats, levels, randomQuestions } from './questionSelection'
-import b from './TeacherBank.module.css'
+import b from './teacherBankClasses'
 
 export function TeacherQuestionMatrixDialog({ questions, folders, grade, apply, close }: {
     questions: Question[]

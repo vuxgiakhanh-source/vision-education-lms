@@ -4,7 +4,7 @@ import { isAxiosError } from 'axios'
 import { X } from 'lucide-react'
 import { changeDuty, type ClassDuties, type ClassDuty } from '../../../schedule/shift_transfers/shiftService'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
-import styles from './TeacherClassSessions.module.css'
+import styles from './teacherClassSessionsClasses'
 
 export type DutySelection = {
     session: TeacherSessionRecord & { week: string }

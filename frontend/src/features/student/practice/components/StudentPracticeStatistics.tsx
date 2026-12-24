@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ClipboardList, Clock, FileText, Target, type LucideIcon } from 'lucide-react'
 import type { PracticeHistoryItem, QuestionSummary } from '../types/studentPracticeTypes'
-import styles from '../StudentPractice.module.css'
+import styles from '../studentPracticeClasses'
 
 import { practiceBreakdown, type Totals } from '../practiceStatistics'
 
@@ -167,7 +167,7 @@ export function StudentPracticeStatistics({ items, summary, period, onPractice, 
 
       <section className={styles.statsPanel} aria-labelledby="practice-by-chapter">
         <header className={styles.statsPanelHead}><h2 id="practice-by-chapter" className={styles.statsTitle}><BookOpen size={19} aria-hidden="true" /> Kết quả theo chương</h2></header>
-        <div className={styles.statsChapters}>
+        <div>
           {!chapters.length && <p>Gắn chương cho câu đã làm trong Ngân hàng câu hỏi để xem kết quả.</p>}
           {chapters.map(({ chapter, types, correct: right, checked: total }, index) => <details key={chapter} className={styles.statsChapter} open={index === 0}>
             <summary>

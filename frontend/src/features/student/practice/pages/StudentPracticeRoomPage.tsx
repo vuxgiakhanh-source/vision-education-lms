@@ -5,14 +5,16 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
-import styles from '../../../../components/exams/StudentExamAttempt.module.css'
+import * as ui from '../../../../components/exams/studentExamClasses'
 import { StudentPracticeAttempt } from '../components/StudentPracticeAttempt'
 import { StudentPracticeResult } from '../components/StudentPracticeResult'
-import practiceStyles from '../components/StudentPracticeRoom.module.css'
 import { getStudentPracticeAttempt, practiceError, startStudentPractice } from '../services/studentPracticeService'
 import type { PracticeAttemptState } from '../types/studentPracticeTypes'
 
 type View = PracticeAttemptState | 'loading' | 'not-found' | 'paper-closed' | 'failed'
+
+// Hộp báo lỗi giữa trang: chữ phụ màu nhạt, các nút canh giữa.
+const practiceMessage = 'max-w-[34rem] [&_p]:mt-[.6rem] [&_p]:mb-[1rem] [&_p]:text-[#536b8d] [&>div]:flex [&>div]:flex-wrap [&>div]:justify-center [&>div]:gap-[.5rem]'
 
 const paperClosedText = 'Đề này đang tạm đóng vì cô đang dùng cho một kỳ thi. Em quay lại luyện sau khi kỳ thi kết thúc và cô công bố điểm nhé.'
 
@@ -20,13 +22,13 @@ function Message({ title, text, onRetry, retrying, retryLabel = 'Thử lại', e
     title: string; text: string; onRetry?: () => void; retrying?: boolean; retryLabel?: string; error?: string
 }) {
     return (
-        <section className={`${styles.receipt} ${practiceStyles.message}`} role="alert">
+        <section className={`${ui.receipt} ${practiceMessage}`} role="alert">
             <h2>{title}</h2>
             <p>{text}</p>
             {error && <p>{error}</p>}
             <div>
-                {onRetry && <button type="button" className={styles.primary} disabled={retrying} onClick={onRetry}>{retrying ? 'Đang mở…' : retryLabel}</button>}
-                <Link href="/student-practice" className={styles.secondary}>Về Tự luyện</Link>
+                {onRetry && <button type="button" className={ui.primary} disabled={retrying} onClick={onRetry}>{retrying ? 'Đang mở…' : retryLabel}</button>}
+                <Link href="/student-practice" className={ui.secondary}>Về Tự luyện</Link>
             </div>
         </section>
     )
@@ -94,7 +96,7 @@ export function StudentPracticeRoomPage({ attemptId }: { attemptId: number }) {
     }
     if (view.result) {
         return <>{inputDialog}<StudentPracticeResult state={{ ...view, result: view.result }} retrying={retrying} retryError={retryError}
-            onRetry={() => void retry(view.paper_id)} /></>
+            onRetry={() => void retry(view.paper_id)} onKeySaved={() => setRevision(value => value + 1)} /></>
     }
     return <>{inputDialog}<Message title="Lượt luyện đã bị hủy" text="Đề từng tạm đóng trong lúc em làm nên lượt này không được chấm. Em có thể làm lại đề."
         onRetry={() => void retry(view.paper_id)} retrying={retrying} retryLabel="Làm lại" error={retryError} /></>

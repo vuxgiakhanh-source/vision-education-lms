@@ -17,6 +17,7 @@ function loadComponent(file, mocks) {
 
 // Render the actual form with a controlled stream, retaining its dialog across updates.
 function mount() {
+    const scoreFormClasses = loadComponent('score-forms/scoreFormClasses.ts', {})
     const state = []
     let slot, receive
     const mocks = {
@@ -31,9 +32,9 @@ function mount() {
         },
         'react-dom': { createPortal: child => child },
         '../../../../score-forms/useScoreUpdates': { useScoreUpdates: (_, listener) => { receive = listener } },
-        '../../../../score-forms/ScoreForm.module.css': { default: {} },
+        '../../../../score-forms/scoreFormClasses': scoreFormClasses,
         '../../../../score-forms/ScoreEntry': loadComponent('score-forms/ScoreEntry.tsx', {
-            './ScoreForm.module.css': { default: {} },
+            './scoreFormClasses': scoreFormClasses,
             '../auth/session/authenticatedApi': {},
         }),
         '../services/teacherScoreFormService': { scoreCorrectionUrl: () => '/score' },
@@ -112,8 +113,7 @@ test('cover and swap shortcuts open only the selected session form, without clas
         '../grades/components/TeacherScoreForm': { TeacherScoreForm: ({ sid }) => 'Form ' + sid },
         '../../sessions/components/TeacherSessionDialog': { formatLessonDate: date => date },
         '../../../../lib/date': { formatCenterDateTime: () => '' },
-        './TeacherClassesPage.module.css': { default: {} },
-        './TeacherClassPanels.css': {},
+        './teacherClassesPageClasses': loadComponent('teacher/classes/components/teacherClassesPageClasses.ts', {}),
         ...Object.fromEntries([
             '../attendance/components/TeacherClassAttendance', '../attendance/components/TeacherClassAttendanceSchedule',
             '../attendance/mock/teacherClassAttendance.mock', '../files/components/TeacherClassFiles',

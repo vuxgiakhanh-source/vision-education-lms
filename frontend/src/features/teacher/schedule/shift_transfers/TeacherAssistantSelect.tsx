@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from 'react'
-import styles from './TeacherAssistantSelect.module.css'
+import styles from './teacherAssistantSelectClasses'
 
 type Props = Omit<ComponentProps<'select'>, 'value' | 'defaultValue'> & {
     value?: string

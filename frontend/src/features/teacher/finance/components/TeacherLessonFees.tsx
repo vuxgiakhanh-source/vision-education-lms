@@ -1,7 +1,7 @@
 import { useId, useRef, useState, useEffect } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { money, period, showDate, type Balance } from '../finance'
-import s from './TeacherLessonFees.module.css'
+import s from './teacherLessonFeesClasses'
 
 export function TeacherLessonFees({ student, month }: { student: Balance; month: string }) {
     const id = useId()

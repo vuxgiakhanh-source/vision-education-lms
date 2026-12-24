@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
-import s from '../../materials/TeacherMaterials.module.css'
+import s from '../../materials/teacherMaterialsClasses'
 
 type Settings = { grade: number | null; difficulties: Record<string, string> }
 type PaperTopics = { practice: Settings; question_ids: string[]; topics: Record<string, string> }

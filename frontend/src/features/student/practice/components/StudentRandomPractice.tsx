@@ -5,7 +5,7 @@ import { Shuffle } from 'lucide-react'
 import { getPendingRandom, startRandom } from '../services/studentPracticeService'
 import type { BankQuestion, BankResult, PendingRandom, SavedCollection } from '../types/studentPracticeTypes'
 import { StudentPracticeQuestion } from './StudentPracticeQuestion'
-import styles from '../StudentPractice.module.css'
+import styles from '../studentPracticeClasses'
 
 const keyOf = (item: BankQuestion) => JSON.stringify([item.paper_id, item.question.id])
 

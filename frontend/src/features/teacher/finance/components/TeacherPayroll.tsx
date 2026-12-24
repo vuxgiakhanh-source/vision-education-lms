@@ -6,10 +6,11 @@ import {
     decideWork, lockAssistant, lockInfo, payroll, recordPayment, saveSalary,
     type Lesson, type LockInfo, type Person, type Report,
 } from '../services/teacherPayrollService'
-import s from './TeacherPayroll.module.css'
+import s from './teacherPayrollClasses'
 
 type Panel = { mode: 'rate'; person?: Person } | { mode: 'detail'; person: Person } | { mode: 'lock'; person: Person } |
-    { mode: 'pending' } | { mode: 'work'; lesson: Lesson }
+    { mode: 'pending' } | { mode: 'work'; lesson: Lesson } |
+    { mode: 'payment'; person: Person; undo: boolean; fromDetail: boolean }
 type Save = (request: () => Promise<unknown>) => void
 const day = (lesson: Lesson) => lesson.starts_at.slice(0, 10)
 const due = (p: Person) => Math.max(0, p.amount - p.paid)
@@ -44,6 +45,7 @@ export function TeacherPayroll({ today }: { today: string }) {
     const [busy, setBusy] = useState(false)
     const [panel, setPanel] = useState<Panel>()
     const dialog = useRef<HTMLDialogElement>(null)
+    const cancelPayment = useRef<HTMLButtonElement>(null)
     const saving = useRef(false)
     useEffect(() => {
         const controller = new AbortController()
@@ -55,7 +57,8 @@ export function TeacherPayroll({ today }: { today: string }) {
         return () => controller.abort()
     }, [month, reload])
     useEffect(() => {
-        if (panel) dialog.current?.showModal()
+        if (panel && !dialog.current?.open) dialog.current?.showModal()
+        if (panel?.mode === 'payment') cancelPayment.current?.focus()
     }, [panel])
     function refresh() {
         setPanel(undefined)
@@ -95,12 +98,12 @@ export function TeacherPayroll({ today }: { today: string }) {
     const person = panel?.mode === 'detail' ? panel.person : undefined
     function payment(p: Person, undo: boolean) {
         if (saving.current) return
-        const message = undo ? 'Hủy ghi nhận toàn bộ ' + money(p.paid)
-            : p.paid > p.amount ? 'Ghi nhận đã thu lại hoặc trừ phần trả dư ' + money(p.paid - p.amount) + ', còn đã trả ' + money(p.amount)
-            : 'Ghi nhận đã trả thêm ' + money(due(p))
-        if (window.confirm(message + ' cho ' + p.name + ' · tháng ' + period(month) + '? Chỉ cập nhật sổ, không chuyển tiền.')) {
-            void save(() => recordPayment(p, month, undo))
-        }
+        setPanel({ mode: 'payment', person: p, undo, fromDetail: panel?.mode === 'detail' })
+    }
+    function dismiss() {
+        if (saving.current) return
+        setError('')
+        setPanel(panel?.mode === 'payment' && panel.fromDetail ? { mode: 'detail', person: panel.person } : undefined)
     }
     return <section className={s.root}>
         <div className={s.stats}>
@@ -149,15 +152,29 @@ export function TeacherPayroll({ today }: { today: string }) {
             })}
             {!people.length && <p>Chưa có trợ giảng trong tháng này.</p>}
         </div>
-        {panel && <dialog ref={dialog} className={s.dialog} onCancel={e => {
-            if (busy) e.preventDefault()
-            else { setPanel(undefined); setError('') }
+        {panel && <dialog ref={dialog} className={s.dialog} aria-labelledby="payroll-title" onCancel={e => {
+            e.preventDefault()
+            dismiss()
         }}>
-            <div className={s.bar}><h2>{panel.mode === 'lock' ? 'Khóa tài khoản · ' + panel.person.name : person?.name ?? (panel.mode === 'rate' ?
+            <div className={s.bar}><h2 id="payroll-title">{panel.mode === 'payment' ? 'Xác nhận cập nhật lương' : panel.mode === 'lock' ? 'Khóa tài khoản · ' + panel.person.name : person?.name ?? (panel.mode === 'rate' ?
                 panel.person ? 'Chỉnh lương trợ giảng' : 'Mức lương chung' :
                 panel.mode === 'work' ? 'Xác nhận công' : 'Chờ xác nhận')} </h2>
-                <button disabled={busy} aria-label="Đóng" onClick={() => { setPanel(undefined); setError('') }}><X/></button></div>
+                <button disabled={busy} aria-label="Đóng" onClick={dismiss}><X/></button></div>
             <fieldset disabled={busy}>
+                {panel.mode === 'payment' && <>
+                    <p className="font-semibold">{panel.person.name} · Tháng {period(month)}</p>
+                    <p>{panel.undo ? <>Hủy ghi nhận toàn bộ số tiền đã trả là <strong>{money(panel.person.paid)}</strong>?</>
+                        : panel.person.paid > panel.person.amount
+                            ? <>Đã thu lại hoặc khấu trừ <strong>{money(panel.person.paid - panel.person.amount)}</strong> trả dư? Số đã trả sẽ giảm từ {money(panel.person.paid)} xuống <strong>{money(panel.person.amount)}</strong>.</>
+                            : <>Ghi nhận đã trả thêm <strong>{money(due(panel.person))}</strong>?</>}</p>
+                    <p className="text-sm text-[#557099]">Thao tác này chỉ cập nhật sổ lương, không chuyển tiền.</p>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <button ref={cancelPayment} type="button" onClick={dismiss}>Hủy</button>
+                        <button type="button" className={s.primary} onClick={() => void save(() => recordPayment(panel.person, month, panel.undo))}>
+                            {busy ? 'Đang lưu…' : 'Xác nhận'}
+                        </button>
+                    </div>
+                </>}
                 {panel.mode === 'rate' && <RateEditor person={panel.person} report={report} today={today} save={save}/>}
                 {panel.mode === 'work' && <WorkEditor lesson={panel.lesson} report={report} save={save}/>}
                 {panel.mode === 'lock' && <LockEditor person={panel.person} month={today.slice(0, 7)} save={save}

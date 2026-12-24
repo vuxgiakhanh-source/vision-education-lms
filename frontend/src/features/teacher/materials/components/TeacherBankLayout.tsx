@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ChevronDown, Search, X, type LucideIcon } from 'lucide-react'
-import b from './TeacherBank.module.css'
+import b from './teacherBankClasses'
 
 export function TeacherBankSearch({
     query,

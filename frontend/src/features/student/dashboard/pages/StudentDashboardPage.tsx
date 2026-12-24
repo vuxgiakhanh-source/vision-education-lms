@@ -20,7 +20,7 @@ import { getStudentClassMembers, type StudentClassRoster } from '../services/stu
 import { StudentScoreForms } from '../components/StudentScoreForms'
 import { dashboardHeader, classroom, classSessions, documents, homework, upcomingClassSession, weeklyHomeworkPanel } from '../mock/studentClassroomMock'
 import { CENTER_TIME_ZONE, formatLocalTimeRange, getSessionShift, parseCenterDateTime } from '../../../../lib/date'
-import styles from '../StudentDashboard.module.css'
+import styles from '../studentDashboardClasses'
 
 const tabs = [
   { id: 'overview', label: 'Tổng quan', icon: House },
@@ -245,7 +245,7 @@ export function StudentDashboardPage({ preview = false }: { preview?: boolean })
     <ul className={styles.itemList} id={sessionId && `sessions/${sessionId}/tai-lieu`} tabIndex={sessionId ? -1 : undefined}>
       {documents.map((item, index) => (!sessionId || item.sessionId === sessionId) && (
         <li key={item.title} className={styles.itemRow + ' ' + styles.document}>
-          <span className={[styles.fileType, styles[item.type.toLowerCase()]].filter(Boolean).join(' ')} aria-hidden="true"><span>{item.type}</span></span>
+          <span className={styles.fileType} data-extension={item.type.toLowerCase()} aria-hidden="true"><span>{item.type}</span></span>
           <div className={styles.itemSummary}>
             <button type="button" className={styles.itemName} onClick={() => openDetails(documentDetails[index])}>{item.title}</button>
             <p>{item.meta}</p>

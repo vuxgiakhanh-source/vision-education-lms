@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { MathFormula } from '../../lib/math'
 import type { ExamQuestionBlock } from './examPaperTypes'
-import styles from './ExamPaper.module.css'
 
 export type LoadExamImage = (reference: string, signal: AbortSignal) => Promise<Blob>
 
@@ -11,11 +10,11 @@ export function ExamQuestionTable<Block>({ rows, renderCell }: {
     rows: Block[][][]
     renderCell: (blocks: Block[]) => ReactNode
 }) {
-    return <div className={styles.questionTableScroll} role="region" aria-label="Bảng trong đề" tabIndex={0}>
-        <table className={styles.questionTable}>
+    return <div className="min-w-0 max-w-full overflow-x-auto my-[.5rem]" role="region" aria-label="Bảng trong đề" tabIndex={0}>
+        <table className="border-collapse [&_img]:max-w-full [&_img]:h-auto">
             <tbody>
                 {rows.map((row, rowIndex) => <tr key={rowIndex}>
-                    {row.map((cell, columnIndex) => <td key={columnIndex}>{renderCell(cell)}</td>)}
+                    {row.map((cell, columnIndex) => <td key={columnIndex} className="min-w-[7rem] p-[.35rem] border border-current text-center max-[480.98px]:min-w-[2.75rem] max-[480.98px]:p-[.25rem] max-[480.98px]:wrap-anywhere">{renderCell(cell)}</td>)}
                 </tr>)}
             </tbody>
         </table>
@@ -78,13 +77,13 @@ function QuestionImage({ reference, loadImage, alt, lazy, formula }: {
     // Công thức nằm giữa câu: chỗ chờ và báo lỗi ngắn gọn để không làm vỡ dòng chữ.
     if (url === 'failed') return <span role="status">{formula ? '[Không tải được công thức]' : '[Không tải được hình]'}</span>
     if (!url) {
-        if (formula) return <span ref={placeholder} className={styles.formulaPending} title="Đang tải công thức">
+        if (formula) return <span ref={placeholder} className="inline-block min-w-[1.5em] text-[#64748b] text-[.85em] text-center" title="Đang tải công thức">
             {nearViewport ? '…' : '[công thức]'}
         </span>
         return <span ref={placeholder}>{nearViewport ? 'Đang tải hình…' : '[Hình minh họa]'}</span>
     }
 
-    return <img className={formula ? styles.questionFormula : styles.questionImage} src={url} alt={alt}
+    return <img className={formula ? 'inline-block max-w-full h-auto align-middle' : 'block max-w-full max-h-[min(17rem,35dvh)] h-auto my-[.45rem] object-contain'} src={url} alt={alt}
         style={displaySize.style} onLoad={displaySize.onLoad} onError={() => setUrl('failed')} />
 }
 

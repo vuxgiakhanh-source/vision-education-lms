@@ -1,3 +1,4 @@
+import room from '../pages/teacherExamOverviewClasses'
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, Search, Users } from 'lucide-react'
 import { searchText } from '../../../../../lib/text'
@@ -30,7 +31,7 @@ export function TeacherExamGroups({
     const id = useId()
     if (!groups.length)
         return (
-            <span className="room-class-tag" data-tone="individual">
+            <span className={room.classTag} data-tone="individual">
                 Giao riêng
             </span>
         )
@@ -55,32 +56,32 @@ export function TeacherExamGroups({
         <>
             <button
                 type="button"
-                className="room-groups"
+                className={room.groups}
                 popoverTarget={id}
                 aria-label={'Xem ' + groups.length + ' lớp của kỳ thi ' + title}
                 title={groups.join(', ')}
             >
                 {compact ? (
                     labels.map((l, i) => (
-                        <span key={l} className="room-class-tag" data-tone={gradeOf(groups[i], catalog)}>
+                        <span key={l} className={room.classTag} data-tone={gradeOf(groups[i], catalog)}>
                             {l}
                         </span>
                     ))
                 ) : (
-                    <span className="room-class-tag" data-tone={same ? grade : 'multiple'}>
+                    <span className={room.classTag} data-tone={same ? grade : 'multiple'}>
                         <Users size={14} aria-hidden="true" />
                         {summary}
                     </span>
                 )}
             </button>
-            <div popover="auto" id={id} className="room-group-list">
+            <div popover="auto" id={id} className={room.groupList}>
                 <strong>
                     {title} · {groups.length} lớp
                 </strong>
                 <ul>
                     {groups.map((name, i) => (
                         <li key={i}>
-                            <span className="room-class-tag" data-tone={gradeOf(name, catalog)}>
+                            <span className={room.classTag} data-tone={gradeOf(name, catalog)}>
                                 {name}
                             </span>
                         </li>
@@ -142,7 +143,7 @@ export function TeacherExamClassFilter({
         <>
             <button
                 type="button"
-                className="room-filter-trigger"
+                className={room.filterTrigger}
                 ref={trigger}
                 popoverTarget={id}
                 aria-label={'Lọc kỳ thi theo lớp hoặc khối: ' + (label(value))}
@@ -160,7 +161,7 @@ export function TeacherExamClassFilter({
                 id={id}
                 ref={menu}
                 popover="auto"
-                className="room-class-picker"
+                className={room.classPicker}
                 onToggle={(e) => {
                     if (e.newState !== 'open') {
                         setQuery('')

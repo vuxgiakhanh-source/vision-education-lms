@@ -20,7 +20,7 @@ import type { TeachingSlot } from '../../sessions/types/teacherSessionTypes'
 import { TeacherInsertLessonDialog } from '../../classes/sessions/components/TeacherInsertLessonDialog'
 import { TeacherWeeklyGrid } from '../weekly/components/TeacherWeeklyGrid'
 import { getTeacherWeeklySchedule, type TeacherWeeklySchedule } from '../weekly/services/teacherWeeklyScheduleService'
-import styles from '../components/TeacherSchedule.module.css'
+import styles from '../components/teacherScheduleClasses'
 
 function loadUpcoming(_date: string, signal: AbortSignal) {
     return getTeacherUpcomingSession(signal)

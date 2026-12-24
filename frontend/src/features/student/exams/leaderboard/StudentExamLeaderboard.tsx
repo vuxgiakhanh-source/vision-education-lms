@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { readStudentLive } from '../../studentLiveReads'
-import styles from './StudentExamLeaderboard.module.css'
-import layout from '../overview/components/StudentExamOverview.module.css'
+import styles from './studentExamLeaderboardClasses'
+import layout from '../overview/components/studentExamOverviewClasses'
 
 const points = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const rankTones = ['bg-[#fff1dc] text-[#945b16]', 'bg-[#e7edf6] text-[#405673]', 'bg-[#f9e9df] text-[#884f30]']

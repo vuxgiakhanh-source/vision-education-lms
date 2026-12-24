@@ -27,7 +27,7 @@ import { startExamDraft } from '../../exams/drafts/startExamDraft'
 import { TeacherPaperSettings } from './TeacherPaperSettings'
 import { TeacherDocxBlocks } from '../../exams/imports/review/docx/components/TeacherDocxBlocks'
 import { TeacherBankDialog, TeacherBankFilter, TeacherBankSearch } from './TeacherBankLayout'
-import b from './TeacherBank.module.css'
+import b from './teacherBankClasses'
 
 const usageLabels = { exam: 'Thi tập trung', homework: 'Bài tập', practice: 'Luyện tập' } as const
 const grades = ['10', '11', '12']

@@ -17,7 +17,7 @@ import {
     Trophy,
     Users,
 } from 'lucide-react'
-import { Chart, date, Load, num, Period, Ring, Stat, Title } from '../components/Widgets'
+import { Chart, chip, date, empty, lineRow, Load, num, panel, Period, Ring, Stat, Title } from '../components/Widgets'
 import { useMonitor } from '../services/useMonitor'
 import type { Alert } from '../types/admin'
 
@@ -25,27 +25,38 @@ const periods = { '1': 'Hôm nay', '7': '7 ngày', '30': '30 ngày' }
 
 export function Alerts({ items, history = false }: { items: Alert[]; history?: boolean }) {
     return (
-        <div className="scroll alertTable">
-            <table>
-                <thead>
-                    <tr>
-                        <th>Thời gian</th>
-                        <th>Sự kiện / Mô tả</th>
-                        <th>Trạng thái</th>
+        <div className="@container overflow-auto">
+            <table className="@max-[450.98px]:block">
+                <thead className="@max-[450.98px]:hidden">
+                    <tr className="@max-[450.98px]:grid @max-[450.98px]:grid-cols-[minmax(0,1fr)_auto] @max-[450.98px]:gap-[5px] @max-[450.98px]:[border-bottom:1px_solid_var(--line)] @max-[450.98px]:[padding:10px_0]">
+                        <th className="[padding:5px_10px]!">Thời gian</th>
+                        <th className="[padding:5px_10px]!">Sự kiện / Mô tả</th>
+                        <th className="[padding:5px_10px]!">Trạng thái</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody className="@max-[450.98px]:block">
                     {items.map((a, i) => (
-                        <tr key={i}>
-                            <td>
-                                <TriangleAlert aria-hidden="true" size={17} />
+                        <tr
+                            key={i}
+                            className="@max-[450.98px]:grid @max-[450.98px]:grid-cols-[minmax(0,1fr)_auto] @max-[450.98px]:gap-[5px] @max-[450.98px]:[border-bottom:1px_solid_var(--line)] @max-[450.98px]:[padding:10px_0]"
+                        >
+                            <td className={alertCell + ' w-[18%] @max-[450.98px]:w-auto'}>
+                                <TriangleAlert
+                                    aria-hidden="true"
+                                    size={17}
+                                    className="mr-[12px] inline-block text-[#ef6800] @max-[450.98px]:mr-[3px] @max-[450.98px]:w-[14px]"
+                                />
                                 {date(a.at)}
                             </td>
-                            <td>
+                            <td className={alertCell + ' @max-[450.98px]:col-span-full @max-[450.98px]:[grid-row:2]'}>
                                 <b>{a.message}</b>
                             </td>
-                            <td>
-                                <span className={'chip ' + (history ? '' : 'red')}>
+                            <td className={alertCell + ' w-[18%] @max-[450.98px]:w-auto'}>
+                                <span
+                                    className={chip(history ? '' : 'red', {
+                                        extra: '@max-[450.98px]:text-[11px] @max-[450.98px]:[padding:2px_6px]',
+                                    })}
+                                >
                                     {history ? 'Đã ghi nhận' : 'Đang cảnh báo'}
                                 </span>
                             </td>
@@ -53,10 +64,17 @@ export function Alerts({ items, history = false }: { items: Alert[]; history?: b
                     ))}
                 </tbody>
             </table>
-            {!items.length && <p className="empty">Chưa có cảnh báo được ghi nhận</p>}
+            {!items.length && <p className={empty}>Chưa có cảnh báo được ghi nhận</p>}
         </div>
     )
 }
+
+const alertCell =
+    '[padding:5px_10px]! @max-[450.98px]:p-0! @max-[450.98px]:[border:0]! @max-[450.98px]:text-[12px] @max-[450.98px]:whitespace-normal'
+const link = 'text-[13px] font-[650] text-[color:var(--blue)] hover:underline'
+const peakIcon = '[margin:auto_7px_auto_auto] inline-block text-[#086bff]'
+const grid2 =
+    'grid gap-[var(--gap)] min-[1261px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] min-[1021px]:max-[1260.98px]:grid-cols-[1fr_1fr] max-[1020.98px]:grid-cols-[minmax(0,1fr)]'
 
 export function Overview({ root, refresh }: { root: boolean; refresh: number }) {
     const router = useRouter()
@@ -83,13 +101,21 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
     ]
     return (
         <>
-            <div className="stamp">
-                <span role="status" className={'chip ' + (stream?.live ? 'green' : 'orange')}>
+            <div className="flex flex-wrap items-center gap-[7px] text-[12px] text-[color:var(--muted)] min-[721px]:justify-end max-[1260.98px]:m-0 max-[720.98px]:w-auto max-[720.98px]:justify-start max-[720.98px]:gap-[6px]">
+                <span
+                    role="status"
+                    className={chip(stream?.live ? 'green' : 'orange', { extra: 'h-auto max-w-full whitespace-normal!' })}
+                >
                     {failure || (stream?.live ? 'Kết nối SSE' : 'Đang kết nối SSE…')}
                 </span>
                 <span>Cập nhật lúc {date(s.at)}</span>
             </div>
-            <div className={'stats ' + (root ? '' : 'five')}>
+            <div
+                className={
+                    'grid gap-[var(--gap)] max-[720.98px]:grid-cols-[repeat(2,minmax(0,1fr))] min-[721px]:max-[1260.98px]:grid-cols-[repeat(3,minmax(0,1fr))] ' +
+                    (root ? 'min-[1261px]:grid-cols-[repeat(6,minmax(0,1fr))]' : 'min-[1261px]:grid-cols-[repeat(5,minmax(0,1fr))]')
+                }
+            >
                 <Stat icon={Users} title="Tổng tài khoản" value={num(s.total)} note="Toàn trung tâm" />
                 <Stat
                     icon={GraduationCap}
@@ -114,7 +140,7 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                     note={s.rooms + ' kỳ thi đang mở'}
                     color="orange"
                 />
-                <Stat icon={BookOpen} title="Đang tự luyện" value={num(g.practice || 0)} note="Lượt còn thời gian" />
+                <Stat icon={BookOpen} title="Đang tự luyện" value={num(g.practice || 0)} note="Lượt còn thời gian" wide={!root} />
                 {root && (
                     <Stat
                         icon={TriangleAlert}
@@ -126,7 +152,7 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                             !d?.at ? (
                                 'Chờ mẫu giám sát'
                             ) : s.alerts?.length ? (
-                                <span className="alertNote">Cần kiểm tra</span>
+                                <span className="text-[#dd1427]">Cần kiểm tra</span>
                             ) : (
                                 'Chưa có cảnh báo'
                             )
@@ -134,8 +160,8 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                     />
                 )}
             </div>
-            <div className="grid2">
-                <section className="box">
+            <div className={grid2}>
+                <section className={panel}>
                     <Title
                         icon={TrendingUp}
                         extra={<Period values={periods} selected={shownChart} onChange={setChart} />}
@@ -144,7 +170,7 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                     </Title>
                     <Chart points={s.points} unit={shownChart === '1' ? 'đỉnh 5 phút' : 'đỉnh ngày'} />
                 </section>
-                <section className="box">
+                <section className={panel}>
                     <Title
                         icon={CalendarDays}
                         extra={<Period values={periods} selected={shownDays} onChange={setDays} />}
@@ -157,14 +183,16 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                             old = s.previous_roles[roleKeys[i]] || 0,
                             diff = old ? Math.round((v / old - 1) * 1000) / 10 : null
                         return (
-                            <div key={x} className="line activityLine">
-                                <span className={'symbol ' + ['blue', 'blue', 'purple', 'green'][i]}>
+                            <div key={x} className={lineRow + ' [padding:3px_0] font-[600]'}>
+                                <span className="grid h-[26px] w-[44px] flex-none place-items-center rounded-[12px] [background:#eaf2ff] text-[16px] font-[800] text-[color:var(--blue)]">
                                     <Icon size={17} />
                                 </span>
                                 {x}
-                                <strong>{num(v)}</strong>
+                                <strong className="ml-auto text-[17px] font-[800]">{num(v)}</strong>
                                 <span
-                                    className={'chip ' + (diff && diff > 0 ? 'green' : diff && diff < 0 ? 'red' : '')}
+                                    className={chip(diff && diff > 0 ? 'green' : diff && diff < 0 ? 'red' : '', {
+                                        extra: 'min-w-[54px] justify-center',
+                                    })}
                                 >
                                     {diff === null ? '—' : (diff > 0 ? '+' : '') + num(diff) + '%'}
                                 </span>
@@ -173,12 +201,18 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                     })}
                 </section>
             </div>
-            <div className={root ? 'grid3' : 'grid2'}>
-                <section className="box">
+            <div
+                className={
+                    root
+                        ? 'grid gap-[var(--gap)] min-[1261px]:grid-cols-[1fr_1fr_1.18fr] min-[721px]:max-[1260.98px]:grid-cols-[repeat(2,minmax(0,1fr))] max-[720.98px]:grid-cols-[minmax(0,1fr)]'
+                        : grid2
+                }
+            >
+                <section className={panel}>
                     <Title
                         icon={ChartPie}
                         extra={
-                            <button className="viewMode" onClick={() => setDistribution(!distribution)}>
+                            <button className="text-[13px] text-[color:var(--blue)]" onClick={() => setDistribution(!distribution)}>
                                 {distribution ? 'Theo vai trò' : 'Theo hoạt động'}
                             </button>
                         }
@@ -200,32 +234,55 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                         }
                     />
                 </section>
-                <section className="box">
+                <section className={panel}>
                     <Title icon={Trophy}>Đỉnh đồng thời</Title>
-                    <div className="peaks">
+                    <div className="mt-[9px] flex items-center min-[721px]:gap-[16px] max-[720.98px]:gap-[7px] max-[720.98px]:text-[12px]">
                         {[s.today, s.peak].map(([value, time], i) => (
-                            <div key={i}>
-                                {i ? <Crown size={19} /> : <Users size={19} />}
-                                <strong>{num(value)}</strong>
-                                <b>{i ? 'Kỷ lục toàn thời gian' : 'Đỉnh hôm nay'}</b>
+                            <div
+                                key={i}
+                                className={
+                                    'flex-1 rounded-[14px] p-[6px] text-center font-[650] wrap-anywhere ' +
+                                    (i
+                                        ? '[background:linear-gradient(145deg,#ffffff,#edf3ff)] text-[#0c3873]'
+                                        : '[background:linear-gradient(145deg,#fafdff,#e4efff)] text-[#0f408a]')
+                                }
+                            >
+                                {i ? <Crown size={19} className={peakIcon} /> : <Users size={19} className={peakIcon} />}
+                                <strong className="[margin:0_0_4px] inline-block text-[length:clamp(22px,1.65vw,31px)] font-[800] tracking-[-0.045em] leading-[1.2]">
+                                    {num(value)}
+                                </strong>
+                                <b className="block">{i ? 'Kỷ lục toàn thời gian' : 'Đỉnh hôm nay'}</b>
                                 <small>{date(time)}</small>
                             </div>
                         ))}
                     </div>
                 </section>
                 {root && (
-                    <section className="box">
-                        <Title icon={Activity} extra={<Link href="/admin/monitor">Xem chi tiết →</Link>}>
+                    <section className={panel + ' max-[1260.98px]:col-span-full'}>
+                        <Title
+                            icon={Activity}
+                            extra={
+                                <Link className={link} href="/admin/monitor">
+                                    Xem chi tiết →
+                                </Link>
+                            }
+                        >
                             Tình trạng hệ thống
                         </Title>
                         {!sys && failure ? (
                             <Load error={failure} />
                         ) : (
-                            <div className="health">
+                            <div className="[margin:18px_0] grid gap-[6px] min-[1451px]:grid-cols-[repeat(5,minmax(0,1fr))] min-[1021px]:max-[1450.98px]:grid-cols-[repeat(auto-fit,minmax(73px,1fr))] min-[721px]:max-[1020.98px]:grid-cols-[repeat(5,minmax(0,1fr))] max-[720.98px]:grid-cols-[repeat(auto-fit,minmax(78px,1fr))]">
                                 {services.map(([name, state]) => (
-                                    <div className={state ? '' : 'waiting'} key={name}>
+                                    <div
+                                        className={
+                                            'grid place-items-center gap-[7px] rounded-[12px] [padding:10px_2px] text-[12px] font-[700] ' +
+                                            (state ? '[background:#edf9f0]' : '[background:#fff6e6]')
+                                        }
+                                        key={name}
+                                    >
                                         {name}
-                                        <span className={'chip ' + (state ? 'green' : 'orange')}>
+                                        <span className={chip(state ? 'green' : 'orange', { pad: 'p-[4px]', dot: 'hide' })}>
                                             {state === undefined
                                                 ? 'Chờ mẫu'
                                                 : state
@@ -242,8 +299,16 @@ export function Overview({ root, refresh }: { root: boolean; refresh: number }) 
                 )}
             </div>
             {root && (
-                <section className="box">
-                    <Title icon={TriangleAlert} extra={<Link href="/admin/monitor#alerts">Xem tất cả →</Link>}>
+                <section className={panel}>
+                    <Title
+                        icon={TriangleAlert}
+                        iconClass="text-[#ef2525]!"
+                        extra={
+                            <Link className={link} href="/admin/monitor#alerts">
+                                Xem tất cả →
+                            </Link>
+                        }
+                    >
                         Cảnh báo gần đây
                     </Title>
                     {!sys && failure ? (

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { ArrowRight, ArrowRightLeft, BookOpenCheck, GraduationCap, Info, Pencil, Users } from 'lucide-react'
 import { endTeacherClass, readEndPlan, type EndChoice, type EndClassResult, type EndPlan, type EndReason } from '../services/teacherClassesService'
-import buttons from '../../components/TeacherClassesPage.module.css'
-import styles from '../../create/components/TeacherCreateClassDialog.module.css'
-import s from './TeacherEndClass.module.css'
+import buttons from '../../components/teacherClassesPageClasses'
+import styles from '../../create/components/teacherCreateClassDialogClasses'
+import s from './teacherEndClassClasses'
 
 function errorMessage(error: unknown) {
     const detail = isAxiosError(error) && error.response?.data?.detail

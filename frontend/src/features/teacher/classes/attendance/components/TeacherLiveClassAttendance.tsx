@@ -11,7 +11,6 @@ import {
     getTeacherTransferOptions, removeAttendanceStudent, saveTeacherAttendanceNote, saveTeacherAttendanceStudentNote, setTeacherAttendanceStatus,
     transferTeacherAttendanceStudent, type AttendanceStudent, type AttendanceTransferOptions,
 } from '../services/teacherAttendanceService'
-import './TeacherClassAttendance.css'
 import { TeacherAttendanceAddStudent } from './TeacherAttendanceAddStudent'
 import { attendanceStatuses, TeacherAttendanceSummary } from './TeacherAttendanceSummary'
 import { TeacherAttendanceStatusSelect } from './TeacherAttendanceStatusSelect'

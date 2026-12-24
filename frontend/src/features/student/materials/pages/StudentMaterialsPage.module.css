@@ -1,2 +1,0 @@
-.library { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-inline-size: 0; color: #0a1c3c; }
-.library > :global(.student-material-files) { min-inline-size: 0; }

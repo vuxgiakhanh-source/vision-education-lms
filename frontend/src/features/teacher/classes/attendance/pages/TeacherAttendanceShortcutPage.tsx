@@ -1,5 +1,7 @@
 'use client'
 
+import { teacherClassPanels } from '../../components/teacherClassPanelClasses'
+import { classPanels } from '../../../../../components/materials/materialWorkspace'
 import Link from 'next/link'
 import { isAxiosError } from 'axios'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
@@ -8,8 +10,7 @@ import { getTeacherSession } from '../../../sessions/services/teacherSessionServ
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import { dashboardPreviewSessions } from '../../../schedule/weekly/mock/teacherWeeklyPreview'
 import { TeacherClassesPage } from '../../overview/pages/TeacherClassesPage'
-import styles from '../../components/TeacherClassesPage.module.css'
-import '../../components/TeacherClassPanels.css'
+import styles from '../../components/teacherClassesPageClasses'
 
 export function TeacherAttendanceShortcutPage({ sessionId, preview }: { sessionId: number | null; preview: boolean }) {
     const [liveSession, setLiveSession] = useState<TeacherSessionRecord | 'failed' | 'removed'>()
@@ -35,7 +36,7 @@ export function TeacherAttendanceShortcutPage({ sessionId, preview }: { sessionI
     }
 
     return (
-        <main id="teacher-classes-view" className={styles.page}>
+        <main id="teacher-classes-view" className={[styles.page, classPanels, teacherClassPanels].join(' ')}>
             <header className={styles.banner}>
                 <Link href="/teacher-classes" className={styles.title}>Lớp học</Link>
             </header>

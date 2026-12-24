@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, MoveHorizontal } from 'lucide-
 import { addCalendarDays, formatDayMonth, formatWeekLabel } from '../../../../../lib/date'
 import type { WeeklySchedule } from '../types/weeklyScheduleTypes'
 import { StudentWeeklySessionCard } from './StudentWeeklySessionCard'
-import styles from '../../StudentSchedule.module.css'
+import styles from '../../studentScheduleClasses'
 
 const WEEK_DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 const SHIFT_ROWS = [

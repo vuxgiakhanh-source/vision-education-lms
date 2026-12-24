@@ -5,7 +5,7 @@ import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { fileSize, kinds } from '../../materials/gradeFiles'
 import { getGradeMaterials, gradeMaterialActions, materialFileTypes, materialInfo } from '../../materials/services/teacherMaterialService'
 import type { GradeFilePreview } from '../../materials/types/gradeFilePreview'
-import styles from './TeacherSessionDialog.module.css'
+import styles from './teacherSessionDialogClasses'
 
 export function TeacherSessionMaterials({ grade, week, disabled }: { grade: number; week: number; disabled: boolean }) {
     const { ask, confirmAction, inputDialog } = useInputDialog()

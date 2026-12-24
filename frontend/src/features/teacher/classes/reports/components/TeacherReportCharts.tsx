@@ -1,7 +1,7 @@
 import { Award, ChartNoAxesColumnIncreasing, TrendingUp } from 'lucide-react'
 import { scoreFormat } from '../../../../../lib/score'
 import type { ReportSummary } from '../services/reportService'
-import s from './TeacherClassReport.module.css'
+import s from './teacherClassReportClasses'
 
 const colors = ['#58c8b4', '#719fff', '#c4a9ff', '#ffd887']
 const labels = ['Giỏi', 'Khá', 'Trung bình', 'Yếu']

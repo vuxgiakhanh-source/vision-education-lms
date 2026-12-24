@@ -4,8 +4,8 @@ import { useExamScores } from './useExamScores'
 import type { ExamScore } from '../services/studentExamStatisticsService'
 import { EmptyState } from '../../../../../components/EmptyState'
 import { formatDayMonth } from '../../../../../lib/date'
-import layout from './StudentExamOverview.module.css'
-import styles from './StudentExamStatistics.module.css'
+import layout from './studentExamOverviewClasses'
+import styles from './studentExamStatisticsClasses'
 
 type Topic = { name: string; correct: number; total: number }
 export type StatisticsPreview = { scores: ExamScore[] }

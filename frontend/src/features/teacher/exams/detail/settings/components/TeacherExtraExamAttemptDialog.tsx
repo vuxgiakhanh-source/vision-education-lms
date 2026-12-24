@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
 import { examSettingsError, grantExtraExamAttempt } from '../services/teacherExamSettingsService'
-import styles from './TeacherExamSettings.module.css'
+import styles from './teacherExamSettingsClasses'
 
-export function TeacherExtraExamAttemptDialog({ examId, exam, students, onClose, onComplete }: {
+export function TeacherExtraExamAttemptDialog({ examId, exam, students, released = false, onClose, onComplete }: {
     examId: number
+    released?: boolean
     exam: ExamMonitorInfo
     students: ExamMonitorStudent[]
     onClose: () => void
@@ -74,7 +75,8 @@ export function TeacherExtraExamAttemptDialog({ examId, exam, students, onClose,
                         onChange={event => setMinutes(event.target.value)} />
                 </label>
                 <p id={timingId}>Thời gian bắt đầu tính ngay khi cô xác nhận.</p>
-                {exam.show_correct_answers && <p className={styles.preview}>Lượt mới dùng cùng đề. Học sinh có thể đã xem đáp án theo cài đặt của kỳ thi.</p>}
+                {released ? <p role="alert" className={styles.error}>Kỳ thi đã công bố đáp án. Lượt mới dùng cùng đề, học sinh có thể đã xem đáp án.</p>
+                    : exam.show_correct_answers && <p className={styles.preview}>Lượt mới dùng cùng đề. Học sinh có thể đã xem đáp án theo cài đặt của kỳ thi.</p>}
                 {changed && <p role="alert" className={styles.error}>Lượt thi của học sinh đã thay đổi. Hãy chọn lại học sinh.</p>}
                 {!canGrant && <p role="alert" className={styles.error}>Kỳ thi không còn cho phép cấp lượt mới.</p>}
                 {error && <p role="alert" className={styles.error}>{error}</p>}

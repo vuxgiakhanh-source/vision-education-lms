@@ -10,8 +10,8 @@ import type { StudentExamReviewData, StudentQuestion } from '../types/studentExa
 import { studentExamQuestions } from '../../../../../components/exams/studentExamQuestions'
 import { formatExamScore } from '../../../../../lib/score'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
-import paperStyles from '../../../../../components/exams/ExamPaper.module.css'
-import styles from '../../../../../components/exams/StudentExamAttempt.module.css'
+import { compactPaper } from '../../../../../components/exams/examPaperClasses'
+import * as ui from '../../../../../components/exams/studentExamClasses'
 
 export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }: {
     examId: number
@@ -40,23 +40,23 @@ export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }:
     const score = typeof result !== 'string' ? formatExamScore(result) : null
 
     return (
-        <section className={`${styles.room} ${released ? styles.releasedReview : 'rounded-2xl p-4 sm:p-6'}`}>
-            <header className={styles.reviewBanner}>
-                <nav className={styles.reviewBannerPath} aria-label="Vị trí trong Phòng thi ảo">
-                    <button type="button" className={styles.reviewBack} onClick={onBack}>
-                        <span className={styles.reviewBannerIcon} aria-hidden="true"><MonitorCheck size={17} /></span>
+        <section className={released ? ui.releasedReviewRoom : `${ui.room} rounded-2xl p-4 sm:p-6`}>
+            <header className={ui.reviewBanner}>
+                <nav className={ui.reviewBannerPath} aria-label="Vị trí trong Phòng thi ảo">
+                    <button type="button" className={ui.reviewBack} onClick={onBack}>
+                        <span className={ui.reviewBannerIcon} aria-hidden="true"><MonitorCheck size={17} /></span>
                         Phòng thi ảo
                     </button>
-                    <div className={styles.reviewBannerCurrent} aria-current="page">
-                        <span className={styles.reviewBannerSeparator} aria-hidden="true" />
+                    <div className={ui.reviewBannerCurrent} aria-current="page">
+                        <span className={ui.reviewBannerSeparator} aria-hidden="true" />
                         <h1 ref={heading} tabIndex={-1}>Xem bài làm</h1>
                     </div>
                 </nav>
             </header>
             {typeof result !== 'string' && (
-                <div className={styles.reviewToolbar}>
-                    <p className={styles.reviewPaperTitle}>{result.paper.title}</p>
-                    {score && <p className={styles.reviewScore}>
+                <div className={ui.reviewToolbar}>
+                    <p className={ui.reviewPaperTitle}>{result.paper.title}</p>
+                    {score && <p className={ui.reviewScore}>
                         <span>Điểm</span>
                         <strong>{score}</strong>
                     </p>}
@@ -65,7 +65,7 @@ export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }:
             {result === 'loading' ? <p role="status">Đang tải bài đã nộp…</p> : result === 'failed' ? (
                 <div>
                     <p role="alert">Chưa mở được bài đã nộp.</p>
-                    <button type="button" className={styles.secondary} onClick={() => {
+                    <button type="button" className={ui.secondary} onClick={() => {
                         setResult('loading')
                         setRevision((value) => value + 1)
                     }}>Thử lại</button>
@@ -161,11 +161,12 @@ function ReviewedPaper({ examId, attemptId, result }: { examId: number; attemptI
     }
 
     const navigation = (
-        <nav ref={questionNav} aria-label="Xem câu trong bài đã nộp" className={released ? styles.releasedNav : 'self-start rounded-xl border border-blue-100 bg-white p-4'}>
-            <h2 className={released ? styles.releasedNavHeading : 'mb-3 font-extrabold'}>Danh sách câu hỏi</h2>
-            <div className={styles.grid}>
+        <nav ref={questionNav} aria-label="Xem câu trong bài đã nộp" className={released ? ui.releasedNav : 'self-start rounded-xl border border-blue-100 bg-white p-4'}>
+            <h2 className={released ? ui.releasedNavHeading : 'mb-3 font-extrabold'}>Danh sách câu hỏi</h2>
+            <div className={released ? ui.releasedGrid : ui.grid}>
                 {questionEntries.map(({ question: item, label, shortLabel }, questionIndex) => (
                     <button key={item.id} type="button" aria-label={label}
+                        className={ui.gridButton({ current: questionIndex === index, released })}
                         aria-current={questionIndex === index ? 'step' : undefined}
                         onClick={() => openQuestion(questionIndex)}>{shortLabel}</button>
                 ))}
@@ -174,11 +175,11 @@ function ReviewedPaper({ examId, attemptId, result }: { examId: number; attemptI
     )
 
     return (
-        <div className={released ? styles.releasedLayout : 'grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]'}>
+        <div className={released ? ui.releasedLayout : 'grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]'}>
             {released && navigation}
             <div ref={questionList} className={released ? 'grid min-w-0 gap-3' : 'min-w-0 overflow-hidden rounded-xl border border-blue-100 bg-white'}>
                 {result.paper.kind === 'pdf' && result.paper.has_file && (
-                    <div className={`${styles.pdf}${released ? ' rounded-xl border border-blue-100 bg-white' : ''}`}><ExamPdf loadPdf={loadPdf} /></div>
+                    <div className={`${ui.pdf}${released ? ' rounded-xl border border-blue-100 bg-white' : ''}`}><ExamPdf loadPdf={loadPdf} /></div>
                 )}
                 {released ? questionEntries.map(({ question: item, label }, questionIndex) => (
                     <ReviewedQuestion key={item.id} id={`${id}-${questionIndex}`} question={item} label={label} result={result} loadImage={loadImage} />
@@ -200,9 +201,9 @@ function ReviewedQuestion({ id, question, label, result, loadImage }: {
     const correct = result.correct_answers?.[question.id]
     return (
         <article id={id} tabIndex={id ? -1 : undefined}
-            className={`${styles.questionBody}${id ? ` ${styles.releasedQuestion} ${paperStyles.compactPaper} scroll-mt-24 focus-visible:outline-2 focus-visible:outline-blue-600` : ''}`}>
-            <h2 className={id ? styles.releasedQuestionNumber : 'mb-3 font-extrabold'}>{label}</h2>
-            {result.paper.kind === 'structured' && <div className={styles.stem}>
+            className={id ? `${ui.releasedQuestion} ${compactPaper} scroll-mt-24 focus-visible:outline-2 focus-visible:outline-blue-600` : ui.questionBody}>
+            <h2 className={id ? ui.releasedQuestionNumber : 'mb-3 font-extrabold'}>{label}</h2>
+            {result.paper.kind === 'structured' && <div className={id ? ui.releasedStem : ui.stem}>
                 <ExamQuestionText blocks={question.content?.stem} edit={question.content?.edits.stem} loadImage={loadImage} lazyImages={Boolean(id)} />
             </div>}
             <ExamAnswerFields key={question.id} question={question} answer={answer} correct={correct}

@@ -37,9 +37,9 @@ import {
 } from './TeacherBankLayout'
 import { TeacherQuestionMatrixDialog } from './TeacherQuestionMatrixDialog'
 import { answerIssue, formatOf, formats, levels, randomQuestions, type QuestionFormat } from './questionSelection'
-import b from './TeacherBank.module.css'
+import b from './teacherBankClasses'
 import { searchText } from '../../../../lib/text'
-import s from '../TeacherMaterials.module.css'
+import s from '../teacherMaterialsClasses'
 
 function QuestionText({ text }: { text: string }) {
     const { parts } = splitQuestionEdit(text.normalize('NFC'), [])

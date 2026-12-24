@@ -24,8 +24,7 @@ import { TeacherScheduledSessions } from '../sessions/components/TeacherSchedule
 import { classStudentPreview } from '../../students/mock/teacherClassStudents.mock'
 import type { StudentPreview } from '../../students/types/studentPreview'
 import { useTeacherStudentPreview } from '../../students/components/TeacherStudentPreviewProvider'
-import styles from './TeacherClassesPage.module.css'
-import './TeacherClassPanels.css'
+import styles from './teacherClassesPageClasses'
 
 const classTabs = [
     { id: 'sessions', label: 'Buổi học', icon: CalendarDays },

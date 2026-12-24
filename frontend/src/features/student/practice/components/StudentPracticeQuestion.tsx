@@ -7,8 +7,8 @@ import { ExamPdf } from '../../../../components/exams/ExamPdf'
 import type { ExamAnswer } from '../../../../components/exams/examPaperTypes'
 import { addPracticeQuestion, loadQuestionMedia, questionAction } from '../services/studentPracticeService'
 import type { BankQuestion, BankResult, RandomProgress, RandomReview } from '../types/studentPracticeTypes'
-import paper from '../../../../components/exams/ExamPaper.module.css'
-import styles from '../StudentPractice.module.css'
+import { compactPaper } from '../../../../components/exams/examPaperClasses'
+import styles from '../studentPracticeClasses'
 
 export function StudentPracticeQuestion({ item, refresh, close, onChecked, progress, review, reloadProgress }: {
   reloadProgress?: () => void
@@ -64,7 +64,7 @@ export function StudentPracticeQuestion({ item, refresh, close, onChecked, progr
     }
   }
 
-  return <div className={`${styles.practiceItem} ${paper.compactPaper}`}>
+  return <div className={`${styles.practiceItem} ${compactPaper}`}>
     {inputDialog}
     {item.kind === 'pdf' ? <>
       <strong>{item.title}</strong>

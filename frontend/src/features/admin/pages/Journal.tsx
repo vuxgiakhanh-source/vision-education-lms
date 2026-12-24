@@ -5,8 +5,35 @@ import { CalendarDays, ClipboardList, Download, Eye, Lock, LogIn, Pencil, Settin
 import { useLiveRevision } from '../../../lib/useLiveRevision'
 import { adminApi, message, useRead } from '../services/admin'
 import { names, type Entry, type Journal as Log } from '../types/admin'
-import { date, Load, Pages, Stat, Title } from '../components/Widgets'
+import {
+    button,
+    cellButton,
+    chip,
+    closeDetail,
+    date,
+    detailLine,
+    details,
+    detailValue,
+    empty,
+    Load,
+    Pages,
+    panel,
+    primary,
+    secondary,
+    splitTable,
+    Stat,
+    tableChip,
+    Title,
+    tones,
+    type Tone,
+} from '../components/Widgets'
 
+const field = '[flex:1_1_112px]'
+const picker =
+    '[&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:m-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:p-0 [&::-webkit-calendar-picker-indicator]:cursor-pointer'
+const toolButton = button + ' max-[720.98px]:flex-auto'
+const toolSelect = 'max-[720.98px]:flex-auto'
+const diffBox = 'flex-1 rounded-[14px] [padding:9px_6px] text-center'
 const isoDay = (offset: number) => new Date(Date.now() + 7 * 3600000 - offset * 86400000).toISOString().slice(0, 10)
 const initial = () => ({
     start: formatDayMonthYear(isoDay(6)),
@@ -25,13 +52,14 @@ function toIsoDay(text: string) {
     return !iso.startsWith('0000') && Number.isFinite(day.getTime()) && day.toISOString().startsWith(iso) ? iso : ''
 }
 
-function JournalDate({ label, value, onChange }: { label: string; value: string; onChange: (day: string) => void }) {
+function JournalDate({ label: text, value, onChange }: { label: string; value: string; onChange: (day: string) => void }) {
     const iso = toIsoDay(value)
     return (
-        <div className="journal-date">
-            <label>
-                {label}
+        <div className="relative [flex:1_1_137px]">
+            <label className={field}>
+                {text}
                 <input
+                    className="[padding-inline:9px_34px]!"
                     type="text"
                     inputMode="numeric"
                     placeholder="DD/MM/YYYY"
@@ -44,11 +72,12 @@ function JournalDate({ label, value, onChange }: { label: string; value: string;
                     }}
                 />
             </label>
-            <span>
+            <span className="absolute [inset:auto_0_0_auto] grid h-[40px] w-[34px] place-items-center focus-within:rounded-[8px] focus-within:[outline:2px_solid_#095cdd]">
                 <CalendarDays size={16} aria-hidden="true" />
                 <input
+                    className={'absolute inset-0 h-full cursor-pointer p-0! opacity-0 ' + picker}
                     type="date"
-                    aria-label={`Chọn lịch – ${label}`}
+                    aria-label={`Chọn lịch – ${text}`}
                     value={iso}
                     onKeyDown={(event) => {
                         if (event.key === 'Enter' || event.key === ' ') {
@@ -175,7 +204,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
     const stats = data?.counts
     return (
         <>
-            <div className="stats four">
+            <div className="grid min-[1261px]:gap-[9px] max-[1260.98px]:gap-[var(--gap)] min-[721px]:grid-cols-[repeat(4,minmax(0,1fr))] max-[720.98px]:grid-cols-[repeat(2,minmax(0,1fr))]">
                 {[
                     ['Đăng nhập', LogIn],
                     ['Cập nhật', Pencil],
@@ -188,17 +217,18 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                         icon={icon as typeof LogIn}
                         value={stats ? stats[String(label)] || 0 : '—'}
                         note="Trong bộ lọc"
-                        color={['blue', 'purple', 'red', 'green'][i]}
+                        color={(['blue', 'purple', 'red', 'green'] as Tone[])[i]}
+                        kind="journal"
                     />
                 ))}
             </div>
-            <section className="box tools">
+            <section className={panel + ' flex flex-wrap items-end gap-[9px] min-[1261px]:col-span-full'}>
                 <JournalDate label="Từ ngày" value={fields.start} onChange={(day) => update('start', day)} />
                 <JournalDate label="Đến ngày" value={fields.end} onChange={(day) => update('end', day)} />
                 {root && (
-                    <label>
+                    <label className={field}>
                         Vai trò
-                        <select value={filters.role} onChange={(e) => update('role', e.target.value)}>
+                        <select className={toolSelect} value={filters.role} onChange={(e) => update('role', e.target.value)}>
                             <option value="">Tất cả</option>
                             {Object.entries(names).map(([v, k]) => (
                                 <option key={v} value={v}>
@@ -208,9 +238,9 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                         </select>
                     </label>
                 )}
-                <label>
+                <label className={field}>
                     Phân hệ
-                    <select value={filters.area} onChange={(e) => update('area', e.target.value)}>
+                    <select className={toolSelect} value={filters.area} onChange={(e) => update('area', e.target.value)}>
                         <option value="">Tất cả</option>
                         {areas
                             .filter((x) => root || !['Tài chính', 'Quản trị', 'Cấu hình'].includes(x))
@@ -219,15 +249,15 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                             ))}
                     </select>
                 </label>
-                <label>
+                <label className={field}>
                     Kết quả
-                    <select value={filters.result} onChange={(e) => update('result', e.target.value)}>
+                    <select className={toolSelect} value={filters.result} onChange={(e) => update('result', e.target.value)}>
                         <option value="">Tất cả</option>
                         <option value="ok">Thành công</option>
                         <option value="failed">Thất bại / bị từ chối</option>
                     </select>
                 </label>
-                <label>
+                <label className={field}>
                     Hành động
                     <input
                         value={filters.action}
@@ -241,7 +271,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                         ))}
                     </datalist>
                 </label>
-                <label>
+                <label className={field}>
                     Từ khóa
                     <input
                         type="search"
@@ -250,8 +280,13 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                         onChange={(e) => update('query', e.target.value)}
                     />
                 </label>
-                {filters.actor && <button onClick={() => update('actor', '')}>#{filters.actor} ×</button>}
+                {filters.actor && (
+                    <button className={toolButton + ' ' + secondary} onClick={() => update('actor', '')}>
+                        #{filters.actor} ×
+                    </button>
+                )}
                 <button
+                    className={toolButton + ' ' + secondary}
                     onClick={() => {
                         set(initial())
                         go(1)
@@ -259,24 +294,37 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                 >
                     Đặt lại
                 </button>
-                <button className="primary" disabled={!valid || !data?.total || exporting} onClick={download}>
+                <button
+                    className={toolButton + ' ' + primary}
+                    disabled={!valid || !data?.total || exporting}
+                    onClick={download}
+                >
                     <Download size={16} />
                     Xuất CSV
                 </button>
             </section>
-            {warning && <p role="alert">{warning}</p>}
+            {warning && (
+                <p className="min-[1261px]:col-span-full" role="alert">
+                    {warning}
+                </p>
+            )}
             {!valid ? (
-                <p role="alert">{!filters.start || !filters.end ? 'Nhập ngày hợp lệ theo DD/MM/YYYY.' : 'Từ ngày phải trước hoặc trùng Đến ngày.'}</p>
+                <p className="min-[1261px]:col-span-full" role="alert">{!filters.start || !filters.end ? 'Nhập ngày hợp lệ theo DD/MM/YYYY.' : 'Từ ngày phải trước hoặc trùng Đến ngày.'}</p>
             ) : !data ? (
-                <Load error={error} />
+                <Load error={error} className="min-[1261px]:col-span-full" />
             ) : (
-                <div className="split">
-                    <section className="box">
+                <div className="grid items-stretch gap-[var(--gap)] min-[1261px]:col-span-full min-[1261px]:grid-cols-[minmax(0,1fr)_minmax(330px,33%)] max-[1260.98px]:grid-cols-[minmax(0,1fr)]">
+                    <section className={panel}>
                         <Title icon={ClipboardList}>
                             Nhật ký {root ? 'hoạt động' : 'của tôi'} ({data.total})
                         </Title>
-                        <div className="scroll">
-                            <table>
+                        <div className="overflow-auto">
+                            <table
+                                className={
+                                    splitTable +
+                                    ' max-[1500.98px]:[&_tr>:nth-child(6):not(:last-child)]:hidden max-[720.98px]:[&_tr>:is(:first-child,:nth-child(3),:nth-child(5))]:hidden'
+                                }
+                            >
                                 <thead>
                                     <tr>
                                         {[
@@ -300,12 +348,8 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                                                 <b>{r.name || 'Chưa xác định'}</b>
                                                 <small
                                                     className={
-                                                        'chip ' +
-                                                        (r.role === 'teacher'
-                                                            ? 'orange'
-                                                            : r.role === 'admin'
-                                                              ? 'purple'
-                                                              : '')
+                                                        'w-[max-content] items-center rounded-[18px] whitespace-nowrap [background:var(--tint)] text-[color:var(--tone)]! font-[600]! min-[721px]:[padding:2px_10px] max-[720.98px]:[padding:3px_5px] max-[720.98px]:text-[11px]! ' +
+                                                        tones[r.role === 'teacher' ? 'orange' : r.role === 'admin' ? 'purple' : 'blue']
                                                     }
                                                 >
                                                     {r.role && names[r.role]}
@@ -314,26 +358,26 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                                             <td>{r.area}</td>
                                             <td>
                                                 <span
-                                                    className={
-                                                        'chip ' +
-                                                        (r.action === 'Khóa'
-                                                            ? 'red'
-                                                            : r.action === 'Đăng nhập'
-                                                              ? 'green'
-                                                              : '')
-                                                    }
+                                                    className={chip(
+                                                        r.action === 'Khóa' ? 'red' : r.action === 'Đăng nhập' ? 'green' : '',
+                                                        tableChip
+                                                    )}
                                                 >
                                                     {r.action}
                                                 </span>
                                             </td>
                                             <td>
-                                                <span className={'chip ' + (r.status < 400 ? 'green' : 'red')}>
+                                                <span className={chip(r.status < 400 ? 'green' : 'red', tableChip)}>
                                                     {outcome(r.status)}
                                                 </span>
                                             </td>
                                             {root && <td>{r.ip || '—'}</td>}
                                             <td>
-                                                <button aria-label={'Chi tiết #' + r.id} onClick={() => choose(r.id)}>
+                                                <button
+                                                    className={cellButton}
+                                                    aria-label={'Chi tiết #' + r.id}
+                                                    onClick={() => choose(r.id)}
+                                                >
                                                     <Eye size={17} />
                                                 </button>
                                             </td>
@@ -342,7 +386,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                                 </tbody>
                             </table>
                         </div>
-                        {!row && <p className="empty">Không có sự kiện phù hợp</p>}
+                        {!row && <p className={empty}>Không có sự kiện phù hợp</p>}
                         <Pages
                             page={page}
                             size={size}
@@ -355,58 +399,59 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                         />
                     </section>
                     {row && (
-                        <section className={'box details ' + (row.id === selected ? 'opened' : '')}>
+                        <section className={row.id === selected ? details.opened : details.closed}>
                             <Title
                                 icon={ClipboardList}
+                                variant="detail"
                                 extra={
-                                    <button className="closeDetail" aria-label="Đóng" onClick={() => choose(undefined)}>
+                                    <button className={closeDetail} aria-label="Đóng" onClick={() => choose(undefined)}>
                                         <X size={18} />
                                     </button>
                                 }
                             >
                                 Chi tiết sự kiện #{row.id}
                             </Title>
-                            <h3 className="eventTitle">
+                            <h3 className="rounded-[12px] [background:#ecf4ff] p-[16px] text-[#133a72]">
                                 {row.action} · {row.area}
                             </h3>
-                            <div className="line">
-                                Thời gian<b>{date(row.at)}</b>
+                            <div className={detailLine}>
+                                Thời gian<b className={detailValue}>{date(row.at)}</b>
                             </div>
-                            <div className="line">
-                                Người thực hiện<b>{row.name || '—'}</b>
+                            <div className={detailLine}>
+                                Người thực hiện<b className={detailValue}>{row.name || '—'}</b>
                             </div>
-                            <div className="line">
-                                Vai trò<b>{row.role ? names[row.role] : '—'}</b>
+                            <div className={detailLine}>
+                                Vai trò<b className={detailValue}>{row.role ? names[row.role] : '—'}</b>
                             </div>
                             {root && (
-                                <div className="line">
-                                    Địa chỉ IP<b>{row.ip || '—'}</b>
+                                <div className={detailLine}>
+                                    Địa chỉ IP<b className={detailValue}>{row.ip || '—'}</b>
                                 </div>
                             )}
-                            <div className="line">
-                                Đối tượng<b>{row.target}</b>
+                            <div className={detailLine}>
+                                Đối tượng<b className={detailValue}>{row.target}</b>
                             </div>
                             {row.trace && (
-                                <div className="line">
-                                    Mã truy vết<b style={{ overflowWrap: 'anywhere' }}>{row.trace}</b>
+                                <div className={detailLine}>
+                                    Mã truy vết<b className={detailValue} style={{ overflowWrap: 'anywhere' }}>{row.trace}</b>
                                 </div>
                             )}
-                            <div className="line">
+                            <div className={detailLine}>
                                 Kết quả
-                                <b>
+                                <b className={detailValue}>
                                     {outcome(row.status)} ({row.status})
                                 </b>
                             </div>
                             {Object.entries(row.changes).map(([key, [before, after]]) => (
                                 <div key={key}>
                                     <h3>{key}</h3>
-                                    <div className="diff">
-                                        <div>
+                                    <div className="flex items-stretch gap-[16px]">
+                                        <div className={diffBox + ' [background:#fff1f3] text-[#a91831]'}>
                                             Trước
                                             <br />
                                             {display(before)}
                                         </div>
-                                        <div>
+                                        <div className={diffBox + ' [background:#e3fbef] text-[#096241]'}>
                                             Sau
                                             <br />
                                             {display(after)}
@@ -414,7 +459,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                                     </div>
                                 </div>
                             ))}
-                            <p className="privacy">
+                            <p className="mt-[20px] rounded-[12px] [background:#ecf4ff] p-[16px] text-[13px] text-[#133a72]">
                                 Mật khẩu, mã truy cập và nội dung bài làm được loại khỏi nhật ký quản trị.
                             </p>
                         </section>

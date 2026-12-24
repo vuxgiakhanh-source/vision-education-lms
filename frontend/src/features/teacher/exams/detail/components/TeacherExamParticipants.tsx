@@ -9,7 +9,7 @@ import { CalendarDays, CircleCheck, Clock, MonitorCheck, Search, WifiOff } from 
 import { searchText } from '../../../../../lib/text'
 import { readExamLog, type ExamLogEntry, type ExamMonitorStudent } from '../../overview/services/publishedExamService'
 import { examProgressGroups, examScoreNumber, examStudentGroup, type ExamStudentFilter } from '../teacherExamStatus'
-import styles from '../TeacherExamDetails.module.css'
+import styles from '../teacherExamDetailsClasses'
 
 const groups = [
     { value: 'all', label: 'Tất cả' },
@@ -24,8 +24,9 @@ const states = {
     auto_submitted: { label: 'Đã nộp tự động', icon: CircleCheck },
 }
 
-export function TeacherExamParticipants({ examId, students, initialFilter, readOnly, canExtend, canRemove, serverNow, onRefresh }: {
+export function TeacherExamParticipants({ examId, students, initialFilter, readOnly, canExtend, canRemove, serverNow, answersReleased = false, onRefresh }: {
     examId: number
+    answersReleased?: boolean
     students: ExamMonitorStudent[]
     initialFilter: ExamStudentFilter
     readOnly?: boolean
@@ -73,7 +74,7 @@ export function TeacherExamParticipants({ examId, students, initialFilter, readO
             <h2 id="teacher-exam-students-title"><CalendarDays aria-hidden="true" />Danh sách học sinh</h2>
             {log && <AttemptLog key={log.attemptId} examId={examId} {...log} close={() => setLog(undefined)} />}
             {message && <p role="status" className={styles.notice}>{message}</p>}
-            {action && <TeacherAttemptDialog examId={examId} action={action} changed={changed}
+            {action && <TeacherAttemptDialog examId={examId} action={action} changed={changed} answersReleased={answersReleased}
                 onClose={() => setAction(null)} onRefresh={onRefresh}
                 onComplete={text => { setAction(null); setMessage(text); onRefresh() }} />}
             <div className={styles.filters}>

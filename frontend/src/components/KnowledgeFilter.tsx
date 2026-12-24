@@ -1,7 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, Folder, Search } from 'lucide-react'
 import { searchText } from '../lib/text'
-import b from './KnowledgeFilter.module.css'
+
+const branchToggle = 'flex min-h-[34px] w-[27px] flex-none items-center gap-2 rounded-[8px]'
+const choice = [
+    // teacherBankClasses centers all buttons until the bank is migrated.
+    'flex min-h-[34px] w-full min-w-0 items-center justify-start! gap-2 rounded-[8px] px-2 py-1 text-start font-[650]',
+    'hover:bg-[#eaf2ff] hover:text-[#0756ca] aria-pressed:bg-[#eaf2ff] aria-pressed:text-[#0756ca]',
+    '[&>span]:min-w-0 [&>span]:leading-[1.4] [&>span]:whitespace-normal [&>span]:wrap-anywhere',
+].join(' ')
 
 export type KnowledgeNode = { id: string; name: string; parent: string; label: string; ancestorIds: string[] }
 
@@ -71,11 +78,11 @@ export function KnowledgeFilter({
             const isExpanded = Boolean(keyword) || expanded.has(node.id)
             return (
                 <div key={node.id}>
-                    <div className={b.knowledgeRow} style={{ paddingInlineStart: Math.min(depth, 5) * 12 }}>
+                    <div className="flex items-center" style={{ paddingInlineStart: Math.min(depth, 5) * 12 }}>
                         {hasChildren ? (
                             <button
                                 type="button"
-                                className={b.branchToggle}
+                                className={branchToggle}
                                 aria-expanded={isExpanded}
                                 aria-label={(isExpanded ? 'Thu gọn ' : 'Mở ') + node.name}
                                 onClick={() => {
@@ -92,17 +99,17 @@ export function KnowledgeFilter({
                                 {isExpanded ? <ChevronDown /> : <ChevronRight />}
                             </button>
                         ) : (
-                            <span className={b.branchToggle} />
+                            <span className={branchToggle} />
                         )}
                         <button
                             type="button"
-                            className={b.knowledgeChoice}
+                            className={`${choice} flex-[1_1_0]`}
                             aria-pressed={value === node.id}
                             onClick={() => choose(node.id)}
                         >
                             <Folder aria-hidden="true" />
                             <span>{node.name}</span>
-                            {value === node.id && <Check aria-hidden="true" />}
+                            {value === node.id && <Check className="ms-auto" aria-hidden="true" />}
                         </button>
                     </div>
                     {hasChildren && isExpanded && tree(node.id, depth + 1)}
@@ -113,7 +120,8 @@ export function KnowledgeFilter({
 
     return (
         <div
-            className={b.knowledgeFilter}
+            className="relative min-w-0 flex-[1_1_135px] [@media(max-width:740px)]:basis-full
+                [&_svg]:size-4 [&_svg]:flex-none [&_svg]:text-[#36527c]"
             ref={root}
             onBlur={(event) => {
                 if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
@@ -127,7 +135,8 @@ export function KnowledgeFilter({
             }}
         >
             <button
-                className={b.knowledgeTrigger}
+                className="flex min-h-[36px] w-full items-center justify-start gap-2 rounded-[11px] border border-[#d5e2f6]
+                    bg-white px-[10px] py-0 font-[650] text-[#163361] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3076ed]"
                 type="button"
                 ref={trigger}
                 aria-label={label}
@@ -143,15 +152,19 @@ export function KnowledgeFilter({
                 }}
             >
                 <Folder aria-hidden="true" />
-                <span>{selected?.name ?? label}</span>
-                <ChevronDown aria-hidden="true" />
+                <span className="min-w-0 truncate">{selected?.name ?? label}</span>
+                <ChevronDown className={open ? 'ms-auto transform-[rotate(180deg)]' : 'ms-auto'} aria-hidden="true" />
             </button>
             {open && (
-                <div className={b.knowledgePopup} id={id}>
-                    <label className={b.knowledgeSearch}>
+                <div id={id} className="absolute top-[calc(100%+5px)] left-0 z-5 rounded-[12px] border border-[#d5e2f6] bg-white p-[7px]
+                    w-[var(--knowledge-popup-width,min(360px,calc(100vw-30px)))] shadow-[0_10px_25px_#13366d23]
+                    [@media(max-width:740px)]:w-[calc(100vw-52px)]">
+                    <label className="mb-[5px] flex min-h-[36px] items-center gap-2 rounded-[9px] border border-[#d5e2f6] bg-white px-[9px] py-1
+                        focus-within:border-[#3076ed] focus-within:shadow-[0_0_0_3px_#3076ed1a]">
                         <Search aria-hidden="true" />
                         <input
                             type="search"
+                            className="w-full min-w-0 bg-transparent focus:outline-none"
                             ref={field}
                             aria-label={searchLabel}
                             value={search}
@@ -159,27 +172,27 @@ export function KnowledgeFilter({
                             onChange={(event) => setSearch(event.target.value)}
                         />
                     </label>
-                    <div className={b.knowledgeTree}>
+                    <div className="grid max-h-[min(290px,42dvh)] grid-cols-1 gap-1 overflow-auto overscroll-contain p-[2px] [scrollbar-width:thin]">
                         <button
                             type="button"
-                            className={b.knowledgeChoice}
+                            className={choice}
                             aria-pressed={!value}
                             onClick={() => choose('')}
                         >
                             <span>{clearLabel}</span>
-                            {!value && <Check aria-hidden="true" />}
+                            {!value && <Check className="ms-auto" aria-hidden="true" />}
                         </button>
                         {groups.map(
                             (group) =>
                                 branches.has(group.id) && (
-                                    <div key={group.id} className={b.knowledgeGrade}>
-                                        <strong>{group.label}</strong>
+                                    <div key={group.id}>
+                                        <strong className="block px-[9px] py-[6px] text-[.75rem] wrap-anywhere text-[#536b8d]">{group.label}</strong>
                                         {tree(group.id)}
                                     </div>
                                 ),
                         )}
                         {!branches.size && (
-                            <p className={b.knowledgeEmpty}>
+                            <p className="px-[9px] py-[7px] text-[#536b8d]">
                                 {keyword ? 'Không tìm thấy mục phù hợp.' : 'Chưa có mục trong cây kiến thức.'}
                             </p>
                         )}

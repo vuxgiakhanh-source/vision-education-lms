@@ -1,5 +1,7 @@
 'use client'
 
+import { teacherClassPanels } from '../../components/teacherClassPanelClasses'
+import { classPanels } from '../../../../../components/materials/materialWorkspace'
 import Link from 'next/link'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowRight, BookOpen, FileText, GraduationCap, Plus, Settings, Users, RotateCcw } from 'lucide-react'
@@ -15,11 +17,11 @@ import { classGrades, type ClassSetup } from '../../create/types/classSetup'
 import { classStudentPreview, studentsWithoutClass } from '../../../students/mock/teacherClassStudents.mock'
 import type { ClassPreview } from '../../types/classPreview'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
-import styles from '../../components/TeacherClassesPage.module.css'
+import styles from '../../components/teacherClassesPageClasses'
 import { TeacherPromotionDialog } from '../../promotion/components/TeacherPromotionDialog'
 import { TeacherClassGroup } from '../components/TeacherClassGroup'
 import { TeacherClassSettingsDialog } from '../components/TeacherClassSettingsDialog'
-import overview from '../components/TeacherClassOverview.module.css'
+import overview from '../components/teacherClassOverviewClasses'
 
 function subscribeToClassHash(onChange: () => void) {
     window.addEventListener('hashchange', onChange)
@@ -116,7 +118,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
     }
 
     return (
-        <main id="teacher-classes-view" className={styles.page}>
+        <main id="teacher-classes-view" className={[styles.page, classPanels, teacherClassPanels].join(' ')}>
             <header className={styles.banner}>
                 {selectedClass ? (
                     <>

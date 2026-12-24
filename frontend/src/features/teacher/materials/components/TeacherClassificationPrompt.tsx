@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ClipboardCopy } from 'lucide-react'
 import { folderIndex, readFolders, type Tree } from '../services/teacherFolderService'
 import { TeacherBankDialog } from './TeacherBankLayout'
-import b from './TeacherBank.module.css'
+import b from './teacherBankClasses'
 
 function buildPrompt(tree: Tree) {
     const { paths } = folderIndex(tree.nodes)

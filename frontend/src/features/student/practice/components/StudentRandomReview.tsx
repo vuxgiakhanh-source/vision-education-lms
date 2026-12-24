@@ -4,7 +4,7 @@ import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { getRandomReview } from '../services/studentPracticeService'
 import type { RandomReview } from '../types/studentPracticeTypes'
 import { StudentPracticeQuestion } from './StudentPracticeQuestion'
-import styles from '../StudentPractice.module.css'
+import styles from '../studentPracticeClasses'
 
 export default function StudentRandomReview({ id, title, close }: { id: number; title: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)

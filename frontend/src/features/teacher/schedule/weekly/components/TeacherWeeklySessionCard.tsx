@@ -3,7 +3,7 @@ import { BookOpen } from 'lucide-react'
 import { formatDayMonth } from '../../../../../lib/date'
 import { teachingShifts } from '../../../sessions/types/teacherSessionTypes'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
-import styles from '../../components/TeacherSchedule.module.css'
+import styles from '../../components/teacherScheduleClasses'
 
 type Props = {
     session: TeacherSession

@@ -16,7 +16,7 @@ import {
     X,
 } from 'lucide-react'
 import { useMonitor } from '../services/useMonitor'
-import { Chart, date, Load, num, Period, Ring, Stat, Title } from '../components/Widgets'
+import { Chart, chip, date, lineRow, Load, num, panel, Period, Ring, Stat, Title } from '../components/Widgets'
 import { Alerts } from './Overview'
 
 const value = (n: number | null | undefined, unit = '') => (n == null ? '—' : num(n) + unit)
@@ -33,6 +33,9 @@ const metrics = {
     streams: ['Kết nối SSE', ' kết nối', 'Tổng số luồng SSE mở trên các worker. Một người có thể mở nhiều luồng.'],
 } as const
 type Metric = keyof typeof metrics
+const line = lineRow + ' [padding:5px_0]'
+const lineValue = 'max-w-[65%] text-right wrap-anywhere'
+const bigValue = lineValue + ' text-[18px]'
 const periods = { 15: '15 phút', 60: '1 giờ', 1440: '24 giờ' }
 
 export function Monitor({ refresh }: { refresh: number }) {
@@ -82,13 +85,16 @@ export function Monitor({ refresh }: { refresh: number }) {
     ]
     return (
         <>
-            <div className="monitorStatus">
-                <span role="status" className={'chip ' + (stream.live ? 'green' : 'orange')}>
+            <div className="flex flex-wrap items-center justify-end gap-[8px] text-[12px] text-[color:var(--muted)]">
+                <span
+                    role="status"
+                    className={chip(stream.live ? 'green' : 'orange', { extra: 'h-auto max-w-full whitespace-normal!' })}
+                >
                     {stream.error || (stream.live ? 'SSE trực tiếp' : 'Đang kết nối SSE…')}
                 </span>
                 <span>{d.at ? 'Mẫu lúc ' + d.at.slice(11, 19) : 'Chờ mẫu'}</span>
             </div>
-            <div className="stats">
+            <div className="grid gap-[var(--gap)] min-[1261px]:grid-cols-[repeat(6,minmax(0,1fr))] min-[721px]:max-[1260.98px]:grid-cols-[repeat(3,minmax(0,1fr))] max-[720.98px]:grid-cols-[repeat(2,minmax(0,1fr))]">
                 <Stat
                     action={action('cpu')}
                     trend={trend('cpu')}
@@ -141,22 +147,32 @@ export function Monitor({ refresh }: { refresh: number }) {
                     note="Trên các worker"
                 />
             </div>
-            <div className="grid2">
-                <section className="box">
+            <div className="grid gap-[var(--gap)] min-[1261px]:grid-cols-[1.16fr_1fr] min-[1021px]:max-[1260.98px]:grid-cols-[1fr_1fr] max-[1020.98px]:grid-cols-[minmax(0,1fr)]">
+                <section className={panel}>
                     <Title icon={Activity} extra={<Period selected={stream.minutes} onChange={setMinutes} values={periods} />}>
                         {detail ? label + ' theo thời gian' : 'Hiệu năng theo thời gian'}
                     </Title>
                     {detail ? (
-                        <div className="metricDetail" aria-live="polite">
-                            <div className="line">
+                        <div
+                            className="rounded-[12px] [background:#f1f6ff] [padding:6px_12px_10px] text-[13px] text-[color:var(--muted)] [&_b]:text-[#084fba]"
+                            aria-live="polite"
+                        >
+                            <div className={lineRow + ' mb-[6px] flex-wrap [gap:6px_12px]! [padding:5px_0] text-[13px]!'}>
                                 <span>
-                                    Hiện tại <b>{value(d[metric], unit)}</b>
+                                    Hiện tại <b className={lineValue}>{value(d[metric], unit)}</b>
                                 </span>
                                 <span>
                                     Cao nhất trong mẫu hiển thị{' '}
-                                    <b>{points.length ? value(Math.max(...points.map((p) => p[1])), unit) : '—'}</b>
+                                    <b className={lineValue}>
+                                        {points.length ? value(Math.max(...points.map((p) => p[1])), unit) : '—'}
+                                    </b>
                                 </span>
-                                <button type="button" onClick={() => setDetail(null)} aria-label="Đóng chi tiết chỉ số">
+                                <button
+                                    type="button"
+                                    className="ml-auto p-[6px] text-[#084fba]"
+                                    onClick={() => setDetail(null)}
+                                    aria-label="Đóng chi tiết chỉ số"
+                                >
                                     <X size={18} />
                                 </button>
                             </div>
@@ -179,73 +195,92 @@ export function Monitor({ refresh }: { refresh: number }) {
                             values={{ l: 'P95 (ms)', r: 'Yêu cầu/giây' }}
                         />
                     )}
-                    <Chart key={metric + stream.minutes} times={times} points={points} unit={unit.trim()} />
+                    <Chart
+                        key={metric + stream.minutes}
+                        variant="monitor"
+                        times={times}
+                        points={points}
+                        unit={unit.trim()}
+                    />
                 </section>
-                <section className="box">
+                <section className={panel}>
                     <Title icon={Server}>Dịch vụ</Title>
-                    <div className="services">
+                    <div className="[margin:16px_0_6px] grid grid-cols-[repeat(auto-fit,minmax(min(95px,100%),1fr))] gap-[7px]">
                         {services.map(({ name, Icon, info, note, value, state }) => (
-                            <div className="box" key={name}>
-                                <b>
-                                    <Icon size={18} />
+                            <div
+                                className="rounded-[12px] [border:1px_solid_#dfe8f5] [background:linear-gradient(135deg,#fff,#fbfcff)] [box-shadow:0_4px_10px_#294a9110,0_1px_2px_#243b6a12] [padding:13px_8px] text-[13px]"
+                                key={name}
+                            >
+                                <b className="flex items-center gap-[5px]">
+                                    <Icon size={18} className="text-[color:var(--blue)]" />
                                     {name}
                                 </b>
-                                <span className={'chip ' + (state ? 'orange' : 'green')}>{state || 'Đang chạy'}</span>
-                                <small>
+                                <span
+                                    className={chip(state ? 'orange' : 'green', {
+                                        pad: '[padding:4px_6px]',
+                                        size: 'text-[11px]',
+                                        extra: '[margin:11px_0_3px]',
+                                    })}
+                                >
+                                    {state || 'Đang chạy'}
+                                </span>
+                                <small className="mt-[9px]!">
                                     {name === 'Sweeper' ? 'Lần chạy' : name === 'MySQL' ? 'Độ trễ' : 'Thông tin'}
                                 </small>
-                                <strong>{info}</strong>
-                                <small>{note}</small>
-                                <b>{value}</b>
+                                <strong className="text-[16px]">{info}</strong>
+                                <small className="mt-[9px]!">{note}</small>
+                                <b className="flex items-center gap-[5px]">{value}</b>
                             </div>
                         ))}
                     </div>
                 </section>
             </div>
-            <div className="grid3">
-                <section className="box">
+            <div className="grid gap-[var(--gap)] min-[1261px]:grid-cols-[1.05fr_1.27fr_0.9fr] min-[721px]:max-[1260.98px]:grid-cols-[repeat(2,minmax(0,1fr))] max-[720.98px]:grid-cols-[minmax(0,1fr)]">
+                <section className={panel}>
                     <Title icon={HardDrive}>Lưu trữ và sao lưu</Title>
                     <Ring
+                        variant="monitor"
                         label="MB"
                         items={[
                             ['Tài liệu', d.storage[0] / 1e6],
                             ['Đề thi', d.storage[1] / 1e6],
                         ]}
                     />
-                    <p className="line">
-                        Đã dùng / tổng phân vùng<b>{num(d.used / 1e9)} / {num(d.capacity / 1e9)} GB</b>
+                    <p className={line}>
+                        Đã dùng / tổng phân vùng<b className={lineValue}>{num(d.used / 1e9)} / {num(d.capacity / 1e9)} GB</b>
                     </p>
-                    <p className="line">Còn trống<b>{num((d.capacity - d.used) / 1e9)} GB</b></p>
+                    <p className={line}>
+                        Còn trống<b className={lineValue}>{num((d.capacity - d.used) / 1e9)} GB</b></p>
                     <small>Sao lưu ngoài VPS · chưa nhận báo cáo</small>
                 </section>
-                <section id="alerts" className="box">
+                <section id="alerts" className={panel}>
                     <Title icon={Bell}>Cảnh báo hệ thống</Title>
                     <Alerts items={result.alerts} />
                 </section>
-                <div className="connections">
-                    <section className="box">
+                <div className="grid gap-[14px] max-[1260.98px]:col-span-full">
+                    <section className={panel}>
                         <Title icon={Database}>Kết nối MySQL</Title>
-                        <div className="line">
-                            Truy vấn kiểm tra<b>{value(d.db_ms, ' ms')}</b>
+                        <div className={line}>
+                            Truy vấn kiểm tra<b className={bigValue}>{value(d.db_ms, ' ms')}</b>
                         </div>
-                        <div className="line">
+                        <div className={line}>
                             Đang mở / giới hạn
-                            <b>
+                            <b className={bigValue}>
                                 {value(d.connections)} / {value(d.limit)}
                             </b>
                         </div>
                     </section>
-                    <section className="box">
+                    <section className={panel}>
                         <Title icon={Network}>Kết nối realtime</Title>
-                        <div className="line">
-                            Luồng SSE đang mở<b>{value(d.streams)}</b>
+                        <div className={line}>
+                            Luồng SSE đang mở<b className={bigValue}>{value(d.streams)}</b>
                         </div>
                         <small>Một người dùng có thể mở nhiều kết nối.</small>
                     </section>
                 </div>
             </div>
             {result.history.length > 0 && (
-                <section className="box">
+                <section className={panel}>
                     <Title icon={Bell}>Lịch sử cảnh báo trong khoảng đã chọn</Title>
                     <Alerts history items={result.history} />
                 </section>

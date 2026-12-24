@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { addExamStudent, examSettingsError, findAddableStudents, type AddableStudent } from '../services/teacherExamSettingsService'
-import styles from './TeacherExamSettings.module.css'
+import styles from './teacherExamSettingsClasses'
 
 type StudentSearch = { results: AddableStudent[] } | { error: string }
 

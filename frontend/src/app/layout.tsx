@@ -18,10 +18,20 @@ export const metadata: Metadata = {
   icons: { icon: { url: '/favicon-ve.png', type: 'image/png', sizes: '64x64' } },
 }
 
+// Reserve native scrollbar space only on the student dashboard and exam overview.
+const nativeScroll = [
+  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar]:size-[revert]!',
+  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-track]:[background:revert]!',
+  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-thumb]:[background:revert]!',
+  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-thumb]:rounded-[revert]!',
+].join(' ')
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi" className={plusJakartaSans.variable}>
-      <body><BrowserDiagnostics /><FormValidation />{children}</body>
+    <html lang="vi" className={`${plusJakartaSans.variable} ${nativeScroll}
+      [&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-width:auto]
+      [&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-gutter:stable]`}>
+      <body className={nativeScroll}><BrowserDiagnostics /><FormValidation />{children}</body>
     </html>
   )
 }

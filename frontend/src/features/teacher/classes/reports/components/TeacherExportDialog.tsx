@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import buttons from '../../components/TeacherClassesPage.module.css'
-import styles from '../../create/components/TeacherCreateClassDialog.module.css'
+import buttons from '../../components/teacherClassesPageClasses'
+import styles from '../../create/components/teacherCreateClassDialogClasses'
 import { ChevronDown, CalendarDays, ChartNoAxesColumn, Download, FileDown, FileSpreadsheet, FileText, GraduationCap, StickyNote, Users, X } from 'lucide-react'
 import { useTeacherReportSelection } from '../useTeacherReportSelection'
 import { exportReport, type ExportSection } from '../services/reportService'
-import s from './TeacherExportDialog.module.css'
+import s from './teacherExportDialogClasses'
 
 const items = [
     ['grades', ChartNoAxesColumn, 'Điểm số', 'Kết quả bài kiểm tra, điểm trung bình'],

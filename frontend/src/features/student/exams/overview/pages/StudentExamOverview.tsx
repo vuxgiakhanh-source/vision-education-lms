@@ -5,7 +5,7 @@ import { StudentExamScores, type StudentScoreSummary } from '../components/Stude
 import { StudentExamStatistics, type StatisticsPreview } from '../components/StudentExamStatistics'
 import { StudentExamLeaderboard } from '../../leaderboard/StudentExamLeaderboard'
 import { StudentExamList, type StudentExamListProps } from '../components/StudentExamList'
-import styles from '../components/StudentExamOverview.module.css'
+import styles from '../components/studentExamOverviewClasses'
 
 const views = [
     { id: 'exams', label: 'Kỳ thi', icon: CalendarDays },

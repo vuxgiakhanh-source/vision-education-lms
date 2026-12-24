@@ -1,5 +1,4 @@
 import { TeacherAttendancePicker } from './TeacherAttendancePicker'
-import './TeacherClassAttendance.css'
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, UserRound, Users } from 'lucide-react'
 import { useState } from 'react'
 import { parseCenterDateTime } from '../../../../../lib/date'

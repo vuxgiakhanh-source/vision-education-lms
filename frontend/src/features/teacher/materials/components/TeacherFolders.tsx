@@ -5,7 +5,7 @@ import { Pencil } from 'lucide-react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { folderIndex, readFolders, saveFolders, type Scope, type Tree } from '../services/teacherFolderService'
 import { TeacherFolderEditor } from './TeacherFolderEditor'
-import s from './TeacherFolderEditor.module.css'
+import s from './teacherFolderEditorClasses'
 
 export function useTeacherFolders(scope: Scope, grade: number, enabled = true) {
     const [tree, setTree] = useState<Tree>()

@@ -100,6 +100,11 @@ export async function editPracticeLabels(paperId: number, previous: PracticeLabe
     await authenticatedApi.put(`${practice}/papers/${paperId}/labels`, { previous: clean(previous), labels: clean(labels) })
 }
 
+/** Em sửa đáp án một câu của đề mình tải lên; máy chủ chấm lại các lượt đã nộp. previous là đáp án em đang thấy. */
+export async function editAnswerKey(paperId: number, questionId: string, previous: ExamAnswer | string[] | null, answer: ExamAnswer) {
+    await authenticatedApi.put(`${practice}/papers/${paperId}/answer-key/${encodeURIComponent(questionId)}`, { previous, answer })
+}
+
 export async function getPracticeQuestions(signal: AbortSignal) {
     return (await authenticatedApi.get<{ nodes: KnowledgeFolder[]; questions: BankQuestion[] }>(`${practice}/question-bank`, { signal })).data
 }
@@ -196,8 +201,12 @@ export async function previewPractice(source: UploadedExamSource, signal: AbortS
   return response.data
 }
 
-export async function savePracticePreview(source: UploadedExamSource, exam: number, title: string, key: string, labels: PracticeLabels) {
-  await authenticatedApi.post(`${sourceUrl(source)}/save`, null, {
+/** Chữ em sửa theo mã câu "<phần>.<câu>" rồi theo "stem" hoặc nhãn phương án. Không có đáp án. */
+export type PracticeTextEdits = Record<string, Record<string, string>>
+
+export async function savePracticePreview(source: UploadedExamSource, exam: number, title: string, key: string, labels: PracticeLabels,
+  edits: PracticeTextEdits = {}) {
+  await authenticatedApi.post(`${sourceUrl(source)}/save`, Object.keys(edits).length ? { edits } : null, {
     params: { ...labels, exam, title, kind: source.kind, client_key: key }, timeout: 35000,
   })
 }

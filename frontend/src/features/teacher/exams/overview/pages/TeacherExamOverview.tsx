@@ -1,5 +1,6 @@
 'use client'
 
+import room from './teacherExamOverviewClasses'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { ArrowRight, CalendarPlus, Layers, MonitorCheck } from 'lucide-react'
@@ -17,6 +18,7 @@ import {
     type PendingExamDraft,
 } from '../../drafts/pendingDrafts'
 import { TeacherExamTable } from '../components/TeacherExamTable'
+import { teacherReferenceMain } from '../../../../../components/layout/teacher/teacherShellClasses'
 
 // Giữ bản lưu để đồng bộ theo key, chỉ ẩn thẻ khi không còn nội dung.
 function hasDraftContent(draft: ExamDraftFields & Pick<ExamDraft, 'schedule_inputs'>) {
@@ -126,9 +128,9 @@ export function TeacherExamOverview({ preview, query, createdId }: {
     }
 
     return (
-        <main id="exam-overview" className="room-overview teacher-reference-main">
-            <header className="room-banner">
-                <span className="room-banner-icon">
+        <main id="exam-overview" className={`${room.overview} ${teacherReferenceMain}`}>
+            <header className={room.banner}>
+                <span className={room.bannerIcon}>
                     <MonitorCheck size={20} aria-hidden="true" />
                 </span>
                 <div>
@@ -138,39 +140,39 @@ export function TeacherExamOverview({ preview, query, createdId }: {
                     <TeacherClassificationPrompt />
                 </div>
             </header>
-            <div className="room-actions">
-                <Link className="room-action" href="/teacher-materials?tab=papers"
+            <div className={room.actions}>
+                <Link className={room.action} href="/teacher-materials?tab=papers"
                     aria-labelledby="room-bank-action-title"
                 >
-                    <span className="room-action-icon">
+                    <span className={room.actionIcon}>
                         <Layers aria-hidden="true" />
                     </span>
-                    <span className="room-action-copy">
+                    <span className={room.actionCopy}>
                         <strong id="room-bank-action-title">Kho đề &amp; câu hỏi</strong>
                     </span>
-                    <span className="room-action-arrow">
+                    <span className={room.actionArrow}>
                         <ArrowRight size={18} aria-hidden="true" />
                     </span>
                 </Link>
                 <button
                     type="button"
-                    className="room-action"
+                    className={room.action}
                     data-tone="green"
                     onClick={startDraft}
                     aria-labelledby="room-create-action-title"
                 >
-                    <span className="room-action-icon">
+                    <span className={room.actionIcon}>
                         <CalendarPlus aria-hidden="true" />
                     </span>
-                    <span className="room-action-copy">
+                    <span className={room.actionCopy}>
                         <strong id="room-create-action-title">Tạo kỳ thi</strong>
                     </span>
-                    <span className="room-action-arrow">
+                    <span className={room.actionArrow}>
                         <ArrowRight size={18} aria-hidden="true" />
                     </span>
                 </button>
             </div>
-            <div className="room-overview-body">
+            <div className={room.overviewBody}>
                 <TeacherExamTable key={query} preview={preview} initialQuery={query} createdId={createdId} />
                 <TeacherExamDraftPanel cards={cards} status={Array.isArray(exams) ? 'ready' : exams} onDiscard={discardDraft} />
             </div>

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { ArrowRight, ChartNoAxesCombined } from 'lucide-react'
 import type { ExamMonitorStudent } from '../../overview/services/publishedExamService'
 import { examProgressGroups, examScoreNumber, examStudentGroup, type ExamProgressGroup } from '../teacherExamStatus'
-import styles from '../TeacherExamDetails.module.css'
+import styles from '../teacherExamDetailsClasses'
 
 type Counts = Record<ExamProgressGroup, number>
 

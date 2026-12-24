@@ -7,9 +7,9 @@ import { classWeekdays } from '../create/types/classSetup'
 import {
     previewWeekly, readWeekly, saveWeekly, type WeeklyChange, type WeeklyResult, type WeeklyState,
 } from '../overview/services/teacherClassesService'
-import styles from '../create/components/TeacherCreateClassDialog.module.css'
-import buttons from './TeacherClassesPage.module.css'
-import ui from './TeacherWeeklyEditor.module.css'
+import styles from '../create/components/teacherCreateClassDialogClasses'
+import buttons from './teacherClassesPageClasses'
+import ui from './teacherWeeklyEditorClasses'
 
 function errorText(error: unknown) {
     const detail = isAxiosError(error) && error.response?.data?.detail

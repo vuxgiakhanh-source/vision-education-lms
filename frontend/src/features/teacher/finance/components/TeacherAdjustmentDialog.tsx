@@ -4,8 +4,8 @@ import { randomUuid } from '../../../../lib/randomUuid'
 import { money, period, showDate, type Balance } from '../finance'
 import { readLedger, adjustSurplus, correctReceipt, type Charge, type Payment, type Receipt } from '../services/teacherTuitionService'
 import { TeacherStudentSearch } from './TeacherStudentSearch'
-import s from '../TeacherFinance.module.css'
-import t from './TeacherAdjustment.module.css'
+import s from '../teacherFinanceClasses'
+import t from './teacherAdjustmentClasses'
 
 export type Adjustment = { student: Balance; month: string; receipt?: Receipt }
 type Props = {

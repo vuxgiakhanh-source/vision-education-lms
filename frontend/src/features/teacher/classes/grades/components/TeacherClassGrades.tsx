@@ -8,7 +8,6 @@ import { useTeacherClassGrades, type ClassGradesProps } from '../useTeacherClass
 import type { ClassGrades, GradeCellStatus } from '../services/classGradesService'
 import { rosterIdentities } from '../../../../../components/TeacherRosterIdentity'
 import { TeacherScoreForm } from './TeacherScoreForm'
-import './TeacherClassGrades.css'
 
 const statusLabel: Record<Exclude<GradeCellStatus, 'scored'>, string> = {
     ungraded: 'Chờ chấm',

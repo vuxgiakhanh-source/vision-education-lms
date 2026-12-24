@@ -7,8 +7,8 @@ import { BarChart3, Download, ExternalLink, List, Search, TrendingDown, Trending
 import type { ExamMonitorInfo, ExamMonitorStudent } from '../../../overview/services/publishedExamService'
 import { TeacherExamResultReview } from './TeacherExamResultReview'
 import { examScoreNumber } from '../../teacherExamStatus'
-import detailStyles from '../../TeacherExamDetails.module.css'
-import styles from './TeacherExamResults.module.css'
+import detailStyles from '../../teacherExamDetailsClasses'
+import styles from './teacherExamResultsClasses'
 
 const metrics = [
     { label: 'Điểm cao nhất', tone: 'high', icon: TrendingUp },

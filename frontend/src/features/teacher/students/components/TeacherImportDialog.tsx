@@ -6,7 +6,7 @@ import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { getStudentCreateOptions } from '../services/studentCreateService'
 import { downloadAccounts, downloadTemplate, uploadStudents, type ImportResult } from '../services/studentImportService'
-import s from './TeacherImportDialog.module.css'
+import s from './teacherImportDialogClasses'
 
 export function TeacherImportDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null)

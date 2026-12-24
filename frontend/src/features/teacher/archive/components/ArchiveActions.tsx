@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { masked, placement, statuses, updateStudent, type Former } from '../services/archiveService'
-import s from './Archive.module.css'
+
+const dialogClass = `m-auto w-[min(440px,92vw)] rounded-[18px] border-0 bg-white p-[24px] text-inherit backdrop:bg-[#0c234266]
+    [&_h2]:text-[1.3rem] [&_h2]:font-[750] [&_p]:mt-[10px] [&_p]:[overflow-wrap:anywhere] [&_[role=alert]]:text-[#a82032]
+    [&_code]:bg-[#eef4fd] [&_code]:p-[4px] [&_code]:select-all
+    [&>div]:mt-[22px] [&>div]:flex [&>div]:flex-wrap [&>div]:justify-end [&>div]:gap-[10px]
+    [&_button]:rounded-[9px] [&_button]:border [&_button]:border-[#ccdef8] [&_button]:bg-[#edf5ff] [&_button]:px-[13px] [&_button]:py-[8px]
+    [&_button]:text-[.88rem] [&_button]:font-bold [&_button]:text-(--blue)
+    [&_button:last-child]:bg-(--blue) [&_button:last-child]:text-white
+    [&_select]:mt-[18px] [&_select]:w-full [&_select]:rounded-[9px] [&_select]:border [&_select]:border-(--line) [&_select]:p-[10px]`
 
 type Props = {
     student: Former
@@ -71,7 +79,7 @@ export function ArchiveActions({ student, admin, close, refresh }: Props) {
         } finally { setBusy(false) }
     }
 
-    return <dialog ref={dialog} className={s.dialog} aria-labelledby="archive-person"
+    return <dialog ref={dialog} className={dialogClass} aria-labelledby="archive-person"
         onCancel={e => { e.preventDefault(); if (!busy && !password) close() }}>
         <h2 id="archive-person">{person.name}</h2>
         <p>HS{person.id} · {masked(person.phone)} · Khối {person.grade}</p>

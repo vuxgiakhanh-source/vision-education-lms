@@ -3,8 +3,8 @@ import { useRef, useState } from 'react'
 import { scheduleHorizon } from '../../../../lib/date'
 import { teachingShiftIds, teachingShifts, type TeachingShift } from '../../sessions/types/teacherSessionTypes'
 import { classWeekdays } from '../create/types/classSetup'
-import styles from '../create/components/TeacherCreateClassDialog.module.css'
-import buttons from './TeacherClassesPage.module.css'
+import styles from '../create/components/teacherCreateClassDialogClasses'
+import buttons from './teacherClassesPageClasses'
 
 export type WeeklySlot = { weekday: number; shift: TeachingShift }
 export type WeeklySchedule = { weeklySlots: WeeklySlot[]; firstDate: string; lastDate: string }

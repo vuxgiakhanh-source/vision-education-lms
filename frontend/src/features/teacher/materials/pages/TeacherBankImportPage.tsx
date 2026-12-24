@@ -11,9 +11,10 @@ import { TeacherPdfReview } from '../../exams/imports/review/pdf/components/Teac
 import { getExamSource, getExamSourceFile, type ExamSourceInfo } from '../../exams/imports/services/sourceFileService'
 import { previewBankPaper } from '../../exams/exam_bank/services/examBankService'
 import type { AttachedExamPaper } from '../../exams/imports/review/services/reviewPaperService'
-import '../../exams/TeacherExamForm.css'
-import '../../exams/imports/review/components/TeacherExamReview.css'
-import '../../exams/create_exam/pages/TeacherCreateExamPage.css'
+import examForm from '../../exams/teacherExamFormClasses'
+import examReview from '../../exams/imports/review/components/teacherExamReviewClasses'
+import examCreate from '../../exams/create_exam/pages/teacherCreateExamClasses'
+import { teacherReferenceMain } from '../../../../components/layout/teacher/teacherShellClasses'
 
 const discardMessage = 'Bỏ các thay đổi chưa lưu trong màn duyệt đề?'
 const bankUrl = '/teacher-materials?tab=papers'
@@ -80,8 +81,8 @@ export function TeacherBankImportPage() {
     }
 
     return (
-        <main className="teacher-reference-main" data-exam-review={open ? '' : undefined}>
-            <div id="teacher-exams-view">
+        <main className={[teacherReferenceMain, examReview.layout].join(' ')} data-exam-review={open ? '' : undefined}>
+            <div id="teacher-exams-view" className={[examForm.form, examCreate.create, examReview.review].join(' ')}>
                 <div className="exam-wizard" hidden={open}>
                     <section className="exam-card">
                         <header className="exam-card-head"><h1>{editing ? 'Sửa câu trong đề' : 'Tải đề vào Kho đề thi'}</h1></header>

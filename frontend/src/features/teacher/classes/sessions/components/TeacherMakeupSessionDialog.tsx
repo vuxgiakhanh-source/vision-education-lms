@@ -6,7 +6,7 @@ import { formatLessonDate, TeacherSessionDialog } from '../../../sessions/compon
 import { addMakeupSession } from '../../../sessions/makeup_session/services/makeupSessionService'
 import type { TeacherSessionRecord } from '../../../sessions/types/teacherSessionTypes'
 import { teachingShiftIds, teachingShifts, type TeachingShift } from '../../../sessions/types/teacherSessionTypes'
-import styles from '../../../sessions/components/TeacherSessionDialog.module.css'
+import styles from '../../../sessions/components/teacherSessionDialogClasses'
 
 type Props = {
     lesson: TeacherSessionRecord

@@ -1,5 +1,6 @@
 'use client'
 
+import room from '../pages/teacherExamOverviewClasses'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { examKindLabels } from '../../../../../components/exams/examKind'
@@ -69,21 +70,21 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
     }
 
     return (
-        <section className="room-panel" aria-labelledby="exam-rooms-title">
-            <header className="room-panel-head">
+        <section className={room.panel} aria-labelledby="exam-rooms-title">
+            <header className={room.panelHead}>
                 <h2 id="exam-rooms-title">
                     <ListChecks size={22} aria-hidden="true" />
                     Danh sách kỳ thi
                 </h2>
                 <button
                     type="button"
-                    className="room-outline room-calendar"
+                    className={[room.outline, room.calendar].join(' ')}
                     onClick={() => openDetails(null)}
                 >
                     <CalendarDays size={17} aria-hidden="true" /> Xem lịch thi
                 </button>
             </header>
-            <div className="room-filters">
+            <div className={room.filters}>
                 <TeacherExamClassFilter labels={classLabels} groups={groups} catalog={catalog} value={selectedGroup} onChange={setSelectedGroup} />
                 <select
                     aria-label="Lọc kỳ thi theo trạng thái"
@@ -97,7 +98,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                         </option>
                     ))}
                 </select>
-                <label className="room-search">
+                <label className={room.search}>
                     <Search size={21} aria-hidden="true" />
                     <input
                         aria-label="Tìm trong danh sách kỳ thi"
@@ -109,12 +110,12 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                 </label>
             </div>
             <div
-                className="room-table-wrap"
+                className={room.tableWrap}
                 tabIndex={0}
                 role="region"
                 aria-labelledby="exam-rooms-title"
             >
-                <table className="room-table">
+                <table className={room.table}>
                     <caption className="sr-only">Danh sách kỳ thi và số học sinh đã nộp</caption>
                     <thead>
                         <tr>
@@ -125,7 +126,7 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                                 ['Đã nộp', ClipboardCheck, 'Đã nộp bài'],
                             ] as const).map(([label, Icon, title]) => (
                                 <th scope="col" key={label} aria-label={title}>
-                                    <span className="room-column-label">
+                                    <span className={room.columnLabel}>
                                         <Icon size={16} aria-hidden="true" />
                                         {label}
                                     </span>
@@ -141,14 +142,14 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                             return (
                                 <tr key={row.id}>
                                     <th scope="row">
-                                        <div className="room-paper-name">
+                                        <div className={room.paperName}>
                                             <FileText size={17} aria-hidden="true" />
                                             {preview ? (
-                                                <button type="button" className="room-row-title" aria-haspopup="dialog" onClick={() => openDetails(row.id)}>
+                                                <button type="button" className={room.rowTitle} aria-haspopup="dialog" onClick={() => openDetails(row.id)}>
                                                     {row.title}
                                                 </button>
                                             ) : (
-                                                <Link className="room-row-title" href={`/teacher-exams/${row.id}`}>
+                                                <Link className={room.rowTitle} href={`/teacher-exams/${row.id}`}>
                                                     {row.title}
                                                 </Link>
                                             )}
@@ -158,20 +159,20 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                                     <td>
                                         <TeacherExamGroups groups={row.groups} title={row.title} catalog={catalog} audience={row.audience} />
                                     </td>
-                                    <td><span className="room-duration"><Clock3 size={15} aria-hidden="true" />{row.durationMinutes} phút</span></td>
+                                    <td><span className={room.duration}><Clock3 size={15} aria-hidden="true" />{row.durationMinutes} phút</span></td>
                                     <td>
-                                        <div className="room-progress" title={row.total ? `${Math.floor(percent)}% đã nộp` : 'Chưa có học sinh'}>
+                                        <div className={room.progress} title={row.total ? `${Math.floor(percent)}% đã nộp` : 'Chưa có học sinh'}>
                                             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" strokeWidth="3" aria-hidden="true">
                                                 <circle cx="12" cy="12" r="10" stroke="#e1eaf7" />
                                                 {percent > 0 && <circle cx="12" cy="12" r="10" pathLength="100"
                                                     stroke={percent === 100 ? '#119365' : '#2978e5'}
                                                     strokeDasharray={`${percent} 100`} transform="rotate(-90 12 12)" />}
                                             </svg>
-                                            <span>{row.submitted}<span className="room-total">/{row.total}</span></span>
+                                            <span>{row.submitted}<span className={room.total}>/{row.total}</span></span>
                                         </div>
                                     </td>
                                     <td>
-                                        <span className="room-status" data-state={row.state}>
+                                        <span className={room.status} data-state={row.state}>
                                             {status}
                                         </span>
                                     </td>
@@ -182,28 +183,28 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                 </table>
             </div>
             {!preview && failed && (
-                <div className="room-empty">
+                <div className={room.empty}>
                     <p role="status">{exams ? 'Chưa cập nhật được danh sách kỳ thi.' : 'Chưa tải được danh sách kỳ thi.'}</p>
-                    <button type="button" className="room-outline mt-2" onClick={retry}>
+                    <button type="button" className={[room.outline, "mt-2"].join(' ')} onClick={retry}>
                         Thử lại
                     </button>
                 </div>
             )}
-            {!preview && exams === null && !failed && <p className="room-empty">Đang tải danh sách kỳ thi…</p>}
+            {!preview && exams === null && !failed && <p className={room.empty}>Đang tải danh sách kỳ thi…</p>}
             {(preview || exams !== null) && !visible.length && (
-                <p className="room-empty">
+                <p className={room.empty}>
                     {rows.length
                         ? 'Không tìm thấy kỳ thi phù hợp.'
                         : 'Chưa có dữ liệu kỳ thi để hiển thị.'}
                 </p>
             )}
             {preview && <p className="sr-only">Dữ liệu mẫu từ bản thiết kế</p>}
-            <dialog ref={dialog} className="room-dialog room-exam-details" aria-labelledby="room-details-title"
+            <dialog ref={dialog} className={[room.dialog, room.examDetails].join(' ')} aria-labelledby="room-details-title"
                 onClose={() => setSelectedExam(null)}>
                 <h1 id="room-details-title">{dialogRow?.title ?? 'Lịch thi'}</h1>
                 {dialogRow ? (
                     <>
-                        <p className="room-details-meta">
+                        <p className={room.detailsMeta}>
                             {dialogRow.audience} · {dialogRow.date}, {dialogRow.time}
                             {` · ${dialogRow.submitted}/${dialogRow.total} bài đã nộp`}
                         </p>
@@ -219,9 +220,9 @@ export function TeacherExamTable({ preview, initialQuery, createdId }: {
                 ) : (
                     <p className="mt-4">Chưa có kỳ thi trong lịch.</p>
                 )}
-                {preview && <p className="room-preview-note">Xem trước bằng dữ liệu mẫu</p>}
+                {preview && <p className={room.previewNote}>Xem trước bằng dữ liệu mẫu</p>}
                 <form method="dialog" className="mt-5">
-                    <button className="room-outline">Đóng</button>
+                    <button className={room.outline}>Đóng</button>
                 </form>
             </dialog>
         </section>

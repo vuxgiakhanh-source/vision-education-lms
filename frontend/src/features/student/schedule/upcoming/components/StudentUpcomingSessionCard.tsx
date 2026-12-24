@@ -1,7 +1,7 @@
 import { BookOpen, Calendar } from 'lucide-react'
 import { formatLocalDateTimeRange } from '../../../../../lib/date'
 import type { UpcomingSession } from '../services/upcomingScheduleService'
-import styles from '../../StudentSchedule.module.css'
+import styles from '../../studentScheduleClasses'
 
 interface StudentUpcomingSessionCardProps {
     session: UpcomingSession | null | undefined

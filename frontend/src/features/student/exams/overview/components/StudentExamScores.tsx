@@ -2,7 +2,7 @@ import { BarChart3, Target, Trophy } from 'lucide-react'
 import { useId, type CSSProperties } from 'react'
 import { EmptyState } from '../../../../../components/EmptyState'
 import { useExamScores } from './useExamScores'
-import styles from './StudentExamOverview.module.css'
+import styles from './studentExamOverviewClasses'
 
 export type StudentScoreSummary = {
     average: number

@@ -3,8 +3,8 @@ import { useRef, useState } from 'react'
 import { searchText } from '../../../../lib/text'
 import { classroom, studentNames } from '../mock/studentClassroomMock'
 import type { StudentClassRoster } from '../services/studentClassService'
-import dashboardStyles from '../StudentDashboard.module.css'
-import styles from './StudentClassMembers.module.css'
+import dashboardStyles from '../studentDashboardClasses'
+import styles from './studentClassMembersClasses'
 
 const vietnameseNames = new Intl.Collator('vi')
 const demoRoster: StudentClassRoster = { class_name: classroom.name, names: studentNames, my_index: null }

@@ -1,6 +1,0 @@
-.badge { display:grid; place-items:center; flex:none; inline-size:3.18rem; aspect-ratio:1; border-radius:.9rem; color:#314a70; background:#e9eef7; font-size:.66rem; font-weight:800; line-height:1.5; }
-.badge > span { position:relative; box-shadow:0 3px 9px #19284214; border:1px solid currentColor; border-radius:.22rem; padding:.28rem .16rem; background:#ffffffb5; }
-.badge[data-ext="PDF"] { color:#b9253b; background:#fae9ee; }
-.badge:is([data-ext="PPTX"],[data-ext="PPT"]) { color:#9b5808; background:#fff1df; }
-.badge:is([data-ext="DOCX"],[data-ext="DOC"]) { color:#1662b4; background:#e2eefc; }
-@media (max-width:480px) { .badge { inline-size:2.58rem; border-radius:.65rem; } }

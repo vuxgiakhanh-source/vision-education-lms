@@ -1,12 +1,12 @@
 import { isAxiosError } from 'axios'
 import { TeacherWeeklyEditor } from '../../components/TeacherWeeklyEditor'
-import ui from '../../components/TeacherWeeklyEditor.module.css'
+import ui from '../../components/teacherWeeklyEditorClasses'
 import { CalendarPlus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatDayMonthYear } from '../../../../../lib/date'
 import { teachingShifts, type TeachingSlot } from '../../../sessions/types/teacherSessionTypes'
-import buttons from '../../components/TeacherClassesPage.module.css'
-import styles from '../../create/components/TeacherCreateClassDialog.module.css'
+import buttons from '../../components/teacherClassesPageClasses'
+import styles from '../../create/components/teacherCreateClassDialogClasses'
 import { getSlotOptions, insertClassLesson, type SlotOption } from '../../overview/services/teacherClassesService'
 
 function errorMessage(error: unknown, fallback: string) {

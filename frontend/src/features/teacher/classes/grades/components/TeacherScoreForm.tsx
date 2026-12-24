@@ -8,7 +8,7 @@ import {
 } from '../services/teacherScoreFormService'
 import { errorText, ScoreEntry, SheetDialog } from '../../../../score-forms/ScoreEntry'
 import { useScoreUpdates } from '../../../../score-forms/useScoreUpdates'
-import s from '../../../../score-forms/ScoreForm.module.css'
+import s from '../../../../score-forms/scoreFormClasses'
 
 export function TeacherScoreForm({ sid, revision, changed, actions, sessionRemoved }: {
     actions: HTMLSpanElement | null; sid: number; revision: number; changed: () => void

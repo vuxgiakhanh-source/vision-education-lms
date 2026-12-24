@@ -27,7 +27,8 @@ import {
 import { searchText } from '../../../../lib/text'
 import type { Row } from '../studentRows'
 import { previewStatus, TeacherStudentStatus } from '../components/TeacherStudentStatus'
-import s from './TeacherStudentsPage.module.css'
+import s from './teacherStudentsPageClasses'
+import { teacherReferenceMain } from '../../../../components/layout/teacher/teacherShellClasses'
 
 const actions = [
     ['Xem hồ sơ', Eye],
@@ -179,7 +180,7 @@ export function TeacherStudentsPage({ initialQuery = '', initialAttention = fals
         dialog.current?.showModal()
     }
     return (
-        <main className={`teacher-reference-main ${s.page}`}>
+        <main className={`${teacherReferenceMain} ${s.page}`}>
             {accounts && <dialog className={s.modal} ref={support} aria-labelledby="account-support-title"
                 onClose={() => {
                     setAccountId(undefined)

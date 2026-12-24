@@ -10,7 +10,6 @@ import {
     type PaperScoring,
 } from '../../exams/scoring/services/paperScoringService'
 import { TeacherReviewQuestionTags } from '../../exams/imports/review/components/TeacherReviewQuestionTags'
-import '../../exams/imports/review/components/TeacherExamReview.css'
 import type { QuestionClassification, PaperAnswer } from '../../exams/imports/review/services/reviewPaperService'
 import {
     getPaperDetails,
@@ -22,7 +21,7 @@ import {
 } from '../services/teacherPaperSettingsService'
 import { TeacherBankDialog } from './TeacherBankLayout'
 import { useTeacherFolders } from './TeacherFolders'
-import b from './TeacherBank.module.css'
+import b from './teacherBankClasses'
 
 const panels = ['Thông tin đề', 'Đáp án', 'Thang điểm', 'Dạng bài và mức độ'] as const
 const grades = [10, 11, 12]
@@ -287,7 +286,7 @@ export function TeacherPaperSettings({
                                 Đổi tên
                             </button>
                             {paper.source_kind && (
-                                <Link className={b.primary} href={'/teacher-materials/import?paper=' + id}>
+                                <Link className={`${b.primary} flex items-center justify-center`} href={'/teacher-materials/import?paper=' + id}>
                                     Sửa câu
                                 </Link>
                             )}

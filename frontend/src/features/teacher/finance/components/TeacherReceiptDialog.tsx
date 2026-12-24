@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { receiptStatus, methods, type Receipt } from '../types/receipt'
 import { money, period, showDate, type Balance } from '../finance'
-import s from '../TeacherFinance.module.css'
+import s from '../teacherFinanceClasses'
 
 export type Selection = { student: Balance; receipt?: Receipt }
 

@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import type { Row } from '../../students/studentRows'
 import { money, period } from '../finance'
 import type { Charge } from '../services/teacherTuitionService'
-import s from '../TeacherFinance.module.css'
+import s from '../teacherFinanceClasses'
 
 type Props = {
     month: string

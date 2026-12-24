@@ -8,8 +8,9 @@ import { useReviewSave } from '../../../imports/review/useReviewSave'
 import { getExamAnswers, type ExamAnswers } from '../../../imports/review/services/reviewPaperService'
 import { TeacherPdfReview } from '../../../imports/review/pdf/components/TeacherPdfReview'
 import { TeacherDocxReview } from '../../../imports/review/docx/components/TeacherDocxReview'
-import '../../../TeacherExamForm.css'
-import '../../../imports/review/components/TeacherExamReview.css'
+import examForm from '../../../teacherExamFormClasses'
+import examReview from '../../../imports/review/components/teacherExamReviewClasses'
+import { teacherReferenceMain } from '../../../../../../components/layout/teacher/teacherShellClasses'
 
 type ReviewSource = { answers: ExamAnswers; source: ExamSourceInfo; file: File; url: string }
 
@@ -46,7 +47,7 @@ export function TeacherPublishedExamReview({ examId, paperId }: { examId: number
 
     if (!review || typeof review === 'string') {
         return (
-            <main className="teacher-reference-main">
+            <main className={teacherReferenceMain}>
                 <Link href={settingsUrl} replace>Quay lại Cài đặt kỳ thi</Link>
                 {review === null ? <p role="status">Đang mở đề đã chốt…</p>
                         : <p><span role="alert">Chưa tải được đề đã chốt.</span>{' '}
@@ -69,8 +70,8 @@ export function TeacherPublishedExamReview({ examId, paperId }: { examId: number
         onBack: () => router.replace(settingsUrl),
     }
     return (
-        <main className="teacher-reference-main" data-exam-review="">
-            <div id="teacher-exams-view">
+        <main className={[teacherReferenceMain, examReview.layout].join(' ')} data-exam-review="">
+            <div id="teacher-exams-view" className={[examForm.form, examReview.review].join(' ')}>
                 {review.source.kind === 'pdf' ? <TeacherPdfReview {...props} pdfUrl={review.url} />
                     : <TeacherDocxReview key={paperId} {...props} file={review.file} url={review.url} />}
             </div>
@@ -80,7 +81,7 @@ export function TeacherPublishedExamReview({ examId, paperId }: { examId: number
 
 function StructuredAnswers({ paper, settingsUrl }: { paper: ExamAnswers; settingsUrl: string }) {
     const { savePublishedAnswers, confirmation, saving, saveError, savedMessage, errorMessage } = useReviewSave(false, paper.exam_id, paper)
-    return <main className="teacher-reference-main">
+    return <main className={teacherReferenceMain}>
         <form className="mx-auto max-w-3xl rounded-2xl border border-blue-100 bg-white p-4 text-[#142d52]" onSubmit={event => {
             event.preventDefault()
             const fields = new FormData(event.currentTarget)

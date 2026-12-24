@@ -35,9 +35,10 @@ import { cashAmount, receiptStatus, methods, type Receipt } from '../types/recei
 import { TeacherReceiptDialog, type Selection } from '../components/TeacherReceiptDialog'
 import { TeacherFinanceCharts } from '../components/TeacherFinanceCharts'
 import { TeacherHistoryRow, TeacherTuitionRow, type HistoryReceipt } from '../components/TeacherFinanceRows'
-import s from '../TeacherFinance.module.css'
+import s from '../teacherFinanceClasses'
 
 import { TeacherPayroll } from '../components/TeacherPayroll'
+import { teacherReferenceMain } from '../../../../components/layout/teacher/teacherShellClasses'
 
 const tabs = [
     ['Tổng quan', LayoutGrid],
@@ -404,7 +405,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
         </nav>
     )
     return (
-        <main className={`teacher-reference-main ${s.page}`}>
+        <main className={`${teacherReferenceMain} ${s.page}`}>
             <header className={s.banner}>
                 <Wallet />
                 <h1>Tài chính</h1>
