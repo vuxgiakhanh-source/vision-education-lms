@@ -147,16 +147,17 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
         wait(true)
         warn('')
         try {
-            const rows: Entry[] = []
-            let total = 0
-            for (let i = 1; i <= 100; i++) {
-                const res = await adminApi.get<Log>(url + '&page=' + i + '&size=500')
-                if (i === 1) total = res.data.total
-                if (total > 50000 || total !== res.data.total) throw new Error('range')
-                rows.push(...res.data.items)
-                if (rows.length === total) break
+            // Nhật ký luôn có dòng mới, nên chốt ở dòng mới nhất lúc bấm rồi đọc lùi về trước.
+            const found = new Map<number, Entry>()
+            let through = ''
+            for (let i = 1; ; i++) {
+                const { items, total } = (await adminApi.get<Log>(url + '&page=' + i + '&size=500' + through)).data
+                if (total > 50000) throw new Error('range')
+                if (i === 1 && items.length) through = '&through=' + items[0].id
+                items.forEach((item) => found.set(item.id, item))
+                if (items.length < 500) break
             }
-            if (new Set(rows.map((x) => x.id)).size !== total) throw new Error('range')
+            const rows = [...found.values()]
             const params = { start: filters.start, end: filters.end, rows: rows.length }
             await adminApi.post(endpoint + '/export', null, { params })
             await saveWorkbook('Nhật ký - ' + filters.start + ' đến ' + filters.end, [{
@@ -173,7 +174,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
         } catch (e) {
             warn(
                 e instanceof Error && e.message === 'range'
-                    ? 'Dữ liệu đã đổi hoặc vượt 50.000 dòng. Thu hẹp khoảng ngày rồi thử lại.'
+                    ? 'Có hơn 50.000 dòng. Thu hẹp khoảng ngày rồi thử lại.'
                     : message(e)
             )
         } finally {

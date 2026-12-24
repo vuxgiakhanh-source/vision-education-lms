@@ -7,10 +7,12 @@ from app.models.admin import AuditEntry as Entry
 from app.models.user import User
 
 
-def journal(service, start, end, role, area, action, result, query, page, size, actor):
+def journal(service, start, end, role, area, action, result, query, page, size, actor, through=None):
     service.access("journal")
     db = service.db
     filters = [Entry.at >= start, Entry.at < end + timedelta(days=1)]
+    if through is not None:  # Xuất tệp chốt ở dòng này để dòng mới ghi thêm không làm lệch trang.
+        filters.append(Entry.id <= through)
     if actor is not None:
         filters.append(Entry.actor == actor)
     if not service.root:

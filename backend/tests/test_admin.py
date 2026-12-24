@@ -85,6 +85,12 @@ def test_only_admin_can_read_and_export_journal(admin):
         assert client.get("/admin/journal", headers=auth(uid), params=params).status_code == 403
         assert client.post("/admin/journal/export", headers=auth(uid), params=export).status_code == 403
     assert client.get("/admin/journal", params={**params, "actor": 3}).json()["total"] == 1
+    newest = client.get("/admin/journal", params=params).json()
+    with factory.begin() as db:
+        record(db, 2, "teacher", "Lớp học", "Sửa", "10A", 200, "127.0.0.1")
+    assert client.get("/admin/journal", params=params).json()["total"] == newest["total"] + 1
+    fixed = client.get("/admin/journal", params={**params, "through": newest["items"][0]["id"]}).json()
+    assert (fixed["total"], fixed["items"]) == (newest["total"], newest["items"])
 
 
 def test_admin_change_stream_scopes(admin, tmp_path, monkeypatch):

@@ -283,10 +283,11 @@ def stream_system(request: Request, service: Admin,
 @router.get("/journal")
 def audit(service: Admin, start: date, end: date, actor: int | None = None, role: str = "", area: str = "", action: str = "",
           result: Literal["", "ok", "failed"] = "", query: str = Query("", max_length=120),
-          page: int = Query(1, ge=1, le=10000000), size: int = Query(20, ge=1, le=500)):
+          page: int = Query(1, ge=1, le=10000000), size: int = Query(20, ge=1, le=500),
+          through: Annotated[int | None, Query(gt=0)] = None):
     if start > end or end == date.max:
         raise HTTPException(422, "Khoảng ngày không hợp lệ.")
-    return journal(service, start, end, role, area, action, result, query.strip(), page, size, actor)
+    return journal(service, start, end, role, area, action, result, query.strip(), page, size, actor, through)
 
 
 @router.post("/journal/export", status_code=204)
