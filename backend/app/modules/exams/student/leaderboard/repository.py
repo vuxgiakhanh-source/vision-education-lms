@@ -1,9 +1,10 @@
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from app.models.classroom import Class
+from app.models.classroom import Class, ClassEnrollment
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
+from app.modules.classes.repository import assigned_to_class, enrolled_when_opened
 
 
 class LeaderboardRepository:
@@ -11,10 +12,12 @@ class LeaderboardRepository:
         self.db = db
 
     def eligible(self, student_ids, now):
+        # A student added individually ranks with the class they were in when the exam opened, as in the grade book.
         return self.db.execute(
             select(ExamParticipant.student_id, Exam.id, Exam.title, Class.id.label("class_id"), Class.name.label("class_name"))
             .join(ExamParticipant, ExamParticipant.exam_id == Exam.id)
-            .join(Class, Class.id == ExamParticipant.class_id)
+            .outerjoin(ClassEnrollment, ExamParticipant.class_id.is_(None) & and_(*enrolled_when_opened()))
+            .join(Class, Class.id == func.coalesce(ExamParticipant.class_id, ClassEnrollment.class_id))
             .where(ExamParticipant.student_id.in_(student_ids), Exam.kind == "exam",
                    Exam.status == "published", Exam.closes_at <= now, Exam.results_visible_at <= now)
             .order_by(Exam.closes_at.desc(), Exam.id.desc())
@@ -25,7 +28,8 @@ class LeaderboardRepository:
             select(ExamAttempt.exam_id, ExamAttempt.student_id, func.max(ExamAttempt.attempt_no).label("attempt_no"))
             .join(ExamParticipant, (ExamParticipant.exam_id == ExamAttempt.exam_id)
                   & (ExamParticipant.student_id == ExamAttempt.student_id))
-            .where(ExamAttempt.exam_id.in_(exam_ids), ExamParticipant.class_id == class_id)
+            .join(Exam, Exam.id == ExamAttempt.exam_id)
+            .where(ExamAttempt.exam_id.in_(exam_ids), assigned_to_class(class_id))
             .group_by(ExamAttempt.exam_id, ExamAttempt.student_id)
             .subquery()
         )

@@ -22,7 +22,7 @@ export type TeacherExamResultReview = ExamReviewData & {
 }
 
 export type TeacherExamResultExportRow = Pick<TeacherExamResult,
-    'student_id' | 'full_name' | 'class_id' | 'class_name' | 'date_of_birth' | 'school_name' | 'score'>
+    'student_id' | 'full_name' | 'class_id' | 'class_name' | 'date_of_birth' | 'school_name' | 'score' | 'max_score'>
 
 export async function getTeacherExamResultExport(examId: number) {
     return (await authenticatedApi.get<TeacherExamResultExportRow[]>(`/teacher/exams/${examId}/results/export`)).data

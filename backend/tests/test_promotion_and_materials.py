@@ -62,6 +62,36 @@ def test_leaderboard_exposes_only_released_class_results_without_names(api):
     assert client.get(url + "?exam_id=3", headers=auth(2)).json()["rows"] == []
 
 
+def test_individually_added_student_ranks_with_class_at_opening_and_rounds_half_up(api):
+    client, factory = api
+    start = NOW - timedelta(days=2)
+    with factory.begin() as db:
+        db.add(Class(id=2, name="10B", grade=10, default_capacity=5, starts_at=NOW - timedelta(days=90)))
+        db.add(ExamPaper(id=1, created_by=1, title="Test", kind="structured", structure={},
+                         structure_hash="abc", created_at=start))
+        db.flush()
+        # Em 2 học 10A lúc mở đề, sau đó chuyển sang 10B.
+        db.add(ClassEnrollment(student_id=2, class_id=1, starts_at=NOW - timedelta(days=80), ends_at=NOW - timedelta(days=1)))
+        db.add(ClassEnrollment(student_id=2, class_id=2, starts_at=NOW - timedelta(days=1)))
+        for exam_id, scores in [(1, {2: 1.25, 5: 8}), (2, {2: 10, 5: 8})]:
+            db.add(Exam(id=exam_id, title=f"Kỳ {exam_id}", kind="exam", created_by=1, status="published",
+                        paper_id=1, created_at=start, opens_at=start, closes_at=start + timedelta(hours=1),
+                        duration_minutes=30, results_visible_at=NOW))
+            db.flush()
+            for uid, score in scores.items():
+                direct = uid == 2
+                db.add(ExamParticipant(exam_id=exam_id, student_id=uid, class_id=None if direct else 1,
+                                       added_via="student" if direct else "class"))
+                db.add(ExamAttempt(exam_id=exam_id, student_id=uid, started_at=start, deadline_at=start + timedelta(minutes=30),
+                                   submitted_at=start + timedelta(minutes=10), status="submitted",
+                                   score=score, max_score=10, answers={}))
+    for uid in (2, 5):
+        data = client.get("/student/exams/leaderboard", headers=auth(uid)).json()
+        assert data["classes"] == [{"id": 1, "name": "10A"}]
+        assert [row["score"] for row in data["rows"]] == [8.0, 5.63]
+        assert [row["is_self"] for row in data["rows"]] == [uid == 5, uid == 2]
+
+
 @pytest.mark.parametrize("scheduled", [False, True])
 def test_release_results_updates_all_three_student_views(api, monkeypatch, scheduled):
     from scripts import sweep_attempts

@@ -28,12 +28,12 @@ export async function downloadExamResultsWorkbook(rows: (TeacherExamResultExport
             { label: 'Mã HS', width: 10 }, { label: 'Họ và tên', width: 30 }, { label: 'Lớp', width: 20 }, { label: 'Trường', width: 30 },
             { label: 'Ngày sinh', width: 14, kind: 'date' },
             ...(history ? [{ label: 'Lượt', width: 8, kind: 'number' as const }, { label: 'Nộp lúc', width: 18 }] : []),
-            { label: 'Điểm', width: 10, kind: 'number' },
+            { label: 'Điểm', width: 10, kind: 'number' }, { label: 'Thang điểm', width: 12, kind: 'number' },
         ],
         rows: rows.map(row => [
             'HS' + row.student_id, row.full_name, row.class_name, row.school_name, row.date_of_birth,
             ...(history ? [row.attempt_no, row.submitted_at && dateTime(row.submitted_at)] : []),
-            row.score == null ? null : Number(row.score),
+            row.score == null ? null : Number(row.score), row.max_score == null ? null : Number(row.max_score),
         ]),
     }])
 }

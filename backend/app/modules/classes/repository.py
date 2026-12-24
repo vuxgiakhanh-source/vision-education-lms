@@ -42,14 +42,14 @@ def assigned_students(assistant_id, now):
             .correlate(None))
 
 
-def _enrolled_when_opened():
+def enrolled_when_opened():
     return (ClassEnrollment.student_id == ExamParticipant.student_id, ClassEnrollment.starts_at <= Exam.opens_at,
             or_(ClassEnrollment.ends_at.is_(None), ClassEnrollment.ends_at > Exam.opens_at))
 
 
 def assigned_to_class(class_id):
     """Bài giao riêng thuộc lớp em đang học lúc mở đề, không theo lớp hiện tại của em."""
-    enrolled = exists().where(ClassEnrollment.class_id == class_id, *_enrolled_when_opened()).correlate(Exam, ExamParticipant)
+    enrolled = exists().where(ClassEnrollment.class_id == class_id, *enrolled_when_opened()).correlate(Exam, ExamParticipant)
     return or_(ExamParticipant.class_id == class_id, and_(ExamParticipant.class_id.is_(None), enrolled))
 
 
@@ -64,7 +64,7 @@ def can_read_class_scores(viewer_id, class_id):
 
 def can_read_participant_scores(viewer_id):
     """Shared class results only. A direct assignment follows enrollment at opening."""
-    enrolled = select(ClassEnrollment.class_id).where(*_enrolled_when_opened()).correlate(Exam, ExamParticipant)
+    enrolled = select(ClassEnrollment.class_id).where(*enrolled_when_opened()).correlate(Exam, ExamParticipant)
     assigned = select(Class.id).where(Class.assistant_id == viewer_id).correlate(None)
     participant = ExamParticipant.class_id
     teacher = or_(Exam.created_by == viewer_id, participant.is_not(None), enrolled.exists())
@@ -79,7 +79,7 @@ def can_read_participant_scores(viewer_id):
 
 def must_take_exam():
     """Em phải làm bài nếu lúc mở đề còn học ở một lớp. Bài giao riêng thì chỉ cần chưa nghỉ học."""
-    enrolled = exists().where(*_enrolled_when_opened()).correlate(Exam, ExamParticipant)
+    enrolled = exists().where(*enrolled_when_opened()).correlate(Exam, ExamParticipant)
     studying = exists().where(Student.user_id == ExamParticipant.student_id,
                               or_(Student.withdrawn_at.is_(None), Student.withdrawn_at > Exam.opens_at)).correlate(Exam, ExamParticipant)
     return or_(and_(ExamParticipant.class_id.is_not(None), enrolled),

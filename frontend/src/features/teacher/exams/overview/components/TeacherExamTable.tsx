@@ -207,6 +207,7 @@ export function TeacherExamTable({ initialQuery, createdId }: {
                         {rows.map((row) => (
                                 <li key={row.id}>
                                 {row.date}, {row.time} · {row.title}
+                                {row.state === 'cancelled' && <strong className="text-[#b42318]"> · Đã hủy</strong>}
                             </li>
                         ))}
                     </ul>

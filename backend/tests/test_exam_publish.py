@@ -515,9 +515,9 @@ def test_result_export_includes_each_participant_and_uses_the_latest_attempt(pub
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
     assert {row["full_name"]: row for row in response.json()} == {
-        "[TEST] Nguyễn An": {"student_id": 10, "school_name": "THPT Thử", "class_id": 100, "full_name": "[TEST] Nguyễn An", "class_name": "12A", "date_of_birth": "2009-03-14", "score": "0.00"},
-        "U12": {"student_id": 12, "school_name": None, "class_id": None, "full_name": "U12", "class_name": None, "date_of_birth": "2009-05-22", "score": None},
-        "U13": {"student_id": 13, "school_name": None, "class_id": None, "full_name": "U13", "class_name": None, "date_of_birth": None, "score": None},
+        "[TEST] Nguyễn An": {"student_id": 10, "school_name": "THPT Thử", "class_id": 100, "full_name": "[TEST] Nguyễn An", "class_name": "12A", "date_of_birth": "2009-03-14", "score": "0.00", "max_score": "10.00"},
+        "U12": {"student_id": 12, "school_name": None, "class_id": None, "full_name": "U12", "class_name": None, "date_of_birth": "2009-05-22", "score": None, "max_score": None},
+        "U13": {"student_id": 13, "school_name": None, "class_id": None, "full_name": "U13", "class_name": None, "date_of_birth": None, "score": None, "max_score": None},
     }
     assert len(response.json()) == 3
     assert client.get(url, headers=authorization(2)).status_code == 404

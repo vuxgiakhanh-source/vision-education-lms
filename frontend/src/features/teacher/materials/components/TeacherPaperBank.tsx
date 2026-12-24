@@ -3,7 +3,7 @@ import { RetryButton } from '../../../../components/RetryButton'
 import { confirmDialog } from '../../../../components/confirmDialog'
 import { MaterialFileBadge } from '../../../../components/materials/MaterialFileBadge'
 import { isAxiosError } from 'axios'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowDownUp, ClipboardList, FileText, GraduationCap, Layers, Pencil, Plus, Upload, FilePlus, Tags } from 'lucide-react'
 import { useAuthProfile } from '../../../auth/guards/AuthGuard'
@@ -19,7 +19,8 @@ import {
 } from '../../exams/exam_bank/services/examBankService'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
 import { TeacherPaperSettings } from './TeacherPaperSettings'
-import { ExamDocxBlocks } from '../../../../components/exams/ExamDocxBlocks'
+import { ExamQuestionText } from '../../../../components/exams/ExamQuestionText'
+import { loadDocxReviewImage } from '../../../../components/exams/examSourceService'
 import { TeacherBankDialog, TeacherBankFilter, TeacherBankSearch } from './TeacherBankLayout'
 import b from './teacherBankClasses'
 
@@ -58,6 +59,10 @@ function Preview({ paper }: { paper: BankPaper }) {
             if (url) URL.revokeObjectURL(url)
         }
     }, [paper.paper_id])
+    const sourceId = view?.data.source_file_id
+    const loadImage = useCallback((reference: string, signal: AbortSignal) => sourceId
+        ? loadDocxReviewImage(sourceId, reference, signal)
+        : Promise.reject(new Error('Đề không có tệp ảnh.')), [sourceId])
     if (!view) return <p>{view === null ? 'Không tải được đề.' : 'Đang mở đề…'}</p>
     if (view.url) return <iframe title={paper.title} src={view.url} />
     return (
@@ -70,16 +75,20 @@ function Preview({ paper }: { paper: BankPaper }) {
                             <b>Câu {q.number}. </b>
                             {q.content ? (
                                 <>
-                                    <ExamDocxBlocks
+                                    <ExamQuestionText
                                         blocks={q.content.stem}
-                                        sourceFileId={view.data.source_file_id ?? 0}
+                                        edit={q.content.edits.stem}
+                                        loadImage={loadImage}
+                                        lazyImages
                                     />
                                     {Object.entries(q.content.options).map(([key, blocks]) => (
                                         <p key={key}>
                                             {key}.{' '}
-                                            <ExamDocxBlocks
+                                            <ExamQuestionText
                                                 blocks={blocks}
-                                                sourceFileId={view.data.source_file_id ?? 0}
+                                                edit={q.content?.edits[key]}
+                                                loadImage={loadImage}
+                                                lazyImages
                                             />
                                         </p>
                                     ))}

@@ -238,6 +238,7 @@ class MonitorRepository:
                 ExamParticipant.student_id, User.full_name, self._result_class(ExamParticipant.student_id, by_id=False),
                 self._result_class(ExamParticipant.student_id, by_id=True), Student.date_of_birth, Student.school_name,
                 case((ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.score)).label("score"),
+                case((ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.max_score)).label("max_score"),
             )
             .select_from(ExamParticipant)
             .join(Exam, Exam.id == ExamParticipant.exam_id)

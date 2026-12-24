@@ -112,6 +112,7 @@ class ExamResultExportRow(_CenterTime):
     date_of_birth: date | None
     school_name: str | None
     score: Decimal | None
+    max_score: Decimal | None
 
 
 class ExamResultRow(ExamResultExportRow):
@@ -119,7 +120,6 @@ class ExamResultRow(ExamResultExportRow):
     attempt_id: int
     attempt_no: int
     submitted_at: datetime | None
-    max_score: Decimal | None
 
 
 class ExamResultReview(_CenterTime):

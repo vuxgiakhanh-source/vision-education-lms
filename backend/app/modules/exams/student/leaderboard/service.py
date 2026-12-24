@@ -1,5 +1,5 @@
 from collections import defaultdict
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from statistics import mean
 
 from app.core import clock
@@ -73,6 +73,6 @@ class LeaderboardService:
             duration = min(row.submitted_at, row.deadline_at) - row.started_at
             times[row.student_id].append(max(0, duration.total_seconds()))
         return sorted(
-            ((uid, mean(scores[uid]).quantize(Decimal("0.01")), round(mean(times[uid]))) for uid in scores),
+            ((uid, mean(scores[uid]).quantize(Decimal("0.01"), ROUND_HALF_UP), round(mean(times[uid]))) for uid in scores),
             key=lambda row: (-row[1], row[2], row[0]),
         )
