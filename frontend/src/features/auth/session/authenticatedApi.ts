@@ -69,7 +69,13 @@ authenticatedApi.interceptors.response.use(undefined, async (error: unknown) => 
     const sentAuthorization = config?.headers.get('Authorization')
     const sentToken = typeof sentAuthorization === 'string' ? sentAuthorization.replace(/^Bearer /, '') : null
     if (response?.status === 401 && config && sentToken && !config.retriedAfterRefresh) {
-        const fresh = await refreshAccessToken(sentToken)
+        let fresh: string | null
+        try {
+            fresh = await refreshAccessToken(sentToken)
+        } catch {
+            // Lỗi mạng hoặc máy chủ khi làm mới: giữ phiên, chỉ báo request này thất bại.
+            return Promise.reject(error)
+        }
         if (fresh) {
             config.retriedAfterRefresh = true
             return authenticatedApi.request(config)

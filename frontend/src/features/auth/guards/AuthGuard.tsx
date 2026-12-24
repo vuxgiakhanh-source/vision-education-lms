@@ -22,29 +22,48 @@ export function useAuthProfile() {
 }
 
 const getServerSnapshot = () => undefined
+const RESTORE_RETRY_MS = 5_000
 
 export function AuthGuard({ children, requiredRole }: AuthGuardProps) {
     const router = useRouter()
     const pathname = usePathname()
     const token = useSyncExternalStore(subscribeAccessToken, getAccessToken, getServerSnapshot)
     const [restoreFailed, setRestoreFailed] = useState(false)
+    const [restoreOffline, setRestoreOffline] = useState(false)
 
     useEffect(() => {
         if (token !== null && token !== '') return
         // Chưa có access token (mở lại trình duyệt, token cũ đã xóa): thử phiên "Ghi nhớ đăng nhập" trước khi
         // đưa về màn đăng nhập. Thành công thì setAccessToken báo cho hook này và trang hiện ra bình thường.
+        // Lỗi mạng hoặc máy chủ: phiên có thể vẫn còn, thử lại sau vài giây thay vì đưa về màn đăng nhập.
         let cancelled = false
-        void refreshAccessToken().then((fresh) => {
-            if (cancelled || fresh) return
-            setRestoreFailed(true)
-            router.replace('/login')
-        })
+        let retryTimer: ReturnType<typeof setTimeout> | undefined
+        const restore = () => {
+            refreshAccessToken().then((fresh) => {
+                if (cancelled || fresh) return
+                setRestoreFailed(true)
+                router.replace('/login')
+            }, () => {
+                if (cancelled) return
+                setRestoreOffline(true)
+                retryTimer = setTimeout(restore, RESTORE_RETRY_MS)
+            })
+        }
+        restore()
         return () => {
             cancelled = true
+            clearTimeout(retryTimer)
         }
     }, [router, token])
 
-    if (!token) return restoreFailed ? null : <p role="status" className="p-6 text-center">Đang khôi phục phiên đăng nhập…</p>
+    if (!token) {
+        if (restoreFailed) return null
+        return (
+            <p role="status" className="p-6 text-center">
+                {restoreOffline ? 'Mất kết nối tới máy chủ. Đang thử khôi phục phiên đăng nhập…' : 'Đang khôi phục phiên đăng nhập…'}
+            </p>
+        )
+    }
     if (pathname === '/change-password') return children
 
     // Gắn theo tài khoản, không theo chuỗi token: token được làm mới (cùng người) không được dựng lại cả trang.
