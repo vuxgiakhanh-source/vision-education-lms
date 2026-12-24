@@ -42,15 +42,8 @@ class TuitionRepository:
     def attended(self, start, end, student_id=None):
         lesson, presence = ClassSession, SessionAttendance
         transfer, original, group = SessionsTransfer, aliased(ClassSession), aliased(Class)
-        # Only a confirmed replacement changes the source class. The original presence gives way
-        # only when the replacement itself is billed; otherwise an attended lesson would be lost.
-        outgoing, target, taken = aliased(SessionsTransfer), aliased(ClassSession), aliased(SessionAttendance)
-        moved = select(outgoing.student_id).join(target, target.id == outgoing.replacement_sessions_id).join(
-            taken, and_(taken.session_id == target.id, taken.student_id == outgoing.student_id)).where(
-            target.status == "scheduled", target.attendance_closed_at.is_not(None),
-            outgoing.student_id == presence.student_id, outgoing.original_session_id == lesson.id,
-            outgoing.replacement_sessions_id.is_not(None), outgoing.replacement_sessions_id != lesson.id,
-            outgoing.superseded_at.is_(None), outgoing.requires_confirmation.is_(False)).exists()
+        # Every attended session is billed, including both sessions of one lesson: the teacher
+        # adjusts a duplicate by hand. Only a confirmed replacement changes the source class.
         query = (select(presence.student_id, User.full_name, lesson.id, lesson.starts_at, lesson.ends_at,
                         lesson.topic, Class.name, Class.grade, original.id.label("source_id"),
                         original.starts_at.label("source_time"), group.name.label("source_class"),
@@ -67,7 +60,7 @@ class TuitionRepository:
                                                                    lesson.makeup_for_session_id))
                  .outerjoin(group, group.id == original.class_id)
                  .where(lesson.status == "scheduled", lesson.attendance_closed_at.is_not(None),
-                        lesson.starts_at >= start, lesson.starts_at < end, ~moved)
+                        lesson.starts_at >= start, lesson.starts_at < end)
                  .order_by(lesson.starts_at, lesson.id, original.id))
         if student_id is not None:
             query = query.where(presence.student_id == student_id)

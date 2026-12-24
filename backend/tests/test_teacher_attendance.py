@@ -1138,7 +1138,10 @@ def test_added_student_with_other_presence_requires_current_acknowledgment(atten
     assert billed() == [origin]
     monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
     assert client.put(f"{destination}/{regular}/present", headers=headers).status_code == 204
-    # Có mặt cả hai ca cùng bài: chỉ tính một buổi.
+    # Có mặt cả hai ca cùng bài: tính cả hai, cô tự chỉnh nếu trùng.
+    assert billed() == [origin, target]
+    # Cô thấy trùng thì ghi Vắng ở buổi gốc, dù em đã chuyển đi.
+    assert client.put(f"{source}/{regular}/status", headers=headers, json={"status": "absent"}).status_code == 204
     assert billed() == [target]
 
 
@@ -1851,7 +1854,8 @@ def test_tuition_makeup_actual_month_original_grade_and_independent_lessons(atte
         url = f"/teacher/finance?period=2026-{m}-01&received_period=2026-{m}-01"
         return {r["student_id"]: r for r in client.get(url, headers=auth(teacher)).json()["charges"]}
 
-    assert moved not in month(11)
+    # Có mặt cả buổi gốc lẫn buổi học thay: tháng nào tính buổi của tháng đó.
+    assert [lesson["session_id"] for lesson in month(11)[moved]["lessons"]] == [origin]
     data = month(12)
     assert data[moved]["amount"] == 420000 and len(data[moved]["lessons"]) == 2
     assert data[moved]["lessons"][0]["original_day"] == "2026-11-30"
