@@ -105,10 +105,12 @@ class MonitorResponse(_CenterTime):
 
 
 class ExamResultExportRow(_CenterTime):
+    student_id: int
     class_id: int | None
     full_name: str
     class_name: str | None
     date_of_birth: date | None
+    school_name: str | None
     score: Decimal | None
 
 
@@ -116,7 +118,6 @@ class ExamResultRow(ExamResultExportRow):
     is_current: bool
     attempt_id: int
     attempt_no: int
-    student_id: int
     submitted_at: datetime | None
     max_score: Decimal | None
 

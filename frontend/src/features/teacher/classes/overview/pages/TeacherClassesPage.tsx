@@ -5,7 +5,7 @@ import { confirmDialog } from '../../../../../components/confirmDialog'
 import { teacherClassPanels } from '../../components/teacherClassPanelClasses'
 import { classPanels } from '../../../../../components/materials/materialWorkspace'
 import Link from 'next/link'
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowRight, BookOpen, FileText, GraduationCap, Plus, Settings, Users, RotateCcw } from 'lucide-react'
 import { isAxiosError } from 'axios'
 import { useTeacherClassList } from '../useTeacherClassList'
@@ -39,6 +39,11 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const [restoreState, setRestoreState] = useState<{ classId: number; busy?: boolean; text?: string; failed?: boolean }>()
     const [promoting, setPromoting] = useState(false)
     const [promotedNotice, setPromotedNotice] = useState('')
+    // Bấm Back hay mở lớp khác khi hộp thoại đang mở thì đóng hộp thoại, không để nó nằm lại trên màn mới.
+    useEffect(() => subscribeToClassHash(() => {
+        createDialog.current?.close()
+        setPromoting(false)
+    }), [])
     const skipClassList = Boolean(attendanceTarget)
 
     const { attendanceClasses, classListFailed, retryClassList, refreshClasses } = useTeacherClassList(skipClassList)

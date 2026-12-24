@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { TeacherExcelButton } from '../../../../components/TeacherListControls'
-import { numberText, saveWorkbook, type Sheet } from '../services/archiveService'
+import { saveWorkbook, type WorkbookSheet } from '../../../../lib/workbook'
+import { numberText } from '../services/archiveService'
 
 export function Filter({ label, icon, value, options, change }: {
     label: string; icon: ReactNode; value: string; options: string[]; change: (v: string) => void
@@ -21,14 +22,14 @@ export function Filter({ label, icon, value, options, change }: {
     </label>
 }
 
-export function ExportButton({ sheet }: { sheet: Sheet }) {
+export function ExportButton({ sheet }: { sheet: WorkbookSheet }) {
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState(false)
     return <div className="max-[780.98px]:col-span-full max-[780.98px]:[&_button]:w-full">
         <TeacherExcelButton busy={busy} disabled={!sheet.rows.length} onClick={async () => {
             setBusy(true)
             setError(false)
-            try { await saveWorkbook(sheet) } catch { setError(true) } finally { setBusy(false) }
+            try { await saveWorkbook('Lưu trữ - ' + sheet.name, [sheet]) } catch { setError(true) } finally { setBusy(false) }
         }} />
         {error && <small role="alert" className="text-[#a42a36]">Không thể xuất Excel. Thử lại.</small>}
     </div>

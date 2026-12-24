@@ -3,6 +3,7 @@ import { useSearchParams } from 'next/navigation'
 import { formatDayMonthYear } from '../../../lib/date'
 import { CalendarDays, ClipboardList, Download, Eye, Lock, LogIn, Pencil, Settings, X } from 'lucide-react'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
+import { saveWorkbook } from '../../../lib/workbook'
 import { adminApi, message, useRead } from '../services/admin'
 import { names, type Entry, type Journal as Log } from '../types/admin'
 import {
@@ -156,41 +157,19 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                 if (rows.length === total) break
             }
             if (new Set(rows.map((x) => x.id)).size !== total) throw new Error('range')
-            const csv = [
-                [
-                    'Thời gian',
-                    'Người thực hiện',
-                    'Vai trò',
-                    'Nghiệp vụ',
-                    'Hành động',
-                    'Đối tượng',
-                    'Kết quả',
-                    'IP',
-                    'Mã truy vết',
-                ],
-                ...rows.map((r) => [
-                    date(r.at),
-                    r.name || '',
-                    r.role ? names[r.role] : '',
-                    r.area,
-                    r.action,
-                    r.target,
-                    outcome(r.status),
-                    r.ip || '',
-                    r.trace || '',
-                ]),
-            ]
-                .map((line) =>
-                    line.map((v) => '"' + (/^[\s]*[=+@-]/.test(v) ? "'" : '') + v.replaceAll('"', '""') + '"').join(',')
-                )
-                .join('\r\n')
             const params = { start: filters.start, end: filters.end, rows: rows.length }
             await adminApi.post(endpoint + '/export', null, { params })
-            const a = document.createElement('a')
-            a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }))
-            a.download = 'nhat-ky-' + filters.end + '.csv'
-            a.click()
-            window.setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+            await saveWorkbook('Nhật ký - ' + filters.start + ' đến ' + filters.end, [{
+                name: 'Nhật ký',
+                columns: [
+                    { label: 'Thời gian', width: 20 }, { label: 'Người thực hiện', width: 28 }, { label: 'Vai trò', width: 14 },
+                    { label: 'Nghiệp vụ', width: 18 }, { label: 'Hành động', width: 24 }, { label: 'Đối tượng', width: 46 },
+                    { label: 'Kết quả', width: 16 }, { label: 'IP', width: 18 }, { label: 'Mã truy vết', width: 38 },
+                ],
+                rows: rows.map((r) => [
+                    date(r.at), r.name, r.role && names[r.role], r.area, r.action, r.target, outcome(r.status), r.ip, r.trace,
+                ]),
+            }])
         } catch (e) {
             warn(
                 e instanceof Error && e.message === 'range'
@@ -300,7 +279,7 @@ export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
                     onClick={download}
                 >
                     <Download size={16} />
-                    Xuất CSV
+                    Xuất Excel
                 </button>
             </section>
             {warning && (

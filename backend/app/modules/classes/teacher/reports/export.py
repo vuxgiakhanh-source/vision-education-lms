@@ -7,6 +7,9 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 
+WIDTHS = {"Lớp": 34, "Mã HS": 10, "Học sinh": 30, "Bài thi": 40, "Trạng thái": 26, "Nội dung": 60}
+
+
 def month_summary(data) -> bytes:
     """Bảng tổng hợp tháng của một lớp."""
     book = Workbook()
@@ -41,9 +44,8 @@ def excel(title, tables):
         sheet.append(columns)
         for row in rows or [['Chưa có dữ liệu']]:
             sheet.append(row)
-        widths = [20, 31, 38, 52] if len(columns) == 4 else [34, 20, 31, 38, 52]
-        for index, width in enumerate(widths, 1):
-            sheet.column_dimensions[get_column_letter(index)].width = width
+        for index, label in enumerate(columns, 1):
+            sheet.column_dimensions[get_column_letter(index)].width = WIDTHS.get(label, 18)
         for row in sheet:
             for cell in row:
                 if isinstance(cell.value, str):

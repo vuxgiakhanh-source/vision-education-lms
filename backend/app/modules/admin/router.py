@@ -295,5 +295,5 @@ def prepare_export(service: Admin, start: date, end: date, rows: int = Query(ge=
         raise HTTPException(422, "Khoảng ngày không hợp lệ.")
     with service.db.begin():
         service.access("journal", write=True)
-        service.log("Quản trị", "Yêu cầu xuất CSV", f"Nhật ký {start} – {end} ({rows} dòng theo trình duyệt)", {}, 204)
+        service.log("Quản trị", "Yêu cầu xuất Excel", f"Nhật ký {start} – {end} ({rows} dòng theo trình duyệt)", {}, 204)
     return Response(status_code=204)

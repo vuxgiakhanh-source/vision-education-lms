@@ -14,7 +14,8 @@ FILLS = {
     "absent": PatternFill("solid", fgColor="FDE2E1"),
     "moved": PatternFill("solid", fgColor="FDF1D6"),
 }
-HEADER_FILL = PatternFill("solid", fgColor="E5EDFF")
+HEADER_FILL = PatternFill("solid", fgColor="184482")
+CENTER = Alignment(horizontal="center", vertical="center")
 THIN = Side(style="thin", color="C9D8EE")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 FIXED_COLUMNS = ("STT", "Mã HS", "Họ và tên")
@@ -39,7 +40,7 @@ def build_month_workbook(report: MonthAttendance) -> bytes:
     sheet.append(header)
     for column in range(1, len(header) + 1):
         cell = sheet.cell(row=2, column=column)
-        cell.font = Font(bold=True)
+        cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = HEADER_FILL
         cell.border = BORDER
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -61,7 +62,7 @@ def build_month_workbook(report: MonthAttendance) -> bytes:
         for offset, session in enumerate(report.sessions):
             data = student.cells.get(session.id)
             target = sheet.cell(row=row, column=first_session + offset)
-            target.alignment = Alignment(horizontal="center")
+            target.alignment = CENTER
             if data is None:
                 continue
             if data.status in FILLS:
@@ -73,14 +74,9 @@ def build_month_workbook(report: MonthAttendance) -> bytes:
             text = "\n".join(remark for remark in remarks if remark)
             if text:
                 target.comment = Comment(text, "Vision Education")
+        # Ghi số đã đếm, không ghi công thức: màn xem trước trên điện thoại và Zalo không tính công thức nên để trống.
         for total_index, (label, _) in enumerate(TOTALS):
-            column = last_session + 1 + total_index
-            if report.sessions:
-                span = f"{get_column_letter(first_session)}{row}:{get_column_letter(last_session)}{row}"
-                sheet.cell(row=row, column=column, value=f'=COUNTIF({span},"{label}")')
-            else:
-                sheet.cell(row=row, column=column, value=0)
-            sheet.cell(row=row, column=column).alignment = Alignment(horizontal="center")
+            sheet.cell(row=row, column=last_session + 1 + total_index, value=values.count(label)).alignment = CENTER
         for column in range(1, len(header) + 1):
             sheet.cell(row=row, column=column).border = BORDER
 

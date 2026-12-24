@@ -209,7 +209,7 @@ class MonitorRepository:
             select(
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.attempt_no, ExamAttempt.student_id, User.full_name,
                 self._result_class(ExamAttempt.student_id, by_id=False),
-                self._result_class(ExamAttempt.student_id, by_id=True), Student.date_of_birth,
+                self._result_class(ExamAttempt.student_id, by_id=True), Student.date_of_birth, Student.school_name,
                 ExamAttempt.submitted_at, ExamAttempt.score, ExamAttempt.max_score,
                 (~has_newer).label("is_current"),
             )
@@ -235,8 +235,8 @@ class MonitorRepository:
         )
         return list(self.db.execute(
             select(
-                User.full_name, self._result_class(ExamParticipant.student_id, by_id=False),
-                self._result_class(ExamParticipant.student_id, by_id=True), Student.date_of_birth,
+                ExamParticipant.student_id, User.full_name, self._result_class(ExamParticipant.student_id, by_id=False),
+                self._result_class(ExamParticipant.student_id, by_id=True), Student.date_of_birth, Student.school_name,
                 case((ExamAttempt.status.in_(("submitted", "auto_submitted")), ExamAttempt.score)).label("score"),
             )
             .select_from(ExamParticipant)

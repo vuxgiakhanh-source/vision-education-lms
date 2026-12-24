@@ -126,6 +126,7 @@ export function useTeacherExamResults(examId: number, exam: Pick<ExamMonitorInfo
                 opensAt: exam.opens_at,
                 selectedClass: classes.get(selectedClass) ?? '',
                 filteredByName: Boolean(term),
+                history: showHistory,
             })
         } catch {
             setExportError('Chưa xuất được bảng điểm. Vui lòng thử lại.')

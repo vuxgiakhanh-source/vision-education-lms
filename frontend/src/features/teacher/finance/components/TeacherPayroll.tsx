@@ -6,6 +6,7 @@ import { DateInput } from '../../../../components/DateInput'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { CalendarDays, CalendarCheck, Clock3, Coins, Download, Eye, Lock, Pencil, Users, Wallet } from 'lucide-react'
+import { saveWorkbook } from '../../../../lib/workbook'
 import { money, period, showDate } from '../finance'
 import {
     decideWork, lockAssistant, lockInfo, payroll, recordPayment, saveSalary,
@@ -28,18 +29,24 @@ function status(p: Person) {
 }
 function unit(p: Person) {
     const values = new Set(p.lessons.map(l => l.amount))
-    if (p.missing_rates) return '—'
-    return values.size > 1 ? 'Nhiều mức' : p.count ? money(p.lessons[0].amount!) : '—'
+    if (p.missing_rates || !p.count) return null
+    return values.size > 1 ? 'Nhiều mức' : p.lessons[0].amount!
+}
+function unitText(p: Person) {
+    const value = unit(p)
+    return typeof value === 'number' ? money(value) : value ?? '—'
 }
 async function download(data: Report, people: Person[]) {
-    const { default: write } = await import('write-excel-file/browser')
-    const headers = ['Trợ giảng', 'Số buổi', 'Đơn giá', 'Tạm tính', 'Đã trả', 'Còn lại', 'Trạng thái']
-    await write([{
-        sheet: 'Lương ' + data.month, stickyRowsCount: 1, columns: headers.map(() => ({ width: 24 })),
-        data: [headers.map(value => ({ value, fontWeight: 'bold' as const })),
-            ...people.map(p => [p.name, p.count, unit(p), p.amount, p.paid, due(p), status(p)]),
-            ['Chờ xác nhận', data.pending.length]],
-    }]).toFile('Luong-tro-giang-' + data.month + '.xlsx')
+    const sum = (value: (p: Person) => number) => people.reduce((total, p) => total + value(p), 0)
+    const amount = (label: string) => ({ label: label + ' (đ)', width: 17, kind: 'money' as const })
+    await saveWorkbook('Lương trợ giảng - ' + data.month, [{
+        name: 'Lương trợ giảng',
+        columns: [{ label: 'Kỳ lương', width: 12 }, { label: 'Trợ giảng', width: 30 }, { label: 'Số buổi', width: 12, kind: 'number' },
+            amount('Đơn giá'), amount('Tạm tính'), amount('Đã trả'), amount('Còn lại'), { label: 'Trạng thái', width: 26 }],
+        rows: people.map(p => [period(data.month), p.name, p.count, unit(p) ?? '—', p.amount, p.paid, due(p), status(p)]),
+        total: ['Tổng cộng', people.length + ' trợ giảng', sum(p => p.count), null, sum(p => p.amount), sum(p => p.paid), sum(due),
+            data.pending.length ? data.pending.length + ' buổi chờ xác nhận' : null],
+    }])
 }
 
 export function TeacherPayroll({ today }: { today: string }) {
@@ -144,7 +151,7 @@ export function TeacherPayroll({ today }: { today: string }) {
                 return <div className={s.row} key={p.id}>
                     <strong className={s.name}><span aria-hidden="true">{initials}</span>{p.name}</strong>
                     <span>{p.count} buổi</span>
-                    <span>{unit(p)}{p.lessons.some(l => l.personal) && <small>Có mức riêng</small>}</span>
+                    <span>{unitText(p)}{p.lessons.some(l => l.personal) && <small>Có mức riêng</small>}</span>
                     <strong>{p.missing_rates ? '—' : money(p.amount)}</strong>
                     <span className={s.pill} data-paid={p.amount > 0 && !p.missing_rates && p.paid === p.amount}>{status(p)}</span>
                     <div className={s.actions}>

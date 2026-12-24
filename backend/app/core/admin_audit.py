@@ -77,7 +77,7 @@ class AuditRequests:
                 area = AREAS.get(key, "Quản trị" if key == "admin" else "Tài khoản" if key in
                                  ("auth", "login", "change-password") else "Khác")
                 action = {"/login": "Đăng nhập", "/auth/logout": "Đăng xuất",
-                          "/admin/journal/export": "Yêu cầu xuất CSV",
+                          "/admin/journal/export": "Yêu cầu xuất Excel",
                           "/teacher/exams/papers/{paper_id}/answers": "Sửa đáp án đề thi",
                           "/teacher/exams/{exam_id}/answer-key": "Sửa đáp án kỳ thi",
                           "/change-password": "Đổi mật khẩu"}.get(route, ACTIONS.get(parts[-1], METHODS[method]))

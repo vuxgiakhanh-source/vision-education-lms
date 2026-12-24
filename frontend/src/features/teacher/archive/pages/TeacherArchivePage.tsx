@@ -1,4 +1,5 @@
 'use client'
+import type { WorkbookSheet } from '../../../../lib/workbook'
 
 import { RetryButton } from '../../../../components/RetryButton'
 import { useCallback, useEffect, useState } from 'react'
@@ -8,7 +9,7 @@ import { rosterIdentities } from '../../../../components/TeacherRosterIdentity'
 import { TeacherStudentStatus } from '../../students/components/TeacherStudentStatus'
 import { searchText } from '../../../../lib/text'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
-import { dateText, getArchive, masked, matches, numberText, years, statuses, type Former, type Course, type Pupil } from '../services/archiveService'
+import { dateText, getArchive, masked, matches, years, statuses, type Former, type Course, type Pupil } from '../services/archiveService'
 import { ExportButton, Filter, Metric, Pager } from '../components/ArchiveControls'
 import { ArchiveActions } from '../components/ArchiveActions'
 import { teacherReferenceMain } from '../../../../components/layout/teacher/teacherShellClasses'
@@ -74,6 +75,8 @@ const cls = {
 type Entry = { course?: Course; pupil?: Pupil | Former; person?: Former }
 
 
+const numeric = (label: string, width: number) => ({ label, width, kind: 'number' as const })
+
 export function TeacherArchivePage({ adminLayout = false, refresh = 0 }: { adminLayout?: boolean; refresh?: number }) {
     const [data, setData] = useState<Awaited<ReturnType<typeof getArchive>>>()
     const [status, setStatus] = useState('')
@@ -118,17 +121,18 @@ export function TeacherArchivePage({ adminLayout = false, refresh = 0 }: { admin
     const page = Math.max(1, Math.min(current, Math.ceil(rows.length / 10)))
     const onlyPupils = !!pupils.length && !classes.length
     const hasActions = pupils.some(row => row.person)
-    const sheet = {
+    const sheet: WorkbookSheet = {
         name: pupils.length ? 'Kết quả tra cứu' : 'Danh sách lớp',
-        headers: [...(pupils.length ? ['Mã HS', 'Học sinh', 'Trạng thái hiện tại'] : []),
-            ...(status ? ['Khối', 'Lớp hiện tại'] : ['Lớp', 'Khối', 'Năm học', 'Kết thúc',
-                ...(onlyPupils ? [] : ['Sĩ số cuối khóa', 'Buổi đã học']), 'Điểm TB', 'Chuyên cần'])],
+        columns: [...(pupils.length ? [{ label: 'Mã HS', width: 10 }, { label: 'Học sinh', width: 30 }, { label: 'Trạng thái hiện tại', width: 26 }] : []),
+            ...(status ? [numeric('Khối', 8), { label: 'Lớp hiện tại', width: 24 }] : [{ label: 'Lớp', width: 24 }, numeric('Khối', 8),
+                { label: 'Năm học', width: 14 }, { label: 'Kết thúc', width: 14, kind: 'date' as const },
+                ...(onlyPupils ? [] : [numeric('Sĩ số cuối khóa', 12), numeric('Buổi đã học', 12)]), numeric('Điểm TB', 10), numeric('Chuyên cần (%)', 12)])],
         rows: rows.map(({ course: c, pupil: p, person }) => {
             const metric = p && 'score' in p ? p : c
             return [...(pupils.length ? [p ? 'HS' + p.id : null, p?.name ?? null, person ? statuses(person) : null] : []),
                 ...(status ? [person!.grade, person!.current] : [c?.name ?? null, c?.grade ?? person!.grade,
-                    c ? years(c) : null, c ? dateText(c.end) : null, ...(onlyPupils ? [] : [p ? null : c!.size, p ? null : c!.lessons]),
-                    metric?.score ?? null, numberText(metric?.attendance ?? null, '%')])]
+                    c ? years(c) : null, c?.end ?? null, ...(onlyPupils ? [] : [p ? null : c!.size, p ? null : c!.lessons]),
+                    metric?.score ?? null, metric?.attendance ?? null])]
         }),
     }
     const visible = rows.slice((page - 1) * 10, page * 10)

@@ -1651,7 +1651,7 @@ def test_month_export_matches_roster_states(attendance_world, monkeypatch):
     assert cell[f"HS{historical}"].value == "Có mặt"
     assert cell[f"HS{pending}"].value == "Vắng"
     assert cell[f"HS{moved}"].value == "Đổi buổi" and "Học buổi:" in cell[f"HS{moved}"].comment.text
-    assert sheet.cell(row=rows[f"HS{regular}"], column=5).value == '=COUNTIF(D{0}:D{0},"Có mặt")'.format(rows[f"HS{regular}"])
+    assert sheet.cell(row=rows[f"HS{regular}"], column=5).value == 1
 
     totals = "/teacher/classes/attendance/monthly-totals"
     report = client.get(totals, params={"month": "2026-12"}, headers=auth(teacher)).json()

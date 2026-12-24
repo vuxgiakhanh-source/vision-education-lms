@@ -78,15 +78,3 @@ export function matches(p: Pick<Pupil, 'id' | 'name' | 'phone'>, query: string) 
     const digits = query.replace(/[ .()-]/g, '')
     return 'hs' + p.id === query || searchText(p.name).includes(query) || (/^\d{3,}$/.test(digits) && p.phone.includes(digits))
 }
-export type Sheet = { name: string; headers: string[]; rows: (string | number | null)[][] }
-export async function saveWorkbook(sheet: Sheet) {
-    const { default: write } = await import('write-excel-file/browser')
-    await write([{
-        sheet: sheet.name, stickyRowsCount: 1,
-        columns: sheet.headers.map((label, i) => ({ width: i === 0 ? 32 : Math.max(18, label.length + 4) })),
-        data: [
-            sheet.headers.map(value => ({ value, fontWeight: 'bold' as const, backgroundColor: '#EAF1FB' as const })),
-            ...sheet.rows.map(row => row.map(value => value ?? '—')),
-        ],
-    }]).toFile('Lưu trữ - ' + sheet.name + '.xlsx')
-}

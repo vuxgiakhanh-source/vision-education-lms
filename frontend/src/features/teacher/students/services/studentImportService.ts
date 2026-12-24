@@ -1,4 +1,5 @@
 import { downloadBlob } from '../../../../lib/downloadBlob'
+import { saveWorkbook } from '../../../../lib/workbook'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { unassigned } from '../studentRows'
 
@@ -23,11 +24,12 @@ export async function uploadStudents(file: File, fingerprint?: string) {
 }
 
 export async function downloadAccounts(result: ImportResult) {
-    const { default: writeExcelFile } = await import('write-excel-file/browser')
     const passwords = result.passwords
     if (!passwords) return
-    const data = result.rows.map((r, i) => [r.name, r.phone, passwords[i], r.classroom || unassigned])
-    await writeExcelFile([['Họ tên', 'SĐT đăng nhập', 'Mật khẩu ban đầu', 'Lớp'], ...data], {
-        columns: [34, 22, 26, 26].map(width => ({ width })), stickyRowsCount: 1,
-    }).toFile('Tai-khoan-hoc-sinh.xlsx')
+    await saveWorkbook('Tài khoản học sinh', [{
+        name: 'Tài khoản học sinh',
+        columns: [{ label: 'Họ và tên', width: 32 }, { label: 'Lớp', width: 24 }, { label: 'SĐT đăng nhập', width: 18 },
+            { label: 'Mật khẩu ban đầu', width: 22 }],
+        rows: result.rows.map((r, i) => [r.name, r.classroom || unassigned, r.phone, passwords[i]]),
+    }])
 }

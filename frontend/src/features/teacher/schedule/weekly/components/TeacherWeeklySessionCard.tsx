@@ -14,7 +14,7 @@ type Props = {
 export function TeacherWeeklySessionCard({ session, weekday, onSelect }: Props) {
     const { id, className, grade, date, shift, teachingWeek, topic } = session
     const duty = session.duty === 'cover' ? 'Làm thay' : session.duty === 'swap' ? 'Đổi ca' : ''
-    const displayClassName = teacherClassLabel(className.replace(/^\[DEMO(?:\s+[^\]]+)?\]\s*(?=\S)/i, ''), grade)
+    const displayClassName = teacherClassLabel(className, grade)
     return (
         <button
             type="button"
