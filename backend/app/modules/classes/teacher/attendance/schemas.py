@@ -154,12 +154,14 @@ class MonthAttendanceCell(BaseModel):
     destination: str | None = None
     # Kết quả ở ca em đổi sang; None khi ca đó chưa học hoặc chưa điểm danh.
     moved_result: Literal["present", "absent"] | None = None
+    # Đã vắng ca gốc, chưa có kết quả ở ca học bù.
+    awaiting_makeup: bool = False
     note: str | None = None
 
     @property
     def result(self) -> str:
-        """Kết quả tính vào chuyên cần của lớp: em đổi ca thì theo ca em đã đến học."""
-        return self.moved_result or self.status
+        """Kết quả tính vào chuyên cần của lớp: em đổi ca thì theo ca em đã đến học, chưa học bù thì vẫn là vắng."""
+        return self.moved_result or ("absent" if self.awaiting_makeup else self.status)
 
 
 class MonthAttendanceStudent(BaseModel):

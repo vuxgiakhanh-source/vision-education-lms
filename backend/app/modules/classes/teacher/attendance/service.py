@@ -202,9 +202,10 @@ class TeacherAttendanceService:
     @staticmethod
     def _month_cell(row, moved_results) -> MonthAttendanceCell:
         if row.assignment == "transferred_out":
+            result = moved_results.get((row.destination_session_id, row.student_id))
             cell = MonthAttendanceCell(
-                status="moved", destination=row.destination,
-                moved_result=moved_results.get((row.destination_session_id, row.student_id)),
+                status="moved", destination=row.destination, moved_result=result,
+                awaiting_makeup=row.absent and result is None,
             )
         else:
             cell = MonthAttendanceCell(status="present" if row.present else "absent" if row.absent else "unmarked")

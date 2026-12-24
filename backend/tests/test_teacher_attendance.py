@@ -1702,6 +1702,30 @@ def test_month_export_matches_roster_states(attendance_world, monkeypatch):
     assert client.get(url, params={"month": "2026-12"}, headers=auth(regular)).status_code == 403
 
 
+def test_missed_lesson_counts_as_absent_until_the_makeup_is_attended(attendance_world, monkeypatch):
+    client, factory, (teacher, moved, *_), (origin, target, *_), _ = attendance_world
+    headers = auth(teacher)
+    with factory.begin() as db:
+        # Vắng ca gốc rồi được xếp học bù ở ca hai ngày sau.
+        class_id = db.get(ClassSession, origin).class_id
+        db.get(ClassSession, origin).attendance_closed_at = START + timedelta(hours=2)
+        db.add(SessionAbsence(session_id=origin, student_id=moved, pending=False))
+        makeup = db.get(ClassSession, target)
+        makeup.starts_at, makeup.ends_at = START + timedelta(days=2), START + timedelta(days=2, hours=2)
+
+    def totals(path):
+        rows = client.get(f"/teacher/classes/attendance/{path}", params={"month": "2026-12"}, headers=headers).json()
+        row = next(item for item in rows if item["class_id"] == class_id)
+        return row["present"], row["absent"]
+
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(hours=3))
+    before = totals("monthly-totals")
+    assert before == totals("weekly-totals")  # Trang chủ và báo cáo tháng phải ra cùng một số.
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(days=2, minutes=5))
+    assert client.put(f"{attendance(target)}/{moved}/present", headers=headers).status_code == 204
+    assert totals("monthly-totals") == (before[0] + 1, before[1] - 1)
+
+
 def test_month_export_keeps_names_as_text_and_bounds_month(attendance_world, monkeypatch):
     from io import BytesIO
 

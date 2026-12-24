@@ -188,6 +188,8 @@ class ReportService:
                     label = ATTENDANCE_LABELS[cell.status]
                     if cell.moved_result:
                         label += f" · {ATTENDANCE_LABELS[cell.moved_result]}"
+                    elif cell.awaiting_makeup:
+                        label += " · Vắng, chưa học bù"
                     rows.append([f"{lesson.starts_at:%d/%m/%Y %H:%M}", f"HS{student.student_id}", student.full_name, label])
         return "Điểm danh", ["Buổi học", "Mã HS", "Học sinh", "Trạng thái"], rows
 

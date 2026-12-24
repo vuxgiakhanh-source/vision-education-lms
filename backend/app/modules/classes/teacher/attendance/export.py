@@ -70,6 +70,8 @@ def build_month_workbook(report: MonthAttendance) -> bytes:
             destination = f"Học buổi: {data.destination}" if data.status == "moved" and data.destination else None
             if destination and data.moved_result:
                 destination += f" · {LABELS[data.moved_result]}"
+            elif destination and data.awaiting_makeup:
+                destination += " · Vắng, chưa học bù"
             remarks = [destination, data.note]
             text = "\n".join(remark for remark in remarks if remark)
             if text:
