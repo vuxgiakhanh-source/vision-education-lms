@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_serializer, model_validator
+from pydantic import BaseModel, Field, StrictBool, StringConstraints, field_serializer, model_validator
 
 from app.core.clock import to_center_iso
 from app.modules.exams.student.room.schemas import PaperQuestion, StudentPaper
@@ -22,6 +22,18 @@ class StandaloneQuestion(CreatePaperRequest):
         if self.topic.strip() and not self.chapter.strip():
             raise ValueError("Cần nhập chương khi đã chọn dạng.")
         return self
+
+
+QuestionKey = Annotated[str, StringConstraints(pattern=r"^[1-9]\d{0,2}\.[1-9]\d{0,2}$")]
+EditField = Annotated[str, StringConstraints(pattern=r"^(stem|[A-F]|[a-d])$")]
+EditText = Annotated[str, StringConstraints(max_length=5000)]
+
+
+class PracticeTextEdits(BaseModel):
+    """Chữ học sinh sửa ở màn xem trước, theo mã câu "<phần>.<câu>" của đề sẽ lưu. Không có đáp án."""
+    model_config = {"extra": "forbid"}
+    edits: dict[QuestionKey, Annotated[dict[EditField, EditText], Field(max_length=7)]] = Field(
+        default_factory=dict, max_length=500)
 
 
 class PracticePaper(BaseModel):
@@ -51,6 +63,13 @@ class EditPersonalLabels(BaseModel):
     model_config = {"extra": "forbid"}
     previous: PersonalLabels | None
     labels: PersonalLabels | None
+
+
+class EditAnswerKey(BaseModel):
+    """Em sửa đáp án một câu của đề mình tự tải lên. previous là đáp án em đang thấy (None nếu câu chưa có)."""
+    model_config = {"extra": "forbid"}
+    previous: str | list[str] | dict[str, StrictBool] | None
+    answer: str | dict[str, StrictBool]
 
 
 class CollectionRequest(BaseModel):

@@ -263,6 +263,14 @@ class StudentPracticeRepository:
             ).order_by(PracticeAttempt.submitted_at.desc(), PracticeAttempt.id.desc()).limit(1).with_for_update()
         )
 
+    def finished_attempts(self, student_id: int, paper_id: int):
+        return self.db.scalars(
+            select(PracticeAttempt).where(
+                PracticeAttempt.student_id == student_id, PracticeAttempt.paper_id == paper_id,
+                PracticeAttempt.status.in_(("submitted", "auto_submitted")),
+            ).order_by(PracticeAttempt.id).with_for_update()
+        ).all()
+
     def latest_single(self, student_id: int, paper_id: int, qid: str):
         return self.db.scalar(
             select(PracticeQuestionEvent).where(

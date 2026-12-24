@@ -59,11 +59,17 @@ def lock_source_storage(storage_root: Path, owner_id: int) -> Iterator[None]:
         yield
 
 
+# Người dùng chốt 24/12/2026: tạm chặn học sinh tải đề PDF ở Tự luyện, chỉ nhận Word.
+PDF_NOT_ALLOWED_MESSAGE = "Tự luyện tạm thời chỉ nhận đề Word (.docx). Hãy tải bản Word của đề."
+
+
 @contextmanager
-def save_source(file: BinaryIO, storage_root: Path, owner_id: int) -> Iterator[StoredSource]:
+def save_source(file: BinaryIO, storage_root: Path, owner_id: int, *, allow_pdf: bool = True) -> Iterator[StoredSource]:
     """Kiểm tệp trước, rồi giữ khóa từ lúc đặt tên đích đến khi bên gọi lưu xong metadata."""
     chunk = file.read(_SOURCE_CHUNK_SIZE)
     is_pdf = chunk.startswith(b"%PDF-")
+    if is_pdf and not allow_pdf:
+        raise UnsupportedFormatError(PDF_NOT_ALLOWED_MESSAGE)
     if chunk.startswith(OLE_MAGIC):
         raise UnsupportedFormatError(LEGACY_OFFICE_MESSAGE)
     if not is_pdf and not chunk.startswith(b"PK\x03\x04"):

@@ -45,6 +45,7 @@ from app.modules.exams.teacher.exam_bank.service import DEFAULT_CATEGORIES
 
 from .exceptions import (
     PracticeAttemptClosed,
+    PracticeKeyConflict,
     PracticeLabelConflict,
     PracticeNotFound,
     PracticePaperClosed,
@@ -54,6 +55,7 @@ from .repository import StudentPracticeRepository
 from .schemas import (
     BankQuestion,
     CollectionRequest,
+    EditAnswerKey,
     EditPersonalLabels,
     PendingRandom,
     PersonalPracticePaper,
@@ -81,6 +83,20 @@ FINISHED = ("submitted", "auto_submitted")
 def count_questions(structure: Any) -> int:
     sections = structure.get("sections") if isinstance(structure, dict) else None
     return sum(len(section.get("questions") or []) for section in sections or [])
+
+
+def _check_key(question: dict, answer: Any) -> None:
+    """Đáp án em nhập phải đúng dạng câu: một phương án có trong câu, đủ các ý đúng/sai, hoặc chữ ngắn."""
+    kind = question["type"]
+    if kind == "true_false":
+        valid = (isinstance(answer, dict) and set(answer) == set(question["statements"])
+                 and all(isinstance(value, bool) for value in answer.values()))
+    elif kind == "multiple_choice":
+        valid = isinstance(answer, str) and answer in question["options"]
+    else:
+        valid = isinstance(answer, str) and 0 < len(answer.strip()) <= 50
+    if not valid:
+        raise InvalidAnswers("Hãy nhập đủ đáp án cho câu này.")
 
 
 def _questions(structure: Any) -> list[dict]:
@@ -534,32 +550,53 @@ class StudentPracticeService:
             if key.key[qid]["correct"] == answer:
                 return {"correct": answer}
             raise InvalidAnswers("Câu này đã có đáp án.")
-        kind = question["type"]
-        if kind == "true_false":
-            valid = isinstance(answer, dict) and set(answer) == set(question["statements"])
-        elif kind == "multiple_choice":
-            valid = answer in question["options"]
-        else:
-            valid = isinstance(answer, str) and 0 < len(answer.strip()) <= 50
-        if not valid:
-            raise InvalidAnswers("Hãy nhập đủ đáp án cho câu này.")
-        entry = {"type": kind, "correct": answer}
+        _check_key(question, answer)
+        entry = {"type": question["type"], "correct": answer}
         key.key = {**key.key, qid: entry}
         key.version += 1
         self.db.flush()
         attempt = self.repo.latest_finished(student_id, paper_id)
         if attempt is not None:
-            values = self._grade(paper_id, attempt.answers)
-            attempt.results = values["results"]
-            attempt.correct_count = values["correct_count"]
-            attempt.answer_key_version = values["answer_key_version"]
+            self._regrade(paper_id, attempt)
+        return self._recheck_single(student_id, paper_id, qid, entry)
+
+    def edit_key(self, student_id: int, paper_id: int, qid: str, change: EditAnswerKey) -> dict:
+        """Em sửa đáp án đề mình tự tải lên (đáp án trong tệp có thể sai). Chấm lại mọi lượt đã nộp của em trên đề này."""
+        with self.db.begin():
+            key = self.repo.personal_key_for_update(student_id, paper_id)
+            paper = self.repo.grading_paper(paper_id) if key is not None else None
+            question = next((q for q in _questions(paper.structure if paper else None) if q["id"] == qid), None)
+            if key is None or question is None:
+                raise PracticeNotFound("Không tìm thấy câu hỏi trong đề của em.")
+            _check_key(question, change.answer)
+            current = (key.key.get(qid) or {}).get("correct")
+            if current == change.answer:
+                return {"correct": current}  # Gửi lại đúng yêu cầu vừa lưu.
+            if current != change.previous:
+                raise PracticeKeyConflict("Đáp án câu này vừa đổi ở nơi khác. Tải lại trang để xem bản mới.")
+            entry = {"type": question["type"], "correct": change.answer}
+            key.key = {**key.key, qid: entry}
+            key.version += 1
+            self.db.flush()
+            for attempt in self.repo.finished_attempts(student_id, paper_id):
+                self._regrade(paper_id, attempt)
+            return self._recheck_single(student_id, paper_id, qid, entry)
+
+    def _regrade(self, paper_id: int, attempt) -> None:
+        values = self._grade(paper_id, attempt.answers)
+        attempt.results = values["results"]
+        attempt.correct_count = values["correct_count"]
+        attempt.answer_key_version = values["answer_key_version"]
+
+    def _recheck_single(self, student_id: int, paper_id: int, qid: str, entry: dict) -> dict:
+        """Lần luyện câu gần nhất trong Ngân hàng câu hỏi đối chiếu theo đáp án mới."""
         single = self.repo.latest_single(student_id, paper_id, qid)
-        if single is not None:
-            result = question_result(entry, single.data["answer"])
-            single.data = {**single.data, "status": result.status, "right": result.right,
-                           "total": result.total, "correct": answer}
-            return single.data
-        return {"correct": answer}
+        if single is None:
+            return {"correct": entry["correct"]}
+        result = question_result(entry, single.data["answer"])
+        single.data = {**single.data, "status": result.status, "right": result.right,
+                       "total": result.total, "correct": entry["correct"]}
+        return single.data
 
     def remove_paper(self, student_id: int, paper_id: int) -> None:
         self._settle_expired(student_id, clock.center_local_now())

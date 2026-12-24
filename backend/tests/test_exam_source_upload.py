@@ -197,10 +197,63 @@ def test_student_review_owns_source_and_cannot_use_teacher_route(upload_client):
     assert upload_client.get(UPLOAD_URL + review, headers=authorization(1)).status_code == 404
 
 
+def test_student_cannot_upload_pdf_but_teacher_can(upload_client, upload_session_factory):
+    # Người dùng chốt 24/12/2026: tạm chặn học sinh tải đề PDF ở Tự luyện; giáo viên vẫn tải PDF bình thường.
+    pdf = make_pdf([["Cau 1. Tinh 1 cong 1."]])
+    student = upload_client.post(
+        "/student/practice/imports/source-files", headers=authorization(2), files={"file": ("de.pdf", pdf, "application/pdf")},
+    )
+    assert student.status_code == 415
+    assert "Word" in student.json()["detail"]
+    with upload_session_factory() as db:
+        assert db.scalar(select(func.count()).select_from(ExamSourceFile).where(ExamSourceFile.owner_id == 2)) == 0
+    teacher = upload_client.post(UPLOAD_URL, headers=authorization(1), files={"file": ("de.pdf", pdf, "application/pdf")})
+    assert teacher.status_code == 200 and teacher.json()["kind"] == "pdf"
+
+
+def test_busy_student_readers_do_not_block_teacher_review(upload_client):
+    from app.modules.exams.teacher.imports.service import STUDENT_READER_SLOTS
+
+    docx = make_docx(p(run("Câu 1. Tính 1 + 1.")), opts(b="H"))
+    files = {"file": ("de.docx", docx)}
+    student_path = "/student/practice/imports/source-files"
+    student_id = upload_client.post(student_path, headers=authorization(2), files=files).json()["source_file_id"]
+    teacher_id = upload_client.post(UPLOAD_URL, headers=authorization(1), files=files).json()["source_file_id"]
+    with STUDENT_READER_SLOTS, STUDENT_READER_SLOTS:
+        busy = upload_client.get(f"{student_path}/{student_id}/docx-review", headers=authorization(2))
+        assert busy.status_code == 503
+        assert upload_client.get(f"{UPLOAD_URL}/{teacher_id}/docx-review", headers=authorization(1)).status_code == 200
+
+
+def test_reader_runs_without_holding_a_database_transaction(upload_client, monkeypatch):
+    # Bộ đọc chạy tới 25 giây: phiên DB phải trả kết nối trước đó để không chiếm pool.
+    import subprocess as real_subprocess
+
+    from app.modules.exams.teacher.imports import service as import_service
+
+    seen = []
+    original_run = real_subprocess.run
+    original_init = import_service.ExamImportService.__init__
+
+    def remember(self, repository, *args, **kwargs):
+        original_init(self, repository, *args, **kwargs)
+        seen.append(repository.db)
+
+    def checked_run(*args, **kwargs):
+        assert seen and not any(db.in_transaction() for db in seen)
+        return original_run(*args, **kwargs)
+
+    docx = make_docx(p(run("Câu 1. Tính 1 + 1.")), opts(b="H"))
+    monkeypatch.setattr(import_service.ExamImportService, "__init__", remember)
+    monkeypatch.setattr(import_service.subprocess, "run", checked_run)
+    source_id = upload_client.post(UPLOAD_URL, headers=authorization(1), files={"file": ("de.docx", docx)}).json()["source_file_id"]
+    assert upload_client.get(f"{UPLOAD_URL}/{source_id}/docx-review", headers=authorization(1)).status_code == 200
+
+
 def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_client, upload_session_factory):
     from uuid import uuid4
 
-    from app.models.exam_paper import ExamAnswerKey
+    from app.models.exam_paper import ExamAnswerKey, ExamPaper
 
     path = "/student/practice/imports/source-files"
     headers = authorization(2)
@@ -230,6 +283,26 @@ def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_cli
         key = db.scalar(select(ExamAnswerKey).where(ExamAnswerKey.paper_id == saved.json()["paper_id"])).key
         assert key["1.1"]["correct"] == "B"
         assert key["2.2"]["correct"] == {"a": True, "b": False, "c": True, "d": False}
+
+    # Học sinh sửa chữ của đề trước khi lưu: máy chủ kiểm từng phần sửa, đáp án giữ nguyên.
+    def save_with(edits):
+        return upload_client.post(url + "/save", headers=headers, json={"edits": edits},
+                                  params={**params, "client_key": str(uuid4())})
+    for bad in ({"3.1": {"stem": "x"}}, {"1.9": {"stem": "x"}}, {"1.1": {"F": "x"}}, {"2.1": {"A": "x"}},
+                {"1.1": {"stem": "  "}}, {"1.1": {"stem": "Xem [[hình 1]]"}}, {"1.1": {"stem": "x" * 5001}},
+                {"1.1": {"answer": "A"}}, {"0.1": {"stem": "x"}}):
+        assert save_with(bad).status_code == 422, bad
+    edited = save_with({"1.1": {"stem": " Tính $1+1$. ", "B": "Hai"}, "2.2": {"a": "Mệnh đề một"}})
+    assert edited.status_code == 201, edited.text
+    with upload_session_factory() as db:
+        paper = db.get(ExamPaper, edited.json()["paper_id"])
+        first, second = paper.structure["sections"]
+        assert first["questions"][0]["content"]["edits"] == {"stem": "Tính $1+1$.", "B": "Hai"}
+        assert first["questions"][0]["content"]["stem"][0]["text"].strip() == "Tính 1 + 1."
+        assert "edits" not in first["questions"][1]["content"] or not first["questions"][1]["content"]["edits"]
+        assert second["questions"][1]["content"]["edits"] == {"a": "Mệnh đề một"}
+        key = db.scalar(select(ExamAnswerKey).where(ExamAnswerKey.paper_id == paper.id)).key
+        assert key["1.1"]["correct"] == "B"
 
 
 def test_student_word_tags_and_key_after_answer(upload_client, upload_session_factory):

@@ -22,6 +22,7 @@ from app.modules.exams.teacher.papers.service import PaperService
 
 from .exceptions import (
     PracticeAttemptClosed,
+    PracticeKeyConflict,
     PracticeLabelConflict,
     PracticeNotFound,
     PracticePaperClosed,
@@ -33,6 +34,7 @@ from .schemas import (
     EditPersonalLabels,
     PracticeBank,
     CollectionRequest,
+    EditAnswerKey,
     PendingRandom,
     PracticeAttemptState,
     PracticeHistoryItem,
@@ -55,6 +57,7 @@ router = APIRouter(prefix="/student/practice", route_class=mapped_error_route({
     PracticeAttemptClosed: status.HTTP_410_GONE,
     PracticeVersionConflict: status.HTTP_409_CONFLICT,
     PracticeLabelConflict: status.HTTP_409_CONFLICT,
+    PracticeKeyConflict: status.HTTP_409_CONFLICT,
     InvalidAnswers: status.HTTP_422_UNPROCESSABLE_CONTENT,
 }))
 StudentId = Annotated[int, Depends(require_student_access)]
@@ -149,6 +152,13 @@ def paper_categories(student_id: StudentId, service: Service) -> list[str]:
 def edit_personal_labels(paper_id: Annotated[int, Path(gt=0)], change: EditPersonalLabels,
                          student_id: StudentId, service: Service) -> None:
     service.edit_labels(student_id, paper_id, change)
+
+
+@router.put("/papers/{paper_id}/answer-key/{qid}")
+def edit_answer_key(paper_id: Annotated[int, Path(gt=0)], qid: Annotated[str, Path(max_length=64)],
+                    change: EditAnswerKey, student_id: StudentId, service: Service, response: Response) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    return service.edit_key(student_id, paper_id, qid, change)
 
 
 @router.get("/question-bank")

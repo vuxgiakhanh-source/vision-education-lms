@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     HTTPException,
@@ -51,6 +52,7 @@ from app.modules.practice.student.preview import (
     practice_sections,
 )
 from app.modules.practice.student.repository import StudentPracticeRepository
+from app.modules.practice.student.schemas import PracticeTextEdits
 
 from .repository import ExamImportRepository
 from .schemas import (
@@ -59,7 +61,7 @@ from .schemas import (
     ExamSourceUploadResponse,
     PdfReviewResponse,
 )
-from .service import ExamImportService
+from .service import STUDENT_READER_SLOTS, ExamImportService
 
 ImportRoute = mapped_error_route({
     InvalidPaperError: 422,
@@ -84,12 +86,19 @@ def get_import_service(db: DbSession) -> ExamImportService:
     return ExamImportService(ExamImportRepository(db), settings.exam_source_storage_root)
 
 
-ImportService = Annotated[ExamImportService, Depends(get_import_service)]
+def get_student_import_service(db: DbSession) -> ExamImportService:
+    return ExamImportService(
+        ExamImportRepository(db), settings.exam_source_storage_root,
+        reader_slots=STUDENT_READER_SLOTS, allow_pdf=False,
+    )
 
 
 def _import_router(prefix: str, access) -> APIRouter:
     router = APIRouter(prefix=prefix, route_class=ImportRoute)
     OwnerId = Annotated[int, Depends(access)]
+    ImportService = Annotated[ExamImportService, Depends(
+        get_student_import_service if access is require_student_access else get_import_service
+    )]
 
     @router.post(
         "/source-files",
@@ -210,14 +219,16 @@ def save_imported_practice(
     db: DbSession,
     source_file_id: SourceFileId, kind: Literal["docx", "pdf"], exam: Annotated[int, Query(gt=0)],
     title: Annotated[str, Query(min_length=1, max_length=255)], client_key: UUID,
-    student_id: Annotated[int, Depends(require_student_access)], service: ImportService,
+    student_id: Annotated[int, Depends(require_student_access)],
+    service: Annotated[ExamImportService, Depends(get_student_import_service)],
     papers: Annotated[PaperService, Depends(get_paper_service)],
     grade: Annotated[int | None, Query(ge=10, le=12)] = None,
     category: Annotated[str | None, Query(min_length=1, max_length=50)] = None,
+    text: Annotated[PracticeTextEdits | None, Body()] = None,
 ) -> CreatePaperResponse:
     raw = service.read_review(student_id, source_file_id, kind)
     request = imported_paper(raw, kind, source_file_id, exam, title, client_key,
-                             catalog=_catalog(db) if kind == "docx" else None)
+                             catalog=_catalog(db) if kind == "docx" else None, edits=text.edits if text else None)
     labels = {k: v for k, v in {"grade": grade, "category": category}.items() if v is not None}
     paper_id, missing = papers.create(student_id, request, student_labels=labels or None)
     return CreatePaperResponse(paper_id=paper_id, missing=missing)

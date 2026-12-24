@@ -723,6 +723,44 @@ def test_missing_personal_key_rechecks_latest_and_duplicate_survives_removal(api
     assert personal_questions()[0]["status"] == "correct"
 
 
+def test_student_edits_own_answer_key_and_every_finished_attempt_is_regraded(api):
+    from uuid import uuid4
+
+    client, _ = api
+    path = "/student/practice"
+    headers = auth(STUDENT)
+    block = {"kind": "text", "text": "1+2", "ref": "", "latex": "", "needs_conversion": False}
+    question = {"type": "short_answer", "number": 1, "content": {"stem": [block], "options": {}}}
+    body = {"title": "Số học", "client_key": str(uuid4()), "sections": [{"questions": [question]}]}
+    pid = client.post(path + "/papers", headers=headers, json=body).json()["paper_id"]
+    attempts = []
+    for answer in ("3", "4"):
+        attempt = client.post(f"{path}/papers/{pid}/attempts?duration=12", headers=headers).json()
+        attempts.append(url(attempt["attempt_id"]))
+        client.post(attempts[-1] + "/submit", headers=headers, json={"answers": {"1.1": answer}, "version": 0})
+    edit = f"{path}/papers/{pid}/answer-key/1.1"
+
+    def scores():
+        return [client.get(a, headers=headers).json()["result"]["correct_count"] for a in attempts]
+
+    assert client.put(edit, headers=auth(OTHER), json={"previous": None, "answer": "3"}).status_code == 404
+    assert client.put(f"{path}/papers/{PAPER}/answer-key/q1", headers=headers,
+                      json={"previous": None, "answer": "A"}).status_code == 404
+    assert client.put(f"{path}/papers/{pid}/answer-key/9.9", headers=headers,
+                      json={"previous": None, "answer": "3"}).status_code == 404
+    assert client.put(edit, headers=headers, json={"previous": None, "answer": "x" * 51}).status_code == 422
+    assert client.put(edit, headers=headers, json={"previous": None, "answer": "3"}).status_code == 200
+    assert scores() == [1, 0]
+    # Đáp án trong tệp sai: em sửa thành 4, mọi lượt đã nộp chấm lại.
+    assert client.put(edit, headers=headers, json={"previous": "3", "answer": "4"}).json() == {"correct": "4"}
+    assert scores() == [0, 1]
+    # Gửi lại đúng yêu cầu vừa lưu vẫn thành công; máy khác giữ bản cũ thì bị từ chối.
+    assert client.put(edit, headers=headers, json={"previous": "3", "answer": "4"}).status_code == 200
+    stale = client.put(edit, headers=headers, json={"previous": "3", "answer": "5"})
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "answer_key_conflict"
+    assert scores() == [0, 1]
+
+
 def test_no_school_term_calendar(api):
     client, _ = api
     assert client.get("/student/practice/calendar", headers=auth(STUDENT)).status_code == 404

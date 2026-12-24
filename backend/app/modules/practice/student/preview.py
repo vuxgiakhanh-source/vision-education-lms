@@ -1,9 +1,11 @@
 """Student preview and save use the same rules for accepting an inferred key."""
 import re
+import unicodedata
 from uuid import UUID
 
 from pydantic import ValidationError
 
+from app.modules.exams.domain.question_edits import asset_tokens, edit_plain_text, used_tokens
 from app.modules.exams.source_files.exceptions import SourceFileReadError
 from app.modules.exams.teacher.imports.schemas import (
     DocxReviewResponse,
@@ -153,7 +155,34 @@ def practice_sections(raw: dict, kind: str, *, for_save: bool = False, catalog: 
     return sections
 
 
-def imported_paper(raw: dict, kind: str, source_id: int, exam: int, title: str, client_key: UUID, *, catalog=None):
+def _apply_edits(sections: list[dict], edits: dict[str, dict[str, str]]) -> None:
+    """Gắn chữ học sinh sửa vào `content.edits`. Chỉ sửa chữ của thân câu và phương án có trên đề; đáp án và tệp
+    gốc giữ nguyên. Mốc [[hình 1]]... phải trỏ tới khối có thật của chính phần đó."""
+    for qid, fields in edits.items():
+        part, number = (int(n) for n in qid.split("."))
+        if part > len(sections) or number > len(sections[part - 1]["questions"]):
+            raise SourceFileReadError(f"Không tìm thấy câu {qid} để lưu phần sửa.")
+        content = sections[part - 1]["questions"][number - 1].get("content")
+        if content is None:
+            raise SourceFileReadError("Đề PDF chưa sửa được chữ.")
+        clean = {}
+        for key, text in fields.items():
+            blocks = content["stem"] if key == "stem" else content["options"].get(key)
+            if blocks is None:
+                raise SourceFileReadError(f"Câu {qid} không có phương án {key}.")
+            text = unicodedata.normalize("NFC", text).strip()
+            tokens = used_tokens(text)
+            if not edit_plain_text(text) and not tokens:
+                raise SourceFileReadError(f"Nội dung câu {qid} đang để trống.")
+            if not tokens <= set(filter(None, asset_tokens(blocks))):
+                raise SourceFileReadError(f"Câu {qid} có mốc hình, bảng hoặc công thức không có trong đề.")
+            clean[key] = text
+        if clean:
+            content["edits"] = clean
+
+
+def imported_paper(raw: dict, kind: str, source_id: int, exam: int, title: str, client_key: UUID, *, catalog=None,
+                   edits: dict[str, dict[str, str]] | None = None):
     sections = [
         {"title": f"Phần {i}", "questions": section["questions"]}
         for i, section in enumerate(
@@ -167,6 +196,7 @@ def imported_paper(raw: dict, kind: str, source_id: int, exam: int, title: str, 
                 tags[f"{i}.{j}"] = entry
             if level := question.pop("_level", None):
                 levels[f"{i}.{j}"] = level
+    _apply_edits(sections, edits or {})
     try:
         return CreatePaperRequest(
             question_levels=levels, question_classification=tags,

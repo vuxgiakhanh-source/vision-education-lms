@@ -29,22 +29,29 @@ from .schemas import ExamSourceInfo, ExamSourceKind
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[5]
 _READER_SLOTS = BoundedSemaphore(2)
+# Học sinh tự tải đề Tự luyện đọc bằng chỗ riêng: học sinh bấm xem trước liên tục không làm giáo viên báo "đang bận".
+STUDENT_READER_SLOTS = BoundedSemaphore(2)
 # A publish must still be possible when both interactive review slots are busy.
 _PUBLISH_SLOT = BoundedSemaphore(1)
 _READER_TIMEOUT = 25
 
 
 class ExamImportService:
-    def __init__(self, repository: ExamImportRepository, storage_root: Path) -> None:
+    def __init__(
+        self, repository: ExamImportRepository, storage_root: Path, *,
+        reader_slots: BoundedSemaphore = _READER_SLOTS, allow_pdf: bool = True,
+    ) -> None:
         self.repository = repository
         self.storage_root = storage_root
+        self.reader_slots = reader_slots
+        self.allow_pdf = allow_pdf
 
     def upload_source(self, owner_id: int, original_name: str | None, file: BinaryIO) -> tuple[int, ExamSourceKind]:
         filename = PureWindowsPath(original_name or "").name.strip()
         if len(filename) > 255 or "\x00" in filename:
             raise UnsafeFileError("Tên tệp đề không hợp lệ.")
 
-        with save_source(file, self.storage_root, owner_id) as stored:
+        with save_source(file, self.storage_root, owner_id, allow_pdf=self.allow_pdf) as stored:
             return self._store_source(owner_id, filename, stored)
 
     def _store_source(self, owner_id: int, filename: str, stored: StoredSource) -> tuple[int, ExamSourceKind]:
@@ -113,7 +120,7 @@ class ExamImportService:
 
     def read_review(self, owner_id: int, source_file_id: int, kind: str) -> dict:
         file_path = self._get_source_path(owner_id, source_file_id, kind)
-        if not _READER_SLOTS.acquire(blocking=False):
+        if not self.reader_slots.acquire(blocking=False):
             raise SourceFileUnavailableError("Bộ đọc đề đang bận. Hãy thử lại.")
         try:
             if file_path.stat().st_size > MAX_FILE_BYTES:
@@ -138,7 +145,7 @@ class ExamImportService:
                 raise SourceFileNotFoundError("Không tìm thấy tệp đề.") from exc
             raise
         finally:
-            _READER_SLOTS.release()
+            self.reader_slots.release()
 
     def read_docx_image(self, owner_id: int, source_file_id: int, reference: str) -> tuple[bytes, str]:
         if docx_image_type(reference) is None:
