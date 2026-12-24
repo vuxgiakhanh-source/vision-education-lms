@@ -296,7 +296,7 @@ function Editor({ initial, reload }: { initial: Settings; reload: () => void }) 
                                     ))}
                                 </div>
                             ))}
-                            <small className={hint}>Chỉ giáo viên có thể được cấp quyền xem nhật ký cá nhân. Chỉ quản trị viên được vào Quản trị.</small>
+                            <small className={hint}>Chỉ quản trị viên được vào Quản trị và xem nhật ký hoạt động.</small>
                         </>
                     )}
                     {group(

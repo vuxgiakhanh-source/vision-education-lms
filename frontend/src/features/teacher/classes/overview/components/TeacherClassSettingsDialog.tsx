@@ -20,6 +20,8 @@ export function TeacherClassSettingsDialog({ classroom, canAssign, onSaved, onEn
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
     const [weekly, setWeekly] = useState(false)
+    // Giữ trình sửa lịch đã mở để chuyển tab không mất bản nháp chưa lưu.
+    const [weeklyOpened, setWeeklyOpened] = useState(false)
     const [confirmingEnd, setConfirmingEnd] = useState(false)
     const [previous, setPrevious] = useState<{ title: string; capacity: number }>()
     const [titleDraft, setTitleDraft] = useState('')
@@ -49,6 +51,7 @@ export function TeacherClassSettingsDialog({ classroom, canAssign, onSaved, onEn
 
     function open() {
         setWeekly(false)
+        setWeeklyOpened(false)
         setAssignment(undefined)
         setAssistant('')
         setTitleDraft(classroom.name)
@@ -103,12 +106,14 @@ export function TeacherClassSettingsDialog({ classroom, canAssign, onSaved, onEn
             </header>
             <div className={ui.tabs}>
                 <button type="button" disabled={busy} aria-pressed={!weekly} onClick={() => setWeekly(false)}>Thông tin lớp</button>
-                <button type="button" disabled={busy} aria-pressed={weekly} onClick={() => setWeekly(true)}>Lịch học hằng tuần</button>
+                <button type="button" disabled={busy} aria-pressed={weekly} onClick={() => { setWeekly(true); setWeeklyOpened(true) }}>Lịch học hằng tuần</button>
             </div>
-            {weekly && opened ? <TeacherWeeklyEditor key={classroom.id} id={classroom.id}
-                onClose={() => dialog.current?.close()} onBusy={value => { saving.current = value; setBusy(value) }}
-                onSaved={() => { dialog.current?.close(); onSaved() }} /> :
-            <form onSubmit={submit} onChange={() => setError('')}>
+            {weeklyOpened && opened && <div className="contents" hidden={!weekly}>
+                <TeacherWeeklyEditor key={classroom.id} id={classroom.id}
+                    onClose={() => dialog.current?.close()} onBusy={value => { saving.current = value; setBusy(value) }}
+                    onSaved={() => { dialog.current?.close(); onSaved() }} />
+            </div>}
+            <form hidden={weekly} onSubmit={submit} onChange={() => setError('')}>
                 <div className={styles.fields} inert={busy}>
                     <fieldset>
                         <legend>Thông tin lớp</legend>
@@ -142,7 +147,7 @@ export function TeacherClassSettingsDialog({ classroom, canAssign, onSaved, onEn
                     <button type="button" disabled={busy} className={buttons.button} onClick={() => dialog.current?.close()}>Hủy</button>
                     <button type="submit" disabled={busy} className={`${buttons.button} ${buttons.primary}`}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
                 </footer>
-            </form>}
+            </form>
             </>}
         </dialog>
     </>)
