@@ -78,8 +78,10 @@ def lock_preview(uid: int, service: Admin, response: Response):
 
 
 @activity_router.put("/teacher/assistants/{uid}/lock", status_code=204)
-def lock_assistant(uid: int, version: Annotated[int, Query(ge=0)], service: Admin):
+def lock_assistant(uid: int, version: Annotated[int, Query(ge=0)], service: Admin, request: Request):
     service.lock_assistant(uid, version)
+    # Service đã ghi nhật ký chi tiết "Khóa"; không để middleware ghi thêm một dòng chung chung.
+    request.state.attendance_audited = True
     publish(("directory", "admin_access", "account", f"account-{uid}", f"profile-{uid}", "roster", "schedule"))
 
 

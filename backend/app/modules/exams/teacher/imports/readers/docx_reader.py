@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 
+from defusedxml.ElementTree import fromstring as safe_fromstring
+
 from app.modules.exams.domain.grading import short_matches
 from app.modules.exams.source_files.safety import open_docx_parts, read_docx_part
 
@@ -132,7 +134,7 @@ def _load_rels(rels_xml: bytes) -> dict[str, str]:
     if not rels_xml:
         return {}
     out: dict[str, str] = {}
-    for rel in ET.fromstring(rels_xml).iter(REL + "Relationship"):
+    for rel in safe_fromstring(rels_xml).iter(REL + "Relationship"):
         target = rel.get("Target", "")
         if rel.get("TargetMode") == "External":
             continue
@@ -925,7 +927,7 @@ def _apply_key_tables(doc: ParsedDocument, key_tables: dict[int, dict[int, str]]
 
 def read_docx(data: bytes, source_name: str = "") -> ParsedDocument:
     document_xml, rels_xml, _names, zf = open_docx_parts(data)
-    root = ET.fromstring(document_xml)
+    root = safe_fromstring(document_xml)
     body = root.find(W + "body")
     doc = ParsedDocument(source_name=source_name, format="docx")
     if body is None:

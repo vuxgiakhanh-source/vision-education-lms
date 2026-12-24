@@ -1776,3 +1776,10 @@ def test_word_to_bank_to_graded_practice(api, tmp_path, monkeypatch):
     submitted = client.post(f"/student/practice/attempts/{attempt['attempt_id']}/submit", headers=auth(4),
                             json={"version": 0, "answers": {"1.1": "B"}})
     assert submitted.json()["result"]["correct_count"] == 1
+
+
+def test_password_change_wakes_admin_sessions_and_teacher_account_views():
+    from app.core import changes
+
+    assert changes.topics_for("/change-password") == ("admin_sessions", "account")
+    assert changes.topics_for("/login") == ("admin_sessions",)

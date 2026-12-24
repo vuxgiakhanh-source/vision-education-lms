@@ -306,6 +306,11 @@ def test_lock_intervals_and_review(shifts, admin_lock):
         assert c.post("/admin/accounts/2", headers=auth(6), json=dict(action="lock", version=0)).status_code == 200
     else:
         assert c.put(path, headers=h).status_code == 204
+        # Khóa chỉ ghi một dòng nhật ký chi tiết, không thêm dòng chung chung của middleware.
+        with factory() as db:
+            targets = list(db.scalars(select(AuditEntry.target).where(AuditEntry.status == 204)))
+        assert "/teacher/assistants/2/lock" not in targets
+        assert sum(t.startswith("#2 ") for t in targets) == 1
     assert c.get(URL + "/month").status_code == 403
     now[0] = START + timedelta(hours=10)
     assert c.post("/admin/accounts/2", headers=auth(6), json=dict(action="unlock", version=1)).status_code == 200

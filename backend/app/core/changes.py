@@ -34,7 +34,10 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
         student = int(student)
     if path == "/admin/settings":
         return ("admin_access",)
-    if path in ("/login", "/auth/logout", "/auth/refresh", "/change-password"):
+    if path == "/change-password":
+        # Học sinh vừa đổi mật khẩu tạm: màn giáo viên đang hiện "chưa đổi mật khẩu" cần tải lại.
+        return ("admin_sessions", "account")
+    if path in ("/login", "/auth/logout", "/auth/refresh"):
         return ("admin_sessions",)
     personal = (f"personal-{student}",) if isinstance(student, int) else ()
     if path == "/teacher/exam-bank/categories":
@@ -53,8 +56,6 @@ def topics_for(path: str, actor=None, student=None, *, profile_renamed=False) ->
         return (f"finance-{actor}",)
     if path == "/student/attendance/{session_id}/check-in" and isinstance(actor, int):
         return ("reports", f"attendance-{actor}")
-    if path == "/change-password":
-        return ("account",)
     if path.startswith("/teacher/students"):
         if "/account/" in path and isinstance(student, int):
             extra = ("directory",) if path.endswith(("/phone", "/active")) else ()
