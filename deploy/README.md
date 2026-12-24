@@ -1,4 +1,42 @@
-# Mẫu triển khai lên VPS
+# Hướng dẫn vận hành
+
+- [Phát hành](#phát-hành) và [quay lại bản trước](#quay-lại-bản-trước)
+- [Truy vết sự cố](#truy-vết-sự-cố)
+- [Sao lưu hằng ngày](#sao-lưu-hằng-ngày-trên-vps-và-tải-bù-về-windows)
+- [Cài đặt lần đầu trên máy chủ mới](#mẫu-cài-đặt-ban-đầu)
+
+## Phát hành
+
+Cần khóa SSH của VPS, commit đã nằm trên `main` và CI đã xanh. Số bản tăng dần, ví dụ `68`.
+
+1. **Đóng gói và dựng ảnh.** Hệ thống đang chạy không bị ảnh hưởng.
+
+   ```bash
+   SSH_HOST=<user@host> SSH_KEY=<đường dẫn khóa> deploy/release/package.sh 68
+   ```
+
+2. **Chuyển sang bản mới.** Chạy trên VPS, tại `~/vision-lms-live`, với đúng mã commit vừa in ra.
+
+   ```bash
+   EXPECTED_COMMIT=<sha> bash releases/rt68/release.sh 68
+   ```
+
+`release.sh` dừng ngay từ đầu nếu có người đang làm bài, có người dùng trong 2 phút qua hoặc bản mới đổi cấu trúc cơ sở dữ liệu. Với trường hợp cuối, kiểm tra mã cũ còn chạy được trên cấu trúc mới rồi thêm `ALLOW_MIGRATION=1`. Sau đó nó sao lưu MySQL và kho tệp vào `backups/pre-rt68-*`, đổi container, mở 22 trang, kiểm API và quyền truy cập. Hỏng ở bước nào, nó tự đưa bản trước chạy lại.
+
+Hai ảnh dựng từ đầu theo [backend/Containerfile](../backend/Containerfile) và [frontend/Containerfile](../frontend/Containerfile). [smoke.sh](release/smoke.sh) bật thử hai ảnh từ cơ sở dữ liệu trống, CI chạy nó với mỗi thay đổi.
+
+### Quay lại bản trước
+
+Dùng khi lỗi chỉ lộ ra sau khi phát hành xong. Container của bản trước còn giữ với đuôi `-pre-rt68`. Cách này giữ nguyên dữ liệu mới nhập. Khi bản đó có đổi cấu trúc cơ sở dữ liệu, xác nhận mã cũ tương thích trước.
+
+```bash
+cd ~/vision-lms-live
+podman stop vlms-live-sweeper vlms-live-api vlms-live-web
+for r in api sweeper web; do podman rename vlms-live-$r vlms-live-$r-failed-rt68; podman rename vlms-live-$r-pre-rt68 vlms-live-$r; done
+podman start vlms-live-api vlms-live-sweeper vlms-live-web
+podman exec vlms-live-nginx nginx -s reload
+curl -fsS https://<tên miền>/api/health/ready
+```
 
 ## Dọn lịch sử trong Sweeper
 
@@ -14,7 +52,7 @@ Khi quay lại mã rt50–rt52, tạo lại container API và Sweeper theo image
 
 Trên VPS, tài khoản chạy Podman giữ danh sách phiên bản tại `~/vision-lms-live/ops/versions.json`. Mỗi bản gồm ID container, tag và ID image của web, API và Sweeper. Bản hiện hành và ba bản trước có thể dùng chung thành phần. Danh sách này không thay thế sao lưu DB hay kiểm tra tương thích migration.
 
-1. Deploy trong khóa `~/vision-lms-live/attendance-release.lock` bằng flock. Dùng thư mục `releases/rtN`, tag `localhost/vlms-live-web:rtN` hoặc `localhost/vlms-live-api:rtN`, đổi tên container được thay thành `vlms-live-<vai trò>-pre-rtN`. Giữ nguyên ID của thành phần không đổi.
+1. `release.sh` giữ khóa `attendance-release.lock` trong lúc chuyển. Nó dùng thư mục `releases/rtN`, tag `localhost/vlms-live-web:rtN` và `localhost/vlms-live-api:rtN`, đổi tên container được thay thành `vlms-live-<vai trò>-pre-rtN`. Bộ dọn nhận diện theo đúng các tên này.
 2. Sau khi thả khóa, chạy `systemctl --user start vision-retention.service` để xử lý ngay. Timer cùng tên tự kiểm tra mỗi phút nếu deploy thủ công. Trước lần deploy kế tiếp cần thấy phiên bản vừa chạy trong danh sách. Nếu bỏ qua một lần chuyển phiên bản, rollback thủ công hay tên không khớp, kiểm tra lại danh sách trước khi tiếp tục. Không tạo lại danh sách bằng tùy chọn bootstrap dành riêng cho rt52.
 3. Từ thư mục live, chạy `python3 ops/release_retention.py` để xem trước. Xem kết quả tại `logs/retention.log` và `systemctl --user status vision-retention.timer vision-retention.service`. Khi cần tạm dừng tự dọn, dùng `systemctl --user stop vision-retention.timer` và đợi service kết thúc.
 
@@ -22,7 +60,7 @@ Bộ dọn kiểm tra 5 container, BUILD_ID trang đăng nhập, API ready, ph�
 
 ## Truy vết sự cố
 
-- Sao chép mã trong Nhật ký Admin hoặc header `X-Request-ID` của phản hồi. Với API đã cập nhật, tìm `trace=<mã>` trong log Podman của API. Mỗi lần thử lại nhận mã riêng. Bản ghi cũ không có mã. Chỉ quản trị viên chính được xem IP và chi tiết thay đổi. Việc xuất CSV ghi nhận yêu cầu của trình duyệt sau khi tạo nội dung, không xác nhận tệp được lưu trên máy.
+- Sao chép mã trong Nhật ký Admin hoặc header `X-Request-ID` của phản hồi. Với API đã cập nhật, tìm `trace=<mã>` trong log Podman của API. Mỗi lần thử lại nhận mã riêng. Bản ghi cũ không có mã. Chỉ quản trị viên chính được xem IP và chi tiết thay đổi. Việc xuất Excel ghi nhận yêu cầu của trình duyệt sau khi tạo nội dung, không xác nhận tệp được lưu trên máy.
 - Log HTTP dùng mẫu route, kết quả, thời lượng, mã tài khoản đã xác thực nếu có. Các lần tự lưu nhanh và kiểm tra sức khỏe thành công được tính vào thống kê. Nhật ký thao tác thông thường được ghi bằng phiên DB riêng sau khi xử lý, có thể thiếu khi DB lỗi. Tra log lỗi ghi nhật ký khi điều tra. Lịch sử điểm và sự kiện phòng thi vẫn nằm ở bảng nghiệp vụ riêng.
 - Lỗi trình duyệt sau khi đăng nhập chỉ gửi nhóm màn hình và loại lỗi, tối đa một lần mỗi phút cho từng loại trên mỗi trang và mỗi tài khoản trên từng worker. Nếu chưa đăng nhập hoặc mất mạng, kiểm tra console ngay trên thiết bị. Không gửi lại báo cáo lỗi thất bại.
 - Khi phát hành, đưa định dạng `vision_safe` từ mẫu Nginx vào cấu hình đang phục vụ, kiểm tra bằng `nginx -t` trước khi reload. Kiểm tra cả proxy phía ngoài nếu có. Log lỗi của proxy và dữ liệu nhạy cảm trong nhật ký quản trị cần hạn chế quyền đọc. Không sao chép nguyên log ra kênh công khai.

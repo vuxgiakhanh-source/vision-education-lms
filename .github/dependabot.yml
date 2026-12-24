@@ -1,0 +1,20 @@
+# Mỗi tuần mở một yêu cầu gộp cho từng nhóm. CI chạy đủ trước khi người phụ trách duyệt.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Asia/Ho_Chi_Minh }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday, timezone: Asia/Ho_Chi_Minh }
+    open-pull-requests-limit: 3
+    groups: { frontend: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: weekly, day: monday, timezone: Asia/Ho_Chi_Minh }
+    open-pull-requests-limit: 3
+    groups: { backend: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    schedule: { interval: monthly, timezone: Asia/Ho_Chi_Minh }

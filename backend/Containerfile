@@ -1,0 +1,22 @@
+# Ảnh chạy API và tiến trình chốt bài. Dựng từ đầu, không dựa vào ảnh của bản trước.
+FROM docker.io/library/python:3.14.10-slim
+
+# LibreOffice đổi đề Word sang PDF và đổi ảnh công thức. Phông Carlito, Caladea thay Calibri, Cambria.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libreoffice-writer-nogui libreoffice-draw-nogui \
+       fonts-liberation fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt && python -m pip check
+
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY scripts ./scripts
+COPY app ./app
+RUN mkdir -p /data/exam-sources && chmod 750 /data/exam-sources
+
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-keep-alive", "65"]
