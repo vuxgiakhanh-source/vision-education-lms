@@ -450,14 +450,23 @@ def apply_schedule_change(
                 and (session.starts_at > now or session.id in released)):
             lessons_by_class[session.class_id].append(session)
 
+    def slot_kind(lesson: ClassSession) -> str | None:
+        requested = requested_slots.get(lesson.id)
+        if requested is None or matches_time(lesson, requested) or (fixed and lesson.schedule_kind in ("single", "exception")):
+            return lesson.schedule_kind
+        return "weekly" if fixed else "exception"
+
+    # Fixed or one-off belongs to the time slot, so it follows the slot when lessons are put back in order.
+    kinds = {session_id: slot_kind(sessions[session_id]) for session_id in requested_slots}
     for lessons in lessons_by_class.values():
         lessons.sort(key=lambda lesson: (lesson.teaching_week, lesson.starts_at, lesson.id))
         ordered_slots = sorted(
-            (slots.get(lesson.id) or SessionTime(starts_at=lesson.starts_at, ends_at=lesson.ends_at) for lesson in lessons),
-            key=lambda slot: (slot.starts_at, slot.ends_at),
+            ((slots.get(lesson.id) or SessionTime(starts_at=lesson.starts_at, ends_at=lesson.ends_at), slot_kind(lesson))
+             for lesson in lessons),
+            key=lambda item: (item[0].starts_at, item[0].ends_at),
         )
-        for lesson, slot in zip(lessons, ordered_slots, strict=True):
-            slots[lesson.id] = slot
+        for lesson, (slot, kind) in zip(lessons, ordered_slots, strict=True):
+            slots[lesson.id], kinds[lesson.id] = slot, kind
 
     changed = [session_id for session_id, slot in slots.items() if not matches_time(sessions[session_id], slot)]
     for session_id in changed:
@@ -468,11 +477,7 @@ def apply_schedule_change(
 
     schedule_changes(repository.db, {sid: (sessions[sid].starts_at, slots[sid].starts_at) for sid in changed}, now)
     for session_id in changed:
-        lesson = sessions[session_id]
-        if not fixed or session_id not in requested_slots:
-            lesson.schedule_kind = "exception"
-        elif lesson.schedule_kind not in ("single", "exception"):
-            lesson.schedule_kind = "weekly"
+        sessions[session_id].schedule_kind = kinds[session_id]
         sessions[session_id].starts_at = slots[session_id].starts_at
         sessions[session_id].ends_at = slots[session_id].ends_at
     if changed:

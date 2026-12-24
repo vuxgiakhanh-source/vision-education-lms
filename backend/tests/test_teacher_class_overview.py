@@ -513,6 +513,41 @@ def test_change_fixed_slot_from_chosen_week(api, monkeypatch):
     assert past.status_code == 409 and "đã qua" in past.json()["detail"]
 
 
+def test_reordered_lessons_keep_the_fixed_pattern_of_their_slots(api):
+    from app.modules.classes.teacher.weekly.service import _patterns
+
+    client, factory = api
+    # Sáng thứ 2 và tối thứ 5; đổi thứ 2 sang thứ 7 nên hai buổi trong tuần đảo thứ tự.
+    cid = client.post(URL, json=dict(SETUP, last_date="2027-01-28")).json()["id"]
+
+    def lessons():
+        rows = client.get(f"{URL}/{cid}/attendance/sessions").json()["sessions"]
+        return sorted(rows, key=lambda row: row["starts_at"])
+
+    def patterns():
+        with factory() as db:
+            rows = db.scalars(select(ClassSession).where(ClassSession.class_id == cid)).all()
+            return {key: len(items) for key, items in _patterns(rows, clock.center_local_now()).items()}
+
+    total = len(lessons())
+    first = lessons()[0]
+    url = f"/teacher/sessions/{first['id']}/fixed-slot"
+    moved = client.put(url, json=fixed_slot(first, 6, "morning")).json()["changed_sessions"]
+    assert patterns() == {"4:evening": total - moved, "6:morning": moved}
+    # Đổi tiếp vẫn dời cả chuỗi.
+    again = next(row for row in lessons() if datetime.fromisoformat(row["starts_at"]).weekday() == 5)
+    assert client.put(f"/teacher/sessions/{again['id']}/fixed-slot",
+                      json=fixed_slot(again, 2, "morning")).json()["changed_sessions"] == moved
+    # Dời riêng một buổi vượt qua buổi khác: chỉ mất đúng một khung cố định.
+    before = patterns()
+    single = lessons()[0]
+    response = client.put(f"/teacher/sessions/{single['id']}/move", json={
+        "expected_time": {"starts_at": single["starts_at"][:19], "ends_at": single["ends_at"][:19]},
+        "target_date": "2027-01-29", "target_shift": "afternoon"})
+    assert response.status_code < 300, response.text
+    assert sum(patterns().values()) == sum(before.values()) - 1
+
+
 @pytest.mark.parametrize("blocker", [None, "attendance", "third_class", "two_classes"])
 def test_change_fixed_slot_swaps_with_other_class(api, blocker):
     client, factory = api

@@ -214,9 +214,32 @@ class ScheduleRepository:
 
     @staticmethod
     def _above_current_progress(progress: ScheduleWeekProgress):
+        # An explicit makeup of an earlier lesson stays assigned although later lessons were attended.
+        # Only attendance from before this enrollment (entered late for the old class) moves the student past it.
+        target, earlier = aliased(ClassSession), aliased(ClassSession)
+        earlier_class, enrolled_class = aliased(Class), aliased(Class)
+        entered_late = select(SessionAttendance.student_id).join(
+            earlier, earlier.id == SessionAttendance.session_id,
+        ).join(earlier_class, earlier_class.id == earlier.class_id).join(
+            enrolled_class, enrolled_class.id == ClassEnrollment.class_id,
+        ).where(
+            SessionAttendance.student_id == ClassEnrollment.student_id,
+            earlier_class.grade == enrolled_class.grade, earlier.status == "scheduled",
+            earlier.teaching_week > ClassSession.teaching_week, earlier.starts_at < ClassEnrollment.starts_at,
+        ).correlate(ClassEnrollment, ClassSession).exists()
+        moved = select(SessionsTransfer.student_id).join(
+            target, target.id == SessionsTransfer.replacement_sessions_id,
+        ).where(
+            SessionsTransfer.student_id == ClassEnrollment.student_id,
+            SessionsTransfer.original_session_id == ClassSession.id,
+            SessionsTransfer.replacement_sessions_id != ClassSession.id,
+            SessionsTransfer.superseded_at.is_(None), SessionsTransfer.requires_confirmation.is_(False),
+            target.status == "scheduled",
+        ).correlate(ClassEnrollment, ClassSession).exists()
         return or_(
             ClassEnrollment.id != progress.enrollment_id,
             ClassSession.teaching_week > progress.completed_week,
+            and_(moved, ~entered_late),
         )
 
     @classmethod

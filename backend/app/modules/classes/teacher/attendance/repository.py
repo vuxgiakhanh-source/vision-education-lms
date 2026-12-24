@@ -319,7 +319,11 @@ class TeacherAttendanceRepository:
                 SessionAttendance.student_id == ClassEnrollment.student_id,
                 attended_class.grade == Class.grade,
                 attended.starts_at <= at,
-                attended.teaching_week >= ClassSession.teaching_week,
+                # A session the student was explicitly moved to stays open although later lessons were attended.
+                # Only attendance from before this enrollment (entered late for the old class) moves them past it.
+                or_(attended.teaching_week == ClassSession.teaching_week,
+                    and_(attended.teaching_week > ClassSession.teaching_week,
+                         or_(replacement.id.is_(None), attended.starts_at < ClassEnrollment.starts_at))),
                 SessionAttendance.session_id != current_id,
             )
             .correlate(ClassEnrollment, Class, ClassSession, replacement, roster)

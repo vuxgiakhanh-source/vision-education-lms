@@ -634,6 +634,34 @@ def test_batch_check_in_filters_students_individually(attendance_world):
             SessionAttendance.session_id == origin))) == {historical, regular, pending}
 
 
+@pytest.mark.parametrize("attendance_world", [
+    "sqlite",
+    pytest.param("mysql", marks=pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")),
+], indirect=True)
+def test_moved_lesson_stays_assigned_after_attending_the_next_one(attendance_world, monkeypatch):
+    client, factory, (teacher, moved, *_), (origin, target, *_), _ = attendance_world
+    with factory.begin() as db:
+        # Vào lớp bằng xếp lớp, chuyển bài 1 sang ca muộn hơn rồi học bài 2 ở lớp mình trước.
+        enrollment = db.scalar(select(ClassEnrollment).where(ClassEnrollment.student_id == moved))
+        enrollment.completed_through_teaching_week = 0
+        following = ClassSession(class_id=enrollment.class_id, topic="[TEST] bài 2", teaching_week=2,
+                                 starts_at=START + timedelta(days=1), ends_at=START + timedelta(days=1, hours=2), status="scheduled")
+        late = db.get(ClassSession, target)
+        late.starts_at, late.ends_at = START + timedelta(days=2), START + timedelta(days=2, hours=2)
+        db.add(following)
+        db.flush()
+        db.add(SessionAttendance(session_id=following.id, student_id=moved))
+    monkeypatch.setattr(clock, "center_local_now", lambda: START + timedelta(days=2, minutes=5))
+    roster = client.get(attendance(target), headers=auth(teacher)).json()["students"]
+    assert moved in {row["student_id"] for row in roster}
+    with factory() as db:
+        assert ScheduleRepository(db).get_first_unfinished_assignment(
+            student_id=moved, grade=12, now=START + timedelta(days=2, minutes=5)).current.id == target
+    assert client.put(f"/student/attendance/{target}/check-in", headers=auth(moved)).status_code == 200
+    with factory() as db:
+        assert db.get(SessionAttendance, (target, moved)) is not None
+
+
 @pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated local MySQL")
 @pytest.mark.parametrize("attendance_world", ["mysql"], indirect=True)
 def test_score_form_creation_waits_for_handover_before_locking_lesson(attendance_world):
