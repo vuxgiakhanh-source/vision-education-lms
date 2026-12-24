@@ -2,7 +2,7 @@
 
 Cập nhật ngày 24/11/2026. Đây là **thiết kế đề xuất**; mã miền của phòng thi chưa được viết (các file trong `backend/app/modules/exams/` và `frontend/src/features/*/exams/` mới là khung rỗng). Những điều đã đo trên máy thật được ghi rõ "đã đo". Điều còn là ước tính hoặc chưa đo được ghi rõ như vậy.
 
-Tài liệu liên quan: [Xử lý đồng thời](exam-room-concurrency.md) · [Nhập đề chính xác](exam-room-import.md) · [Kế hoạch code](../planning/exam-room-code-plan.md) · [Hồ sơ dự án](../../PROJECT_CONTEXT.md) · [Kiến trúc chung](architecture.md) · [Dữ liệu](database.md)
+Tài liệu liên quan: [Xử lý đồng thời](exam-room-concurrency.md) · [Nhập đề chính xác](exam-room-import.md) · [Kiến trúc chung](architecture.md) · [Dữ liệu](database.md)
 
 ## 1. Mục tiêu và ràng buộc
 

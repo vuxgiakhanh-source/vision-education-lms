@@ -233,10 +233,22 @@ dist-ssr/
 
 
 # Công cụ/skill cài theo từng máy, không đưa vào repo
-.agents/skills/ui-ux-pro-max/
+/.agents/
+/.claude/
 .codex/
-/.agents/hooks.json
-/.cursor/hooks.json
+/.cursor/
+/.vscode/
+/workspace.code-workspace
+
+# Hướng dẫn cho trợ lý, hồ sơ nội bộ và sổ tay học tập trên máy
+/AGENTS.md
+/frontend/AGENTS.md
+/CLAUDE.md
+/LEARNING_HISTORY.md
+/OVERNIGHT_PROGRESS.md
+/PROJECT_CONTEXT.md
+/learning-notebook/
+/docs/REVIEW_KHO_DE_VA_QUYEN_SUA.md
 
 # Bản ghi phiên làm việc và biến môi trường riêng: không đưa vào repo.
 docs/history/

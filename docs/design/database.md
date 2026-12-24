@@ -1,6 +1,6 @@
 # Thiết kế dữ liệu Vision Education LMS
 
-Cập nhật ngày 19/11/2026. Phần lịch mô tả model và các điểm cần đồng bộ với MySQL. Các module sau mới ở mức thiết kế dữ liệu theo nghiệp vụ. [Hồ sơ dự án](../../PROJECT_CONTEXT.md)
+Cập nhật ngày 19/11/2026. Phần lịch mô tả model và các điểm cần đồng bộ với MySQL. Các module sau mới ở mức thiết kế dữ liệu theo nghiệp vụ.
 
 ## Quan hệ hiện có trong model
 

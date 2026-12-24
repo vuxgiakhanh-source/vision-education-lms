@@ -1,177 +1,167 @@
 # Vision Education LMS
 
 [![CI](https://github.com/vuxgiakhanh-source/vision-education-lms/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vuxgiakhanh-source/vision-education-lms/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Vision Education LMS là ứng dụng quản lý học tập cho trung tâm Toán khối 10–12. Hệ thống hỗ trợ xác thực phiên, lịch học theo khối và đổi ca học, lịch dạy giáo viên, cùng Phòng thi ảo (nhập đề DOCX/PDF, phát hành, giám sát, làm bài toàn màn hình, tự lưu, nộp bài và chấm điểm tự động).
+Hệ thống quản lý học tập cho trung tâm Toán khối 10–12: lớp học, lịch dạy, điểm danh, phòng thi trực tuyến, học phí, lương trợ giảng và tài liệu.
 
-Trung tâm không chia học kỳ. Tự luyện thống kê theo 7 hoặc 30 ngày. Tài liệu dùng chung theo khối, giáo viên và trợ giảng quản lý được mọi khối.
+[Tính năng](#tính-năng) · [Công nghệ](#công-nghệ) · [Chạy trên máy](#chạy-trên-máy) · [Kiểm thử](#kiểm-thử) · [Cấu trúc repo](#cấu-trúc-repo) · [Phát hành](#phát-hành) · [Tài liệu](#tài-liệu)
 
-Chỉ admin vào Quản trị. Giáo viên và trợ giảng truy cập hỗ trợ tài khoản học sinh theo quyền xem và sửa trong Cài đặt. Việc chuyển điểm danh đã chốt về Chưa điểm danh có lưu nhật ký. Khi đổi mật khẩu, các phiên cũ mất hiệu lực. Cần phát hành đồng bộ web và API.
+## Tính năng
 
-## Tình trạng dự án
-
-| Tính năng | Hiện trạng |
+| Vai trò | Làm được gì |
 | --- | --- |
-| Tài khoản & Phiên | Đăng nhập bằng số điện thoại và mật khẩu (bcrypt, cô lập worker khi tải dồn, giới hạn sai mật khẩu `429`), làm mới/xoay refresh token (`POST /auth/refresh`), đổi mật khẩu và lấy hồ sơ (`GET /me`). |
-| Lịch học & Lịch dạy | Học sinh xem lịch tuần đúng khối, buổi học tiếp theo, đổi ca tạm thời và đổi ca cố định (có khóa dòng MySQL chống vượt sĩ số). Giáo viên xem lịch dạy, dời và hoán đổi buổi học. |
-| Phòng thi ảo (Giáo viên) | Tạo kỳ thi nháp tự lưu + khôi phục tệp nguồn, bóc đề **DOCX/PDF** (hỗ trợ MathType sang LaTeX), Kho đề, phát hành chốt danh sách, theo dõi trạng thái từng em, xem kết quả + xuất Excel (`.xlsx`/`.csv`), gia hạn, chốt bài, duyệt nộp muộn và hủy kỳ thi. Danh sách dự thi của trợ giảng giới hạn theo lớp phụ trách. |
-| Phòng thi ảo (Học sinh) | Danh sách kỳ thi và lịch sử thi, vào thi toàn màn hình, làm đề DOCX (văn bản/LaTeX/ảnh) hoặc PDF (trình đọc PDF + phiếu trả lời), tự lưu 15 giây + lưu tạm trên thiết bị, chuyển thiết bị, nộp bài lấy biên nhận, xem lại bài và tác vụ chốt quá hạn `scripts.sweep_attempts`. Thống kê điểm thi dùng kết quả được công bố, không chia học kỳ. |
-| Trang chủ học sinh & giáo viên | Lấy hồ sơ người dùng qua API; các khối điểm số, bài tập, tài liệu và hoạt động tổng quan đang dùng dữ liệu mẫu hoặc liên kết thử nghiệm. |
+| **Quản trị viên** | Tạo, khóa, đặt lại mật khẩu mọi tài khoản. Xem người đang online, tình trạng máy chủ và nhật ký thao tác. Cấu hình hệ thống và chế độ bảo trì. |
+| **Giáo viên** | Quản lý lớp, giáo trình, lịch dạy (dời, tráo, cho nghỉ, thêm buổi), điểm danh, học sinh (nhập từ Excel), tài liệu, báo cáo lớp, học phí, lương trợ giảng và lưu trữ. Tạo đề từ Word, PDF hoặc ngân hàng câu hỏi, giao thi, giám sát, chấm lại và công bố điểm. |
+| **Trợ giảng** | Dùng chung khu giáo viên trong phạm vi lớp được phân công, nhận và đổi ca dạy. Không xem được phần tài chính. |
+| **Học sinh** | Xem lịch và đổi ca học, làm bài thi, xem lại bài, tự luyện, tải tài liệu, nhận thông báo. |
 
-## Quy mô
+Phòng thi trực tuyến gồm ba dạng câu của đề tốt nghiệp THPT: trắc nghiệm, đúng/sai và trả lời ngắn. Bài làm tự lưu và giữ tạm trên thiết bị khi mất mạng. Học sinh có thể chuyển sang máy khác giữa chừng. Hết giờ, máy chủ tự chốt bài, học sinh nhận biên nhận sau khi nộp.
 
-Số liệu làm tròn, không gắn với người dùng cụ thể.
+### Vài vấn đề kỹ thuật đã giải
 
-| Hạng mục | Quy mô |
-| --- | --- |
-| Mã nguồn | khoảng 34.000 dòng Python (API) và 42.000 dòng TypeScript (giao diện), 82 migration Alembic |
-| Kiểm thử | khoảng 1.300 test backend (SQLite và MySQL 8.4, gồm ca tranh chấp hai yêu cầu cùng lúc), 36 test Node và các kịch bản Chrome cho phòng thi |
-| Vận hành | một VPS 4 vCPU chạy API, web, Nginx, MySQL và tiến trình chốt bài trong container; vài trăm tài khoản, vài lớp mỗi khối |
-| Tải đã thử | 500 học sinh giả lập vào thi, lưu và nộp cùng lúc trên môi trường tách riêng: đủ 500 biên nhận riêng biệt, không mất đáp án, P95 nộp bài khoảng 2,6 giây |
-
-## Sự cố và ca biên đã xử lý
-
-- **Khóa chết khi cả lớp vào cùng lúc.** Lần thử 500 học sinh đầu tiên, tín hiệu "đang online" đầu ngày gây deadlock InnoDB (309 yêu cầu lỗi) vì khóa khoảng trống trên bảng hoạt động. Đã bỏ khóa khoảng trống ở bảng đó, chỉ giữ khóa theo tài khoản; chạy lại 500 người không còn lỗi.
-- **Bài thi chuyển sang máy khác.** Khi học sinh mở tiếp lượt thi trên máy thứ hai, máy cũ vẫn có thể gửi đáp án cũ đè lên. Mỗi lượt có `write_epoch`: chuyển máy tăng số này, máy cũ nhận 409 và khóa màn ngay qua luồng thời gian thực.
-- **Mất mạng sau khi bấm Thu tiền hoặc Lưu.** Phiếu thu, điều chỉnh và lương dùng mã yêu cầu riêng; gửi lại cùng nội dung nhận kết quả cũ (204) thay vì ghi hai lần hay báo xung đột.
+- **500 người vào thi cùng lúc.** Lần thử đầu gây deadlock InnoDB (309 yêu cầu lỗi) do khóa khoảng trống trên bảng hoạt động. Sau khi chỉ còn khóa theo tài khoản, 500 học sinh giả lập vào thi, lưu và nộp đồng thời trên môi trường tách riêng: đủ 500 biên nhận, không mất đáp án, P95 nộp bài khoảng 2,6 giây.
+- **Hai máy cùng làm một bài.** Mỗi lượt thi có `write_epoch`. Chuyển máy làm tăng số này, máy cũ nhận 409 và khóa màn ngay, nên đáp án cũ không ghi đè đáp án mới.
+- **Mất mạng ngay sau khi bấm Thu tiền.** Mỗi thao tác tiền có mã yêu cầu riêng. Gửi lại cùng nội dung sẽ nhận kết quả cũ thay vì ghi hai lần.
 
 ## Công nghệ
 
 | Thành phần | Công nghệ |
 | --- | --- |
-| Giao diện | Next.js App Router, React, TypeScript, Tailwind CSS, Axios, KaTeX, `docx-preview`, `write-excel-file` |
-| API | Python 3.14, FastAPI, Uvicorn, Pydantic |
-| Dữ liệu | MySQL 8.4 LTS, SQLAlchemy, Alembic |
-| Xác thực | JWT Bearer (access + rotating refresh token) và bcrypt |
-| Môi trường cục bộ | Docker Compose cho MySQL 8.4 |
+| Giao diện | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| API | Python 3.14, FastAPI, SQLAlchemy 2, Alembic, Pydantic |
+| Dữ liệu | MySQL 8.4 |
+| Đọc và xem đề | pdfminer, pypdfium2, LibreOffice, KaTeX |
+| Xác thực | JWT ngắn hạn, refresh token xoay vòng trong cookie `httpOnly`, bcrypt |
+| Cập nhật tức thì | Server-Sent Events |
+| Vận hành | Podman trên một VPS, Nginx, systemd, sao lưu mã hóa hằng ngày |
 
-## Khởi động nhanh (Windows)
+## Chạy trên máy
 
-Nếu đã cài sẵn `.venv-314`, `frontend/node_modules`, `backend/.env`, `frontend/.env` và Docker Desktop, có thể khởi động toàn bộ (MySQL + FastAPI + sweeper chốt quá hạn + Next.js) bằng một lệnh từ thư mục gốc:
+Cần Python 3.14, Node.js 24 và Docker. Các lệnh dưới đây dùng PowerShell trên Windows, chạy từ thư mục gốc.
 
-```powershell
-.\start-lms.ps1              # chế độ dev, dùng khi sửa code
-.\start-lms.ps1 -Production  # build rồi chạy bản production, chuyển trang mượt hơn
-```
-
-Cả hai dùng cổng 5173. Chạy lại với chế độ kia thì script tự thay frontend đang mở. Ở bản production, sửa code frontend xong phải chạy lại lệnh `-Production` mới thấy thay đổi.
-
-## Xem giao diện
-
-Các lệnh bên dưới dùng PowerShell trên Windows. Để chạy frontend, dùng Node.js 24 và npm. Từ thư mục gốc của repo:
-
-```powershell
-npm --prefix frontend ci
-npm --prefix frontend run dev
-```
-
-| Đường dẫn | Nội dung |
-| --- | --- |
-| [Đăng nhập](http://localhost:5173/login) | Đăng nhập cho học sinh, giáo viên, trợ giảng và quản trị viên khi API và MySQL đang chạy. |
-
-## Chạy API và đăng nhập
-
-Cần Python 3.14.10 (64 bit) và Docker Compose. Mở terminal ở thư mục gốc:
+**1. Cài đặt**
 
 ```powershell
 py -3.14 -m venv .venv-314
 .\.venv-314\Scripts\python.exe -m pip install -r backend\requirements-dev.txt -c backend\constraints.txt
-
-if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
-if (-not (Test-Path frontend\.env)) { Copy-Item frontend\.env.example frontend\.env }
+npm --prefix frontend ci
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
 ```
 
-- Trong `backend/.env`, điền các giá trị `MYSQL_*` và `SECRET_KEY` (tối thiểu 32 ký tự, ngắn hơn thì ứng dụng không khởi động). Các biến tùy chọn như `DB_POOL_SIZE`, `ENVIRONMENT`, `LOG_DIR` có giải thích trong `backend/.env.example`. Cấu hình `ALLOWED_ORIGINS=http://localhost:5173` để khớp với địa chỉ frontend ở trên.
-- Trong `frontend/.env`, đặt `NEXT_PUBLIC_API_URL=http://127.0.0.1:8000`. Đổi tên biến nếu đang dùng `VITE_API_URL` từ phiên bản cũ, rồi khởi động lại frontend.
+**2. Cấu hình.** Điền các biến sau. Những biến tùy chọn được giải thích ngay trong tệp mẫu.
 
-Nếu máy đã có dữ liệu trên MySQL 8.0, hãy xuất SQL từ volume `mysql_data` bằng cấu hình Compose cũ trước khi chuyển. Cấu hình 8.4 dùng volume riêng `mysql84_data`. Nhập bản sao lưu vào 8.4 và kiểm tra dữ liệu trước khi tiếp tục dùng LMS.
+| Tệp | Biến | Giá trị |
+| --- | --- | --- |
+| `backend/.env` | `MYSQL_*` | Tài khoản và tên cơ sở dữ liệu |
+| `backend/.env` | `SECRET_KEY` | Chuỗi ngẫu nhiên từ 32 ký tự, ngắn hơn thì API không khởi động |
+| `backend/.env` | `ALLOWED_ORIGINS` | `http://localhost:5173` |
+| `frontend/.env` | `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8000` |
 
-Với cơ sở dữ liệu phát triển mới, chạy các lệnh sau trong terminal backend:
+**3. Tạo cơ sở dữ liệu và tài khoản quản trị**
 
 ```powershell
 Set-Location backend
 docker compose up -d mysql
-
-# Sau khi MySQL sẵn sàng, áp dụng toàn bộ migration và tạo tài khoản thử.
 ..\.venv-314\Scripts\python.exe -m alembic upgrade head
-..\.venv-314\Scripts\python.exe -m scripts.seed_users
-..\.venv-314\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+..\.venv-314\Scripts\python.exe -m scripts.create_admin
+Set-Location ..
 ```
 
-Dùng số điện thoại và mật khẩu khởi tạo in trên terminal để đăng nhập lần đầu. [Script seed](backend/scripts/seed_users.py) tạo tài khoản thử và hồ sơ học sinh khối 12, đồng thời yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên. Mật khẩu khởi tạo được sinh ngẫu nhiên và chỉ in khi tạo tài khoản. Chạy lại seed vẫn giữ mật khẩu của tài khoản đã có.
-
-Nếu MySQL có tài khoản trùng số điện thoại, migration sẽ dừng. Xử lý từng trường hợp trùng trước khi chạy lại `alembic upgrade head`.
-
-### API hiện có
-
-Tài liệu tương tác nằm tại [Swagger UI](http://127.0.0.1:8000/docs). Khi đặt `ENVIRONMENT=production`, `/docs`, `/redoc` và `/openapi.json` bị tắt.
-
-| Nhóm endpoint | Chức năng chính |
-| --- | --- |
-| `POST /login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`, `PUT /change-password` | Xác thực SĐT/mật khẩu, xoay refresh token, đăng xuất, lấy hồ sơ và đổi mật khẩu. |
-| `GET /health`, `GET /health/ready` | Kiểm tra tiến trình và kết nối MySQL (`503` nếu DB chưa sẵn sàng). |
-| `/student/schedule/*`, `/teacher/schedule/*`, `/teacher/sessions/*` | Lịch tuần, buổi sắp tới, đổi ca tạm/cố định, lịch dạy và dời/hoán đổi buổi. |
-| `/teacher/exams/*`, `/teacher/exam-bank/*` | Nháp kỳ thi, tải/duyệt tệp DOCX/PDF, Kho đề, phát hành, giám sát, kết quả, xử lý sự cố. |
-| `/student/exams/*` | Danh sách kỳ thi, vào phòng thi, tải tệp/ảnh đề, tự lưu, nộp bài, chuyển thiết bị, xem lại bài. |
-
-`POST /login` giới hạn theo tài khoản: sai 10 lần liên tiếp thì chỉ được thử lại mỗi 60 giây (`429`, header `Retry-After`).
-
-## Cấu trúc repo
-
-| Thư mục | Nội dung |
-| --- | --- |
-| [`frontend/src/app`](frontend/src/app) | Route và layout Next.js. Trợ giảng dùng khu vực giáo viên và các màn quản trị được cấp quyền. |
-| [`frontend/src/features`](frontend/src/features) | Các khu vực `auth`, `student`, `teacher`, `admin` và biểu mẫu điểm dùng chung `score-forms`. |
-| [`frontend/src/components`](frontend/src/components) và [`lib`](frontend/src/lib) | Giao diện dùng chung, tiện ích HTTP, kết nối và định dạng dữ liệu. |
-| [`backend/app/modules`](backend/app/modules) | Nghiệp vụ chia theo chức năng và vai trò. Router xử lý HTTP, service điều phối nghiệp vụ và repository truy vấn dữ liệu. |
-| [`backend/app/core`](backend/app/core) và [`database`](backend/app/database) | Xác thực, nhật ký, SSE, đo hiệu năng và vòng đời kết nối DB. |
-| [`backend/app/models`](backend/app/models) | Model SQLAlchemy cho tài khoản, học sinh, lớp/buổi học, điểm danh, đề thi và lượt thi. |
-| [`backend/alembic/versions`](backend/alembic/versions) | Lịch sử migration cơ sở dữ liệu. |
-| [`backend/tests`](backend/tests) và [`frontend/tests`](frontend/tests) | Kiểm thử API, MySQL, cấu trúc module, giao diện và phòng thi trên trình duyệt. |
-| [`deploy`](deploy) | Mẫu Nginx, systemd, sao lưu, báo cáo vận hành và giữ phiên bản triển khai. |
-
-## Kiểm thử backend
-
-Mặc định `pytest` chỉ chạy test SQLite. Các test MySQL (tranh chấp, khóa dòng, luồng thi) bị ẩn sau `SCHEDULE_MYSQL_TESTS=1` và **chỉ được chạy trên DB có chữ `test` trong tên**, vì chúng ghi và xóa dữ liệu. `conftest.py` từ chối chạy nếu trỏ vào DB dev.
+**4. Khởi động** MySQL, API, tiến trình chốt bài thi quá hạn và giao diện bằng một lệnh:
 
 ```powershell
+.\start-lms.ps1              # chế độ dev, tự nạp lại khi sửa code
+.\start-lms.ps1 -Production  # build rồi chạy bản production
+```
+
+Mở [localhost:5173](http://localhost:5173/login) và đăng nhập bằng tài khoản quản trị vừa tạo, sau đó tạo tài khoản giáo viên. Tài liệu API nằm ở [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs), chỉ mở khi không chạy `ENVIRONMENT=production`.
+
+## Kiểm thử
+
+```powershell
+# Backend, SQLite trong bộ nhớ
 Set-Location backend
 ..\.venv-314\Scripts\python.exe -m pytest
 
-# Một lần: tạo DB test riêng trong container MySQL (thay <MYSQL_USER> bằng giá trị trong backend/.env)
+# Frontend
+Set-Location ..\frontend
+npm run lint
+npx tsc --noEmit
+node --test tests/*.test.cjs
+npm run build
+```
+
+Các ca tranh chấp và khóa dòng cần MySQL thật. Chúng ghi và xóa dữ liệu nên chỉ chạy trên cơ sở dữ liệu có chữ `test` trong tên, `conftest.py` từ chối mọi tên khác.
+
+```powershell
+Set-Location backend
 docker exec -it lms_mysql mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS vision_education_lms_test; GRANT ALL ON vision_education_lms_test.* TO '<MYSQL_USER>'@'%';"
 $env:MYSQL_DATABASE = "vision_education_lms_test"
+$env:LMS_TEST_MYSQL_DATABASE = "vision_education_lms_test"
+$env:SCHEDULE_MYSQL_TESTS = "1"
 ..\.venv-314\Scripts\python.exe -m alembic upgrade head
-Remove-Item Env:MYSQL_DATABASE
-
-# Mỗi lần chạy đủ bộ test, gồm cả ca MySQL
-$env:LMS_TEST_MYSQL_DATABASE = "vision_education_lms_test"; $env:SCHEDULE_MYSQL_TESTS = "1"
 ..\.venv-314\Scripts\python.exe -m pytest
+Remove-Item Env:MYSQL_DATABASE, Env:LMS_TEST_MYSQL_DATABASE, Env:SCHEDULE_MYSQL_TESTS
 ```
 
-Hai ca phòng thi PDF trên Chrome cần Next chạy ở http://localhost:5173 với API trỏ tới http://localhost:8000, Playwright có thể được Node nạp và cổng 33921 còn trống. Chạy sau khi thiết lập MySQL test như trên. Trong terminal test riêng, cho phép cả origin của kiểm thử API và của Next.
+### CI
 
-```powershell
-$env:ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:5173"
-$env:EXAM_BROWSER_TEST = "1"
-$env:BROWSER_CHANNEL = "chrome"
-..\.venv-314\Scripts\python.exe -m pytest tests/test_exam_room_flow_mysql.py -k mobile_pdf_lobby_browser
+[Workflow CI](.github/workflows/ci.yml) chạy với mỗi lần đẩy lên `main`, mỗi pull request và mỗi sáng thứ Hai.
+
+| Công việc | Kiểm gì |
+| --- | --- |
+| `backend 1/4` đến `4/4` | Áp migration lên MySQL trống, đối chiếu model với migration, toàn bộ pytest chia bốn phần chạy song song |
+| `browser` | Thi đề PDF trên Chrome cảm ứng với API và MySQL thật |
+| `frontend` | ESLint, test Node, TypeScript và build |
+| `images` | Dựng hai ảnh container sẽ chạy trên VPS, bật từ cơ sở dữ liệu trống rồi gọi thử |
+| `audit` | Lỗi cú pháp, import thừa, lỗ hổng đã công bố trong thư viện |
+| `secrets` | Dò mật khẩu và khóa trong toàn bộ lịch sử Git |
+| `deploy` | Test công cụ sao lưu, dọn bản cũ và cú pháp kịch bản phát hành |
+
+[Dependabot](.github/dependabot.yml) mở pull request nâng thư viện vào thứ Hai hằng tuần. Khi nâng thư viện Python bằng tay, đổi số trong `requirements.txt`, chạy đủ test rồi sinh lại `constraints.txt` bằng `pip freeze`.
+
+## Cấu trúc repo
+
+```text
+backend/
+  app/
+    core/        Cấu hình, xác thực, nhật ký, luồng thời gian thực
+    database/    Kết nối và phiên làm việc với MySQL
+    models/      Bảng dữ liệu, chia tệp theo nghiệp vụ
+    modules/     Nghiệp vụ, chia theo chức năng rồi theo vai trò
+  alembic/       Lịch sử thay đổi cơ sở dữ liệu
+  scripts/       Tạo quản trị viên, chốt bài quá hạn, dọn tệp đề
+  tests/
+frontend/
+  src/
+    app/         Đường dẫn và layout của Next.js
+    features/    Màn hình theo vai trò: auth, student, teacher, admin
+    components/  Giao diện dùng chung
+    lib/         Hàm dùng chung: gọi API, ngày giờ, xuất Excel
+  tests/
+deploy/          Phát hành, sao lưu, Nginx, systemd
+docs/            Thiết kế và kế hoạch
 ```
 
-Workflow [CI](.github/workflows/ci.yml) chạy cùng bộ test này với MySQL 8.4, cộng `alembic check`, lint, typecheck và build frontend.
+Mỗi module backend dùng cùng một bộ tệp. `router.py` nhận và trả HTTP, `service.py` giữ quy tắc nghiệp vụ và không biết tới FastAPI, `repository.py` truy vấn dữ liệu, `schemas.py` và `exceptions.py` khai báo kiểu và lỗi. [Test kiến trúc](backend/tests/test_architecture.py) giữ các ranh giới này.
 
-### Cập nhật thư viện backend
+## Phát hành
 
-Phiên bản được ghim trong `requirements.txt`, còn `constraints.txt` giữ toàn bộ thư viện gián tiếp. Khi nâng cấp có chủ đích: đổi số trong `requirements.txt`, cài lại, chạy đủ test, rồi sinh lại `constraints.txt` bằng `pip freeze`.
+Hệ thống chạy bằng ba container (API, tiến trình chốt bài, web) sau Nginx. Chỉ commit đã có trên `main` mới phát hành được.
 
-## Kiểm tra frontend
-
-Từ thư mục gốc:
-
-```powershell
-npm --prefix frontend run lint
-npx --prefix frontend tsc --noEmit
-npm --prefix frontend run build   # cần NEXT_PUBLIC_API_URL, thiếu thì build dừng với thông báo rõ
+```bash
+SSH_HOST=<user@host> SSH_KEY=<đường dẫn khóa> deploy/release/package.sh <số bản>   # đóng gói, dựng ảnh trên VPS
+EXPECTED_COMMIT=<sha> bash releases/rt<số bản>/release.sh <số bản>                  # chạy trên VPS
 ```
 
-Xem [hồ sơ dự án](PROJECT_CONTEXT.md) để biết nghiệp vụ đã chốt và [roadmap](PROJECT_ROADMAP.md) để theo dõi phạm vi phát triển. Dự án dùng [giấy phép MIT](LICENSE).
+Kịch bản dừng nếu đang có người làm bài hoặc vừa có người dùng. Sau đó nó sao lưu dữ liệu, đổi container, tự kiểm và tự quay lại bản trước khi có bước nào hỏng. Chi tiết, cách sao lưu và phục hồi nằm trong [hướng dẫn vận hành](deploy/README.md).
+
+## Tài liệu
+
+- [Thiết kế tổng thể](docs/design/architecture.md) và [thiết kế dữ liệu](docs/design/database.md)
+- Phòng thi: [thiết kế](docs/design/exam-room.md), [xử lý đồng thời](docs/design/exam-room-concurrency.md), [nhập đề](docs/design/exam-room-import.md), [công thức](docs/design/exam-room-formulas.md)
+- [Hướng phát triển](docs/PROJECT_ROADMAP.md)
+
+Phát hành theo [giấy phép MIT](LICENSE).
