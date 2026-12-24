@@ -1,5 +1,5 @@
 # Ảnh chạy API và tiến trình chốt bài. Dựng từ đầu, không dựa vào ảnh của bản trước.
-FROM docker.io/library/python:3.14.10-slim
+FROM docker.io/library/python:3.15.2-slim
 
 # LibreOffice đổi đề Word sang PDF và đổi ảnh công thức. Phông Carlito, Caladea thay Calibri, Cambria.
 RUN apt-get update \
