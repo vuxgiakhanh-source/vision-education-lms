@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Token của workflow chỉ cần đọc mã nguồn.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -42,8 +46,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.14.10"
           cache: pip
@@ -55,7 +59,7 @@ jobs:
         run: alembic upgrade head
       - name: Model và migration phải khớp nhau
         run: alembic check
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -79,6 +83,19 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" python -m pytest -qs --tb=short tests/test_exam_room_flow_mysql.py::test_mobile_pdf_lobby_browser
       - run: python -m pytest -q
 
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.14.10"
+      - name: Test công cụ sao lưu và dọn bản phát hành
+        run: |
+          pip install cryptography pytest
+          python -m pytest -q deploy
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -88,8 +105,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm

@@ -237,3 +237,9 @@ dist-ssr/
 .codex/
 /.agents/hooks.json
 /.cursor/hooks.json
+
+# Bản ghi phiên làm việc và biến môi trường riêng: không đưa vào repo.
+docs/history/
+*.jsonl
+.env.*
+!.env.example
