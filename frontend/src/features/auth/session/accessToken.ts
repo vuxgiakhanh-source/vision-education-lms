@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios'
 import { api } from '../../../lib/axios'
+import { forgetPushDevice } from '../../../lib/pushDevice'
 
 // Access token nằm trong localStorage như trước. Refresh token ("Ghi nhớ đăng nhập") nằm trong cookie httpOnly do
 // backend đặt: JavaScript không đọc được, gửi kèm khi làm mới phiên, đăng xuất và đổi mật khẩu.
@@ -98,13 +99,14 @@ export async function refreshAccessToken(expectedToken = getAccessToken()): Prom
 
 /** Dừng phiên cục bộ ngay, kể cả khi chưa liên lạc được với máy chủ. */
 export async function signOut(): Promise<void> {
+    const token = getAccessToken()
     clearAccessToken(true)
-    try {
-        await api.post('/auth/logout', null, {
+    await Promise.allSettled([
+        // Lỗi thì vẫn giữ dấu đăng xuất để cookie cũ không tự khôi phục phiên.
+        api.post('/auth/logout', null, {
             withCredentials: true,
             signal: AbortSignal.timeout(5_000),
-        })
-    } catch {
-        // Giữ dấu đăng xuất để cookie cũ không tự khôi phục phiên.
-    }
+        }),
+        forgetPushDevice(token),
+    ])
 }

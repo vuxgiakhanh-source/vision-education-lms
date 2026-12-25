@@ -1,5 +1,6 @@
 import { Bell, BookOpen, CalendarDays, Check, CheckCheck, ClipboardList, GraduationCap, X } from 'lucide-react'
 import type { useNotificationHistory } from './NotificationHistory'
+import { PushToggle } from './PushToggle'
 
 const panel = [
     'fixed inset-auto top-[calc(4.35*var(--student-unit,16px))] right-[max(12px,var(--page-pad,20px))] m-0',
@@ -72,6 +73,7 @@ export function NotificationPopover({ id, history, teacher = false }: { id: stri
                     <CheckCheck size={16} />Đọc tất cả
                 </button>}
             </div>
+            <PushToggle history={history} />
             {saveFailed && <p className={message} role="alert">Chưa lưu được trạng thái. Vui lòng thử lại.</p>}
             {failed ? <p className={message} role="alert">Chưa tải được thông báo. <button className={button + ' text-[#0c60bc]'} onClick={retry}>Thử lại</button></p>
                 : !data ? <p className={message} role="status">Đang tải thông báo…</p>

@@ -1,4 +1,5 @@
 """Student bell events. Write using the business transaction, never from a refresh hint."""
+import re
 from collections import defaultdict
 from datetime import timedelta
 
@@ -51,11 +52,11 @@ def schedule_changes(db, changes, now, *, postponed=False):
             title = "Nghỉ và dời lịch học"
             body = f"Buổi {old:%H:%M ngày %d/%m} dời sang {new:%H:%M ngày %d/%m}. Các buổi sau của lớp lùi một tuần."
         else:
-            title = "Thay đổi lịch học"
+            title = "Đổi lịch học"
             if old == new:
                 body = f"Buổi {new:%H:%M ngày %d/%m} đã đổi giờ kết thúc. Em hãy xem lại lịch."
             else:
-                body = f"Buổi {old:%H:%M ngày %d/%m} chuyển sang {new:%H:%M ngày %d/%m}."
+                body = f"{old:%H:%M ngày %d/%m} → {new:%H:%M ngày %d/%m}"
         schedule_notice(db, ids, title, body, new)
 
 
@@ -69,12 +70,15 @@ def material_uploaded(db, file):
     elif file.is_reference:
         link += "?tab=reference"
     title = "Bài tập mới" if file.kind == "exercise" else "Tài liệu mới"
-    scope = f"Buổi {week} · " if week else ""
+    if week:
+        title += f" · Buổi {week}"
+    # Đuôi tệp không giúp gì cho người đọc thông báo trên điện thoại.
+    name = re.sub(r"\.(pdf|docx?|pptx?|xlsx?|png|jpe?g)$", "", file.name, flags=re.IGNORECASE)
     bucket = file.created_at.replace(minute=file.created_at.minute // 10 * 10, second=0, microsecond=0)
     key = f"files:{file.grade}:{week}:{file.kind}:{bucket.isoformat()}" if week else None
     NotificationRepository(db).student_messages(
-        recipients, "materials", title, scope + file.name, link, file.created_at, key,
-        grouped=f"Buổi {week} · Cô vừa đăng thêm nhiều tệp. Mở thư mục để xem." if week else None,
+        recipients, "materials", title, name, link, file.created_at, key,
+        grouped="Cô vừa đăng thêm nhiều tệp. Mở thư mục để xem." if week else None,
     )
 
 
@@ -130,8 +134,8 @@ def due_notices(db, now):
                 if opening or now < moment <= now + timedelta(hours=24):
                     by_time.setdefault(moment, []).append(uid)
             for moment, ids in by_time.items():
-                exam_notice(db, exam, "Sắp đến giờ thi" if opening else "Sắp hết hạn làm bài",
-                            ids=ids, detail=f" · {'Mở' if opening else 'Hạn nộp'} lúc {moment:%H:%M ngày %d/%m}.",
+                exam_notice(db, exam, f"Sắp thi lúc {moment:%H:%M}" if opening else "Sắp hết hạn làm bài",
+                            ids=ids, detail=f" · {moment:%d/%m}" if opening else f" · Hạn nộp lúc {moment:%H:%M ngày %d/%m}.",
                             key=f"{'opens' if opening else 'due'}:{moment.isoformat()}", now=now)
         if exam.show_correct_answers and exam.opens_at <= now and AttemptRepository(db).answers_can_be_released(
             exam.id, room_closed=now > exam.closes_at,

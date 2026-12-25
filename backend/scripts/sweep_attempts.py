@@ -16,6 +16,7 @@ import signal
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Thread
 
 from sqlalchemy import delete, select, update
 
@@ -24,6 +25,7 @@ from app.models.auth_session import RefreshToken
 
 from app.core.changes import notice_source_versions, publish
 from app.core.clock import center_local_now
+from app.core.config import settings
 from app.core.logger import logger
 from app.database.database import get_worker_session_factory as get_session_factory
 from app.modules.classes.teacher.attendance.repository import (
@@ -35,6 +37,8 @@ from app.modules.classes.teacher.overview.service import ClassOverviewService
 from app.modules.exams.attempts.repository import AttemptRepository
 from app.modules.exams.attempts.service import AttemptService
 from app.modules.exams.teacher.monitor.repository import MonitorRepository
+from app.modules.notifications.push.repository import PushRepository
+from app.modules.notifications.push.service import PushDispatcher
 from app.modules.notifications.student import due_notices, results_released
 from app.modules.notifications.teacher import automatic_results, due_teacher_notices
 from app.modules.practice.student.repository import StudentPracticeRepository
@@ -136,6 +140,21 @@ def _sweep_practice_and_report() -> bool:
         return False
 
 
+def push_notices(interval, stopping):
+    """Luồng riêng: máy chủ đẩy của Google hoặc Apple chậm không được làm trễ việc chốt bài thi."""
+    with PushDispatcher(get_session_factory(), PushRepository) as dispatcher:
+        while True:
+            more = False
+            try:
+                more = dispatcher.dispatch_once(center_local_now(), stopping)
+            except Exception as exc:  # noqa: BLE001 - lần sau thử lại
+                logger.error("Không gửi được thông báo đẩy. ({})", type(exc).__name__)
+            if not interval or stopping():
+                return
+            if not more:
+                time.sleep(1)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Chốt lượt thi quá hạn và điểm danh buổi đã kết thúc.")
     parser.add_argument("--loop", type=float, default=0, help="chạy lặp, nghỉ N giây giữa hai lần (0 = chạy một lần)")
@@ -151,10 +170,19 @@ def main() -> int:
         stopping = True
 
     previous = signal.signal(signal.SIGTERM, stop)
+    pusher = Thread(target=push_notices, args=(args.loop, lambda: stopping), name="push", daemon=True)
     try:
+        if settings.web_push_private_key and args.loop:
+            pusher.start()
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="practice-sweep") as workers:
-            return _run_loop(workers, args.loop, lambda: stopping)
+            result = _run_loop(workers, args.loop, lambda: stopping)
+        if settings.web_push_private_key and not args.loop:
+            push_notices(0, lambda: stopping)
+        return result
     finally:
+        stopping = True
+        if pusher.is_alive():
+            pusher.join(12)
         signal.signal(signal.SIGTERM, previous)
 
 

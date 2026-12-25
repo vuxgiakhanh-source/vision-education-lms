@@ -103,7 +103,7 @@ def _exam_messages(db, now, until):
         link = f"/teacher-exams/{eid}"
         results = link + "?tab=results"
         if exam.kind == "exam" and now < exam.opens_at:
-            yield (teacher, "monitor", "Sắp đến giờ thi", f"{name} · Mở lúc {exam.opens_at:%H:%M ngày %d/%m}.",
+            yield (teacher, "monitor", f"Sắp thi lúc {exam.opens_at:%H:%M}", f"{name} · {exam.opens_at:%d/%m}",
                    link, f"opening:{eid}:{exam.opens_at.isoformat()}")
         if exam.kind == "exam" and now - timedelta(days=1) <= exam.closes_at <= now and not active[eid]:
             yield (teacher, "monitor", "Kỳ thi đã kết thúc", f"{name} · {submitted[eid]}/{totals.get(eid, 0)} học sinh đã nộp bài.",

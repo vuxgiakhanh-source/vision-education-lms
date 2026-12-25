@@ -51,6 +51,7 @@ from app.modules.admin.router import activity_router, router as admin_router
 from app.core.error_middleware import UnhandledErrorMiddleware
 from app.core.changes import ChangeNotifications, router as changes_router
 from app.database.database import get_session_factory
+from app.modules.notifications.push.router import router as push_router
 from app.modules.notifications.router import router as notification_router
 
 
@@ -72,6 +73,7 @@ app.include_router(client_router)
 
 app.include_router(health_router)
 app.include_router(notification_router)
+app.include_router(push_router)
 app.include_router(student_live_reads_router)
 app.include_router(student_directory_router)
 app.include_router(student_import_router)

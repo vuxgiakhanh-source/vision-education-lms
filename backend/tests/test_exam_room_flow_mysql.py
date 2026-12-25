@@ -1680,8 +1680,8 @@ def test_exam_assignment_reminder_is_private_and_idempotent(room):
             due_notices(db, center_local_now())
     for role in ("student", "classmate", "outsider"):
         items = client.get("/notifications", headers=login(ids[role])).json()["items"]
-        related = [item["title"] for item in items if item["href"] == f"/student-exams#exam-{exam_id}"]
-        assert related == ([] if role == "outsider" else ["Sắp đến giờ thi", "Kỳ thi mới"])
+        related = [item["title"].split(" lúc ")[0] for item in items if item["href"] == f"/student-exams#exam-{exam_id}"]
+        assert related == ([] if role == "outsider" else ["Sắp thi", "Kỳ thi mới"])
 
 
 def test_live_materials_follow_library_permissions(room):

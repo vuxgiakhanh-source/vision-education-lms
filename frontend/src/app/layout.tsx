@@ -16,7 +16,10 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   title: 'Vision Education - LMS Dashboard',
-  icons: { icon: { url: '/favicon-ve.png', type: 'image/png', sizes: '64x64' } },
+  icons: {
+    icon: { url: '/favicon-ve.png', type: 'image/png', sizes: '64x64' },
+    apple: { url: '/apple-touch-icon.png', type: 'image/png', sizes: '180x180' },
+  },
 }
 
 // Reserve native scrollbar space only on the student dashboard and exam overview.

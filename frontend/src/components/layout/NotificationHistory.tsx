@@ -57,7 +57,7 @@ export function useNotificationHistory(uid: number | undefined, links: Links, ba
     const own = uid && snapshot?.uid === uid ? snapshot : undefined
     const data = own && own.before === before && own.onlyUnread === onlyUnread ? own.data : undefined
     return {
-        onlyUnread,
+        uid, onlyUnread,
         filterUnread(value: boolean) {
             setCursor(undefined)
             setOnlyUnread(value)

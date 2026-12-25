@@ -1343,8 +1343,8 @@ def test_reminder_windows_and_audiences(api):
         return [row["title"] for row in client.get("/notifications", headers=auth(uid)).json()["items"]]
 
     assert messages(5) == ["Sắp đến giờ học"]
-    assert sorted(messages(2)) == sorted(["Sắp đến giờ thi", "Sắp hết hạn làm bài"])
-    assert sorted(messages(4)) == sorted(["Sắp đến giờ thi", "Đã có đáp án"])
+    assert sorted(messages(2)) == sorted([f"Sắp thi lúc {NOW + timedelta(minutes=30):%H:%M}", "Sắp hết hạn làm bài"])
+    assert sorted(messages(4)) == sorted([f"Sắp thi lúc {NOW + timedelta(minutes=30):%H:%M}", "Đã có đáp án"])
     assert not messages(3)
 
 

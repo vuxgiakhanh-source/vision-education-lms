@@ -164,15 +164,15 @@ export function TeacherDashboardPage() {
 
     return (
         <main className="[--unit:clamp(.88px,100vw/1672,1px)] [--gap:calc(16*var(--unit))] w-full max-w-[1660px] mx-auto pt-[max(0px,calc(75*var(--unit)_-_62px))] pr-[calc(20*var(--unit))] pb-[calc(24*var(--unit))] pl-[calc(27*var(--unit))] text-[length:calc(14*var(--unit))] leading-[1.3] [font-synthesis:none] min-[112.5rem]:max-w-none min-[112.5rem]:px-(--lms-wide-gutter) max-[780.98px]:px-[calc(14*var(--unit))] max-[480.98px]:pt-[max(0px,calc(75*var(--unit)_-_54px))]">
-            <header className="relative flex items-center isolate overflow-hidden min-h-[8rem] px-[calc(24*var(--unit))] gap-[calc(19*var(--unit))] rounded-[1.45rem] [background:linear-gradient(101deg,#132a4c,#183c6d_58%,#183c6d)] text-white max-[752.98px]:min-h-[7.4rem] max-[570.98px]:px-[.85rem] max-[570.98px]:gap-[.75rem]">
-                <span className="absolute inset-[0_0_0_auto] w-[62.8%] -z-1 [mask-image:linear-gradient(90deg,transparent,#000_16%)] max-[570.98px]:w-[58%] max-[570.98px]:opacity-[.65]">
-                    <Image src={dashboardBanner} alt="" fill priority sizes="(max-width: 1023px) 60vw, 65vw" className="object-fill" />
+            <header className="relative flex items-center isolate overflow-hidden min-h-[8rem] px-[calc(24*var(--unit))] gap-[calc(19*var(--unit))] rounded-[1.45rem] [background:linear-gradient(101deg,#132a4c,#183c6d_58%,#183c6d)] text-white max-[752.98px]:min-h-[7.4rem] max-[570.98px]:min-h-[4.9rem] max-[570.98px]:rounded-[1.15rem] max-[570.98px]:px-[.85rem] max-[570.98px]:gap-[.75rem]">
+                <span className="absolute inset-[0_0_0_auto] w-[62.8%] -z-1 [mask-image:linear-gradient(90deg,transparent,#000_16%)] max-[570.98px]:w-[62%] max-[570.98px]:opacity-50 max-[570.98px]:[mask-image:linear-gradient(90deg,transparent,#000_85%)]">
+                    <Image src={dashboardBanner} alt="" fill priority sizes="(max-width: 570px) 620px, (max-width: 1023px) 60vw, 65vw" className="object-fill max-[570.98px]:object-cover max-[570.98px]:object-right" />
                 </span>
-                <span className="grid w-[5.66rem] aspect-square flex-none place-items-center rounded-[1.25rem] [background:linear-gradient(130deg,#2e64a1,#1f3f6c)] max-[752.98px]:w-[4.25rem] max-[752.98px]:rounded-[.95rem] max-[480.98px]:w-[3.2rem]">
-                    <GraduationCap aria-hidden="true" className="size-[3.05rem] max-[752px]:size-9" strokeWidth={1.8} />
+                <span className="grid w-[5.66rem] aspect-square flex-none place-items-center rounded-[1.25rem] [background:linear-gradient(130deg,#2e64a1,#1f3f6c)] max-[752.98px]:w-[4.25rem] max-[752.98px]:rounded-[.95rem] max-[570.98px]:w-[2.9rem] max-[570.98px]:rounded-[.8rem]">
+                    <GraduationCap aria-hidden="true" className="size-[3.05rem] max-[752px]:size-9 max-[570px]:size-7" strokeWidth={1.8} />
                 </span>
                 <div className="relative min-w-0">
-                    <h1 className="text-[length:clamp(2rem,1.4rem_+_1.2vw,2.65rem)] font-extrabold leading-[1.1] tracking-[-.07em] max-[752.98px]:text-[length:clamp(1.7rem,1.27rem_+_2.8vw,2.1rem)]">Tổng quan</h1>
+                    <h1 className="text-[length:clamp(2rem,1.4rem_+_1.2vw,2.65rem)] font-extrabold leading-[1.1] tracking-[-.07em] max-[752.98px]:text-[length:clamp(1.7rem,1.27rem_+_2.8vw,2.1rem)] max-[570.98px]:text-[1.6rem] max-[570.98px]:tracking-[-.05em]">Tổng quan</h1>
                 </div>
             </header>
             {(schedule.failed || attendance.failed) && <p role="status" className="text-sm text-amber-900">

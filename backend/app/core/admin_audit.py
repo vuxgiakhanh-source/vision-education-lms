@@ -51,7 +51,7 @@ class AuditRequests:
         path = scope.get("path", "")
         method = scope.get("method")
         if (method not in METHODS or (method == "GET" and not path.endswith("/export")) or
-                path in ("/auth/refresh", "/activity/pulse", "/client-errors") or
+                path in ("/auth/refresh", "/activity/pulse", "/client-errors", "/notifications/push") or
                 (path.startswith("/student/") and path.endswith(("/heartbeat", "/answers", "/events", "/sync", "/progress")))):
             return await self.app(scope, receive, send)
         status = 500

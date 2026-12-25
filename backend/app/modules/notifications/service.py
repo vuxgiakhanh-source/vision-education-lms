@@ -4,6 +4,19 @@ from .repository import NotificationRepository
 from .schemas import PAGE_SIZE, History, Notice
 
 
+def shown_topic(topic):
+    if topic.startswith("coach:"):
+        return "score_reminder" if topic.startswith("coach:s:") else "attendance_reminder"
+    return topic
+
+
+def shown_href(topic, href):
+    # A historical warning still needs to find a learner after recovery.
+    if topic == "directory" and href and href.startswith("/teacher-students?q=HS"):
+        return href.removesuffix("&attention=1")
+    return href
+
+
 class NotificationService:
     def __init__(self, repo: NotificationRepository):
         self.repo = repo
@@ -20,14 +33,8 @@ class NotificationService:
                 continue
             if row.created_at not in times:
                 times[row.created_at] = clock.to_center_iso(row.created_at)
-            topic = row.topic
-            if topic.startswith("coach:"):
-                topic = "score_reminder" if topic.startswith("coach:s:") else "attendance_reminder"
-            href = row.href
-            # A historical warning still needs to find a learner after recovery.
-            if topic == "directory" and href and href.startswith("/teacher-students?q=HS"):
-                href = href.removesuffix("&attention=1")
-            page.items.append(Notice(id=row.id, topic=topic, title=row.title, body=row.body, href=href,
+            page.items.append(Notice(id=row.id, topic=shown_topic(row.topic), title=row.title, body=row.body,
+                                     href=shown_href(row.topic, row.href),
                                      created_at=times[row.created_at], is_read=row.is_read))
         # The badge counts every page, including newer messages when viewing an older page.
         partial = [uid for uid, page in pages.items() if before or page.more]

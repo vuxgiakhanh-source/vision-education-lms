@@ -89,6 +89,10 @@ class Settings:
         # Đường dẫn soffice của LibreOffice (xem trước Word, đổi ảnh WMF/EMF). Để trống: tìm trong PATH rồi chỗ cài
         # mặc định. Đặt mà sai đường dẫn thì coi như máy chưa cài.
         self.libreoffice_path = os.getenv("LIBREOFFICE_PATH", "").strip()
+        # Khóa ký thông báo đẩy (scripts/create_push_key.py). Để trống: tắt thông báo đẩy, chuông trong LMS vẫn chạy.
+        # Đổi khóa thì mọi thiết bị phải đăng ký lại (trình duyệt tự làm khi mở LMS).
+        self.web_push_private_key = os.getenv("WEB_PUSH_PRIVATE_KEY", "").strip()
+        self.web_push_subject = os.getenv("WEB_PUSH_SUBJECT", "https://visionmaths.com").strip()
 
     @property
     def is_production(self) -> bool:
