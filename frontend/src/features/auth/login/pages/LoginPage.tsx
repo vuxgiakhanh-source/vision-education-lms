@@ -21,6 +21,7 @@ export function LoginPage() {
                 src={bgImage}
                 fill
                 sizes="100vw"
+                quality={90}
                 loading="eager"
                 fetchPriority="low"
                 className="pointer-events-none -z-10 object-cover object-[35%_center] lg:object-center"
