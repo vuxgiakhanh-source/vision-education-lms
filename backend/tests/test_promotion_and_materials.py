@@ -1537,6 +1537,23 @@ def test_unread_filter_and_grouped_upload_beyond_first_page(api):
     assert client.get("/notifications?unread_only=true", headers=recipient).json()["items"] == [newest]
 
 
+def test_read_all_clears_older_pages_but_not_later_or_foreign_notices(api):
+    client, _ = api
+    recipient, classmate = auth(4), auth(5)
+    for i in range(23):
+        assert upload(client, name=f"Notice{i}.pdf").is_success
+    page = client.get("/notifications", headers=recipient).json()
+    others = client.get("/notifications", headers=classmate).json()["unread"]
+    assert page["more"] and page["unread"] == 23
+    assert upload(client, name="Later.pdf").is_success
+    assert client.put("/notifications/read", headers=recipient, json={"up_to": page["items"][0]["id"]}).is_success
+    after = client.get("/notifications", headers=recipient).json()
+    assert after["unread"] == 1 and not after["items"][0]["is_read"]
+    assert client.get("/notifications", headers=classmate).json()["unread"] == (others + 1 if others else 0)
+    for body in ({}, {"ids": [1], "up_to": 1}, {"up_to": 0}):
+        assert client.put("/notifications/read", headers=recipient, json=body).status_code == 422
+
+
 def test_event_scan_runs_after_commit_and_never_wakes_itself(api, monkeypatch):
     from scripts import sweep_attempts
 

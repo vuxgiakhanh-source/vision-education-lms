@@ -9,12 +9,12 @@ class NotificationService:
         self.repo = repo
 
     def histories(self, uids, before, unread_only=False):
-        pages = {uid: History(items=[], more=False, unread=False) for uid in uids}
+        pages = {uid: History(items=[], more=False, unread=0) for uid in uids}
         times = {}
         for row in self.repo.history(uids, before, PAGE_SIZE + 1, unread_only):
             page = pages[row.user_id]
             if not row.is_read:
-                page.unread = True
+                page.unread += 1
             if len(page.items) == PAGE_SIZE:
                 page.more = True
                 continue
@@ -29,9 +29,10 @@ class NotificationService:
                 href = href.removesuffix("&attention=1")
             page.items.append(Notice(id=row.id, topic=topic, title=row.title, body=row.body, href=href,
                                      created_at=times[row.created_at], is_read=row.is_read))
-        # The badge covers every page, including newer messages when viewing an older page.
-        remaining = [uid for uid, page in pages.items() if not page.unread and (before or page.more)]
-        if remaining:
-            for uid in self.repo.unread_users(remaining):
-                pages[uid].unread = True
+        # The badge counts every page, including newer messages when viewing an older page.
+        partial = [uid for uid, page in pages.items() if before or page.more]
+        if partial:
+            counts = self.repo.unread_counts(partial)
+            for uid in partial:
+                pages[uid].unread = counts.get(uid, 0)
         return pages

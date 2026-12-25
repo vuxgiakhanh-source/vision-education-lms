@@ -46,10 +46,16 @@ function groupFor(topic: string) {
     return ['scores', 'score_reminder', 'practice'].includes(topic) ? 'scores' : 'schedule'
 }
 
+export function NotificationBadge({ count = 0 }: { count?: number }) {
+    if (!count) return null
+    return <span className="absolute top-0 left-1/2 flex h-[19px] min-w-[19px] items-center justify-center rounded-full border-2 border-white bg-[#e5202e] px-[4px] text-[11px] leading-none font-bold tracking-normal text-white tabular-nums" aria-hidden="true">
+        {count > 99 ? '99+' : count}
+    </span>
+}
+
 export function NotificationPopover({ id, history, teacher = false }: { id: string; teacher?: boolean; history: ReturnType<typeof useNotificationHistory> }) {
     const { onlyUnread, filterUnread } = history
-    const { data, links, failed, retry, mark, saving, saveFailed, older, latest } = history
-    const unread = data?.items.filter(item => !item.is_read) ?? []
+    const { data, links, failed, retry, mark, markAll, saving, saveFailed, older, latest } = history
     const rows = data?.items
     return (
         <section id={id} className={panel} popover="auto"
@@ -62,8 +68,8 @@ export function NotificationPopover({ id, history, teacher = false }: { id: stri
             <div className="flex flex-none items-center gap-[2px] border-b border-[#e5ebf4] pr-[18px] pb-[11px] pl-[12px] [@media(max-width:500px)]:pr-3 [@media(max-width:500px)]:pl-2">
                 <button className={filter} aria-pressed={!onlyUnread} onClick={() => filterUnread(false)}>Tất cả</button>
                 <button className={filter} aria-pressed={onlyUnread} onClick={() => filterUnread(true)}>Chưa đọc</button>
-                {unread.length > 0 && <button className={action + ' ml-auto [@media(max-width:360px)]:[&_svg]:hidden'} disabled={saving} onClick={() => mark(unread.map(item => item.id))}>
-                    <CheckCheck size={16} />{older || latest ? 'Đọc trang này' : 'Đọc tất cả'}
+                {!!history.unread && markAll && <button className={action + ' ml-auto [@media(max-width:360px)]:[&_svg]:hidden'} disabled={saving} onClick={markAll}>
+                    <CheckCheck size={16} />Đọc tất cả
                 </button>}
             </div>
             {saveFailed && <p className={message} role="alert">Chưa lưu được trạng thái. Vui lòng thử lại.</p>}
@@ -85,7 +91,7 @@ export function NotificationPopover({ id, history, teacher = false }: { id: stri
                             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                             event.preventDefault()
                             const popup = event.currentTarget.closest<HTMLElement>('[popover]')
-                            if (!row.is_read) await mark([row.id])
+                            if (!row.is_read) await mark(row.id)
                             if (popup?.matches(':popover-open')) popup.hidePopover()
                             window.location.assign(href)
                         }}>
@@ -97,7 +103,7 @@ export function NotificationPopover({ id, history, teacher = false }: { id: stri
                             </div>
                         </a>
                         {!row.is_read && <button className={dot} aria-label={'Đánh dấu đã đọc · ' + title}
-                            title="Đánh dấu đã đọc" disabled={saving} onClick={() => mark([row.id])}><Check size={16} /></button>}
+                            title="Đánh dấu đã đọc" disabled={saving} onClick={() => mark(row.id)}><Check size={16} /></button>}
                     </li>
                 })}
             </ul>

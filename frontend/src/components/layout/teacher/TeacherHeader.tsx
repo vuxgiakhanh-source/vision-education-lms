@@ -10,7 +10,7 @@ import { clearPendingExamDrafts, readPendingDrafts } from '../../../features/tea
 import { signOut } from '../../../features/auth/session/accessToken'
 import { TeacherSearchResults } from './TeacherSearchResults'
 import { searchText } from '../../../lib/text'
-import { NotificationPopover } from '../NotificationPopover'
+import { NotificationBadge, NotificationPopover } from '../NotificationPopover'
 import { useNotificationHistory } from '../NotificationHistory'
 
 const teacherNotices = {
@@ -76,9 +76,9 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
             )}
         </div>
         <div data-teacher-header-actions className="flex shrink-0 items-center gap-[.45rem] lg:gap-[1.65rem]">
-            <button type="button" aria-label="Thông báo" popoverTarget="teacher-notifications" className={`relative ${iconButton} size-[2.65rem]`}>
+            <button type="button" aria-label={history.unread ? `Thông báo, ${history.unread} chưa đọc` : 'Thông báo'} popoverTarget="teacher-notifications" className={`relative ${iconButton} size-[2.65rem]`}>
                 <Bell className="size-[26px] max-[480px]:size-5" strokeWidth={1.8} aria-hidden="true" />
-                {history.unread && <span className="absolute top-[.34rem] right-[.28rem] size-[.78rem] rounded-full border-2 border-white bg-[#fa515b]" aria-hidden="true" />}
+                <NotificationBadge count={history.unread} />
             </button>
             <button type="button" popoverTarget="teacher-profile" aria-label={`Tài khoản ${teacherName}`} className="flex items-center gap-[.45rem] lg:gap-[.8rem]">
                 <span aria-hidden="true" className="grid size-[3.05rem] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[1.23rem] font-extrabold tracking-[-.08em] text-[#153568] [@media(max-width:480px)]:size-[2.35rem] [@media(max-width:480px)]:text-[.98rem]">{initials}</span>

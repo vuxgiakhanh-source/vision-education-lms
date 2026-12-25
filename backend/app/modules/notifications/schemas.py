@@ -1,12 +1,23 @@
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 PAGE_SIZE = 20
 
 
+NoticeId = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
+
+
 class ReadRequest(BaseModel):
-    ids: list[Annotated[int, Field(strict=True, gt=0, le=2147483647)]] = Field(min_length=1, max_length=PAGE_SIZE)
+    """Either the chosen notices, or every notice up to the newest one the reader has seen."""
+    ids: list[NoticeId] | None = Field(None, min_length=1, max_length=PAGE_SIZE)
+    up_to: NoticeId | None = None
+
+    @model_validator(mode="after")
+    def one_choice(self):
+        if (self.ids is None) == (self.up_to is None):
+            raise ValueError("Chọn thông báo cần đánh dấu hoặc đánh dấu tất cả.")
+        return self
 
 
 class Notice(BaseModel):
@@ -21,5 +32,5 @@ class Notice(BaseModel):
 
 class History(BaseModel):
     items: list[Notice]
-    unread: bool
+    unread: int
     more: bool

@@ -33,13 +33,14 @@ async def history(request: Request, uid: int = Depends(recipient), factory=Depen
     return private_json(request, result, compress_from=768)
 
 
-def _mark_read(factory, uid, ids):
+def _mark_read(factory, uid, ids, up_to):
     with factory() as db, db.begin():
-        changed = NotificationRepository(db).mark_read(uid, ids)
+        repo = NotificationRepository(db)
+        changed = repo.mark_read(uid, ids) if ids else repo.mark_all_read(uid, up_to)
     if changed:
         publish((f"notices-{uid}",))
 
 
 @router.put("/read", status_code=204)
 async def mark_read(request: ReadRequest, uid: int = Depends(recipient), factory=Depends(get_session_factory)):
-    await run_in_threadpool(_mark_read, factory, uid, request.ids)
+    await run_in_threadpool(_mark_read, factory, uid, request.ids, request.up_to)

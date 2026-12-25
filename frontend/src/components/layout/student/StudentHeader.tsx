@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Bell, Menu, Search } from 'lucide-react'
 import { useId, useState } from 'react'
 import { searchText } from '../../../lib/text'
-import { NotificationPopover } from '../NotificationPopover'
+import { NotificationBadge, NotificationPopover } from '../NotificationPopover'
 import { useNotificationHistory } from '../NotificationHistory'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { StudentProfileDropdown } from './StudentProfileDropdown'
@@ -97,9 +97,9 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
         </div>
       </div>
       <div className="flex items-center gap-[calc(.45*var(--student-unit))] max-lg:ms-auto lg:gap-[calc(1.65*var(--student-unit))]">
-        <button type="button" aria-label="Thông báo" popoverTarget={noticesId} className={iconButton + ' inline-grid'}>
+        <button type="button" aria-label={history.unread ? `Thông báo, ${history.unread} chưa đọc` : 'Thông báo'} popoverTarget={noticesId} className={iconButton + ' inline-grid'}>
           <Bell className="size-[calc(1.62*var(--student-unit))] stroke-[1.8]" aria-hidden="true" />
-          {history.unread && <span className="absolute top-[calc(.34*var(--student-unit))] right-[calc(.28*var(--student-unit))] size-[calc(.78*var(--student-unit))] rounded-[50%] border-2 border-white bg-[#fa515b]" />}
+          <NotificationBadge count={history.unread} />
         </button>
         <NotificationPopover id={noticesId} history={history} />
         <StudentProfileDropdown user={user} />

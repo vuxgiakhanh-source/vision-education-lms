@@ -1,4 +1,4 @@
-from sqlalchemy import String, cast, delete, insert, literal, or_, select, true, update
+from sqlalchemy import String, cast, delete, func, insert, literal, or_, select, true, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -116,17 +116,24 @@ class NotificationRepository:
         # SQLite has no LATERAL.
         return [row for uid in uids for row in self.db.execute(page.where(n.user_id == uid))]
 
-    def unread_users(self, uids):
-        unread = select(Notification.id).where(
-            Notification.user_id == User.id, Notification.is_read.is_(False), self._visible(),
-        ).exists()
-        return set(self.db.scalars(select(User.id).where(User.id.in_(uids), unread)))
+    def unread_counts(self, uids):
+        n = Notification
+        return dict(self.db.execute(select(n.user_id, func.count()).where(
+            n.user_id.in_(uids), n.is_read.is_(False), self._visible(),
+        ).group_by(n.user_id)).all())
 
     def mark_read(self, uid, ids):
         result = self.db.execute(update(Notification).where(
             Notification.user_id == uid, Notification.id.in_(ids), Notification.is_read.is_(False),
         ).values(is_read=True))
         return result.rowcount > 0
+
+    def mark_all_read(self, uid, up_to):
+        n = Notification
+        ids = self.db.scalars(select(n.id).where(
+            n.user_id == uid, n.id <= up_to, n.is_read.is_(False), self._visible(),
+        )).all()
+        return bool(ids) and self.mark_read(uid, ids)
 
     def student_messages(self, recipients, topic, title, body, href, now, key=None, *, grouped=None):
         """The caller owns the transaction. Retry-safe keys are scoped to a recipient."""
