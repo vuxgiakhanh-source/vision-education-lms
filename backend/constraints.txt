@@ -47,7 +47,7 @@ websockets==17.4
 win32_setctime==1.2.0
 cffi==2.1.1
 charset-normalizer==3.5.3
-cryptography==50.0.2
+cryptography==51.0.1
 pdfminer.six==20260107
 pillow==13.0.0
 pycparser==3.12
