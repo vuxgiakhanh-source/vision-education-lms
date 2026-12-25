@@ -88,7 +88,7 @@ def plan(history, inv):
 
 
 def healthy():
-    url = "https://visionedu.duckdns.org"
+    url = "https://visionmaths.com"
     build = run("podman", "exec", PREFIX + "web", "cat", "/app/.next/BUILD_ID")
     require(build and build in run("curl", "-fsS", "--max-time", "10", url + "/login"))
     require(json.loads(run("curl", "-fsS", "--max-time", "8", url + "/api/health/ready"))["status"] == "ready")

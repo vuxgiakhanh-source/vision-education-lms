@@ -6,7 +6,7 @@
 set -Eeuo pipefail
 number=${1:?Thiếu số bản phát hành}
 : "${EXPECTED_COMMIT:?}"
-url=${PUBLIC_URL:-https://visionedu.duckdns.org}
+url=${PUBLIC_URL:-https://visionmaths.com}
 cd ~/vision-lms-live
 umask 077
 exec 9>> attendance-release.lock

@@ -21,7 +21,7 @@ from contextlib import ExitStack
 from h2.connection import H2Connection
 from h2.events import DataReceived, ResponseReceived, StreamEnded
 
-HOST = "visionedu.duckdns.org"
+HOST = "visionmaths.com"
 COUNT = 300
 WORKERS = 12
 
