@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation'
 import { changePasswordSchema } from '../schemas/changePasswordSchema'
 import { meService } from '../../me/services/meService'
 import { changePasswordService } from '../services/changePasswordService'
-import { MAX_PASSWORD_BYTES, MIN_NEW_PASSWORD_CHARACTERS } from '../../passwordPolicy'
+import { MIN_NEW_PASSWORD_CHARACTERS } from '../../passwordPolicy'
 import type { ChangePasswordFormData } from '../types/changePasswordTypes'
 import { AuthFormCard, authFormStyles } from '../../AuthFormCard'
 
@@ -141,11 +141,11 @@ export function ChangePasswordForm() {
                             )}
                         </button>
                     </div>
-                    <p id="new-password-help" className="text-xs text-[#49617d]">
-                        Ít nhất {MIN_NEW_PASSWORD_CHARACTERS} ký tự, tối đa {MAX_PASSWORD_BYTES} byte UTF-8.
+                    <p id="new-password-help" className={`text-xs text-[#49617d] ${authFormStyles.phoneText}`}>
+                        Ít nhất {MIN_NEW_PASSWORD_CHARACTERS} ký tự.
                     </p>
                     {errors.newPassword && (
-                        <p id="new-password-error" className="text-red-700 text-xs mt-1 font-medium">{errors.newPassword.message}</p>
+                        <p id="new-password-error" className={`text-red-700 text-xs mt-1 font-medium ${authFormStyles.phoneError}`}>{errors.newPassword.message}</p>
                     )}
                 </div>
 
@@ -189,7 +189,7 @@ export function ChangePasswordForm() {
                         </button>
                     </div>
                     {errors.confirmNewPassword && (
-                        <p id="confirm-new-password-error" className="text-red-700 text-xs mt-1 font-medium">{errors.confirmNewPassword.message}</p>
+                        <p id="confirm-new-password-error" className={`text-red-700 text-xs mt-1 font-medium ${authFormStyles.phoneError}`}>{errors.confirmNewPassword.message}</p>
                     )}
                 </div>
 
@@ -221,7 +221,7 @@ export function ChangePasswordForm() {
                         }
                         router.replace(dashboardPath(role) ?? '/')
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-semibold text-[#0e5189] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18558e]"
+                    className={`inline-flex items-center gap-1.5 rounded-sm text-[13px] font-semibold text-[#0e5189] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18558e] ${authFormStyles.phoneLink}`}
                 >
                     <span>←</span>
                     <span>{firstChange === 'failed' ? 'Đăng xuất' : firstChange ? 'Quay lại đăng nhập' : 'Quay lại trang chủ'}</span>

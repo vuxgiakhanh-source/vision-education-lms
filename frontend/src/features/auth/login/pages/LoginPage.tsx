@@ -1,5 +1,6 @@
 import Image from 'next/image'
 import bgImage from '../../../../assets/images/background.webp'
+import { authFormStyles } from '../../AuthFormCard'
 import { LoginForm } from "../components/LoginForm"
 
 const formSlot = [
@@ -15,7 +16,7 @@ const formSlot = [
 
 export function LoginPage() {
     return (
-        <main className="relative isolate flex min-h-svh w-full items-center justify-center bg-[#102640] p-4 sm:p-6 lg:p-8">
+        <main className={`relative isolate flex min-h-svh w-full items-center justify-center bg-[#102640] sm:p-6 lg:p-8 ${authFormStyles.phonePage}`}>
             <Image
                 alt=""
                 src={bgImage}
@@ -24,7 +25,7 @@ export function LoginPage() {
                 quality={90}
                 loading="eager"
                 fetchPriority="low"
-                className="pointer-events-none -z-10 object-cover object-[35%_center] lg:object-center"
+                className={`pointer-events-none -z-10 object-cover object-[35%_center] lg:object-center ${authFormStyles.phoneImage}`}
             />
             <div className="flex w-full max-w-[1240px] sm:px-6">
                 <div className={formSlot}>

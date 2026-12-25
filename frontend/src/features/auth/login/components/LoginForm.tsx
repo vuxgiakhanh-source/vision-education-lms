@@ -23,7 +23,7 @@ function LoginProgress() {
         return () => window.clearTimeout(timer)
     }, [])
     return slow ? (
-        <p role="status" className="text-center text-sm text-slate-700">
+        <p role="status" className={`text-center text-sm text-slate-700 ${authFormStyles.phoneText}`}>
             Đang chờ phản hồi. Bạn cứ giữ trang này mở, không cần bấm đăng nhập lại.
         </p>
     ) : null
@@ -93,11 +93,11 @@ export function LoginForm() {
                             autoComplete="username"
                             placeholder="Nhập số điện thoại"
                             {...register("phoneNumber")}
-                            className={`${authFormStyles.field} pl-10 pr-4 max-sm:text-base`}
+                            className={`${authFormStyles.field} pl-10 pr-4`}
                         />
                     </div>
                     {errors.phoneNumber && (
-                        <p className="text-red-500 text-xs mt-1 font-medium">{errors.phoneNumber.message}</p>
+                        <p className={`text-red-500 text-xs mt-1 font-medium ${authFormStyles.phoneError}`}>{errors.phoneNumber.message}</p>
                     )}
                 </div>
 
@@ -118,7 +118,7 @@ export function LoginForm() {
                             autoComplete="current-password"
                             placeholder="Nhập mật khẩu"
                             {...register("password")}
-                            className={`${authFormStyles.field} pl-10 pr-11 max-sm:text-base`}
+                            className={`${authFormStyles.field} pl-10 pr-11`}
                         />
                         {/* Nút mắt */}
                         <button
@@ -140,15 +140,15 @@ export function LoginForm() {
                         </button>
                     </div>
                     {errors.password && (
-                        <p className="text-red-500 text-xs mt-1 font-medium">{errors.password.message}</p>
+                        <p className={`text-red-500 text-xs mt-1 font-medium ${authFormStyles.phoneError}`}>{errors.password.message}</p>
                     )}
                     <div className="flex justify-end pt-0.5">
-                        <button type="button" className="-my-1 min-h-6 cursor-pointer text-xs font-semibold text-[#0e5189] hover:underline"
+                        <button type="button" className={`-my-1 min-h-6 cursor-pointer text-xs font-semibold text-[#0e5189] hover:underline ${authFormStyles.phoneLink}`}
                             aria-controls="login-help" aria-expanded={showHelp} onClick={() => setShowHelp(open => !open)}>
                             Quên mật khẩu?
                         </button>
                     </div>
-                    <p id="login-help" hidden={!showHelp} className="text-sm leading-relaxed text-[#203b5b]">
+                    <p id="login-help" hidden={!showHelp} className={`text-sm leading-relaxed text-[#203b5b] ${authFormStyles.phoneText}`}>
                         Hãy liên hệ giáo viên hoặc quản trị viên để được cấp lại mật khẩu.
                         Đăng nhập bằng mật khẩu tạm rồi đặt mật khẩu mới.
                     </p>
@@ -172,14 +172,14 @@ export function LoginForm() {
                 {isSubmitting && <LoginProgress />}
             </form>
 
-            <div className="mt-5 flex w-full items-start gap-3 rounded-[16px] border border-[#d2e1f3] bg-[#e8f1fc] p-3.5">
-                <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#d4e5f8] text-[#18558e]">
+            <div className="mt-5 flex w-full items-start gap-3 rounded-[16px] border border-[#d2e1f3] bg-[#e8f1fc] p-3.5 max-sm:mt-8 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
+                <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#d4e5f8] text-[#18558e] max-sm:hidden">
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                     </svg>
                 </div>
-                <p className="text-left text-xs leading-relaxed text-[#3f5b78]">
-                    <strong className="font-semibold text-[#203b5b]">Tài khoản do quản trị viên cung cấp.</strong> Vui lòng liên hệ giáo viên hoặc quản trị viên nếu bạn cần hỗ trợ.
+                <p className={`text-left text-xs leading-relaxed text-[#3f5b78] max-sm:text-center ${authFormStyles.phoneText}`}>
+                    <strong className="font-semibold text-[#203b5b] max-sm:text-inherit">Tài khoản do quản trị viên cung cấp.</strong> Vui lòng liên hệ giáo viên hoặc quản trị viên nếu bạn cần hỗ trợ.
                 </p>
             </div>
         </AuthFormCard>
