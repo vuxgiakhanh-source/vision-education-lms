@@ -87,16 +87,6 @@ const styles = {
         '[&_.ve-teacher-bank-side_[data-action-tone=practice]:disabled]:text-[#4e6f60]',
         '[&_.ve-teacher-bank-side_[data-action-tone=homework]:disabled]:text-[#6c5c91]',
         '[&_.ve-teacher-bank-filter]:relative',
-        '[&_.ve-teacher-bank-filter_select]:pe-[23px]',
-        '[@supports(appearance:base-select)_and_selector(::picker(select))]:[&_.ve-teacher-bank-filter_select::picker-icon]:hidden',
-        '[@supports_not_(appearance:base-select)]:[&_.ve-teacher-bank-filter_select]:appearance-none',
-        '[&_.ve-teacher-bank-filter_.ve-teacher-bank-filterChevron]:absolute',
-        '[&_.ve-teacher-bank-filter_.ve-teacher-bank-filterChevron]:right-[10px]',
-        '[&_.ve-teacher-bank-filter_.ve-teacher-bank-filterChevron]:w-[16px]',
-        '[&_.ve-teacher-bank-filter_.ve-teacher-bank-filterChevron]:h-[16px]',
-        '[&_.ve-teacher-bank-filter_.ve-teacher-bank-filterChevron]:pointer-events-none',
-        '[&_.ve-teacher-bank-filter_.ve-teacher-bank-filterChevron]:text-[#36527c]',
-        '[&_.ve-teacher-bank-filter_select:open+.ve-teacher-bank-filterChevron]:[transform:rotate(180deg)]',
         '[&_.ve-teacher-bank-questions_[data-row-action=view]]:text-[#1455aa]',
         '[&_.ve-teacher-bank-questions_[data-row-action=view]]:[background:#edf5ff]',
         '[&_.ve-teacher-bank-questions_[data-row-action=view]]:border-[#cfe2fc]',
@@ -132,10 +122,10 @@ const styles = {
     strip: [
         'min-w-0 [border:1px_solid_#e2ebfa] [background:#ffffffef] shadow-[0_6px_18px_#17366c08] rounded-[19px]',
         '[padding:6px_9px]',
-        '[&_.ve-teacher-bank-filter]:flex-[1_1_135px]',
+        '[&_.ve-teacher-bank-filter]:flex-[1_0_auto] [@media(min-width:1141px)]:[&_.ve-teacher-bank-filter]:grow-0',
         '[&_.ve-teacher-bank-search]:basis-[215px]',
-        '[@media(max-width:1500px)]:[&_.ve-teacher-bank-search]:basis-[165px]',
-        '[@media(max-width:1500px)]:[&_.ve-teacher-bank-filter]:basis-[125px]',
+        '[@media(max-width:1500px)]:[&_.ve-teacher-bank-search]:basis-[125px]',
+        '[@media(max-width:1500px)]:gap-[6px]! [@media(max-width:1500px)]:[&_.ve-teacher-bank-primary]:px-[11px]!',
     ].join(' '),
     panel: [
         've-teacher-bank-panel min-w-0 [border:1px_solid_#e2ebfa] [background:#ffffffef] shadow-[0_6px_18px_#17366c08] rounded-[19px]',
@@ -190,7 +180,7 @@ const styles = {
     ].join(' '),
     folders: [
         'flex items-center',
-        'flex-[1_1_190px] min-w-0 gap-0',
+        'flex-[3_1_180px] min-w-0 gap-0',
         '[@media(max-width:740px)]:basis-[100%]',
     ].join(' '),
     actions: [
@@ -290,7 +280,8 @@ const styles = {
         '[&_svg]:text-[#0758ed]',
     ].join(' '),
     search: 've-teacher-bank-search flex-[2.2_1_230px]',
-    filter: 've-teacher-bank-filter flex-[1_1_132px]',
+    // Rộng theo lựa chọn dài nhất để chữ không chạm mũi tên.
+    filter: 've-teacher-bank-filter flex-[1_0_auto] [&_select]:bg-position-[right_center]! [&_select]:pr-[1.4rem]! [&_select]:cursor-pointer',
     wrap: 've-teacher-bank-wrap overflow-auto [scrollbar-width:thin] [scrollbar-color:#becfec_transparent] max-h-[65vh]',
     title: [
         've-teacher-bank-title w-full min-w-[185px] max-w-0',
@@ -302,7 +293,7 @@ const styles = {
     ].join(' '),
     answer: [
         'overflow-hidden whitespace-nowrap text-ellipsis block',
-        'max-w-[55px] text-center font-bold',
+        'max-w-[62px] text-center font-bold',
     ].join(' '),
     empty: '[padding:55px_0] text-center text-[#4a6385]',
     questions: [
@@ -473,7 +464,6 @@ const styles = {
     count: 've-teacher-bank-count',
     paperUses: 've-teacher-bank-paperUses',
     wideDialog: 've-teacher-bank-wideDialog',
-    filterChevron: 've-teacher-bank-filterChevron',
     matrixRow: 've-teacher-bank-matrixRow',
 }
 

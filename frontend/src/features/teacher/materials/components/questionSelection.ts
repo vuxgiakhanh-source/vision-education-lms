@@ -7,6 +7,11 @@ export function formatOf(question?: Question): QuestionFormat {
     if (!question?.options) return 'short_answer'
     return 'a' in question.options ? 'true_false' : 'multiple_choice'
 }
+
+export function answerText(question: Question) {
+    if (formatOf(question) !== 'true_false') return question.answer || '—'
+    return Array.from(question.answer, mark => mark === '1' ? 'Đ' : mark === '0' ? 'S' : '–').join(' ') || '—'
+}
 export const levels = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
 
 export function randomQuestions(source: Question[], count: number) {

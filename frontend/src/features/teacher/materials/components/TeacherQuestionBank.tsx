@@ -27,7 +27,7 @@ import {
     TeacherBankSearch,
 } from './TeacherBankLayout'
 import { TeacherQuestionMatrixDialog } from './TeacherQuestionMatrixDialog'
-import { answerIssue, formatOf, formats, levels, randomQuestions, type QuestionFormat } from './questionSelection'
+import { answerIssue, answerText, formatOf, formats, levels, randomQuestions, type QuestionFormat } from './questionSelection'
 import b from './teacherBankClasses'
 import { searchText } from '../../../../lib/text'
 import s from '../teacherMaterialsClasses'
@@ -269,10 +269,10 @@ export function TeacherQuestionBank() {
         <section className={b.bank} data-bank="questions">
             {inputDialog}
             <div className={b.tools + ' ' + b.strip}>
-                <TeacherBankSearch placeholder="Tìm nội dung, chủ đề…" query={query} change={value => { setQuery(value); setDrawCount(null); setDrawError('') }} />
+                <TeacherBankSearch placeholder="Tìm câu hỏi…" query={query} change={value => { setQuery(value); setDrawCount(null); setDrawError('') }} />
                 <TeacherBankFilter
                     icon={GraduationCap}
-                    label="Tất cả khối"
+                    label="Mọi khối"
                     options={['10', '11', '12']}
                     value={grade}
                     change={(v) => {
@@ -293,14 +293,14 @@ export function TeacherQuestionBank() {
                         setBranch('')
                     }} />
                 <div className={b.folders}>
-                    <KnowledgeFilter label="Bài / Dạng bài" searchLabel="Tìm bài hoặc dạng" clearLabel="Mọi bài và dạng"
+                    <KnowledgeFilter label="Bài / Dạng" searchLabel="Tìm bài hoặc dạng" clearLabel="Mọi bài và dạng"
                         options={branchOptions} value={activeBranch} change={id => { setBranch(id); setDrawCount(null); setDrawError('') }}
                         groups={chapterGroups.map(node => ({ id: node.id, label: node.label }))} />
                     {folders.control}
                 </div>
                 <TeacherBankFilter
                     icon={ChartNoAxesColumn}
-                    label="Tất cả mức độ"
+                    label="Mọi mức độ"
                     options={levels}
                     value={level}
                     change={value => { setLevel(value); setDrawCount(null); setDrawError('') }}
@@ -393,8 +393,8 @@ export function TeacherQuestionBank() {
                                                 </span>
                                             </td>
                                             <td>
-                                                <span className={b.answer} title={q.answer}>
-                                                    {q.answer || '—'}
+                                                <span className={b.answer} title={answerText(q)}>
+                                                    {answerText(q)}
                                                 </span>
                                             </td>
                                             <td>
