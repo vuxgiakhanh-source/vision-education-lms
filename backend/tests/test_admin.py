@@ -412,7 +412,8 @@ def test_admin_reset_forces_student_password_change_before_lms_access(admin):
 
 def test_admin_creates_students_with_initial_password_and_staff_with_random(admin):
     client, _ = admin
-    student = client.post("/admin/accounts", json=dict(name="Mai", phone="0900557777", role="student", grade=10))
+    student = client.post("/admin/accounts", json=dict(name="Mai", phone="0900557777", role="student", grade=10,
+                                                       school="THPT Chu Văn An"))
     assistant = client.post("/admin/accounts", json=dict(name="Hà", phone="0900558888", role="teaching_assistant"))
     assert student.status_code == assistant.status_code == 201
     assert student.json()["temporary_password"] == "1"
@@ -424,21 +425,43 @@ def test_admin_creates_students_with_initial_password_and_staff_with_random(admi
 
 def test_admin_optional_student_birth_date(admin):
     client, factory = admin
-    body = dict(name="Mai", phone="0900557777", role="student", grade=10)
+    body = dict(name="Mai", phone="0900557777", role="student", grade=10, school="THPT Chu Văn An")
     for invalid in ("2010-02-29", "2999-01-01", 0):
         assert client.post("/admin/accounts", json={**body, "date_of_birth": invalid}).status_code == 422
     body["date_of_birth"] = "2012-02-29"
-    assert client.post("/admin/accounts", json={**body, "role": "teaching_assistant"}).status_code == 422
+    staff = dict(name="Mai", phone="0900557777", role="teaching_assistant", date_of_birth=body["date_of_birth"])
+    assert client.post("/admin/accounts", json=staff).status_code == 422
     created = client.post("/admin/accounts", json=body)
     assert created.status_code == 201
     with factory() as db:
         assert db.get(Student, created.json()["id"]).date_of_birth.isoformat() == body["date_of_birth"]
 
 
+def test_admin_student_school_grade_and_parent_phone(admin):
+    client, factory = admin
+    body = dict(name="Mai", phone="0900557777", role="student", grade=10, school="  THPT Chu Văn An  ")
+    for missing, words in (("school", "trường"), ("grade", "khối")):
+        refused = client.post("/admin/accounts", json={k: v for k, v in body.items() if k != missing})
+        assert refused.status_code == 409 and words in refused.json()["detail"]
+    assert client.post("/admin/accounts", json={**body, "school": "   "}).status_code == 409
+    assert client.post("/admin/accounts", json={**body, "school": "a" * 256}).status_code == 422
+    assert client.post("/admin/accounts", json={**body, "parent": "12345"}).status_code == 422
+    for extra in ({"school": "THPT Chu Văn An"}, {"parent": "0911222333"}):
+        staff = dict(name="Hà", phone="0900558888", role="teaching_assistant", **extra)
+        assert client.post("/admin/accounts", json=staff).status_code == 422
+    first = client.post("/admin/accounts", json=body)
+    second = client.post("/admin/accounts", json={**body, "phone": "0900557778", "parent": "0911222333"})
+    assert first.status_code == second.status_code == 201
+    with factory() as db:
+        saved = [db.get(Student, row.json()["id"]) for row in (first, second)]
+        assert [(s.school_name, s.parent_phone, s.grade) for s in saved] == [
+            ("THPT Chu Văn An", None, 10), ("THPT Chu Văn An", "0911222333", 10)]
+
+
 def test_account_lifecycle_and_stale_commands(admin):
     client, _ = admin
     body = dict(name="Lan", phone="0900556666", role="student", grade=11)
-    result = client.post("/admin/accounts", json=body)
+    result = client.post("/admin/accounts", json={**body, "school": "THPT Chu Văn An"})
     assert result.status_code == 201
     uid = result.json()["id"]
     path = f"/admin/accounts/{uid}"

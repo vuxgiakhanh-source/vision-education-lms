@@ -183,8 +183,11 @@ class AdminService:
             with self.db.begin():
                 self.access("root" if create else "manage", write=True)
                 if create:
-                    if person.role == "student" and not person.grade:
-                        raise Conflict("Cần chọn khối học sinh.")
+                    if person.role == "student":
+                        if not person.grade:
+                            raise Conflict("Cần chọn khối học sinh.")
+                        if not person.school:
+                            raise Conflict("Cần nhập trường đang học của học sinh.")
                     user = User(role=UserRole(person.role), hashed_password=digest, is_active=True,
                                 access_version=0, must_change_password=True)
                 else:
@@ -214,7 +217,8 @@ class AdminService:
                         self.db.add(user)
                     self.db.flush()
                     if create and role == UserRole.STUDENT:
-                        self.db.add(Student(user_id=user.id, grade=person.grade, date_of_birth=person.date_of_birth))
+                        self.db.add(Student(user_id=user.id, grade=person.grade, date_of_birth=person.date_of_birth,
+                                            school_name=person.school, parent_phone=person.parent))
                     elif not create and role == UserRole.STUDENT:
                         student = self.db.get(Student, uid, with_for_update=True)
                         if student:

@@ -1,7 +1,7 @@
 import { dialogFooter, primaryButton, secondaryButton } from '../../../components/buttonClasses'
 import { BirthDateInput, birthDateError, readBirthDate } from '../../../components/BirthDateInput'
 import { useLiveRevision } from '../../../lib/useLiveRevision'
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { CalendarDays, Clock, Copy, Check, Monitor, GraduationCap, KeyRound, Lock, LogOut, Pencil, Plus, Shield, UserRound, Users, X, UserPlus } from 'lucide-react'
@@ -33,9 +33,30 @@ import {
     type Tone,
 } from '../components/Widgets'
 
+const phonePattern = /^0[0-9]{9}$/
+
 function domesticPhone(value: string) {
     const compact = value.replace(/[\s.-]/g, '').replace(/^(?:\(\+84\)|\+84)(?:\(0\))?/, '0')
-    return /^0[0-9]{9}$/.test(compact) ? compact : value.trim()
+    return phonePattern.test(compact) ? compact : value.trim()
+}
+
+function tidyPhone({ currentTarget }: ChangeEvent<HTMLInputElement>) {
+    const phone = domesticPhone(currentTarget.value)
+    if (phonePattern.test(phone) && phone !== currentTarget.value) currentTarget.value = phone
+}
+
+/** Phần chỉ có khi tạo học sinh. Trả ô cần sửa và lời báo nếu chưa hợp lệ. */
+function readStudentFields(fields: FormData) {
+    const date_of_birth = readBirthDate(fields)
+    const parent = domesticPhone(String(fields.get('parent')))
+    const school = String(fields.get('school')).trim()
+    const grade = Number(fields.get('grade'))
+    if (date_of_birth === undefined) return { field: 'date_of_birth', problem: birthDateError }
+    if (parent && !phonePattern.test(parent))
+        return { field: 'parent', problem: 'Số điện thoại phụ huynh phải có 10 chữ số, bắt đầu bằng 0.' }
+    if (!school) return { field: 'school', problem: 'Nhập tên trường đang học.' }
+    if (!grade) return { field: 'grade', problem: 'Chọn khối của học sinh.' }
+    return { student: { date_of_birth, parent: parent || null, school, grade } }
 }
 
 const normalize = (s: string) =>
@@ -208,25 +229,30 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
     function submit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault()
         if (!edit) return
-        const fields = new FormData(e.currentTarget)
-        const creatingStudent = edit === 'new' && fields.get('role') === 'student'
-        const dateOfBirth = creatingStudent ? readBirthDate(fields) : null
-        if (dateOfBirth === undefined) {
-            warn(birthDateError)
-            e.currentTarget.querySelector<HTMLInputElement>('[name="date_of_birth"]')?.focus()
-            return
+        const form = e.currentTarget
+        const fields = new FormData(form)
+        const stop = (field: string, problem: string) => {
+            warn(problem)
+            form.querySelector<HTMLElement>(`[name="${field}"]`)?.focus()
         }
         const person = {
-            ...(creatingStudent && { date_of_birth: dateOfBirth }),
             name: String(fields.get('name')).trim(),
             phone: domesticPhone(String(fields.get('phone'))),
             role: fields.get('role'),
-            grade: Number(fields.get('grade')) || null,
         }
-        if (!person.name || !/^0[0-9]{9}$/.test(person.phone))
-            return warn('Nhập họ tên và số điện thoại 10 chữ số bắt đầu bằng 0.')
-        if (edit === 'new') void save('/admin/accounts', person)
-        else void save('/admin/accounts/' + edit.id, { action: 'edit', version: edit.version, person })
+        if (!person.name || !phonePattern.test(person.phone))
+            return stop(person.name ? 'phone' : 'name', 'Nhập họ tên và số điện thoại 10 chữ số bắt đầu bằng 0.')
+        if (edit !== 'new') {
+            void save('/admin/accounts/' + edit.id, { action: 'edit', version: edit.version, person })
+            return
+        }
+        if (person.role !== 'student') {
+            void save('/admin/accounts', person)
+            return
+        }
+        const { student, field, problem } = readStudentFields(fields)
+        if (!student) return stop(field, problem)
+        void save('/admin/accounts', { ...person, ...student })
     }
     return (
         <>
@@ -661,7 +687,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                     }}
                 >
                     <form
-                        className="mt-[17px] grid gap-[13px] [&:not(:has(select[name=role]_option[value=student]:checked))_[data-grade]]:hidden!"
+                        className="mt-[17px] grid gap-[13px] [&:not(:has(select[name=role]_option[value=student]:checked))_[data-student]]:hidden!"
                         autoComplete="off"
                         noValidate
                         onSubmit={submit}
@@ -678,11 +704,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                                 inputMode="numeric"
                                 autoComplete="off"
                                 placeholder="10 chữ số bắt đầu bằng 0"
-                                onChange={({ currentTarget }) => {
-                                    const phone = domesticPhone(currentTarget.value)
-                                    if (/^0[0-9]{9}$/.test(phone) && phone !== currentTarget.value)
-                                        currentTarget.value = phone
-                                }}
+                                onChange={tidyPhone}
                                 defaultValue={edit === 'new' ? '' : edit.phone}
                             />
                         </label>
@@ -691,7 +713,7 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                             <select
                                 name="role"
                                 defaultValue={edit === 'new' ? 'teaching_assistant' : edit.role}
-                                onChange={() => { if (warning === birthDateError) warn('') }}
+                                onChange={() => warn('')}
                             >
                                 {Object.entries(names)
                                     .filter(
@@ -708,17 +730,33 @@ function Directory({ initial, access, refresh }: { initial: string; access: Acce
                         </label>
                         {edit === 'new' ? (
                             <>
-                                <label data-grade>
-                                    Khối khi tạo học sinh
-                                    <select name="grade">
-                                        {[12, 11, 10].map((g) => (
-                                            <option key={g}>{g}</option>
-                                        ))}
-                                    </select>
-                                </label>
-                                <label data-grade>
+                                <label data-student>
                                     Ngày sinh (không bắt buộc)
                                     <BirthDateInput clearError={warning === birthDateError ? () => warn('') : undefined} />
+                                </label>
+                                <label data-student>
+                                    Số điện thoại phụ huynh (không bắt buộc)
+                                    <input
+                                        name="parent"
+                                        type="text"
+                                        inputMode="numeric"
+                                        autoComplete="off"
+                                        placeholder="10 chữ số bắt đầu bằng 0"
+                                        onChange={tidyPhone}
+                                    />
+                                </label>
+                                <label data-student>
+                                    Trường đang học
+                                    <input name="school" maxLength={255} placeholder="Nhập tên trường" />
+                                </label>
+                                <label data-student>
+                                    Khối
+                                    <select name="grade" defaultValue="">
+                                        <option value="">Chọn khối</option>
+                                        {[10, 11, 12].map((g) => (
+                                            <option key={g} value={g}>Khối {g}</option>
+                                        ))}
+                                    </select>
                                 </label>
                             </>
                         ) : (
