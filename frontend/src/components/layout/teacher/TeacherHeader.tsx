@@ -12,6 +12,7 @@ import { TeacherSearchResults } from './TeacherSearchResults'
 import { searchText } from '../../../lib/text'
 import { NotificationBadge, NotificationPopover } from '../NotificationPopover'
 import { useNotificationHistory } from '../NotificationHistory'
+import { usePush } from '../PushToggle'
 
 const teacherNotices = {
     integrity: ['Có sự kiện giám sát thi', '/teacher-exams'],
@@ -27,6 +28,7 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
     const profile = useAuthProfile()
     const title = profile?.role === 'teaching_assistant' ? 'TG.' : 'GV.'
     const history = useNotificationHistory(profile?.id, teacherNotices)
+    const push = usePush(history)
     const router = useRouter()
     const pathname = usePathname()
     const [search, setSearch] = useState('')
@@ -85,7 +87,7 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
                 <strong className="hidden whitespace-nowrap text-[1.02rem] font-extrabold tracking-[-.045em] sm:inline">{title} {teacherName}</strong>
                 <ChevronDown size={13} className="hidden sm:block" aria-hidden="true" />
             </button>
-            <NotificationPopover id="teacher-notifications" history={history} teacher />
+            <NotificationPopover id="teacher-notifications" history={history} push={push} teacher />
             <div id="teacher-profile" popover="auto" className={popoverClass}>
                 <h2 className="font-bold">{title} {teacherName}</h2>
                 <p className="mt-1 text-sm text-[#536b8d]">{profile?.role === 'teaching_assistant' ? 'Trợ giảng' : 'Giáo viên'}</p>

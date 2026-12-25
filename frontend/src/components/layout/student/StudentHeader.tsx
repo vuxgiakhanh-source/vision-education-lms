@@ -6,8 +6,10 @@ import { useId, useState } from 'react'
 import { searchText } from '../../../lib/text'
 import { NotificationBadge, NotificationPopover } from '../NotificationPopover'
 import { useNotificationHistory } from '../NotificationHistory'
+import { usePush } from '../PushToggle'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { StudentProfileDropdown } from './StudentProfileDropdown'
+import { StudentPushReminder } from './StudentPushReminder'
 import type { StudentHeaderData, UserProfile } from './layoutTypes'
 
 const topbar = [
@@ -48,6 +50,7 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
   const noticesId = useId()
   const profile = useAuthProfile()
   const history = useNotificationHistory(profile?.id, studentNotices, true)
+  const push = usePush(history)
   const resultsId = useId()
   const [query, setQuery] = useState('')
   const [showResults, setShowResults] = useState(false)
@@ -101,9 +104,10 @@ export function StudentHeader({ data, user, dashboard, menuOpen, onOpenMobileMen
           <Bell className="size-[calc(1.62*var(--student-unit))] stroke-[1.8]" aria-hidden="true" />
           <NotificationBadge count={history.unread} />
         </button>
-        <NotificationPopover id={noticesId} history={history} />
+        <NotificationPopover id={noticesId} history={history} push={push} />
         <StudentProfileDropdown user={user} />
       </div>
+      <StudentPushReminder push={push} />
     </header>
   )
 }

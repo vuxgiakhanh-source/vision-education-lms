@@ -43,8 +43,8 @@ function usePhoneNotices({ uid, unread, data, retry }: ReturnType<typeof useNoti
     }, [uid])
 }
 
-/** Bật hoặc tắt thông báo đẩy trên máy đang dùng. Ẩn khi trình duyệt hoặc máy chủ chưa hỗ trợ. */
-export function PushToggle({ history }: { history: ReturnType<typeof useNotificationHistory> }) {
+/** Trạng thái thông báo đẩy của máy đang dùng, chung cho chuông và thẻ nhắc. */
+export function usePush(history: ReturnType<typeof useNotificationHistory>) {
     const { uid } = history
     usePhoneNotices(history)
     const [push, setPush] = useState<{ state: PushState; publicKey?: string }>({ state: 'unsupported' })
@@ -77,6 +77,16 @@ export function PushToggle({ history }: { history: ReturnType<typeof useNotifica
         }
     }
 
+    return {
+        state, busy, failed,
+        enable: publicKey ? () => change(token => enablePush(token, publicKey)) : undefined,
+        disable: () => change(disablePush),
+    }
+}
+
+/** Bật hoặc tắt thông báo đẩy trên máy đang dùng. Ẩn khi trình duyệt hoặc máy chủ chưa hỗ trợ. */
+export function PushToggle({ push }: { push: ReturnType<typeof usePush> }) {
+    const { state, busy, failed, enable, disable } = push
     if (state === 'unsupported') return null
     if (state === 'install') return <p className={row}><BellRing size={18} className="flex-none" aria-hidden="true" />
         Thêm LMS vào Màn hình chính rồi mở từ biểu tượng để bật thông báo.</p>
@@ -87,8 +97,8 @@ export function PushToggle({ history }: { history: ReturnType<typeof useNotifica
         <span role="status">{failed ? 'Chưa thực hiện được. Vui lòng thử lại.'
             : state === 'on' ? 'Máy này đang nhận thông báo.' : 'Nhận thông báo trên máy này.'}</span>
         {state === 'on'
-            ? <button type="button" className={button + ' text-[#546781] hover:underline'} disabled={busy} onClick={() => change(disablePush)}>Tắt</button>
-            : publicKey && <button type="button" className={button + ' bg-[#0c60bc] text-white hover:bg-[#0a529f]'} disabled={busy}
-                onClick={() => change(token => enablePush(token, publicKey))}>{busy ? 'Đang bật…' : 'Bật'}</button>}
+            ? <button type="button" className={button + ' text-[#546781] hover:underline'} disabled={busy} onClick={disable}>Tắt</button>
+            : enable && <button type="button" className={button + ' bg-[#0c60bc] text-white hover:bg-[#0a529f]'} disabled={busy}
+                onClick={enable}>{busy ? 'Đang bật…' : 'Bật'}</button>}
     </div>
 }

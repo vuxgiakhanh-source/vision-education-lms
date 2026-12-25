@@ -2,6 +2,9 @@ import { api } from './axios'
 
 // Thông báo đẩy của trình duyệt này. Người dùng tự tắt thì nhớ lại để không tự bật khi đăng nhập lần sau.
 const TURNED_OFF = 'lms-push-off'
+// Bấm "Để sau" ở thẻ nhắc: chưa nhắc lại trên máy này trước mốc giờ đã lưu.
+const REMIND_AT = 'lms-push-remind-at'
+const REMIND_AFTER_MS = 3 * 24 * 60 * 60 * 1000
 const PATH = '/notifications/push'
 
 export type PushState = 'unsupported' | 'install' | 'blocked' | 'off' | 'on'
@@ -10,11 +13,16 @@ function supported() {
     return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 }
 
+/** LMS đang mở từ biểu tượng trên Màn hình chính. */
+function openedFromHomeScreen() {
+    return window.matchMedia('(display-mode: standalone)').matches
+}
+
 /** iPhone và iPad chỉ cho bật thông báo sau khi thêm LMS vào Màn hình chính. */
 function needsInstall() {
     const apple = /iPhone|iPad|iPod/.test(navigator.userAgent)
         || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    return apple && !window.matchMedia('(display-mode: standalone)').matches
+    return apple && !openedFromHomeScreen()
 }
 
 const headers = (token: string) => ({ Authorization: `Bearer ${token}` })
@@ -63,6 +71,16 @@ export async function enablePush(token: string, publicKey: string): Promise<Push
     await register(token, publicKey)
     localStorage.removeItem(TURNED_OFF)
     return 'on'
+}
+
+/** Chỉ nhắc khi mở từ Màn hình chính. Người đã tự tắt thông báo thì không nhắc nữa. */
+export function shouldRemindPush(): boolean {
+    return openedFromHomeScreen() && !localStorage.getItem(TURNED_OFF)
+        && Date.now() >= Number(localStorage.getItem(REMIND_AT))
+}
+
+export function remindPushLater(): void {
+    localStorage.setItem(REMIND_AT, String(Date.now() + REMIND_AFTER_MS))
 }
 
 export async function disablePush(token: string): Promise<PushState> {

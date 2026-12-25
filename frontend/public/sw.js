@@ -12,6 +12,10 @@ function localPath(href) {
     }
 }
 
+// Android đã hiện logo của ứng dụng nên ảnh kèm làm logo lặp lại. Bỏ hẳn ảnh thì Chrome tự vẽ một ô chữ cái
+// thay vào, vì vậy dùng ảnh trong suốt.
+const noticeIcon = /Android/.test(self.navigator.userAgent) ? '/ve-blank-96.png' : '/ve-icon-192.png'
+
 self.addEventListener('push', event => {
     let notice = {}
     try {
@@ -21,7 +25,7 @@ self.addEventListener('push', event => {
     }
     const shown = self.registration.showNotification(notice.title || 'Vision Education', {
         body: notice.body || '',
-        icon: '/ve-icon-192.png',
+        icon: noticeIcon,
         // Android tô một màu theo phần không trong suốt để hiện trên thanh trạng thái.
         badge: '/ve-badge-96.png',
         lang: 'vi',
