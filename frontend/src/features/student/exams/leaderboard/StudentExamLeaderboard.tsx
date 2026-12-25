@@ -1,5 +1,5 @@
 import { RetryButton } from '../../../../components/RetryButton'
-import { Award, BarChart3, Clock3, Trophy, Users } from 'lucide-react'
+import { BarChart3, Clock3, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -8,7 +8,6 @@ import styles from './studentExamLeaderboardClasses'
 import layout from '../overview/components/studentExamOverviewClasses'
 
 const points = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const rankTones = ['bg-[#fff1dc] text-[#945b16]', 'bg-[#e7edf6] text-[#405673]', 'bg-[#f9e9df] text-[#884f30]']
 
 function formatDuration(seconds: number) {
     const roundedSeconds = Math.round(seconds)
@@ -103,11 +102,10 @@ export function StudentExamLeaderboard() {
             {ranking.length > 0 && <>
             <ol className={styles.leaders} aria-label="Ba học sinh dẫn đầu">
                 {leaders.map((entry, index) => (
-                    <li key={index} className="border-[#e3ebf7]! bg-[#f8fafd]!">
-                        <span className={`grid size-[2.15rem] place-items-center rounded-[.55rem] ${rankTones[index]}`} aria-label={`Hạng ${entry.rank}`} role="img">
-                            {index === 0 ? <Trophy className="size-[52%]" aria-hidden="true" /> : <Award className="size-[52%]" aria-hidden="true" />}
+                    <li key={index} data-place={entry.rank}>
+                        <span className={styles.medal} aria-label={`Hạng ${entry.rank}`} role="img">
+                            <span className={styles.medalFace} aria-hidden="true">{entry.rank}</span>
                         </span>
-                        <span className={`${styles.avatar} bg-[#e3eeff]! text-[.82rem]! text-[#225fc7]!`} aria-hidden="true">{entry.rank}</span>
                         <span className={`${styles.identity} text-[.95rem]! tracking-[-.02em]`}>
                             <strong className="font-bold">{entry.is_self ? 'Bạn' : 'Học sinh'}</strong>
                         </span>

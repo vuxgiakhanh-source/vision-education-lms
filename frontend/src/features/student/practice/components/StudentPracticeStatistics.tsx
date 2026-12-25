@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ClipboardList, Clock, FileText, Target, type LucideIcon } from 'lucide-react'
+import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ClipboardList, Clock, FileText, Target } from 'lucide-react'
 import type { PracticeHistoryItem, QuestionSummary } from '../types/studentPracticeTypes'
+import { StatTiles, type StatTile } from '../../../../components/StatTiles'
 import styles from '../studentPracticeClasses'
 
 import { practiceBreakdown, type Totals } from '../practiceStatistics'
@@ -99,20 +100,6 @@ function StatisticsTrend({ points }: { points: { date: string; percent: number }
   )
 }
 
-type MetricProps = { label: string; value: ReactNode; Icon: LucideIcon; tone: string }
-
-function PracticeMetric({ Icon, label, value, tone }: MetricProps) {
-  return (
-    <div data-tone={tone} className={styles.statsMetric}>
-      <span className={styles.statsMetricIcon}><Icon aria-hidden="true" strokeWidth={1.8} /></span>
-      <div className={styles.statsMetricText}>
-        <span>{label}</span>
-        <strong>{value}</strong>
-      </div>
-    </div>
-  )
-}
-
 export function StudentPracticeStatistics({ items, summary, period, onPractice, children }: {
   summary: QuestionSummary[]
   items: PracticeHistoryItem[]
@@ -152,7 +139,7 @@ export function StudentPracticeStatistics({ items, summary, period, onPractice, 
       percent: accuracy(day.correct, day.correct + day.wrong),
     }
   })
-  const metrics = [
+  const metrics: StatTile[] = [
     { label: 'Đề đã làm', value: countFormat.format(papers), Icon: ClipboardList, tone: 'blue' },
     { label: 'Tỷ lệ đúng', value: checked ? `${accuracy(correct, checked)}%` : '—', Icon: CheckCircle2, tone: 'green' },
     { label: 'Thời gian ôn luyện', value: formatStudyTime(minutes), Icon: Clock, tone: 'violet' },
@@ -161,9 +148,7 @@ export function StudentPracticeStatistics({ items, summary, period, onPractice, 
 
   return (
     <div className={styles.statsWorkspace}>
-      <section className={styles.statsMetrics} aria-label="Chỉ số luyện tập">
-        {metrics.map(metric => <PracticeMetric key={metric.label} {...metric} />)}
-      </section>
+      <StatTiles label="Chỉ số luyện tập" tiles={metrics} />
 
       <section className={styles.statsPanel} aria-labelledby="practice-by-chapter">
         <header className={styles.statsPanelHead}><h2 id="practice-by-chapter" className={styles.statsTitle}><BookOpen size={19} aria-hidden="true" /> Kết quả theo chương</h2></header>

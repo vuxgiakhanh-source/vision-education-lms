@@ -97,9 +97,7 @@ const styles = {
     examRow: [
         've-student-exam-overview-examRow grid grid-cols-[auto_minmax(0,1fr)] items-center [gap:.52rem_clamp(.62rem,1.25cqi,1.25rem)]',
         'min-h-[clamp(3.8rem,5cqi,4.55rem)] [padding:.56rem_clamp(.65rem,1.15cqi,1.08rem)] [border:1px_solid_var(--exam-line)]',
-        'rounded-[.75rem] bg-[#fbfcfe]',
-        '[&:target]:[outline:2px_solid_var(--dashboard-action-ink)] [&:target]:outline-offset-[2px]',
-        '[&:focus]:[outline:2px_solid_var(--dashboard-action-ink)] [&:focus]:outline-offset-[2px]',
+        'rounded-[.75rem] bg-[#fbfcfe] outline-none',
         '[&[data-active]]:border-[#d6e5fb] [&[data-active]]:[background:var(--dashboard-highlight-fill)]',
         '[&:is([data-state=closed],[data-state=submitted])]:bg-[#f4f6f9]',
         '[&[data-state=submitted]_.ve-student-exam-overview-badge]:[background:var(--dashboard-green-fill)]',
