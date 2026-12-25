@@ -43,40 +43,17 @@ export function StudentDashboardResources({ onDocumentDetails }: {
     }
   }, [materialsRevision])
 
-  useEffect(() => watchStudentExams('homework', items => {
-    setHomework(items.sort((first, second) =>
-      Number(first.state === 'submitted') - Number(second.state === 'submitted') ||
-      (first.homework_due_at ?? first.closes_at).localeCompare(second.homework_due_at ?? second.closes_at)
-    ))
-  }, () => setHomework('failed')), [examRevision])
+  useEffect(() => watchStudentExams('homework', setHomework, () => setHomework('failed')), [examRevision])
 
   const recentFiles = Array.isArray(files) ? files : []
   const materials = recentFiles.filter(file => file.kind !== 'exercise')
-  const assignments = Array.isArray(homework) ? homework : []
   return <>
     <article className={styles.card + ' ' + styles.homeworkCard}>
       <div className={styles.cardHead}>
         <h2 className={styles.sectionTitle}><ClipboardList className={styles.icon} aria-hidden />Bài tập trong lớp</h2>
         <Link className={styles.textLink} href="/student-exams">Phòng thi ảo <ArrowRight className={styles.icon} aria-hidden /></Link>
       </div>
-      {assignments.length ? <ul className={styles.itemList}>
-        {assignments.slice(0, 3).map(item => {
-          const due = item.homework_due_at ?? item.closes_at
-          const status = item.homework_status ?? 'pending'
-          return <li key={item.exam_id}>
-            <Link href={`/student-exams#exam-${item.exam_id}`} className={`${styles.itemRow} ${styles.task} ${styles.homeworkRowLink}`}>
-              <span className={styles.homeworkIcon}><ClipboardList className={styles.icon} aria-hidden="true" /></span>
-              <div className={styles.itemSummary}>
-                <p className={styles.homeworkTitle}>{item.homework_week ? `Buổi ${item.homework_week} · ` : null}{item.title}</p>
-                <p className={styles.homeworkMeta}><span>Hạn {formatDayMonthYear(due.slice(0, 10))} · {due.slice(11, 16)}</span>
-                  <span className={styles.homeworkStatus} data-status={homeworkColors[status]}>{homeworkLabels[status]}</span>
-                </p>
-              </div>
-              <span className={styles.smallButton} aria-hidden="true"><ArrowRight className={styles.icon} /></span>
-            </Link>
-          </li>
-        })}
-      </ul> : <p className={styles.resourceMessage}>{!homework ? 'Đang tải…' : homework === 'failed' ? 'Chưa tải được bài tập.' : 'Chưa có bài tập được giao.'}</p>}
+      <StudentHomeworkList items={homework} limit={3} showWeek />
     </article>
     <article className={styles.card + ' ' + styles.materialsCard}>
       <div className={styles.cardHead}>
@@ -102,6 +79,47 @@ export function StudentDashboardResources({ onDocumentDetails }: {
       </ol> : <p className={styles.resourceMessage}>{!files ? 'Đang tải…' : files === 'failed' ? 'Chưa tải được hoạt động.' : 'Chưa có hoạt động.'}</p>}
     </aside>
   </>
+}
+
+export function StudentHomeworkList({ items, limit, showWeek, empty = 'Chưa có bài tập được giao.' }: {
+  items: StudentExam[] | 'failed' | undefined
+  limit?: number
+  showWeek?: boolean
+  empty?: string
+}) {
+  if (!items) return <p className={styles.resourceMessage}>Đang tải…</p>
+  if (items === 'failed') return <p className={styles.resourceMessage}>Chưa tải được bài tập.</p>
+  if (items.length === 0) return <p className={styles.resourceMessage}>{empty}</p>
+  // Bài chưa nộp đứng trước, rồi tới bài gần hạn hơn.
+  const sorted = [...items].sort((first, second) =>
+    Number(first.state === 'submitted') - Number(second.state === 'submitted') ||
+    (first.homework_due_at ?? first.closes_at).localeCompare(second.homework_due_at ?? second.closes_at))
+  return <ul className={styles.itemList}>
+    {sorted.slice(0, limit).map(item => {
+      const due = item.homework_due_at ?? item.closes_at
+      const status = item.homework_status ?? 'pending'
+      return <li key={item.exam_id}>
+        <Link href={`/student-exams#exam-${item.exam_id}`} className={`${styles.itemRow} ${styles.task} ${styles.homeworkRowLink}`}>
+          <span className={styles.homeworkIcon}><ClipboardList className={styles.icon} aria-hidden="true" /></span>
+          <div className={styles.itemSummary}>
+            <p className={styles.homeworkTitle}>{showWeek && item.homework_week ? `Buổi ${item.homework_week} · ` : null}{item.title}</p>
+            <p className={styles.homeworkMeta}><span>Hạn {formatDayMonthYear(due.slice(0, 10))} · {due.slice(11, 16)}</span>
+              <span className={styles.homeworkStatus} data-status={homeworkColors[status]}>{homeworkLabels[status]}</span>
+            </p>
+          </div>
+          {showWeek ? <span className={styles.smallButton} aria-hidden="true"><ArrowRight className={styles.icon} /></span>
+            : <span data-open={item.state === 'open' || item.state === 'in_progress' || undefined}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#e7effb] px-3 py-2 text-sm font-bold text-[#205684] data-open:bg-[#235e9f] data-open:text-white">
+              {homeworkAction(item)}<ArrowRight size={16} aria-hidden="true" />
+            </span>}
+        </Link>
+      </li>
+    })}
+  </ul>
+}
+
+function homeworkAction({ state }: StudentExam) {
+  return state === 'open' ? 'Làm bài' : state === 'in_progress' ? 'Làm tiếp' : state === 'submitted' ? 'Xem bài làm' : 'Xem'
 }
 
 export function StudentDashboardMaterialList({ files, empty = 'Chưa có tài liệu.', onDocumentDetails, onRetry }: {

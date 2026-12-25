@@ -136,7 +136,8 @@ class StudentRoomService:
             items[row.student_id].append(StudentExamItem(
                 next_change_ms=ceil((next_change - now).total_seconds() * 1000) if next_change else None,
                 exam_id=row.id, title=row.title, kind=row.kind, opens_at=row.opens_at, closes_at=row.closes_at,
-                homework_week=row.homework_week, homework_due_at=homework_due_at, homework_status=homework_status,
+                homework_week=row.homework_week, homework_grade=row.homework_grade if row.homework_week else None,
+                homework_due_at=homework_due_at, homework_status=homework_status,
                 duration_minutes=row.duration_minutes, state=state, attempt_id=row.attempt_id,
                 deadline_at=row.deadline_at, receipt_code=row.receipt_code,
                 opens_in_seconds=max(0, ceil((row.opens_at - now).total_seconds())) if state == "lobby" else None,

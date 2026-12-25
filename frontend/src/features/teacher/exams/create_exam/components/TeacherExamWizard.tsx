@@ -50,7 +50,9 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
     const selectedPaperId = source === 'upload' ? uploadedPaper?.id ?? null : fields.source_file_id === null ? fields.paper_id : null
     const papers = usePaperChoices()
     const labelsFor = (id: number | null) => Array.isArray(papers) ? papers.find(item => item.paper_id === id)?.labels : undefined
-    const readiness = examPublishProblems({ ...fields, paper_id: selectedPaperId }, { missingAnswers: uploadedPaper?.missing })
+    // Bản nháp chỉ lưu số buổi, nên lựa chọn "Không theo buổi" giữ ở màn này. Mở lại nháp thì cô chọn lại.
+    const [withoutLesson, setWithoutLesson] = useState(false)
+    const readiness = examPublishProblems({ ...fields, paper_id: selectedPaperId }, { missingAnswers: uploadedPaper?.missing, withoutLesson })
     const needsLabels = fields.save_to_bank && source === 'upload'
     const [categories, setCategories] = useState<string[]>()
     const [categoryError, setCategoryError] = useState(false)
@@ -177,7 +179,8 @@ export function TeacherExamWizard({ draft, attachedPaper, onDiscard, onReview, c
                         sectionAlert={readiness.audience.length > 0 && sectionAlert} />
                 </div>
                 <div className="exam-create-sections">
-                    <TeacherExamSchedule editFields={editFields} fields={fields} edit={edit} sectionAlert={readiness.schedule.length > 0 && sectionAlert} />
+                    <TeacherExamSchedule editFields={editFields} fields={fields} edit={edit} sectionAlert={readiness.schedule.length > 0 && sectionAlert}
+                        withoutLesson={withoutLesson} onWithoutLessonChange={setWithoutLesson} />
                     <TeacherExamConfig fields={fields} onChange={edit}
                         // Bật lại đảo câu thì không thể xem cả trang (chữ A–D trên trang không khớp nữa): tắt luôn.
                         onShuffleChange={value => editFields(value ? { shuffle_questions: true, page_view: false } : { shuffle_questions: false })}

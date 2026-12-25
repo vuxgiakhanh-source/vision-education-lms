@@ -7,7 +7,9 @@ import { getWeeklyScheduleResponse } from '../../schedule/weekly/services/weekly
 import type { WeeklySessionResponse } from '../../schedule/weekly/types/weeklyScheduleTypes'
 import { getStudentMaterials, type StudentMaterialLibrary } from '../../materials/services/studentMaterialService'
 import type { StudentAttendanceResponse } from '../services/studentAttendanceService'
-import { StudentDashboardMaterialList } from './StudentDashboardResources'
+import { watchStudentExams } from '../../exams/room/services/watchStudentExams'
+import type { StudentExam } from '../../exams/room/types/studentExamRoomTypes'
+import { StudentDashboardMaterialList, StudentHomeworkList } from './StudentDashboardResources'
 import styles from '../studentDashboardClasses'
 
 function SessionResourceButton({ panelId, title, type, expanded, onToggle }: {
@@ -29,11 +31,12 @@ function SessionResourceButton({ panelId, title, type, expanded, onToggle }: {
 
 type DocumentDetails = (detail: { title: string; copy: string }) => void
 
-function StudentSessionRow({ session, upcoming, actions, library, onDocumentDetails, onRetryMaterials }: {
+function StudentSessionRow({ session, upcoming, actions, library, homework, onDocumentDetails, onRetryMaterials }: {
   session: Omit<WeeklySessionResponse, 'class_name'> & { class_name: string | null }
   upcoming?: boolean
   actions?: ReactNode
   library: StudentMaterialLibrary | 'failed' | undefined
+  homework: StudentExam[] | 'failed' | undefined
   onDocumentDetails: DocumentDetails
   onRetryMaterials: () => void
 }) {
@@ -46,6 +49,9 @@ function StudentSessionRow({ session, upcoming, actions, library, onDocumentDeta
   const materials = !library || library === 'failed' ? library
     : session.grade !== library.grade || session.teaching_week === null ? []
     : library.materials.filter(file => file.teaching_week === session.teaching_week)
+  const exercises = Array.isArray(materials) ? materials.filter(file => file.kind === 'exercise') : materials
+  const assigned = !Array.isArray(homework) ? homework
+    : session.teaching_week === null ? [] : homework.filter(item => item.homework_week === session.teaching_week && item.homework_grade === session.grade)
 
   return (
     <section aria-labelledby={rowId} data-upcoming={upcoming || undefined}>
@@ -76,8 +82,9 @@ function StudentSessionRow({ session, upcoming, actions, library, onDocumentDeta
           empty="Chưa có tài liệu cho buổi này." onDocumentDetails={onDocumentDetails} onRetry={onRetryMaterials} />
       </div>
       <div id={homeworkId} className={styles.weekResourcePanel} hidden={!homeworkOpen}>
-        <StudentDashboardMaterialList files={Array.isArray(materials) ? materials.filter(file => file.kind === 'exercise') : materials}
-          empty="Chưa có phiếu bài tập cho buổi này." onDocumentDetails={onDocumentDetails} onRetry={onRetryMaterials} />
+        <StudentHomeworkList items={assigned} empty="Chưa có bài tập cho buổi này." />
+        {(!Array.isArray(exercises) || exercises.length > 0) && <StudentDashboardMaterialList files={exercises}
+          onDocumentDetails={onDocumentDetails} onRetry={onRetryMaterials} />}
       </div>
     </section>
   )
@@ -94,8 +101,10 @@ export function StudentClassSessions({ current, actions, onDocumentDetails }: {
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const [library, setLibrary] = useState<StudentMaterialLibrary | 'failed'>()
+  const [homework, setHomework] = useState<StudentExam[] | 'failed'>()
   const [materialsRetry, setMaterialsRetry] = useState(0)
   const live = useLiveRevision(true, 'materials')
+  const examRevision = useLiveRevision(true, 'exams', 'scores', 'personal', 'schedule')
   const scheduleRevision = useLiveRevision(true, 'schedule', 'personal', 'classes')
   const today = current.server_now.slice(0, 10)
   const monday = addCalendarDays(today, -((new Date(today).getUTCDay() + 6) % 7))
@@ -110,6 +119,8 @@ export function StudentClassSessions({ current, actions, onDocumentDetails }: {
     })
     return () => controller.abort()
   }, [materialsRetry, current.lesson?.grade, live])
+
+  useEffect(() => watchStudentExams('homework', setHomework, () => setHomework('failed')), [examRevision])
 
   function retryMaterials() {
     setLibrary(undefined)
@@ -149,9 +160,9 @@ export function StudentClassSessions({ current, actions, onDocumentDetails }: {
     <>
       <div className={styles.sessionList}>
         {current.lesson && <StudentSessionRow key={current.lesson.id} session={current.lesson} upcoming actions={actions}
-          library={library} onDocumentDetails={onDocumentDetails} onRetryMaterials={retryMaterials} />}
+          library={library} homework={homework} onDocumentDetails={onDocumentDetails} onRetryMaterials={retryMaterials} />}
         {past.map(session => <StudentSessionRow key={session.id} session={session}
-          library={library} onDocumentDetails={onDocumentDetails} onRetryMaterials={retryMaterials} />)}
+          library={library} homework={homework} onDocumentDetails={onDocumentDetails} onRetryMaterials={retryMaterials} />)}
       </div>
       <div className={styles.sessionHistoryControls}>
         {loading ? <p role="status">Đang tải lịch các buổi trước…</p> : failed ? <>

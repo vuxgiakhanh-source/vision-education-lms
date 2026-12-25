@@ -7,6 +7,7 @@ export type StudentExam = {
     next_change_ms?: number | null
     kind?: ExamKind
     homework_week?: number | null
+    homework_grade?: number | null
     homework_due_at?: string | null
     homework_status?: 'pending' | 'due_soon' | 'overdue' | 'submitted' | 'finalizing' | null
     exam_id: number

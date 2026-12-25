@@ -127,12 +127,19 @@ export function TeacherExamSchedule({
     fields,
     edit,
     sectionAlert,
-}: Pick<ReturnType<typeof useExamDraft>, 'fields' | 'edit' | 'editFields'> & { sectionAlert: ReactNode }) {
+    withoutLesson,
+    onWithoutLessonChange,
+}: Pick<ReturnType<typeof useExamDraft>, 'fields' | 'edit' | 'editFields'> & {
+    sectionAlert: ReactNode
+    withoutLesson: boolean
+    onWithoutLessonChange: (value: boolean) => void
+}) {
     const [date, time] = splitSchedule(fields.opens_at)
     const [closeDate, closeTime] = splitSchedule(fields.closes_at)
     const { duration_minutes: duration } = fields
     const fixed = fields.kind === 'homework' && fields.homework_mode === 'fixed'
     const timedExam = fields.kind === 'exam'
+    const noLesson = withoutLesson && !fields.homework_week
     const windowMinutes =
         date && time && closeDate && closeTime
             ? minutesBetweenCenterTimes(fields.opens_at ?? '', fields.closes_at ?? '')
@@ -162,11 +169,26 @@ export function TeacherExamSchedule({
                 <PracticeTags tags={fields.practice_tags ?? []} onChange={tags => edit('practice_tags', tags)} />
             </>}
             {fields.kind === 'homework' && <>
-                <label>Buổi học
+                <div className="grid gap-1.5">
+                    <span className="font-bold">Gắn bài với</span>
+                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#e9f1fc] p-1" role="group" aria-label="Gắn bài với">
+                        {[false, true].map(value => (
+                            <button key={String(value)} type="button" aria-pressed={noLesson === value}
+                                className="min-h-10 cursor-pointer rounded-lg border-0 px-2 font-bold text-[#3b5984] hover:bg-[#dbe8f9] aria-pressed:bg-[#235e9f] aria-pressed:text-white"
+                                onClick={() => {
+                                    onWithoutLessonChange(value)
+                                    if (value) edit('homework_week', null)
+                                }}>
+                                {value ? 'Không theo buổi' : 'Theo buổi học'}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+                {!noLesson && <label>Buổi học
                     <input type="number" name="homeworkWeek" inputMode="numeric" min={1} step={1} required
                         placeholder="Ví dụ 8" value={fields.homework_week ?? ''}
                         onChange={event => edit('homework_week', event.target.value ? event.target.valueAsNumber : null)} />
-                </label>
+                </label>}
                 <label>Hạn nộp
                     <select value={fields.homework_mode ?? 'next_lesson'} onChange={event => editFields({
                         homework_mode: event.target.value === 'fixed' ? 'fixed' : 'next_lesson', closes_at: null,
@@ -283,6 +305,8 @@ export function TeacherExamSchedule({
                         </span>
                     </>
                 )}
+                {fields.kind === 'homework' && (noLesson ? ' Bài hiện ở trang chủ và Phòng thi ảo, không nằm trong buổi nào.'
+                    : fields.homework_week ? ` Bài hiện ở trang chủ, Phòng thi ảo và trong Buổi ${fields.homework_week} của khối nhận bài.` : null)}
             </p>
         </section>
     )

@@ -200,8 +200,6 @@ class ExamDraftService:
             elif exam.kind == "homework":
                 self.repository.lock_homework_students((exam.audience or {}).get("class_ids") or [])
                 now = clock.center_local_now()
-                if not exam.homework_week:
-                    problems.append("chưa chọn buổi học của bài tập")
                 if fixed:
                     if not exam.closes_at or exam.closes_at <= now:
                         raise ExamNotReadyError(["hãy đặt hạn nộp chung sau thời điểm giao bài"], [])
@@ -296,7 +294,9 @@ class ExamDraftService:
                       "homework": " · Nộp trước buổi học tiếp theo của em.",
                       "practice": " · Mở trong Tự luyện, không có hạn nộp."}[exam.kind]
             if exam.kind == "homework":
-                title += f" · Buổi {exam.homework_week}"
+                # Bài tập không gắn buổi thì để trống số buổi.
+                if exam.homework_week:
+                    title += f" · Buổi {exam.homework_week}"
                 if fixed:
                     detail = f" · Nộp trước {exam.closes_at:%H:%M ngày %d/%m/%Y}."
             exam_notice(self.repository.db, exam, title, ids=[uid for uid, _, _ in participants],

@@ -24,6 +24,8 @@ class StudentExamItem(BaseModel):
     next_change_ms: int | None = None
     kind: ExamKind = "exam"
     homework_week: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Khối của lớp nhận bài: số buổi đếm lại từ đầu khi em lên khối mới.
+    homework_grade: int | None = Field(default=None, exclude_if=lambda value: value is None)
     homework_status: Literal["pending", "due_soon", "overdue", "submitted", "finalizing"] | None = None
     homework_due_at: CenterTime | None = None
     exam_id: int

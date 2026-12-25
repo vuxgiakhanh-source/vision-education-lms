@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy import Row, and_, func, select, tuple_
 from sqlalchemy.orm import Session, aliased
 
+from app.models.classroom import Class
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt, ExamAttemptEvent
 from app.models.exam_grading import ExamGradingKey
@@ -95,13 +96,14 @@ class StudentRoomRepository:
         )
         return self.db.execute(
             select(
-                Exam.id, Exam.title, Exam.kind, Exam.homework_week, Exam.opens_at, func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at).label("closes_at"), Exam.duration_minutes, Exam.results_visible_at,
+                Exam.id, Exam.title, Exam.kind, Exam.homework_week, Class.grade.label("homework_grade"), Exam.opens_at, func.coalesce(ExamParticipant.homework_due_at, Exam.closes_at).label("closes_at"), Exam.duration_minutes, Exam.results_visible_at,
                 Exam.early_entry, ExamParticipant.student_id,
                 ExamAttempt.id.label("attempt_id"), ExamAttempt.status.label("attempt_status"),
                 ExamAttempt.deadline_at, ExamAttempt.receipt_code,
             )
             .select_from(Exam)
             .join(ExamParticipant, and_(ExamParticipant.exam_id == Exam.id, ExamParticipant.student_id.in_(student_ids)))
+            .outerjoin(Class, Class.id == ExamParticipant.class_id)
             .outerjoin(latest, and_(latest.c.exam_id == Exam.id, latest.c.student_id == ExamParticipant.student_id))
             .outerjoin(
                 ExamAttempt,

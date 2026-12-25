@@ -268,7 +268,21 @@ def test_fixed_homework_requires_future_deadline_without_lesson(publish_api, del
     monitor = client.get(f"/teacher/exams/{eid}/monitor", headers=authorization()).json()["exam"]
     for info in (published, monitor):
         assert info["homework_mode"] == "fixed" and info["homework_week"] == 8
-    assert item["homework_week"] == 8 and item["homework_due_at"][:19] == due.isoformat()
+    assert item["homework_week"] == 8 and item["homework_grade"] == 12
+    assert item["homework_due_at"][:19] == due.isoformat()
+
+
+def test_homework_can_be_published_without_a_lesson_number(publish_api):
+    client, factory = publish_api
+    due = center_local_now().replace(microsecond=0) + timedelta(hours=30)
+    eid, version = ready_draft(client, kind="homework", homework_mode="fixed", homework_week=None,
+                               opens_at=None, closes_at=due.isoformat(), audience={"class_ids": [100]})
+    result = client.post(f"/teacher/exams/{eid}/publish", headers=authorization(), json={"bank_grade": 12, "bank_category": "Tổng ôn", "version": version})
+    assert result.status_code == 200, result.text
+    [item] = client.get("/student/exams", headers=authorization(10)).json()
+    assert item["kind"] == "homework" and "homework_week" not in item and "homework_grade" not in item
+    [notice] = client.get("/notifications", headers=authorization(10)).json()["items"]
+    assert notice["title"] == "Bài tập mới"
 
 
 def test_grade_homework_moves_only_the_transferred_student(publish_api):

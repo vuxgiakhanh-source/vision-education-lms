@@ -225,7 +225,7 @@ export function publishFailureProblems(error: unknown): string[] {
 // Đề có đủ đáp án và lớp có học sinh hay không vẫn do API kiểm tra khi phát hành.
 export function examPublishProblems(
     fields: ExamDraftFields,
-    { missingAnswers = 0, now = new Date() }: { missingAnswers?: number; now?: Date } = {},
+    { missingAnswers = 0, withoutLesson = false, now = new Date() }: { missingAnswers?: number; withoutLesson?: boolean; now?: Date } = {},
 ) {
     const schedule: string[] = []
     const [openDate, openTime] = splitSchedule(fields.opens_at)
@@ -244,8 +244,8 @@ export function examPublishProblems(
         schedule.push('Giờ đóng phòng đã qua.')
     if (fields.kind !== 'exam') schedule.length = 0
     if (fields.kind === 'homework') {
-        if (!Number.isInteger(fields.homework_week) || (fields.homework_week ?? 0) < 1)
-            schedule.push('Nhập buổi học của bài tập.')
+        if (fields.homework_week === null ? !withoutLesson : !Number.isInteger(fields.homework_week) || fields.homework_week < 1)
+            schedule.push('Nhập buổi học của bài tập, hoặc chọn Không theo buổi.')
         if (fields.homework_mode === 'fixed') {
             if (!fields.closes_at || !closeDate || !closeTime) schedule.push('Chọn ngày và giờ hết hạn nộp.')
             else if (!(minutesBetweenCenterTimes(formatCenterDateTime(now), fields.closes_at) > 0))
