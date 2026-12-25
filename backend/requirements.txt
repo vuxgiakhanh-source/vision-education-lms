@@ -1,20 +1,20 @@
 # Thư viện chạy API. Phiên bản đã ghim theo môi trường đang chạy tốt (24/11/2026).
 # Cài: pip install -r requirements.txt -c constraints.txt
 # Nâng cấp có chủ đích: đổi số ở đây, chạy lại test, rồi cập nhật constraints.txt (xem README).
-fastapi==0.143.0
-anyio==4.15.1
+fastapi==0.168.3
+anyio==4.16.0
 # [standard] thêm httptools (và uvloop trên Linux). Chưa đo được lợi ích: trên Windows chênh nằm trong nhiễu.
 # M3 phải A/B lại trên VPS: uvicorn --http h11 so với --http httptools --loop uvloop.
-uvicorn[standard]==0.54.0
-bcrypt==5.0.0
-sqlalchemy==2.1.4
-pymysql==1.2.3
+uvicorn[standard]==0.58.0
+bcrypt==5.1.0
+sqlalchemy==2.1.10
+pymysql==1.2.4
 python-dotenv==1.2.4
-alembic==1.20.0
+alembic==1.20.1
 python-jose==3.5.0
 cryptography==50.0.2
-loguru==0.7.3
-python-multipart==0.0.34
+loguru==0.8.0
+python-multipart==0.0.37
 # Bộ đọc đề (PDF). Tránh PyMuPDF vì giấy phép AGPL.
 pdfminer.six==20260107
 pypdfium2==5.15.2
