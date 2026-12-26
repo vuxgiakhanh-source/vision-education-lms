@@ -1,50 +1,20 @@
 import { RetryButton } from '../../../../components/RetryButton'
 import Link from 'next/link'
 import { Activity, ArrowRight, ClipboardList, Download, Ellipsis, FileText, Folder } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { useState } from 'react'
 import { formatDayMonth, formatDayMonthYear } from '../../../../lib/date'
-import { watchStudentExams } from '../../exams/room/services/watchStudentExams'
 import type { StudentExam } from '../../exams/room/types/studentExamRoomTypes'
-import { downloadStudentMaterial, getStudentMaterials, type StudentMaterial } from '../../materials/services/studentMaterialService'
+import { downloadStudentMaterial, type StudentMaterial } from '../../materials/services/studentMaterialService'
+import { useStudentResources } from './useStudentResources'
 import styles from '../studentDashboardClasses'
 
-const homeworkLabels = { pending: 'Chưa nộp', due_soon: 'Sắp đến hạn', overdue: 'Quá hạn', submitted: 'Đã nộp', finalizing: 'Đang chốt bài' }
+export const homeworkLabels = { pending: 'Chưa nộp', due_soon: 'Sắp đến hạn', overdue: 'Quá hạn', submitted: 'Đã nộp', finalizing: 'Đang chốt bài' }
 const homeworkColors = { pending: 'pending', due_soon: 'due-soon', overdue: 'overdue', submitted: 'submitted', finalizing: 'pending' }
 
 export function StudentDashboardResources({ onDocumentDetails }: {
   onDocumentDetails: (detail: { title: string; copy: string }) => void
 }) {
-  const [files, setFiles] = useState<StudentMaterial[] | 'failed'>()
-  const [homework, setHomework] = useState<StudentExam[] | 'failed'>()
-  const materialsRevision = useLiveRevision(true, 'materials', 'classes')
-  const examRevision = useLiveRevision(true, 'exams', 'scores', 'personal', 'schedule')
-
-  useEffect(() => {
-    let request: AbortController | undefined
-    function refresh() {
-      if (document.hidden) return
-      request?.abort()
-      request = new AbortController()
-      const { signal } = request
-      void getStudentMaterials(signal).then(({ materials }) => {
-        if (!signal.aborted) setFiles([...materials].sort((a, b) => b.updated_at.localeCompare(a.updated_at)))
-      }).catch(() => { if (!signal.aborted) setFiles('failed') })
-    }
-    refresh()
-    document.addEventListener('visibilitychange', refresh)
-    window.addEventListener('online', refresh)
-    const timer = window.setInterval(refresh, 90_000)
-    return () => {
-      request?.abort()
-      document.removeEventListener('visibilitychange', refresh)
-      window.removeEventListener('online', refresh)
-      window.clearInterval(timer)
-    }
-  }, [materialsRevision])
-
-  useEffect(() => watchStudentExams('homework', setHomework, () => setHomework('failed')), [examRevision])
-
+  const { files, exams: homework } = useStudentResources('homework')
   const recentFiles = Array.isArray(files) ? files : []
   const materials = recentFiles.filter(file => file.kind !== 'exercise')
   return <>

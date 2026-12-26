@@ -6,7 +6,8 @@ import { ScheduleTransferButton } from '../../../../components/ScheduleTransferB
 import { StudentTemporaryTransferPicker } from '../temporary_transfers/StudentTemporaryTransferPicker'
 import styles from '../studentScheduleClasses'
 
-export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermanentTransfer }: {
+export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermanentTransfer, buttonClass }: {
+    buttonClass?: string
     onRefreshSchedule?: () => void
     onOpenPermanentTransfer?: () => void
 }) {
@@ -22,8 +23,8 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
     }, [pickerOpen])
 
     return (
-        <div className={styles.transfer}>
-            <ScheduleTransferButton label="Đổi lịch" onClick={event => {
+        <div className={buttonClass ? undefined : styles.transfer}>
+            <ScheduleTransferButton label={buttonClass ? 'Đổi lịch học' : 'Đổi lịch'} className={buttonClass} onClick={event => {
                 setTransferComplete(false)
                 event.currentTarget.focus()
                 dialog.current?.showModal()

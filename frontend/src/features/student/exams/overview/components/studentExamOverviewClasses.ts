@@ -1,3 +1,5 @@
+import studentPhoneTabClasses from '../../../../../components/layout/student/studentPhoneTabClasses'
+
 const styles = {
     overview: [
         '[--exam-ink:#091a38] [--exam-muted:#536b8d] [--exam-blue:#0856bd] [--exam-line:var(--dashboard-card-line)]',
@@ -5,10 +7,12 @@ const styles = {
         '[@media(width<112.5rem)]:[@container_student-exams_(width>45em)]:[&>*]:mx-[calc(.55_*_var(--student-unit))]',
     ].join(' '),
     tabHeader: [
+        studentPhoneTabClasses, 'max-sm:mb-0!',
         'flex items-center gap-[.4rem] mt-[.55rem] [border-block-end:1px_solid_var(--exam-line)]',
         '[border-radius:.9rem_.9rem_.15rem_.15rem] bg-[linear-gradient(180deg,#fbfcfed9,#f6f8fcaf)]',
     ].join(' '),
     tabs: [
+        'max-sm:gap-[inherit]!',
         'flex flex-1 min-w-0 overflow-x-auto [overscroll-behavior-inline:contain] [scrollbar-width:thin] gap-1',
         '[&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:flex-none [&_button]:gap-[.55rem]',
         '[&_button]:min-h-[2.9rem] [&_button]:px-[clamp(.62rem,1.55cqi,1.3rem)]',

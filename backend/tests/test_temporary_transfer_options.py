@@ -349,6 +349,27 @@ def test_moved_target_requires_confirmation_with_new_times(schedule_api):
         assert db.get(SessionsTransfer, (1, 1)).replacement_sessions_id == 10
 
 
+def test_overview_matches_other_classes_by_grade_and_teaching_week_across_dates(schedule_api):
+    client, engine = schedule_api
+    with Session(engine) as db:
+        add_session(db, 11, 4, 19, CURRENT_START)
+        add_session(db, 12, 1, None, NEXT_START + timedelta(hours=4))
+        db.commit()
+
+    response = client.get("/schedule/overview", params={
+        "week_start": "2026-11-23", "include_same_lesson": True,
+    })
+    assert response.status_code == 200, response.text
+    overview = response.json()
+    matches = overview["same_lesson"]
+    assert set(matches) == {"2", "4", "12"}
+    assert [row["id"] for row in matches["2"]] == [1, 9, 10, 3]
+    assert matches["2"][-1]["starts_at"].startswith("2026-11-30")
+    assert [row["id"] for row in matches["4"]] == [5]
+    assert matches["12"] == []
+    assert 3 not in {row["id"] for row in overview["week"]["sessions"]}
+
+
 def test_reselecting_original_clears_replacement_without_removing_record(schedule_api):
     client, engine = schedule_api
     original_start = datetime(2026, 11, 28, 7, 30)

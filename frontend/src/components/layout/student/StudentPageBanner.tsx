@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
+import { StudentPhoneTitle } from './StudentPhoneTitle'
 
 const banner = [
-  'relative isolate flex items-center overflow-hidden text-white shadow-[inset_0_0_0_1px_#a4c7ff23]',
+  'relative isolate flex max-sm:hidden items-center overflow-hidden text-white shadow-[inset_0_0_0_1px_#a4c7ff23]',
   'bg-[linear-gradient(110deg,#12294b_1%,#18365f_52%,#1b3b65)]',
   'before:pointer-events-none before:absolute before:inset-y-0 before:right-0 before:-z-10',
   'before:bg-[url(./features/student/dashboard/assets/class-banner.webp)] before:bg-cover before:bg-no-repeat before:bg-position-[right_49%]',
   'before:[mask-image:linear-gradient(90deg,transparent_4%,#000_53%)]',
   'before:w-[min(61%,56*var(--student-unit))] [@container(max-width:45em)]:before:w-[70%]',
-  '[@media(max-width:480px)]:before:w-[80%] [@media(max-width:480px)]:before:opacity-55',
 ].join(' ')
 
 const fullSize = [
@@ -32,17 +32,20 @@ const copy = [
   'min-w-0 [&>h1+*]:mt-[calc(.67*var(--student-unit))] [&>h1+*]:text-[#edf4ff] [&>h1+*]:tracking-[-.025em]',
   // Preserve the banner's font size over the dashboard's unlayered .heroMeta rule.
   '[&>h1+*]:text-[clamp(.83*var(--student-unit),.6*var(--student-unit)_+_.4vw,1.14*var(--student-unit))]!',
-  '[@media(max-width:480px)]:[&>h1+*]:min-h-[calc(2.5*var(--student-unit))]',
 ].join(' ')
 
-export function StudentPageBanner({ title, icon, children, className, compact }: {
+export function StudentPageBanner({ title, phoneNote, icon, children, className, compact }: {
   title: string
+  /** Dòng phụ trên điện thoại, thay cho children. */
+  phoneNote?: string
   icon: ReactNode
   children?: ReactNode
   className?: string
   compact?: boolean
 }) {
   return (
+    <>
+    <StudentPhoneTitle title={title} note={phoneNote} />
     <header className={[
       banner,
       compact ? 'min-h-[3.35rem] gap-[.85rem] rounded-[1rem] px-[clamp(.9rem,2cqi,1.8rem)] py-2' : fullSize,
@@ -62,5 +65,6 @@ export function StudentPageBanner({ title, icon, children, className, compact }:
         {children}
       </div>
     </header>
+    </>
   )
 }

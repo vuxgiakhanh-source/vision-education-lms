@@ -34,24 +34,32 @@ def _read_individual(factory, user_id, monday, weeks):
         return get_weekly_schedule_service(db).get_weekly_sessions(user_id, monday, weeks)
 
 
-def _read_overviews(factory, ids, monday):
+def _read_overviews(factory, ids, monday, include_same_lesson=False):
     with factory() as db:
         schedule = ScheduleRepository(db)
-        weeks = get_weekly_schedule_service(db).read_group(ids, monday, 1)
+        weekly = get_weekly_schedule_service(db)
+        weeks = weekly.read_group(ids, monday, 1)
         upcoming = StudentUpcomingSessionService(schedule).upcoming_group(ids)
         clear = TemporaryTransferRepository(db).without_pending(ids)
-        return {uid: ScheduleOverview(week=weeks[uid], upcoming=upcoming[uid], pending=[])
-                for uid in clear if uid in weeks and uid in upcoming}
+        results = {uid: ScheduleOverview(week=weeks[uid], upcoming=upcoming[uid], pending=[])
+                   for uid in clear if uid in weeks and uid in upcoming}
+        if include_same_lesson:
+            weekly.add_same_lesson_sessions(list(results.values()))
+        return results
 
 
-def _read_overview(factory, uid, monday):
+def _read_overview(factory, uid, monday, include_same_lesson=False):
     with factory() as db:
         schedule = ScheduleRepository(db)
-        return ScheduleOverview(
-            week=get_weekly_schedule_service(db).get_weekly_sessions(uid, monday),
+        weekly = get_weekly_schedule_service(db)
+        overview = ScheduleOverview(
+            week=weekly.get_weekly_sessions(uid, monday),
             upcoming=StudentUpcomingSessionService(schedule).get_upcoming_session(uid),
             pending=TemporaryTransferService(TemporaryTransferRepository(db), schedule).get_pending_confirmations(uid),
         )
+        if include_same_lesson:
+            weekly.add_same_lesson_sessions([overview])
+        return overview
 
 
 @weekly_schedule_router.get("/schedule/overview")
@@ -59,16 +67,17 @@ async def get_schedule_overview(
     response: Response,
     week_start: Annotated[date, Query(lt=date.max - timedelta(days=date.max.weekday()))],
     identity: Annotated[LoginIdentity, Depends(live_identity)],
+    include_same_lesson: bool = False,
     factory=Depends(get_session_factory),
 ) -> ScheduleOverview:
     uid = require_student_access(identity)
     monday = week_start - timedelta(days=week_start.weekday())
     response.headers["Cache-Control"] = "private, no-store"
-    result = await read_for_user(factory, _read_overviews, uid, monday)
+    result = await read_for_user(factory, _read_overviews, uid, monday, include_same_lesson)
     if result is not None:
         return result
     try:
-        return await run_in_threadpool(_read_overview, factory, uid, monday)
+        return await run_in_threadpool(_read_overview, factory, uid, monday, include_same_lesson)
     except StudentGradeNotFoundException as exc:
         raise HTTPException(status_code=403, detail="Tài khoản chưa có hồ sơ học sinh") from exc
 

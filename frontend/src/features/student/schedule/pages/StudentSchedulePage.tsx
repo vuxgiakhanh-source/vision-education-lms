@@ -3,6 +3,10 @@
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
+import { usePhone } from '../../../../lib/usePhone'
+import { phoneSoft } from '../../../../components/layout/student/StudentPhoneParts'
+import { StudentPhoneTitle } from '../../../../components/layout/student/StudentPhoneTitle'
+import { StudentPhoneSchedule } from '../components/StudentPhoneSchedule'
 import { StudentScheduleTransferButton } from '../components/StudentScheduleTransferButton'
 import { StudentPermanentTransferFlow } from '../permanent_transfers/StudentPermanentTransferFlow'
 import type { PermanentTransferResult } from '../permanent_transfers/services/permanentTransferService'
@@ -16,6 +20,7 @@ import type { WeeklySchedule } from '../weekly/types/weeklyScheduleTypes'
 import styles from '../studentScheduleClasses'
 
 export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
+    const phone = usePhone()
     const [scheduleRevision, setScheduleRevision] = useState(0)
     const live = useLiveRevision(true, 'schedule', 'personal', 'classes')
     const [today, setToday] = useState(() => formatCenterDate(new Date()))
@@ -62,7 +67,7 @@ export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
 
     useEffect(() => {
         const controller = new AbortController()
-        weeklyScheduleService.getOverview(selectedDate, controller.signal)
+        weeklyScheduleService.getOverview(selectedDate, controller.signal, phone)
             .then(data => {
                 if (controller.signal.aborted) return
                 setWeek(data.week)
@@ -78,7 +83,7 @@ export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
                 setUpcomingError(true)
             })
         return () => controller.abort()
-    }, [scheduleRevision, selectedDate, live])
+    }, [scheduleRevision, selectedDate, live, phone])
 
     function refreshSchedule() {
         setUpcoming(undefined)
@@ -91,6 +96,23 @@ export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
         else if (permanentTransferOpened.current) scheduleContent.current?.focus()
     }, [isPermanentTransferOpen])
 
+    function changeWeek(days: number) {
+        setWeek(null)
+        setWeeklyError(undefined)
+        setSelectedDate(date => addCalendarDays(date, days))
+    }
+
+    const transferButton = (
+        <StudentScheduleTransferButton
+            buttonClass={phone ? phoneSoft : undefined}
+            onRefreshSchedule={refreshSchedule}
+            onOpenPermanentTransfer={() => {
+                setPermanentTransferNotice('')
+                setIsPermanentTransferOpen(true)
+            }}
+        />
+    )
+
     function completePermanentTransfer(result: PermanentTransferResult) {
         const scheduleNotice = result.first_session ? '' : ' Lớp mới chưa có lịch học.'
         setPermanentTransferNotice(`Đã chuyển sang lớp ${result.new_class.class_name}.${scheduleNotice}`)
@@ -101,6 +123,7 @@ export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
 
     return (
         <>
+            {isPermanentTransferOpen && <StudentPhoneTitle title="Đổi lịch học" />}
             {isPermanentTransferOpen ? (
                 <StudentPermanentTransferFlow
                     upcoming={upcoming}
@@ -123,28 +146,29 @@ export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
                             refreshSchedule()
                         }}
                     />
-                    <div className={styles.sections}>
+                    {phone ? (
+                        <StudentPhoneSchedule
+                            week={week}
+                            today={today}
+                            selectedDate={selectedDate}
+                            loadError={weeklyError}
+                            upcoming={upcoming}
+                            upcomingError={upcomingError}
+                            onWeekChange={changeWeek}
+                            transferButton={transferButton}
+                        />
+                    ) : <div className={styles.sections}>
                         <StudentWeeklyGrid
                             week={week}
                             today={today}
-                            onWeekChange={days => {
-                                setWeek(null)
-                                setWeeklyError(undefined)
-                                setSelectedDate(date => addCalendarDays(date, days))
-                            }}
+                            onWeekChange={changeWeek}
                             loadError={weeklyError}
                         />
                         <aside className={styles.rail} aria-label="Buổi học và đổi lịch">
                             <StudentUpcomingSessionCard session={upcoming} loadError={upcomingError} />
-                            <StudentScheduleTransferButton
-                                onRefreshSchedule={refreshSchedule}
-                                onOpenPermanentTransfer={() => {
-                                    setPermanentTransferNotice('')
-                                    setIsPermanentTransferOpen(true)
-                                }}
-                            />
+                            {transferButton}
                         </aside>
-                    </div>
+                    </div>}
                 </div>
             )}
         </>

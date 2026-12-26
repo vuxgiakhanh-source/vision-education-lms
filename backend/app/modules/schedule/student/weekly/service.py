@@ -5,7 +5,7 @@ from app.core import clock
 from ..exceptions import StudentGradeNotFoundException
 from ..repository import ScheduleRepository
 from .repository import WeeklyScheduleRepository
-from .schemas import WeeklyScheduleResponse, WeeklySessionResponse
+from .schemas import ScheduleOverview, WeeklyScheduleResponse, WeeklySessionResponse
 
 
 class WeeklyScheduleService:
@@ -16,6 +16,20 @@ class WeeklyScheduleService:
     ):
         self.repository = repository
         self.schedule_repository = schedule_repository
+
+    def add_same_lesson_sessions(self, overviews: list[ScheduleOverview]) -> None:
+        # Chỉ tra các buổi của học sinh, gom cả nhóm vào một truy vấn.
+        session_ids = {sid for overview in overviews for sid in overview.week.my_session_ids}
+        matches: dict[int, list[WeeklySessionResponse]] = {}
+        if session_ids:
+            for row in self.repository.same_lesson_sessions(session_ids):
+                matches.setdefault(row.original_id, []).append(WeeklySessionResponse.model_validate(row))
+        for overview in overviews:
+            mine = set(overview.week.my_session_ids)
+            overview.same_lesson = {
+                sid: [session for session in matches.get(sid, []) if session.id not in mine]
+                for sid in mine
+            }
 
     def read_group(self, ids: set[int], monday: date, weeks: int) -> dict[int, WeeklyScheduleResponse]:
         start = datetime.combine(monday, time.min)

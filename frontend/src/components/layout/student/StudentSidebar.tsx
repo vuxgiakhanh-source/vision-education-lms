@@ -23,13 +23,36 @@ const navItem = [
   'aria-[current]:[&_svg]:text-[#17477f] aria-[current]:[&_svg]:stroke-[2.2]',
 ].join(' ')
 
-const navigation = [
+export const navigation = [
   { label: 'Trang chủ', icon: House, href: '/student-dashboard' },
-  { label: 'Phòng thi ảo', icon: FileText, href: '/student-exams' },
+  { label: 'Phòng thi ảo', shortLabel: 'Phòng thi', icon: FileText, href: '/student-exams' },
   { label: 'Tự luyện', icon: ClipboardCheck, href: '/student-practice' },
   { label: 'Lịch học', icon: Calendar, href: '/student-schedule' },
-  { label: 'Kho tài liệu', icon: Folder, href: '/student-materials' },
+  { label: 'Kho tài liệu', shortLabel: 'Tài liệu', icon: Folder, href: '/student-materials' },
 ]
+
+const bottomItem = [
+  'flex min-h-[56px] flex-col items-center justify-center gap-[3px] text-[11.5px] leading-[1.2] font-semibold text-[#536b88]',
+  '[&_span]:grid [&_span]:h-[30px] [&_span]:w-[54px] [&_span]:place-items-center [&_span]:rounded-full',
+  'aria-[current]:font-bold aria-[current]:text-[#174f93] aria-[current]:[&_span]:bg-[#dbe9fc]',
+].join(' ')
+
+/** Thanh điều hướng của điện thoại, thay cho menu ba gạch. Bố cục trang tự ẩn thanh này khi đang làm bài. */
+export function StudentBottomNav({ dashboard }: { dashboard: boolean }) {
+  const pathname = usePathname()
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-[#dde6f1] bg-white px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] sm:hidden" aria-label="Menu học sinh">
+      {navigation.map(({ label, shortLabel, href, icon: Icon }) => {
+        const active = href === '/student-dashboard' ? dashboard : pathname === href ? 'page' : pathname.startsWith(`${href}/`) ? 'location' : undefined
+        return (
+          <Link key={href} href={href} className={bottomItem} aria-current={active === true ? 'page' : active || undefined}>
+            <span><Icon size={22} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" /></span>{shortLabel ?? label}
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
 
 function SidebarNavigation({ activePath, onClose }: { activePath: string; onClose?: () => void }) {
   return (

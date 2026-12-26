@@ -8,7 +8,7 @@ import styles from './studentClassMembersClasses'
 
 const vietnameseNames = new Intl.Collator('vi')
 
-function nameInitials(name: string) {
+export function nameInitials(name: string) {
   const words = name.trim().split(/\s+/)
   return ((words[0][0] ?? '') + (words.at(-1)?.[0] ?? '')).toLocaleUpperCase('vi')
 }

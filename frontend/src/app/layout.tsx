@@ -22,19 +22,21 @@ export const metadata: Metadata = {
   },
 }
 
-// Reserve native scrollbar space only on the student dashboard and exam overview.
+// Keep phone pages full width while allowing vertical scrolling.
 const nativeScroll = [
-  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar]:size-[revert]!',
-  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-track]:[background:revert]!',
-  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-thumb]:[background:revert]!',
-  '[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-thumb]:rounded-[revert]!',
+  'max-sm:[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar]:hidden',
+  'sm:[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar]:size-[revert]!',
+  'sm:[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-track]:[background:revert]!',
+  'sm:[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-thumb]:[background:revert]!',
+  'sm:[&:has([data-student-dashboard],[data-student-exam-overview])::-webkit-scrollbar-thumb]:rounded-[revert]!',
 ].join(' ')
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="vi" className={`${plusJakartaSans.variable} ${nativeScroll}
-      [&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-width:auto]
-      [&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-gutter:stable]`}>
+      max-sm:[&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-width:none]
+      sm:[&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-width:auto]
+      sm:[&:has([data-student-dashboard],[data-student-exam-overview])]:[scrollbar-gutter:stable]`}>
       <body className={nativeScroll + ' ' + selectArrowClasses}><BrowserDiagnostics /><FormValidation />{children}</body>
     </html>
   )

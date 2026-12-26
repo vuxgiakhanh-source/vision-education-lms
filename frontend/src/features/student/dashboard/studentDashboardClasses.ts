@@ -1,3 +1,5 @@
+import studentPhoneTabClasses from '../../../components/layout/student/studentPhoneTabClasses'
+
 const styles = {
     icon: [
         've-student-dashboard-icon inline-block w-[calc(1.25_*_var(--student-unit))] h-[calc(1.25_*_var(--student-unit))] flex-none align-middle',
@@ -15,7 +17,7 @@ const styles = {
         '[&:has(>.ve-student-dashboard-membersPanel:not([hidden]))]:flex-1',
         '[&:has(>.ve-student-dashboard-membersPanel:not([hidden]))]:flex-col',
         '[&:has(>.ve-student-dashboard-membersPanel:not([hidden]))]:pb-4',
-        '[@media(max-width:480px)]:[padding:calc(.52_*_var(--student-unit))_calc(.75_*_var(--student-unit))_calc(1.6_*_var(--student-unit))]',
+        'max-sm:p-4!',
     ].join(' '),
     closeButton: [
         'grid place-items-center w-[calc(2.5_*_var(--student-unit))] h-[calc(2.5_*_var(--student-unit))] rounded-[50%]',
@@ -30,6 +32,7 @@ const styles = {
         '[@container_student-dashboard_(max-width:45em)]:mx-0',
     ].join(' '),
     tabs: [
+        studentPhoneTabClasses, 'max-sm:mb-4!',
         'mx-[calc(.55_*_var(--student-unit))]',
         'flex overflow-x-auto [overscroll-behavior-inline:contain] [scrollbar-width:thin]',
         '[margin-block:calc(.12_*_var(--student-unit))_calc(1.45_*_var(--student-unit))]',
@@ -74,13 +77,9 @@ const styles = {
         '[&_.ve-student-dashboard-icon]:h-[calc(1.3_*_var(--student-unit))] [&_.ve-student-dashboard-icon]:text-[#d1e3fc]',
         '[@container_student-dashboard_(min-width:60rem)]:text-[calc(1.1_*_var(--student-unit))]',
         '[@container_student-dashboard_(max-width:45em)]:[gap:calc(.35_*_var(--student-unit))_calc(.7_*_var(--student-unit))]',
-        '[@media(max-width:480px)]:flex-col [@media(max-width:480px)]:[align-items:start]',
-        '[@media(max-width:480px)]:[&_.ve-student-dashboard-icon]:w-[calc(1_*_var(--student-unit))]',
-        '[@media(max-width:480px)]:[&_.ve-student-dashboard-icon]:h-[calc(1_*_var(--student-unit))]',
     ].join(' '),
     heroSeparator: [
         'h-[calc(1_*_var(--student-unit))] [border-inline-start:1px_solid_#ccdcf78a]',
-        '[@media(max-width:480px)]:hidden!',
     ].join(' '),
     overviewGrid: [
         'grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,.665fr)]',

@@ -57,6 +57,18 @@ export function formatWeekLabel(weekStart: string): string {
     return `${startDay} - ${endDay}/${endMonth}/${endYear}`
 }
 
+const weekdayFormat = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', timeZone: 'UTC' })
+
+/** "Thứ Bảy, 26/12" từ ngày dạng YYYY-MM-DD. */
+export function formatWeekdayDate(date: string): string {
+    return `${weekdayFormat.format(Date.parse(date))}, ${formatDayMonth(date)}`
+}
+
+/** Thứ trong tuần tính từ thứ Hai: thứ Hai là 0, Chủ nhật là 6. */
+export function weekdayIndex(date: string): number {
+    return (new Date(date).getUTCDay() + 6) % 7
+}
+
 export function formatDayMonth(date: string): string {
     const [, month, day] = date.split('-')
     return `${day}/${month}`

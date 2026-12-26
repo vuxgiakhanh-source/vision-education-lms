@@ -17,6 +17,9 @@ import { StudentPracticePrompt } from '../components/StudentPracticePrompt'
 import type { PracticeQuestionFilter, PracticeSource } from '../practiceEntries'
 import { practiceBreakdown } from '../practiceStatistics'
 import { StudentPracticeStatistics } from '../components/StudentPracticeStatistics'
+import { StudentPhoneTitle } from '../../../../components/layout/student/StudentPhoneTitle'
+import { StudentPhonePractice } from '../components/StudentPhonePractice'
+import { usePhone } from '../../../../lib/usePhone'
 import styles from '../studentPracticeClasses'
 
 const StudentRandomReview = dynamic(() => import('../components/StudentRandomReview'))
@@ -56,6 +59,7 @@ function HistoryRows({ items }: { items: PracticeHistoryItem[] }) {
 }
 
 export default function StudentPractice({ fromTeacher = false }: { fromTeacher?: boolean }) {
+  const phone = usePhone()
   const [panel, setPanel] = useState<{ filename: string; source: UploadedExamSource }>()
   const [uploadError, setUploadError] = useState('')
   const picker = useRef<HTMLInputElement>(null)
@@ -137,6 +141,7 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
 
   return (
     <div className={styles.practice}>
+      <StudentPhoneTitle title="Tự luyện" />
       <header className={styles.banner}>
         <span><Pencil size={18} aria-hidden="true" /></span>
         <h1>Tự luyện</h1>
@@ -161,7 +166,9 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
         if (file) void selectFile(file)
       }} />
       {uploadError && <p role="alert" className="p-3 text-red-700">{uploadError}</p>}
-      {overview && <div className={styles.grid}>
+      {overview && phone && <StudentPhonePractice chapters={chapters} history={visible} feedback={feedback} uploading={uploading}
+        onUpload={() => picker.current?.click()} onOpenLibrary={openLibrary} onStatistics={() => select('Thống kê')} />}
+      {overview && !phone && <div className={styles.grid}>
         <div className={styles.actions}>
           <button onClick={() => openLibrary('teacher')}><FileText aria-hidden="true" /><span>Làm đề<br />của cô</span><ChevronRight aria-hidden="true" /></button>
           <button disabled={uploading} onClick={() => picker.current?.click()}><Upload aria-hidden="true" />

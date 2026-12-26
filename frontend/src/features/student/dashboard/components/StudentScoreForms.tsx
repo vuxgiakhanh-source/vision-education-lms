@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
+import { usePhone } from '../../../../lib/usePhone'
 import { errorText, ScoreEntry, SheetDialog, type Sheet, type Scores } from '../../../score_forms/ScoreEntry'
 import { useScoreUpdates } from '../../../score_forms/useScoreUpdates'
 import s from '../../../score_forms/scoreFormClasses'
@@ -18,6 +19,7 @@ type StudentSheet = Sheet & { scores: Scores; lesson: Lesson }
 
 export function StudentScoreForms({ visible }: { visible: boolean }) {
     const url = '/student/score-forms'
+    const phone = usePhone()
     const [lessons, setLessons] = useState<Lesson[]>()
     const [selected, setSelected] = useState(0)
     useEffect(() => {
@@ -112,7 +114,9 @@ export function StudentScoreForms({ visible }: { visible: boolean }) {
         setError('')
         setSentId(submittedId)
     }
-    return <div className={s.panel} tabIndex={-1} id={selected ? `sessions/score-${selected}` : undefined}>
+    // Điện thoại chỉ hiện khối này khi có phiếu, có lỗi hoặc em mở từ thông báo.
+    if (phone && !lesson && !selected && !sheet && !error && !listError) return null
+    return <div className={s.panel + ' max-sm:mt-5! max-sm:mb-0! max-sm:rounded-[18px]! max-sm:border-[#e0e8f3]! max-sm:bg-white! max-sm:[&_button]:min-h-11'} tabIndex={-1} id={selected ? `sessions/score-${selected}` : undefined}>
         <div className={s.bar}><strong>Phiếu nhập điểm</strong>
             <button disabled={busy} onClick={() => refresh()}>Làm mới</button>
         </div>

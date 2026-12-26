@@ -4,7 +4,7 @@ import { remindPushLater, shouldRemindPush } from '../../../lib/pushDevice'
 import type { usePush } from '../PushToggle'
 
 const card = [
-  'fixed inset-x-3 bottom-[max(14px,env(safe-area-inset-bottom))] z-20 mx-auto max-w-[412px] rounded-[20px] border border-[#dce5f2]',
+  'fixed inset-x-3 bottom-[max(14px,env(safe-area-inset-bottom))] max-sm:bottom-[calc(82px+env(safe-area-inset-bottom))] z-20 mx-auto max-w-[412px] rounded-[20px] border border-[#dce5f2]',
   'bg-white p-4 leading-[1.45] text-[#152f52] shadow-[0_18px_54px_#132e5633,0_3px_10px_#132e561a]',
 ].join(' ')
 const button = 'min-h-[44px] rounded-[22px] px-[18px] text-[14px] font-semibold disabled:opacity-60'

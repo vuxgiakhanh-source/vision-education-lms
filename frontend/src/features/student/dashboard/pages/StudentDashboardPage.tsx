@@ -5,12 +5,17 @@ import { RetryButton } from '../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { ArrowRight, Calculator, CalendarDays, ChartNoAxesColumnIncreasing, Clock, House, Users, Info } from 'lucide-react'
 import { StudentPageBanner } from '../../../../components/layout/student/StudentPageBanner'
+import { StudentAttendanceChart } from '../components/StudentAttendanceChart'
 import { StudentClassMembers } from '../components/StudentClassMembers'
 import { StudentClassSessions } from '../components/StudentClassSessions'
 import { StudentDashboardResources } from '../components/StudentDashboardResources'
+import { StudentPhoneHome } from '../components/StudentPhoneHome'
+import { StudentPhoneMembers } from '../components/StudentPhoneMembers'
+import { StudentPhoneSessions } from '../components/StudentPhoneSessions'
+import { usePhone } from '../../../../lib/usePhone'
 import { StudentSelfAttendance } from '../components/StudentSelfAttendance'
 import { useStudentAttendance } from '../components/useStudentAttendance'
 import { getStudentClassMembers, type StudentClassRoster } from '../services/studentClassService'
@@ -43,6 +48,7 @@ function revealTab(button?: HTMLButtonElement) {
 }
 
 export function StudentDashboardPage() {
+  const phone = usePhone()
   const [tab, setTab] = useState<Tab>('overview')
   const [detail, setDetail] = useState<Detail>()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -56,7 +62,6 @@ export function StudentDashboardPage() {
   const studentCount = roster?.names.length
   const attendance = attendanceTotals
   const recorded = attendance && attendance !== 'failed' ? attendance.present + attendance.absent : 0
-  const percentage = attendance && attendance !== 'failed' && recorded ? Math.round(100 * attendance.present / recorded) : 0
   const lesson = current?.lesson
   const ongoing = lesson && current && parseCenterDateTime(lesson.starts_at) <= parseCenterDateTime(current.server_now)
     && parseCenterDateTime(current.server_now) < parseCenterDateTime(lesson.ends_at)
@@ -150,7 +155,7 @@ export function StudentDashboardPage() {
 
   return (
     <div className={styles.classroom}>
-      <StudentPageBanner className={styles.hero} title={roster?.class_name ?? 'Trang chủ học sinh'} icon={<Calculator />}>
+      <StudentPageBanner className={styles.hero} title={roster?.class_name ?? 'Trang chủ học sinh'} phoneNote={teacherName ? 'GV: ' + teacherName : undefined} icon={<Calculator />}>
         {studentCount !== undefined && <div className={styles.heroMeta}>
           {teacherName && <><span>GV: {teacherName}</span><span className={styles.heroSeparator} aria-hidden="true" /></>}
           <span><Users className={styles.icon} aria-hidden="true" />{studentCount} học sinh</span>
@@ -173,7 +178,10 @@ export function StudentDashboardPage() {
           className={id === 'members' ? styles.tabPanel + ' ' + styles.membersPanel : styles.tabPanel}
           hidden={tab !== id} tabIndex={tab === id ? 0 : -1}
         >
-          {tab === id && (id === 'overview' ? (
+          {tab === id && (id === 'overview' ? phone ? (
+            <StudentPhoneHome current={current} ongoing={Boolean(ongoing)} attendance={attendance} loadFailed={loadFailed} message={message}
+              saving={saving} refreshing={refreshing} onCheckIn={() => void checkIn()} onRefresh={retry} onDocumentDetails={openDetails} />
+          ) : (
             <div className={styles.overviewGrid} data-live>
               <article className={styles.card + ' ' + styles.lessonCard}>
                 <CardHeading title={ongoing ? 'Đang học' : 'Buổi học sắp tới'} icon={CalendarDays}>
@@ -203,22 +211,19 @@ export function StudentDashboardPage() {
                 </CardHeading>
                 {!attendance ? <p role="status">Đang tải chuyên cần…</p>
                   : attendance === 'failed' ? <p role="status">Không tải được chuyên cần.</p>
-                  : !recorded ? <p>Chưa có kết quả điểm danh.</p> : <div className={styles.attendanceBody}>
-                  <div className={styles.ring} role="img" aria-label={percentage + '% có mặt'} style={{ '--part': percentage + '%' } as CSSProperties}>
-                    <div className={styles.ringCopy}><strong>{percentage}%</strong><span>Có mặt</span></div>
-                  </div>
-                  <ul className={styles.legend}>
-                    <li><i className={styles.marker + ' ' + styles.present} />Có mặt: <span>{attendance.present} buổi</span></li>
-                    <li><i className={styles.marker + ' ' + styles.absent} />Vắng: <span>{attendance.absent} buổi</span></li>
-                  </ul>
-                </div>}
+                  : !recorded ? <p>Chưa có kết quả điểm danh.</p> : <StudentAttendanceChart totals={attendance} />}
               </article>
 
               <StudentDashboardResources onDocumentDetails={openDetails} />
             </div>
-          ) : id === 'members' ? (
+          ) : id === 'members' ? phone ? (
+            <StudentPhoneMembers roster={roster} loadFailed={rosterFailed} onRetry={() => setRosterRevision(value => value + 1)} />
+          ) : (
             <StudentClassMembers roster={roster} loadFailed={rosterFailed}
               onRetry={() => setRosterRevision(value => value + 1)} />
+          ) : phone && current ? (
+            <StudentPhoneSessions current={current} ongoing={Boolean(ongoing)} message={message} saving={saving} refreshing={refreshing}
+              onCheckIn={() => void checkIn()} onRefresh={retry} onDocumentDetails={openDetails} />
           ) : (
             <div className={styles.sessionsPanel}>
               <CardHeading title="Buổi học" icon={icon}>

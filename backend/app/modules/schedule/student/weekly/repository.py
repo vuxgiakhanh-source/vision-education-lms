@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import Row, and_, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models.classroom import Class, ClassEnrollment
 from app.models.schedule import ClassSession, SessionAttendance
@@ -63,6 +63,23 @@ class WeeklyScheduleRepository:
                     ClassEnrollment.ends_at > starts_from, ClassEnrollment.ends_at > ClassEnrollment.starts_at,
                 )),
             ).order_by(ClassEnrollment.starts_at, ClassEnrollment.id)
+        ).all()
+
+    def same_lesson_sessions(self, session_ids: set[int]) -> Sequence[Row]:
+        original = aliased(ClassSession)
+        original_class = aliased(Class)
+        return self.db.execute(
+            select(original.id.label("original_id"), ClassSession.id, Class.name.label("class_name"),
+                   Class.grade, ClassSession.teaching_week, ClassSession.topic,
+                   ClassSession.starts_at, ClassSession.ends_at)
+            .select_from(original)
+            .join(original_class, original_class.id == original.class_id)
+            .join(Class, Class.grade == original_class.grade)
+            .join(ClassSession, and_(ClassSession.class_id == Class.id,
+                                     ClassSession.teaching_week == original.teaching_week))
+            .where(original.id.in_(session_ids), Class.id != original.class_id,
+                   original.status == "scheduled", ClassSession.status == "scheduled")
+            .order_by(ClassSession.starts_at, ClassSession.id)
         ).all()
 
     def get_sessions_in_range(

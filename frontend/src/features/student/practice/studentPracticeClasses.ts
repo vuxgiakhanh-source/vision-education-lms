@@ -1,3 +1,5 @@
+import studentPhoneTabClasses from '../../../components/layout/student/studentPhoneTabClasses'
+
 const styles = {
     practice: [
         '[container-type:inline-size] text-[#112949]',
@@ -23,7 +25,7 @@ const styles = {
         '[&:has(>.ve-student-practice-library[data-mode=questions])]:flex-col',
     ].join(' '),
     banner: [
-        'flex items-center gap-[.625rem] [padding:.85rem_1rem_.65rem] rounded-[1.35rem] text-white',
+        'flex max-sm:hidden items-center gap-[.625rem] [padding:.85rem_1rem_.65rem] rounded-[1.35rem] text-white',
         '[background:linear-gradient(151deg,transparent_43%,#3e84c130_43.2%,transparent_74%),linear-gradient(100deg,#12294b,#1b3e6d_58%,#24558d)]',
         '[&>span]:grid [&>span]:place-items-center [&>span]:w-8 [&>span]:aspect-square [&>span]:rounded-[.75rem]',
         '[&>span]:bg-[#ffffff1f]',
@@ -57,6 +59,7 @@ const styles = {
         '[@container(max-width:22rem)]:[&_h2_button_svg]:hidden',
     ].join(' '),
     tabs: [
+        studentPhoneTabClasses, 'max-sm:mb-4!',
         've-student-practice-tabs flex px-[.3rem] [margin:.15rem_0_clamp(.85rem,1.35vw,1.45rem)]',
         '[background:linear-gradient(180deg,#fbfcfed9,#f6f8fcaf)] [border-radius:1rem_.9rem_.15rem_.15rem]',
         '[border-bottom:1px_solid_#dde7f3]',
@@ -72,9 +75,9 @@ const styles = {
         '[&_button[aria-current]::after]:[border-bottom:3px_solid_currentColor] [&_button[aria-current]::after]:rounded-[4px]',
         '[@container(max-width:49rem)]:[&_button]:min-h-[3.2rem] [@container(max-width:49rem)]:[&_button]:text-[.88rem]',
         '[@container(max-width:49rem)]:[&_button]:px-3 [@container(max-width:49rem)]:[&_button]:gap-[.4rem]',
-        '[@container(max-width:31rem)]:p-0! [@container(max-width:31rem)]:justify-around!',
-        '[@container(max-width:31rem)]:[&_button]:text-[clamp(.74rem,3.45cqw,.86rem)]!',
-        '[@container(max-width:31rem)]:[&_button]:px-[.22rem]! [@container(max-width:31rem)]:[&_button]:min-h-[2.95rem]!',
+        'sm:[@container(max-width:31rem)]:p-0! sm:[@container(max-width:31rem)]:justify-around!',
+        'sm:[@container(max-width:31rem)]:[&_button]:text-[clamp(.74rem,3.45cqw,.86rem)]!',
+        'sm:[@container(max-width:31rem)]:[&_button]:px-[.22rem]! sm:[@container(max-width:31rem)]:[&_button]:min-h-[2.95rem]!',
         '[@container(max-width:33rem)]:[&:has(.ve-student-practice-statsRange)]:flex-wrap',
     ].join(' '),
     short: [

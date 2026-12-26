@@ -17,6 +17,7 @@ export type WeeklyScheduleResponse = {
 
 export type WeeklySession = {
     id: string | number
+    sameLesson?: WeeklySessionResponse[]
     date: string
     shift: 'morning' | 'afternoon' | 'evening'
     time?: string

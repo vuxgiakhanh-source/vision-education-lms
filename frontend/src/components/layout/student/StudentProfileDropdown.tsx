@@ -24,11 +24,11 @@ export function StudentProfileDropdown({ user }: { user: UserProfile }) {
       <button className="inline-flex items-center gap-[calc(.45*var(--student-unit))] p-0 text-[color:var(--ink)] lg:gap-[calc(.8*var(--student-unit))]" type="button" aria-label={'Tài khoản ' + user.name} popoverTarget={id}>
         <span className="grid aspect-square size-[calc(3.05*var(--student-unit))] flex-none place-items-center rounded-[50%] bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)]
           text-[length:calc(1.23*var(--student-unit))] font-extrabold tracking-[-.08em] text-[#153568] [&_img]:aspect-square [&_img]:w-full [&_img]:rounded-[inherit] [&_img]:object-cover
-          [@media(max-width:480px)]:size-[calc(2.35*var(--student-unit))] [@media(max-width:480px)]:text-[length:calc(.98*var(--student-unit))]" aria-hidden="true">
+          max-sm:size-[42px] max-sm:text-[14px] max-sm:tracking-normal" aria-hidden="true">
           {user.avatarUrl ? <img src={user.avatarUrl} alt="" /> : initials}
         </span>
-        <strong className="text-[length:calc(1.02*var(--student-unit))] font-extrabold tracking-[-.045em] whitespace-nowrap [@media(max-width:480px)]:hidden">{user.name}</strong>
-        <ChevronDown className="h-[calc(1.25*var(--student-unit))] w-[calc(.88*var(--student-unit))] flex-none stroke-[1.8] [@media(max-width:480px)]:hidden" aria-hidden="true" />
+        <strong className="text-[length:calc(1.02*var(--student-unit))] font-extrabold tracking-[-.045em] whitespace-nowrap max-sm:hidden">{user.name}</strong>
+        <ChevronDown className="h-[calc(1.25*var(--student-unit))] w-[calc(.88*var(--student-unit))] flex-none stroke-[1.8] max-sm:hidden" aria-hidden="true" />
       </button>
       <div id={id} className="fixed inset-auto top-[calc(4*var(--student-unit))] right-[max(var(--student-unit),var(--page-pad))] z-30 m-0 max-w-[min(calc(20*var(--student-unit)),90%)]
         rounded-[var(--student-unit)] border border-[var(--line)] bg-white p-[calc(1.05*var(--student-unit))] text-[color:var(--ink)] shadow-[var(--shadow)]" popover="auto">

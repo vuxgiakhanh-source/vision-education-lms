@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import studentPhoneTabClasses from '../layout/student/studentPhoneTabClasses'
 import { Bookmark, BookOpen, ClipboardList, Layers } from 'lucide-react'
 
 const commonTabs = [
@@ -39,14 +40,15 @@ const teacherLink = [
 export function MaterialTabs({ role, tab }: Props) {
     const teacher = role === 'teacher'
     const tabs = teacher ? teacherTabs : commonTabs
-    const sizing = teacher ? 'gap-1 [--unit:clamp(.88px,100vw/1672,1px)]' : 'gap-[.45rem] [@media(max-width:680px)]:gap-0'
+    const sizing = teacher ? 'gap-1 [--unit:clamp(.88px,100vw/1672,1px)]' : 'gap-[.45rem] [@media(max-width:680px)]:gap-0 ' + studentPhoneTabClasses
     return (
         <nav className={'flex min-w-0 border-b border-[#d6e3f9] ' + sizing} aria-label="Kho tài liệu">
             {tabs.map(([key, label, Icon]) => (
                 <Link key={key} className={link + ' ' + (teacher ? teacherLink : studentLink)}
                     href={'/' + role + '-materials' + (key === 'documents' ? '' : '?tab=' + key)}
                     aria-current={tab === key ? 'page' : undefined} scroll={false}>
-                    <Icon size={21} aria-hidden="true" />{label}
+                    <Icon size={21} aria-hidden="true" />
+                    {!teacher && key === 'reference' ? <><span className="max-sm:hidden">{label}</span><span className="sm:hidden">Tham khảo</span></> : label}
                 </Link>
             ))}
         </nav>

@@ -1,10 +1,17 @@
 import type { MouseEventHandler } from 'react'
 import { ArrowLeftRight, ChevronRight } from 'lucide-react'
 
-export function ScheduleTransferButton({ label, onClick }: {
+export function ScheduleTransferButton({ label, onClick, className }: {
     label: string
     onClick: MouseEventHandler<HTMLButtonElement>
+    /** Thay kiểu nút mặc định khi màn chứa nút có nút riêng. */
+    className?: string
 }) {
+    if (className) return (
+        <button type="button" aria-haspopup="dialog" onClick={onClick} className={className}>
+            <ArrowLeftRight aria-hidden="true" size={18} strokeWidth={1.9} />{label}
+        </button>
+    )
     return (
         <button type="button" aria-haspopup="dialog" onClick={onClick}
             className="flex min-h-[calc(3.25*var(--student-unit,1rem))] w-full cursor-pointer items-center justify-between gap-2

@@ -47,9 +47,9 @@ function groupFor(topic: string) {
     return ['scores', 'score_reminder', 'practice'].includes(topic) ? 'scores' : 'schedule'
 }
 
-export function NotificationBadge({ count = 0 }: { count?: number }) {
+export function NotificationBadge({ count = 0, className = 'top-0 left-1/2 border-2 border-white' }: { count?: number; className?: string }) {
     if (!count) return null
-    return <span className="absolute top-0 left-1/2 flex h-[19px] min-w-[19px] items-center justify-center rounded-full border-2 border-white bg-[#e5202e] px-[4px] text-[11px] leading-none font-bold tracking-normal text-white tabular-nums" aria-hidden="true">
+    return <span className={'absolute flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-[#e5202e] px-[4px] text-[11px] leading-none font-bold tracking-normal text-white tabular-nums ' + className} aria-hidden="true">
         {count > 99 ? '99+' : count}
     </span>
 }

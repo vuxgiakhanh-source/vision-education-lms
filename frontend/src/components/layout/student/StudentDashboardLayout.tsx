@@ -6,7 +6,8 @@ import type { ReactNode } from 'react'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { getShortName } from '../../../lib/getShortName'
 import { StudentHeader } from './StudentHeader'
-import { StudentSidebar } from './StudentSidebar'
+import { PhoneTitleSlot } from './StudentPhoneTitle'
+import { StudentBottomNav, StudentSidebar, navigation } from './StudentSidebar'
 import type { StudentHeaderData, UserProfile } from './layoutTypes'
 
 const layout = [
@@ -16,13 +17,15 @@ const layout = [
   'flex min-h-dvh min-w-0 bg-[#f2f5fb] leading-[normal] tracking-normal text-[#0a1c3c] [font-synthesis:none]',
   '[&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-[#3972b7]',
   'has-[[data-student-exam-active]]:[&>aside]:hidden! has-[[data-student-exam-active]]:[&>dialog]:hidden!',
-  'has-[[data-student-exam-active]]:[&>div>header]:hidden! has-[[data-student-exam-active]]:[&>div>main]:p-0!',
+  'has-[[data-student-exam-active]]:[&>nav]:hidden! has-[[data-student-exam-active]]:[&>div>header]:hidden! has-[[data-student-exam-active]]:[&>div>main]:p-0!',
 ].join(' ')
 const column = 'flex min-w-0 flex-1 flex-col'
+// Chừa chỗ cho thanh điều hướng dưới đáy trên điện thoại.
+const phoneBottom = ' max-sm:pb-[calc(84px+env(safe-area-inset-bottom))]!'
 const content = [
   column, 'px-[var(--page-pad)] pt-[calc(1.125*var(--student-unit))] pb-[calc(2.75*var(--student-unit))]',
   'lg:px-[calc(26*var(--student-pixel))] wide:px-[var(--lms-wide-gutter)] [&:has(>[data-student-exam-overview])]:px-[var(--page-pad)]',
-  '[@media(max-width:480px)]:px-3! [@media(max-width:480px)]:pt-[.52rem] [@media(max-width:480px)]:pb-[1.6rem]',
+  'max-sm:px-4! max-sm:pt-4!',
 ].join(' ')
 
 export function StudentDashboardLayout({
@@ -37,6 +40,7 @@ export function StudentDashboardLayout({
   dashboard?: boolean
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null)
   const pathname = usePathname()
   const profile = useAuthProfile()
   const displayUser = user ?? { name: profile ? getShortName(profile.full_name) : 'Học sinh' }
@@ -46,11 +50,12 @@ export function StudentDashboardLayout({
     <div className={layout}>
       <StudentSidebar isOpen={menuOpen} onClose={() => setMenuOpen(false)} dashboard={isDashboard} />
       <div className={column}>
-        <StudentHeader data={headerData} user={displayUser} dashboard={isDashboard} menuOpen={menuOpen} onOpenMobileMenu={() => setMenuOpen(true)} />
-        <main data-student-dashboard={isDashboard || undefined} className={isDashboard ? column : content}>
-          {children}
+        <StudentHeader data={headerData} user={displayUser} dashboard={isDashboard} menuOpen={menuOpen} pageLabel={navigation.find(item => pathname.startsWith(item.href))?.label} titleSlotRef={setTitleSlot} onOpenMobileMenu={() => setMenuOpen(true)} />
+        <main data-student-dashboard={isDashboard || undefined} className={(isDashboard ? column : content) + phoneBottom}>
+          <PhoneTitleSlot value={titleSlot}>{children}</PhoneTitleSlot>
         </main>
       </div>
+      <StudentBottomNav dashboard={isDashboard} />
     </div>
   )
 }

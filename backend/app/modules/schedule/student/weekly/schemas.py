@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..temporary_transfers.schemas import PendingTemporaryTransfer
 from ..upcoming.schemas import UpcomingSessionResponse
@@ -29,3 +29,4 @@ class ScheduleOverview(BaseModel):
     week: WeeklyScheduleResponse
     upcoming: UpcomingSessionResponse | None
     pending: list[PendingTemporaryTransfer]
+    same_lesson: dict[int, list[WeeklySessionResponse]] | None = Field(default=None, exclude_if=lambda value: value is None)
