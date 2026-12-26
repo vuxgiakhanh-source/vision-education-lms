@@ -5,7 +5,7 @@ import { DialogHead } from '../../../../../components/DialogHead'
 import { StudentPhoneTitle } from '../../../../../components/layout/student/StudentPhoneTitle'
 import { usePhone } from '../../../../../lib/usePhone'
 import { confirmDialog } from '../../../../../components/confirmDialog'
-import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, Send, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, CircleAlert, FileText, GraduationCap, Send, Trash2 } from 'lucide-react'
 import Image from 'next/image'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import logo from '../../../../../assets/images/logo.webp'
@@ -76,7 +76,13 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const entry = questionEntries[questionIndex]
     const answered = questions.filter(item => isAnswerComplete(item, answers[item.id])).length
     const hasPdf = (started.paper.kind === 'pdf' || showPages) && started.paper.has_file
-    const confirmedSave = status.startsWith('Đã')
+    const { savePhase } = attempt
+    const confirmedSave = phone ? savePhase === 'saved' : status.startsWith('Đã')
+    const saveWarning = phone && savePhase === 'failed'
+    const phoneStatus = {
+        idle: '', pending: 'Chờ đồng bộ', saving: 'Đang lưu…', saved: 'Đã lưu',
+        failed: 'Chưa đồng bộ, đừng đóng trang', notice: status,
+    }[savePhase]
     const showAnswerJump = Boolean(hasPdf && question && !attempt.control)
 
     useEffect(() => {
@@ -128,18 +134,21 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
         <section className={phoneResult ? ui.releasedReviewRoom : ui.room} data-student-exam-active={!phoneResult || undefined} data-fullscreen-paused={fullscreenPaused || undefined}>
             {fullscreenPaused && <StudentExamFullscreenNotice onResume={onResumeFullscreen} />}
             {phoneResult ? <StudentPhoneTitle title="Phòng thi ảo" note={started.paper.title} focus /> : <header className={ui.topbar}>
-                <div className={ui.brand}><Image src={logo} alt="" className={ui.brandLogo} /><span>Vision<br />Education</span></div>
+                <div className={`${ui.brand} max-sm:hidden`}><Image src={logo} alt="" className={ui.brandLogo} /><span>Vision<br />Education</span></div>
                 <div className={ui.identity}>
                     <h1 className={ui.identityTitle}>{started.paper.title}</h1>
                     <div className={ui.badges}>
-                        <span className={ui.badge}><GraduationCap className={ui.badgeIcon} aria-hidden="true" />Toán</span>
+                        <span className={`${ui.badge} max-sm:hidden`}><GraduationCap className={ui.badgeIcon} aria-hidden="true" />Toán</span>
                         <span className={ui.badge}><FileText className={ui.badgeIcon} aria-hidden="true" />{questions.length} câu</span>
                     </div>
                 </div>
                 {!attemptEnded && (
                     <div className={ui.topActions(showAnswerJump)}>
-                        <span className={ui.saveStatus(confirmedSave, showAnswerJump)} data-confirmed={confirmedSave || undefined} role="status">
-                            {confirmedSave && <CheckCircle2 className={ui.saveStatusIcon} aria-hidden="true" />}{status}
+                        <span className={saveWarning ? 'flex w-full items-center gap-1.5 text-sm font-semibold text-red-700' : ui.saveStatus(confirmedSave, showAnswerJump)}
+                            data-confirmed={confirmedSave || undefined} role="status">
+                            {confirmedSave && <CheckCircle2 className={ui.saveStatusIcon} aria-hidden="true" />}
+                            {saveWarning && <CircleAlert className="size-4 shrink-0" aria-hidden="true" />}
+                            {phone ? phoneStatus : status}
                         </span>
                         {showAnswerJump && (
                             <button type="button" ref={answerJump} className={ui.answerJump} onClick={jumpToAnswers}>

@@ -15,6 +15,10 @@ import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { getExamScores } from '../../overview/services/studentExamStatisticsService'
 
 const saveIntervalMs = 15_000
+type SaveStatus = {
+    phase: 'idle' | 'pending' | 'saving' | 'saved' | 'failed' | 'notice'
+    text: string
+}
 
 function requestError(error: unknown, fallback: string) {
     const detail: unknown = isAxiosError(error) ? error.response?.data?.detail : undefined
@@ -39,9 +43,9 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     const [receipt, setReceipt] = useState(started.receipt_code)
     const [receivedLate, setReceivedLate] = useState(false)
     const [score, setScore] = useState<ExamScore | null>(null)
-    const [status, setStatus] = useState(restoredDraft
-        ? 'Khôi phục từ bản lưu tạm, chờ đồng bộ.'
-        : started.answers_version > 0 ? 'Đã tải bài đã lưu' : '')
+    const [status, setStatus] = useState<SaveStatus>(restoredDraft
+        ? { phase: 'pending', text: 'Khôi phục từ bản lưu tạm, chờ đồng bộ.' }
+        : started.answers_version > 0 ? { phase: 'saved', text: 'Đã tải bài đã lưu' } : { phase: 'idle', text: '' })
     const [error, setError] = useState('')
     const [working, setWorking] = useState(false)
     const [locked, setLocked] = useState(false)
@@ -60,7 +64,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
         if (own === null || epoch <= own) return
         auth.current.epoch = null
         setLocked(true)
-        setStatus('Bài trên thiết bị này chưa được gửi.')
+        setStatus({ phase: 'notice', text: 'Bài trên thiết bị này chưa được gửi.' })
         setError('Lượt thi đã chuyển sang thiết bị khác. Hãy tiếp tục trên thiết bị đang giữ quyền làm bài.')
     }, [])
     const { timing, applyTiming, control } = useAttemptTiming({
@@ -139,7 +143,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
         exitSnapshot.current = leaving ? snapshot : null
         pendingSave.current = snapshot
         persistDraft()
-        setStatus('Đang lưu…')
+        setStatus({ phase: 'saving', text: 'Đang lưu…' })
         const request = saveStudentAnswers(
             attemptId, token, epoch, version, snapshot, progress, leaving, previousSave.current,
         ).then(result => {
@@ -154,14 +158,16 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             applyTiming(result)
             const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
                 .format(new Date(result.server_now))
-            setStatus(latest.current === snapshot ? `Đã tự động lưu lúc ${time}` : 'Đang chờ lưu…')
+            setStatus(latest.current === snapshot
+                ? { phase: 'saved', text: `Đã tự động lưu lúc ${time}` }
+                : { phase: 'pending', text: 'Đang chờ lưu…' })
         }).catch(reason => {
             if (saveTask.current !== request || detached.current) return
             const code = isAxiosError(reason) ? reason.response?.status : undefined
             if (code === 410 && Date.now() >= timing.endsAt) {
                 // Lưu nháp đã đóng, nhưng vẫn có thể gửi bản trên máy qua API nộp bài.
                 saveClosedAt.current = timing.deadlineAt
-                setStatus('Bài chưa đồng bộ')
+                setStatus({ phase: 'failed', text: 'Bài chưa đồng bộ' })
                 return
             }
             if (code && code < 500) {
@@ -169,7 +175,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
                 setLocked(true)
                 setError(requestError(reason, 'Chưa lưu được bài. Hãy mở lại phòng thi để tiếp tục.'))
             }
-            setStatus('Bài chưa đồng bộ')
+            setStatus({ phase: 'failed', text: 'Bài chưa đồng bộ' })
         }).finally(() => {
             if (saveTask.current === request) saveTask.current = null
         })
@@ -239,14 +245,14 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             if ((latest.current !== saved.current || pendingSave.current) && !locked) {
                 // Hết giờ khi còn đáp án chưa gửi (thường do mất mạng): để em nộp bản trên máy. Quá ân hạn thì máy chủ
                 // giữ làm bản nộp muộn cho cô duyệt, không thay bài đã chốt.
-                setStatus('Còn đáp án chưa gửi lên máy chủ. Khi có mạng, bấm Nộp lại để gửi.')
+                setStatus({ phase: 'notice', text: 'Còn đáp án chưa gửi lên máy chủ. Khi có mạng, bấm Nộp lại để gửi.' })
                 setRetrySubmit(true)
                 return
             }
             // Lượt đã bị khóa (phiên làm bài hết hạn hoặc máy chủ từ chối): bản trên máy không gửi được nữa,
             // nên không mời bấm Nộp lại mà chờ kết quả theo đáp án máy chủ đã lưu.
             if (locked && latest.current !== saved.current) {
-                setStatus('Không gửi được phần chưa đồng bộ. Hệ thống chốt theo đáp án đã lưu trước đó; báo cô nếu cần.')
+                setStatus({ phase: 'notice', text: 'Không gửi được phần chưa đồng bộ. Hệ thống chốt theo đáp án đã lưu trước đó; báo cô nếu cần.' })
             }
             try {
                 const result = await loadStudentExamReview(examId, attemptId, false, controller.signal)
@@ -295,7 +301,11 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
         else next[questionId] = value
         latest.current = next
         setAnswers(next)
-        setStatus(persistDraft() ? 'Đã lưu tạm trong thẻ này. Đừng đóng thẻ khi chưa đồng bộ.' : 'Chưa lưu được bản nháp. Giữ thẻ này mở để đồng bộ.')
+        const persisted = persistDraft()
+        setStatus(previous => ({
+            phase: !persisted || !navigator.onLine || previous.phase === 'failed' ? 'failed' : 'pending',
+            text: persisted ? 'Đã lưu tạm trong thẻ này. Đừng đóng thẻ khi chưa đồng bộ.' : 'Chưa lưu được bản nháp. Giữ thẻ này mở để đồng bộ.',
+        }))
     }
 
     async function changeDevice() {
@@ -356,7 +366,7 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
             if (code === 409 && response?.data?.detail?.code === 'epoch_mismatch') {
                 auth.current.epoch = null
                 setLocked(true)
-                setStatus('Bài trên thiết bị này chưa được gửi.')
+                setStatus({ phase: 'notice', text: 'Bài trên thiết bị này chưa được gửi.' })
                 setError('Lượt thi đã chuyển sang thiết bị khác. Hãy tiếp tục trên thiết bị đang giữ quyền làm bài.')
             } else if (code === 401 || code === 403) {
                 // Token lượt thi hết hạn (quá 60 phút sau giờ nộp) hoặc không còn hợp lệ: gửi lại cũng bị từ chối.
@@ -376,7 +386,8 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
     }
 
     return {
-        answers, timing, control, receipt, receivedLate, score, status, error, working, locked, retrySubmit, canWrite,
+        answers, timing, control, receipt, receivedLate, score, status: status.text, savePhase: status.phase,
+        error, working, locked, retrySubmit, canWrite,
         deadlineReached, attemptEnded, inputLocked, integrity, loadImage, loadPdf, setAnswer, changeDevice, submit,
     }
 }
