@@ -86,19 +86,36 @@ def room(monkeypatch, tmp_path):
         db.execute(delete(User).where(User.id.in_(list(ids.values()))))
 
 
+def notification_history(client, headers):
+    before = None
+    while True:
+        params = {"before": before} if before is not None else {}
+        response = client.get("/notifications", headers=headers, params=params)
+        assert response.status_code == 200
+        page = response.json()
+        for item in page["items"]:
+            assert before is None or item["id"] < before
+            before = item["id"]
+            yield item
+        if not page["more"]:
+            return
+        assert page["items"], "Missing cursor for the next notification page"
+
+
 @pytest.mark.filterwarnings("error:SELECT statement has a cartesian product:sqlalchemy.exc.SAWarning")
 def test_bell_batch_limits_each_recipient_and_keeps_unread_outside_page(room):
     from app.core.clock import center_local_now
     from app.models.notification import Notification
     from app.modules.notifications.router import _histories
 
-    _, ids = room
+    client, ids = room
     a, b, empty = ids["student"], ids["teacher"], ids["classmate"]
     with SessionLocal.begin() as db:
         for index in range(24):
             db.add(Notification(user_id=a, topic="practice", created_at=center_local_now(), is_read=index != 0))
             db.add(Notification(user_id=b, topic="reports", created_at=center_local_now(), is_read=True))
     pages = _histories(SessionLocal, {a, b, empty}, None)
+    assert len(list(notification_history(client, login(a)))) == 24
     assert pages[empty].items == [] and not pages[empty].unread
     unread = _histories(SessionLocal, {a, b, empty}, None, True)
     assert len(unread[a].items) == 1 and not unread[a].more and not unread[a].items[0].is_read
@@ -1546,7 +1563,7 @@ def test_teacher_monitors_reconciles_and_decides_late_work(room):
         with SessionLocal.begin() as db:
             due_teacher_notices(db, center_local_now())
     for receiver, count in ((teacher, 1), (other, 0), (student, 0)):
-        notices = client.get("/notifications", headers=receiver).json()["items"]
+        notices = notification_history(client, receiver)
         assert sum(n["title"] == "Bài nộp muộn chờ duyệt" for n in notices) == count
     item = pending[0]
     assert (item["official_count"], item["late_count"], item["changed_count"]) == (1, 3, 2)
@@ -1679,7 +1696,7 @@ def test_exam_assignment_reminder_is_private_and_idempotent(room):
         with SessionLocal.begin() as db:
             due_notices(db, center_local_now())
     for role in ("student", "classmate", "outsider"):
-        items = client.get("/notifications", headers=login(ids[role])).json()["items"]
+        items = notification_history(client, login(ids[role]))
         related = [item["title"].split(" lúc ")[0] for item in items if item["href"] == f"/student-exams#exam-{exam_id}"]
         assert related == ([] if role == "outsider" else ["Sắp thi", "Kỳ thi mới"])
 

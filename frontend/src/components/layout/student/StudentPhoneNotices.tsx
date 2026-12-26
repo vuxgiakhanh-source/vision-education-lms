@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { usePhone } from '../../../lib/usePhone'
 import { unreadPages, type History, type Notice, type useNotificationHistory } from '../NotificationHistory'
 import { destination, type StudentNotice } from './studentNoticeTargets'
+import { enqueueReads, finishReads, readBatchSize, readDelay, type ReadQueue } from './studentNoticeQueue'
 
 const Notices = createContext<StudentNotice[]>([])
 const Seen = createContext<(ids: number[]) => void>(() => {})
@@ -20,7 +21,7 @@ export function StudentNoticeProvider({ history, children }: {
   const phone = usePhone()
   const { uid, snapshot, saving, markIds } = history
   const [extra, setExtra] = useState<{ source: History; items: Notice[] }>()
-  const [seen, setSeen] = useState<number[]>([])
+  const [queue, setQueue] = useState<ReadQueue>()
   const unread = snapshot?.items.filter(item => !item.is_read) ?? []
   const incomplete = Boolean(snapshot && snapshot.unread > unread.length)
   useEffect(() => {
@@ -33,20 +34,33 @@ export function StudentNoticeProvider({ history, children }: {
   }, [phone, snapshot, incomplete])
 
   const notices = phone ? (extra && extra.source === snapshot ? extra.items : unread).flatMap(destination) : []
-  const flush = useEffectEvent(() => {
-    const pending = seen.filter(id => notices.some(item => item.id === id))
-    const ids = pending.slice(0, 20)
-    setSeen(pending.slice(20))
-    if (ids.length) void markIds(ids)
+  function enqueue(ids: number[]) {
+    if (!uid) return
+    setQueue(old => enqueueReads(old, uid, ids))
+  }
+  const flush = useEffectEvent(async () => {
+    if (!uid || !queue || queue.uid !== uid || saving || !navigator.onLine) return
+    const ids = queue.ids.slice(0, readBatchSize)
+    const saved = await markIds(ids)
+    setQueue(current => finishReads(current, uid, ids, saved))
   })
   useEffect(() => {
-    if (!seen.length || saving) return
-    const timer = window.setTimeout(flush, 100)
-    return () => window.clearTimeout(timer)
-  }, [seen, saving, uid])
+    if (!queue || queue.uid !== uid || saving) return
+    const delay = readDelay(queue.failures)
+    const timer = delay === undefined ? undefined : window.setTimeout(flush, delay)
+    const reconnect = () => {
+      window.clearTimeout(timer)
+      void flush()
+    }
+    window.addEventListener('online', reconnect)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('online', reconnect)
+    }
+  }, [queue, saving, uid])
 
   return <Notices value={notices}>
-    <Seen value={ids => setSeen(old => Array.from(new Set([...old, ...ids])))}>{children}</Seen>
+    <Seen value={enqueue}>{children}</Seen>
   </Notices>
 }
 

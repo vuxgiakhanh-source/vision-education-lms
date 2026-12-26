@@ -57,14 +57,16 @@ export function useNotificationHistory(uid: number | undefined, links: Links, ba
     }, [uid, before, onlyUnread, live, reload, batchStudentReads])
 
     async function save(body: { ids: number[] } | { up_to: number }) {
-        if (!uid || saving) return
+        if (!uid || saving) return false
         setSaving(true)
         setSaveFailed(false)
         try {
             await authenticatedApi.put('/notifications/read', body)
             retry()
+            return true
         } catch {
             setSaveFailed(true)
+            return false
         } finally {
             setSaving(false)
         }
