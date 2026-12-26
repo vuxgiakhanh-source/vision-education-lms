@@ -48,7 +48,7 @@ export function StudentPhoneBadge({ tone, children }: { tone: PhoneTone; childre
 }
 
 /** Một dòng trong thẻ: biểu tượng, tên, dòng phụ. Có href hoặc onClick thì cả dòng bấm được; action là nút riêng ở cuối dòng. */
-export function StudentPhoneRow({ icon: Icon, tone, title, note, end, href, onClick, disabled, action }: {
+export function StudentPhoneRow({ icon: Icon, tone, title, note, end, href, onClick, disabled, action, label }: {
   icon: LucideIcon
   tone: PhoneTone
   title: string
@@ -57,19 +57,20 @@ export function StudentPhoneRow({ icon: Icon, tone, title, note, end, href, onCl
   href?: string
   onClick?: () => void
   disabled?: boolean
+  label?: ReactNode
   action?: ReactNode
 }) {
   const body = <>
     <span className={'grid size-10 flex-none place-items-center rounded-xl ' + phoneTones[tone]} aria-hidden="true"><Icon size={20} strokeWidth={1.9} /></span>
     <span className="min-w-0 flex-1">
       <strong className="line-clamp-2 text-[14.5px] leading-[1.35] font-[650] wrap-anywhere">{title}</strong>
-      {note && <span className="mt-0.5 block text-[12.5px] leading-[1.4] text-[#566d89]">{note}</span>}
+      {note && <span className="mt-0.5 block text-[12.5px] leading-[1.4] text-[#566d89]">{note} {label}</span>}
     </span>
     {end}
   </>
   const line = 'flex min-h-[66px] min-w-0 flex-1 items-center gap-3 px-3.5 py-3 text-left -outline-offset-2! active:bg-[#f2f7fd]'
   return (
-    <li className="flex items-center not-first:border-t not-first:border-[#e9eff7]">
+    <li className="flex items-center not-first:border-t not-first:border-[#e9eff7] has-[[data-student-new]]:bg-[#edf6ff] motion-safe:transition-colors motion-safe:duration-700">
       {href ? <Link href={href} className={line}>{body}</Link>
         : onClick ? <button type="button" className={line} onClick={onClick} disabled={disabled}>{body}</button>
         : <div className={line + ' active:bg-transparent'}>{body}</div>}

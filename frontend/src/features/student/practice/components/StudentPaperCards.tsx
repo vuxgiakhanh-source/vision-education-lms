@@ -1,3 +1,5 @@
+import { StudentNewLabel, studentHighlight } from '../../../../components/layout/student/StudentPhoneNotices'
+import { practiceMatches } from '../../../../components/layout/student/studentNoticeTargets'
 import { BookOpen, ChartNoAxesCombined, ChartSpline, Clock, FileText, Play, UserRound } from 'lucide-react'
 import { type Entry, paperStatusLabels } from '../practiceEntries'
 import type { SavedCollection } from '../types/studentPracticeTypes'
@@ -50,7 +52,7 @@ export function PaperCards({ entries, openEntry, paperStart }: { entries: Entry[
         const status = entry.paperStatus ?? 'unattempted'
         const OwnerIcon = entry.owner === 'teacher' ? BookOpen : UserRound
         return (
-          <li key={entry.id} className={`${styles.libraryCard} ${styles.paperCard}`} data-color={color}>
+          <li key={entry.id} className={`${styles.libraryCard} ${styles.paperCard}${studentHighlight}`} data-color={color}>
             <div className={styles.paperArtwork} aria-hidden="true">
               <span className={styles.paperWorksheet}><Icon size={43} strokeWidth={1.45} /></span>
             </div>
@@ -59,7 +61,7 @@ export function PaperCards({ entries, openEntry, paperStart }: { entries: Entry[
                 {entry.grade && <span>Khối {entry.grade}</span>}
                 <span data-chapter>{entry.category}</span>
               </div>
-              <h3>{entry.title}</h3>
+              <h3>{entry.title} {entry.owner === 'teacher' && <StudentNewLabel matches={item => practiceMatches(item, entry.title)} />}</h3>
               <div className={styles.paperMeta}>
                 <span><OwnerIcon size={14} aria-hidden="true" /> {entry.owner === 'teacher' ? 'Của cô' : 'Của em'}</span>
                 <span><FileText size={14} aria-hidden="true" /> {entry.count} câu</span>

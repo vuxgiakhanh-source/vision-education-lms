@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 import { House, FileText, ClipboardCheck, Calendar, Folder, X } from 'lucide-react'
+import { useStudentNotices } from './StudentPhoneNotices'
 import logo from '../../../assets/images/logo.webp'
 
 const brand = [
@@ -40,13 +41,21 @@ const bottomItem = [
 /** Thanh điều hướng của điện thoại, thay cho menu ba gạch. Bố cục trang tự ẩn thanh này khi đang làm bài. */
 export function StudentBottomNav({ dashboard }: { dashboard: boolean }) {
   const pathname = usePathname()
+  const notices = useStudentNotices()
   return (
     <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-[#dde6f1] bg-white px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] sm:hidden" aria-label="Menu học sinh">
       {navigation.map(({ label, shortLabel, href, icon: Icon }) => {
+        const unread = notices.filter(item => item.path === href)
+        const count = unread.length
+        // Giữ tiêu đề Phòng thi trong khung nhìn khi mở từ thanh điều hướng.
+        const destination = href === '/student-exams' ? href : unread[0]?.href ?? href
         const active = href === '/student-dashboard' ? dashboard : pathname === href ? 'page' : pathname.startsWith(`${href}/`) ? 'location' : undefined
         return (
-          <Link key={href} href={href} className={bottomItem} aria-current={active === true ? 'page' : active || undefined}>
-            <span><Icon size={22} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" /></span>{shortLabel ?? label}
+          <Link key={href} href={destination} aria-label={count ? `${shortLabel ?? label}, ${count} tin mới` : undefined} className={bottomItem} aria-current={active === true ? 'page' : active || undefined}>
+            <span className="relative">
+              <Icon size={22} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
+              {count > 0 && <b aria-hidden="true" className="absolute -top-0.5 left-[32px] min-w-[17px] rounded-full bg-[#dc2033] px-1 text-center text-[10.5px] leading-[17px] font-bold text-white ring-2 ring-white tabular-nums">{count > 99 ? '99+' : count}</b>}
+            </span>{shortLabel ?? label}
           </Link>
         )
       })}

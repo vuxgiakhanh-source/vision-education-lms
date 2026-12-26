@@ -18,6 +18,8 @@ import { StudentAddQuestion, StudentPracticeQuestion } from './StudentPracticeQu
 import { saveCollection, replaceCollection, removeCollection, getPracticeQuestions, getStudentPracticePapers, practiceError, removePracticePaper, startStudentPractice } from '../services/studentPracticeService'
 import type { SavedCollection, KnowledgeFolder } from '../types/studentPracticeTypes'
 import { StudentBankFilter } from './StudentBankFilter'
+import { StudentNewLabel, StudentNoticeSummary } from '../../../../components/layout/student/StudentPhoneNotices'
+import { practiceMatches } from '../../../../components/layout/student/studentNoticeTargets'
 import { PaperCards, paperAction, type PaperStart } from './StudentPaperCards'
 import {
   attemptFilters, comparisonLabels, emptyFilters, formats, getAttemptStatus, matchesAttempt, paperEntry, paperFilters, paperStatusLabels,
@@ -486,6 +488,9 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
               Chưa có đề để luyện. Em có thể tải lên đề Word (.docx).
             </p>)}
 
+        {!questions && papers && <StudentNoticeSummary matches={item =>
+          !papers.some(entry => entry.owner === 'teacher' && practiceMatches(item, entry.title))
+        } />}
         <div className={showPaperCards ? styles.paperResults : `${styles.libraryCard} ${styles.libraryResults}`}>
           {questions && <header className={styles.librarySummary}>
             <h2 className="flex items-center gap-2" aria-live="polite">
@@ -532,7 +537,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
                   onClick={() => showPanel({ kind: 'entry', entry })} title={entry.title}><QuestionPreview entry={entry} /></button></td>
                   : <td><div className={styles.libraryEntry}>
                   <span className={styles.symbol}><FileText size={19} aria-hidden="true" /></span>
-                  <div className="min-w-0"><strong>{entry.title}</strong>
+                  <div className="min-w-0"><strong>{entry.title}</strong> {entry.owner === 'teacher' && <StudentNewLabel matches={item => practiceMatches(item, entry.title)} />}
                     <div className="text-xs text-slate-600 break-words">{entry.grade && `Khối ${entry.grade} · `}{entry.category}</div>
                   </div>
                 </div></td>}

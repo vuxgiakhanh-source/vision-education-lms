@@ -5,9 +5,8 @@ import { Bell, Menu, Search, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { searchText } from '../../../lib/text'
 import { NotificationBadge, NotificationPopover } from '../NotificationPopover'
-import { useNotificationHistory } from '../NotificationHistory'
+import type { useNotificationHistory } from '../NotificationHistory'
 import { usePush } from '../PushToggle'
-import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { StudentProfileDropdown } from './StudentProfileDropdown'
 import { StudentPushReminder } from './StudentPushReminder'
 import { phoneHeaderBanner } from './studentPhoneTabClasses'
@@ -29,7 +28,7 @@ const resultsPanel = [
   '[&>*]:block [&>*]:rounded-[calc(.5*var(--student-unit))] [&>*]:px-[calc(.8*var(--student-unit))] [&>*]:py-[calc(.65*var(--student-unit))] [&>*]:text-[length:calc(.9*var(--student-unit))] [&>a:hover]:bg-[#eaf2fd]',
 ].join(' ')
 
-const studentNotices = {
+export const studentNotices = {
   score_reminder: ['Cô nhắc em ôn lại bài sau 2 lần liên tiếp dưới 7 điểm.', '/student-practice'],
   attendance_reminder: ['Cô nhắc em đi học đều sau 2 buổi vắng liên tiếp.', '/student-schedule'],
   schedule: ['Trung tâm vừa cập nhật lịch học', '/student-schedule'],
@@ -41,7 +40,8 @@ const studentNotices = {
   practice: ['Tự luyện của em có cập nhật', '/student-practice'],
 } as const
 
-export function StudentHeader({ data, user, dashboard, menuOpen, pageLabel, titleSlotRef, onOpenMobileMenu }: {
+export function StudentHeader({ history, data, user, dashboard, menuOpen, pageLabel, titleSlotRef, onOpenMobileMenu }: {
+  history: ReturnType<typeof useNotificationHistory>
   data?: StudentHeaderData
   user: UserProfile
   dashboard: boolean
@@ -51,8 +51,6 @@ export function StudentHeader({ data, user, dashboard, menuOpen, pageLabel, titl
   onOpenMobileMenu: () => void
 }) {
   const noticesId = useId()
-  const profile = useAuthProfile()
-  const history = useNotificationHistory(profile?.id, studentNotices, true)
   const push = usePush(history)
   const resultsId = useId()
   const [query, setQuery] = useState('')

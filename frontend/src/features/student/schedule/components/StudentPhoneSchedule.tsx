@@ -1,3 +1,4 @@
+import { StudentNewLabel, StudentNoticeSummary, studentHighlight } from '../../../../components/layout/student/StudentPhoneNotices'
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { StudentPhoneBadge, StudentPhoneMessage, StudentPhoneSection, StudentPhoneSession, phoneCard, phoneScreen } from '../../../../components/layout/student/StudentPhoneParts'
@@ -27,7 +28,7 @@ function weekLabel(monday: string) {
 
 function StudentSessionCard({ muted, ...session }: ComponentProps<typeof StudentPhoneSession> & { muted?: boolean }) {
     return (
-        <li data-muted={muted || undefined} className={phoneCard + ' group flex items-center gap-[13px] px-4 py-3.5 data-muted:bg-[#f7fafd]'}>
+        <li data-muted={muted || undefined} className={phoneCard + ' group flex items-center gap-[13px] px-4 py-3.5 data-muted:bg-[#f7fafd]' + studentHighlight}>
             <StudentPhoneSession {...session} />
         </li>
     )
@@ -61,7 +62,9 @@ export function StudentPhoneSchedule({ week, today, selectedDate, loadError, upc
     const daySessions = sessions.filter(session => session.date === day)
         .toSorted((first, second) => (first.time ?? '').localeCompare(second.time ?? ''))
     const own = daySessions.filter(session => session.status)
-    const sameLesson = own.flatMap(session => session.sameLesson ?? [])
+    // Ca gốc đã có dòng “Đã chuyển ca” ngay trên danh sách gợi ý.
+    const displayed = new Set(own.map(session => session.id))
+    const sameLesson = own.flatMap(session => session.sameLesson ?? []).filter(session => !displayed.has(session.id))
     const others = Array.from(new Map(sameLesson.map(session => [session.id, session])).values())
         .sort((first, second) => first.starts_at.localeCompare(second.starts_at))
     const later = useLaterSession(upcoming, today)
@@ -72,7 +75,7 @@ export function StudentPhoneSchedule({ week, today, selectedDate, loadError, upc
         const [start, end] = (session.time ?? '').split('–')
         return <StudentSessionCard key={session.id} start={start} end={end} title={session.topic} muted={session.status !== 'mine'}
             note={[session.label, session.className].filter(Boolean).join(' · ')}
-            badge={session.status === 'mine' ? <StudentPhoneBadge tone="blue">Lớp của em</StudentPhoneBadge>
+            badge={session.status === 'mine' ? <><StudentPhoneBadge tone="blue">Lớp của em</StudentPhoneBadge> <StudentNewLabel matches={item => item.href === `/student-schedule?date=${day}`} /></>
                 : session.status === 'transferred' ? <StudentPhoneBadge tone="gray">Đã chuyển ca</StudentPhoneBadge> : undefined} />
     }
 
@@ -104,6 +107,9 @@ export function StudentPhoneSchedule({ week, today, selectedDate, loadError, upc
 
             <StudentPhoneSection title={formatWeekdayDate(day)}>
                 {loadError && <div className="mb-[9px]"><StudentPhoneMessage alert>{loadError}</StudentPhoneMessage></div>}
+                {week && !loadError && <StudentNoticeSummary matches={item =>
+                    item.href === '/student-schedule' || (item.href === `/student-schedule?date=${day}` && !own.some(session => session.status === 'mine'))
+                } />}
                 {own.length ? <ul className="grid gap-[9px]">{own.map(sessionCard)}</ul>
                     : !loadError && <StudentPhoneMessage>{!week ? 'Đang tải lịch…' : day === today ? 'Hôm nay em không có buổi học.' : 'Ngày này em không có buổi học.'}</StudentPhoneMessage>}
                 <div className="mt-[9px]">{transferButton}</div>

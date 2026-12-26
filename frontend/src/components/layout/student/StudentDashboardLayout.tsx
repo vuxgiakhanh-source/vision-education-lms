@@ -5,7 +5,9 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useAuthProfile } from '../../../features/auth/guards/AuthGuard'
 import { getShortName } from '../../../lib/getShortName'
-import { StudentHeader } from './StudentHeader'
+import { useNotificationHistory } from '../NotificationHistory'
+import { StudentNoticeProvider } from './StudentPhoneNotices'
+import { StudentHeader, studentNotices } from './StudentHeader'
 import { PhoneTitleSlot } from './StudentPhoneTitle'
 import { StudentBottomNav, StudentSidebar, navigation } from './StudentSidebar'
 import type { StudentHeaderData, UserProfile } from './layoutTypes'
@@ -43,19 +45,22 @@ export function StudentDashboardLayout({
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null)
   const pathname = usePathname()
   const profile = useAuthProfile()
+  const history = useNotificationHistory(profile?.id, studentNotices, true)
   const displayUser = user ?? { name: profile ? getShortName(profile.full_name) : 'Học sinh' }
   const isDashboard = dashboard ?? pathname === '/student-dashboard'
 
   return (
-    <div className={layout}>
-      <StudentSidebar isOpen={menuOpen} onClose={() => setMenuOpen(false)} dashboard={isDashboard} />
-      <div className={column}>
-        <StudentHeader data={headerData} user={displayUser} dashboard={isDashboard} menuOpen={menuOpen} pageLabel={navigation.find(item => pathname.startsWith(item.href))?.label} titleSlotRef={setTitleSlot} onOpenMobileMenu={() => setMenuOpen(true)} />
-        <main data-student-dashboard={isDashboard || undefined} className={(isDashboard ? column : content) + phoneBottom}>
-          <PhoneTitleSlot value={titleSlot}>{children}</PhoneTitleSlot>
-        </main>
+    <StudentNoticeProvider history={history}>
+      <div className={layout}>
+        <StudentSidebar isOpen={menuOpen} onClose={() => setMenuOpen(false)} dashboard={isDashboard} />
+        <div className={column}>
+          <StudentHeader history={history} data={headerData} user={displayUser} dashboard={isDashboard} menuOpen={menuOpen} pageLabel={navigation.find(item => pathname.startsWith(item.href))?.label} titleSlotRef={setTitleSlot} onOpenMobileMenu={() => setMenuOpen(true)} />
+          <main data-student-dashboard={isDashboard || undefined} className={(isDashboard ? column : content) + phoneBottom}>
+            <PhoneTitleSlot value={titleSlot}>{children}</PhoneTitleSlot>
+          </main>
+        </div>
+        <StudentBottomNav dashboard={isDashboard} />
       </div>
-      <StudentBottomNav dashboard={isDashboard} />
-    </div>
+    </StudentNoticeProvider>
   )
 }

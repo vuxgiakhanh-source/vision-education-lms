@@ -1,3 +1,4 @@
+import { StudentNewLabel, StudentNoticeSummary, studentHighlight } from '../../../../../components/layout/student/StudentPhoneNotices'
 import { useEffect, useState } from 'react'
 import { CalendarClock, CircleCheck, CircleMinus, Clock, ListChecks } from 'lucide-react'
 import { StudentPhoneBadge, StudentPhoneChips, StudentPhoneMessage, StudentPhoneRow, StudentPhoneSection, phoneCard, phonePrimary, phoneScreen, phoneSoft } from '../../../../../components/layout/student/StudentPhoneParts'
@@ -25,9 +26,12 @@ function StudentPendingCard({ exam, starting, onEnter }: {
     const time = waiting ? `${exam.opens_at.slice(11, 16)}, ${homework ? formatDayMonth(exam.opens_at.slice(0, 10)) : exam.duration_minutes + ' phút'}`
         : `${homework ? 'Hạn' : 'Đóng'} ${due.slice(11, 16)}, ${formatDayMonth(due.slice(0, 10))}`
     return (
-        <li id={`exam-${exam.exam_id}`} tabIndex={-1} className={phoneCard + ' p-4'}>
+        <li id={`exam-${exam.exam_id}`} tabIndex={-1} className={phoneCard + ' p-4' + studentHighlight}>
             <div className="mb-[9px] flex items-center justify-between gap-3">
-                <StudentPhoneBadge tone={badge.tone}>{badge.label}</StudentPhoneBadge>
+                <div className="flex items-center gap-2">
+                    <StudentPhoneBadge tone={badge.tone}>{badge.label}</StudentPhoneBadge>
+                    <StudentNewLabel matches={item => item.href === `/student-exams#exam-${exam.exam_id}`} />
+                </div>
                 <span className="text-[12.5px] text-[#566d89]">{waiting ? examDay(exam.opens_at) : timeLeft(due)}</span>
             </div>
             <h3 className="text-[16px] leading-[1.35] font-bold wrap-anywhere">{exam.title}</h3>
@@ -70,6 +74,7 @@ export function StudentPhoneExams({ exams, starting, startError, onEnter, onRevi
         const score = graded.find(item => item.attempt_id === attemptId)
         const submittedAt = attempts.find(item => item.attempt_id === attemptId)?.submitted_at
         return <StudentPhoneRow key={exam.exam_id} icon={submitted ? CircleCheck : CircleMinus} tone={submitted ? 'green' : 'gray'} title={exam.title}
+            label={<StudentNewLabel matches={item => item.href === `/student-exams#exam-${exam.exam_id}`} />}
             note={submitted ? submittedAt ? 'Nộp ' + formatDayMonth(submittedAt.slice(0, 10)) : 'Đã nộp' : 'Đóng ' + formatDayMonth(examDeadline(exam).slice(0, 10))}
             onClick={submitted && attemptId !== null && onReview ? () => onReview(exam.exam_id, attemptId) : undefined}
             end={score ? <b className="text-[18px] text-[#0c7350] tabular-nums">{scoreFormat.format(score.value)}</b>
@@ -83,6 +88,9 @@ export function StudentPhoneExams({ exams, starting, startError, onEnter, onRevi
             {exams === 'loading' ? <StudentPhoneMessage>Đang tải kỳ thi…</StudentPhoneMessage>
                 : exams === 'failed' ? <StudentPhoneMessage alert>Không tải được danh sách kỳ thi.<button type="button" className={phoneSoft + ' mt-3'} onClick={onReload}>Thử lại</button></StudentPhoneMessage>
                 : <>
+                    {view === 'exams' && <StudentNoticeSummary matches={item =>
+                        !loaded?.some(exam => item.href === `/student-exams#exam-${exam.exam_id}`)
+                    } />}
                     {pending.length > 0 && <ul className="grid gap-3" aria-label="Bài đang chờ em">
                         {pending.map(exam => <StudentPendingCard key={exam.exam_id} exam={exam} starting={starting} onEnter={onEnter} />)}
                     </ul>}

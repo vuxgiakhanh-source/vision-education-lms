@@ -5,8 +5,24 @@ import { useLiveRevision, type Topic } from '../../lib/useLiveRevision'
 
 type NoticeTopic = Topic | 'score_reminder' | 'attendance_reminder'
 type Links = Partial<Record<NoticeTopic, readonly [string, string]>>
-type Notice = { title?: string | null; body?: string | null; href?: string | null; id: number; topic: NoticeTopic; created_at: string; is_read: boolean }
-type History = { items: Notice[]; unread: number; more: boolean }
+export type Notice = { title?: string | null; body?: string | null; href?: string | null; id: number; topic: NoticeTopic; created_at: string; is_read: boolean }
+export type History = { items: Notice[]; unread: number; more: boolean }
+// Dùng ngay dữ liệu chuông. Chỉ đọc thêm khi còn tin chưa đọc ngoài trang hiện tại.
+export async function unreadPages(signal: AbortSignal) {
+  const result: Notice[] = []
+  let before: number | undefined
+  while (!signal.aborted) {
+    const { data }: { data: History } = await authenticatedApi.get<History>('/notifications', {
+      params: { unread_only: true, before }, signal,
+    })
+    result.push(...data.items)
+    const last = data.items.at(-1)?.id
+    if (!data.more || !last || (before && last >= before)) break
+    before = last
+  }
+  return result
+}
+
 export function useNotificationHistory(uid: number | undefined, links: Links, batchStudentReads = false) {
     const topics = links.exams ? Object.keys(links).filter(key => !key.endsWith('_reminder')) as Topic[] : []
     const live = useLiveRevision(Boolean(uid), 'notices', ...topics)
@@ -57,13 +73,14 @@ export function useNotificationHistory(uid: number | undefined, links: Links, ba
     const own = uid && snapshot?.uid === uid ? snapshot : undefined
     const data = own && own.before === before && own.onlyUnread === onlyUnread ? own.data : undefined
     return {
-        uid, onlyUnread,
+        uid, onlyUnread, snapshot: own?.data,
         filterUnread(value: boolean) {
             setCursor(undefined)
             setOnlyUnread(value)
             setFailed(false)
         },
         enabled: Boolean(uid), unread: own?.data.unread, data, links, failed, retry, saving, saveFailed,
+        markIds: (ids: number[]) => save({ ids }),
         mark: (id: number) => save({ ids: [id] }),
         // Chỉ tới thông báo mới nhất đã tải, để tin vừa đến sau đó vẫn báo chưa đọc.
         markAll: newest && newest.uid === uid ? () => save({ up_to: newest.id }) : undefined,

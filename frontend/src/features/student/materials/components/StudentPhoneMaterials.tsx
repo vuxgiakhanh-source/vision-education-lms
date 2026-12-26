@@ -3,6 +3,8 @@ import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { kinds } from '../../../../components/materials/materialFormatting'
 import { StudentPhoneChips, StudentPhoneMessage, StudentPhoneSection, phoneCard, phonePrimary, phoneScreen } from '../../../../components/layout/student/StudentPhoneParts'
 import type { StudentMaterial } from '../services/studentMaterialService'
+import { StudentNoticeSummary } from '../../../../components/layout/student/StudentPhoneNotices'
+import { fileMatches } from '../../../../components/layout/student/studentNoticeTargets'
 import { StudentPhoneFileRow } from './StudentPhoneFileRow'
 
 type PhoneFile = { id: string; folders: string[]; material: StudentMaterial }
@@ -81,6 +83,9 @@ export function StudentPhoneMaterials({ files, visible, folder, folderName, quer
             </div>
 
             <div className="mt-5">
+                <StudentNoticeSummary matches={item =>
+                    item.href?.includes('tab=reference') === referenceOnly && !files.some(file => fileMatches(item, file.material))
+                } />
                 {groups.map(group => (
                     <StudentPhoneSection key={group.id} title={group.id === 'no-topic' ? 'Chưa gắn chủ đề' : folderName(group.id)} note={`${group.files.length} tài liệu`}>
                         <ul className={phoneCard}>
