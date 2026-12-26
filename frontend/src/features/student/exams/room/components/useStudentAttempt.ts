@@ -277,17 +277,24 @@ export function useStudentAttempt({ started, examId, draftKey, restoredDraft }: 
         if (!inProgress) return
         // Sau giờ nộp, lưu nháp bị từ chối và khóa lượt; phần chưa gửi đi theo đường Nộp lại.
         const sync = () => { if (canWrite && !locked && !deadlineReached && navigator.onLine) void flush() }
-        if (restoredDraft) sync()
+        const offline = () => {
+            if (!canWrite || locked || deadlineReached || latest.current === saved.current) return
+            setStatus(previous => previous.phase === 'notice' ? previous : { phase: 'failed', text: 'Bài chưa đồng bộ' })
+        }
+        if (!navigator.onLine) offline()
+        else if (restoredDraft) sync()
         const timer = window.setInterval(sync, saveIntervalMs)
         const warn = (event: BeforeUnloadEvent) => {
             if (latest.current === saved.current && !pendingSubmit.current) return
             event.preventDefault()
         }
         window.addEventListener('online', sync)
+        window.addEventListener('offline', offline)
         window.addEventListener('beforeunload', warn)
         return () => {
             window.clearInterval(timer)
             window.removeEventListener('online', sync)
+            window.removeEventListener('offline', offline)
             window.removeEventListener('beforeunload', warn)
         }
     }, [canWrite, deadlineReached, flush, inProgress, locked, restoredDraft])

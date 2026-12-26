@@ -24,6 +24,15 @@ async function run() {
         if (expiry) {
             await button('Vào thi').tap()
             await page.getByText('B', { exact: true }).first().tap()
+            await page.getByText('Chờ đồng bộ', { exact: true }).waitFor()
+            await page.setViewportSize({ width: 1366, height: 900 })
+            const draft = page.getByRole('status').filter({ hasText: 'Đã lưu tạm' })
+            await draft.waitFor()
+            assert.equal(await draft.getAttribute('data-confirmed'), null)
+            await page.setViewportSize({ width: 360, height: 800 })
+            await page.getByText('Chờ đồng bộ', { exact: true }).waitFor()
+            await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+            await page.getByText('Chưa đồng bộ, đừng đóng trang', { exact: true }).waitFor()
             const versions = []
             page.on('request', request => {
                 if (request.url().endsWith('/answers')) versions.push(request.postDataJSON().base_version)

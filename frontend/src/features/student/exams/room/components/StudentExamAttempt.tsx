@@ -77,7 +77,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const answered = questions.filter(item => isAnswerComplete(item, answers[item.id])).length
     const hasPdf = (started.paper.kind === 'pdf' || showPages) && started.paper.has_file
     const { savePhase } = attempt
-    const confirmedSave = phone ? savePhase === 'saved' : status.startsWith('Đã')
+    const confirmedSave = savePhase === 'saved'
     const saveWarning = phone && savePhase === 'failed'
     const phoneStatus = {
         idle: '', pending: 'Chờ đồng bộ', saving: 'Đang lưu…', saved: 'Đã lưu',
