@@ -176,7 +176,7 @@ export const confirm = join(
 )
 
 // Xem bài làm và kết quả luyện tập.
-export const reviewBanner = 'mb-[.5rem] py-[.55rem] px-[.8rem] rounded-[1rem] [background:var(--page-banner-fill)] text-white'
+export const reviewBanner = 'max-sm:hidden mb-[.5rem] py-[.55rem] px-[.8rem] rounded-[1rem] [background:var(--page-banner-fill)] text-white'
 export const reviewBannerPath = 'flex flex-wrap items-center gap-y-[.3rem] gap-x-[.6rem] min-w-0 text-[1.08rem] leading-[1.3] font-[750] tracking-[-.02em]'
 export const reviewToolbar = 'flex flex-wrap items-center gap-y-[.4rem] gap-x-[.75rem] min-w-0 mb-[.75rem] px-[.1rem]'
 export const reviewBannerIcon = 'grid flex-none place-items-center w-[2rem] aspect-square rounded-[.7rem] bg-[#ffffff1f]'

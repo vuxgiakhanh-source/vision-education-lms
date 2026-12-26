@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react'
 import { addCalendarDays, formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
 import { usePhone } from '../../../../lib/usePhone'
 import { phoneSoft } from '../../../../components/layout/student/StudentPhoneParts'
-import { StudentPhoneTitle } from '../../../../components/layout/student/StudentPhoneTitle'
 import { StudentPhoneSchedule } from '../components/StudentPhoneSchedule'
 import { StudentScheduleTransferButton } from '../components/StudentScheduleTransferButton'
 import { StudentPermanentTransferFlow } from '../permanent_transfers/StudentPermanentTransferFlow'
@@ -123,7 +122,6 @@ export function StudentSchedulePage({ initialDate }: { initialDate?: string }) {
 
     return (
         <>
-            {isPermanentTransferOpen && <StudentPhoneTitle title="Đổi lịch học" />}
             {isPermanentTransferOpen ? (
                 <StudentPermanentTransferFlow
                     upcoming={upcoming}

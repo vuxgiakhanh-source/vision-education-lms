@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, Info } from 'lucide-react'
+import { StudentPhoneTitle } from '../../../../components/layout/student/StudentPhoneTitle'
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { formatLocalDateTimeRange } from '../../../../lib/date'
@@ -186,7 +187,10 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
     return (
         <section className="w-full min-w-0 rounded-[24px] border border-(--dashboard-card-line) bg-(image:--dashboard-card-fill) p-4 shadow-(--dashboard-card-shadow) sm:p-6 lg:p-8">
             <header className="flex flex-col gap-4 border-b border-(--dashboard-card-line) pb-5 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex min-w-0 items-center gap-3">
+                <StudentPhoneTitle title="Đổi ca cố định" back={{
+                    label: step === 1 ? 'Về lịch học' : 'Về bước trước', onClick: goBack, disabled: submitting,
+                }} />
+                <div className="hidden min-w-0 items-center gap-3 sm:flex">
                     <button
                         type="button"
                         aria-label={step === 1 ? 'Về lịch học' : 'Về bước trước'}

@@ -5,6 +5,7 @@ import { isAxiosError } from 'axios'
 import { useEffect, useState } from 'react'
 import { preparePdfViewer } from '../../../../../components/exams/ExamPdf'
 import { loadLobby, preloadLobbyPdf, watchLobby } from '../services/studentExamRoomService'
+import { StudentPhoneTitle } from '../../../../../components/layout/student/StudentPhoneTitle'
 import type { LobbyState } from '../types/studentExamRoomTypes'
 import * as ui from '../../../../../components/exams/studentExamClasses'
 
@@ -117,10 +118,11 @@ export function StudentExamLobby({ title, examId, starting, error, onStart, onBa
     const ready = connected && room?.state === 'open'
 
     return (
-        <div className={ui.room}>
+        <div className={ui.room + ' max-sm:min-h-0 max-sm:bg-none'}>
+            <StudentPhoneTitle title="Phòng chờ" focus />
             <section className={ui.receipt} aria-labelledby="student-exam-lobby-title">
                 <Clock3 aria-hidden="true" />
-                <h2 id="student-exam-lobby-title">Phòng chờ · {title}</h2>
+                <h2 id="student-exam-lobby-title"><span className="max-sm:hidden">Phòng chờ · </span>{title}</h2>
                 {notice && <p role="status">{notice}</p>}
                 {!notice && room && room.state !== 'unavailable' && <p>Thời gian làm bài {room.duration_minutes} phút.</p>}
                 {!notice && <>

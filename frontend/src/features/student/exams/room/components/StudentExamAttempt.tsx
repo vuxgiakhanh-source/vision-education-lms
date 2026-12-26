@@ -2,6 +2,8 @@
 
 import { primaryButton, secondaryButton } from '../../../../../components/buttonClasses'
 import { DialogHead } from '../../../../../components/DialogHead'
+import { StudentPhoneTitle } from '../../../../../components/layout/student/StudentPhoneTitle'
+import { usePhone } from '../../../../../lib/usePhone'
 import { confirmDialog } from '../../../../../components/confirmDialog'
 import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, FileText, GraduationCap, Send, Trash2 } from 'lucide-react'
 import Image from 'next/image'
@@ -64,6 +66,9 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     const answerHeading = useRef<HTMLHeadingElement>(null)
     const readingPosition = useRef(0)
     const questionHeading = useRef<HTMLHeadingElement>(null)
+    const phone = usePhone()
+    // Hết giờ vẫn có thể đang đồng bộ hoặc cần nộp lại. Chỉ rời khung thi khi đã chốt.
+    const phoneResult = phone && Boolean(attempt.receipt || attempt.control)
     const fullscreen = useSyncExternalStore(subscribeFullscreen, isFullscreen, () => false)
     // Máy không hỗ trợ toàn màn hình (iPhone Safari) thì không khóa màn làm bài.
     const fullscreenPaused = !fullscreen && !attemptEnded && isFullscreenSupported()
@@ -120,9 +125,9 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
     }
 
     return (
-        <section className={ui.room} data-student-exam-active data-fullscreen-paused={fullscreenPaused || undefined}>
+        <section className={phoneResult ? ui.releasedReviewRoom : ui.room} data-student-exam-active={!phoneResult || undefined} data-fullscreen-paused={fullscreenPaused || undefined}>
             {fullscreenPaused && <StudentExamFullscreenNotice onResume={onResumeFullscreen} />}
-            <header className={ui.topbar}>
+            {phoneResult ? <StudentPhoneTitle title="Phòng thi ảo" note={started.paper.title} focus /> : <header className={ui.topbar}>
                 <div className={ui.brand}><Image src={logo} alt="" className={ui.brandLogo} /><span>Vision<br />Education</span></div>
                 <div className={ui.identity}>
                     <h1 className={ui.identityTitle}>{started.paper.title}</h1>
@@ -148,7 +153,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
                         </button>
                     </div>
                 )}
-            </header>
+            </header>}
             {!attempt.control && attempt.error && <p className={ui.error} role="alert">{attempt.error}</p>}
             {!attemptEnded && locked && (
                 <button type="button" className={ui.secondary} onClick={onBack}>Về danh sách kỳ thi</button>

@@ -2,6 +2,7 @@
 
 import { Check, ClipboardCheck, Contrast, Minus, Pencil, RotateCcw, X } from 'lucide-react'
 import Link from 'next/link'
+import { StudentPhoneTitle } from '../../../../components/layout/student/StudentPhoneTitle'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ExamAnswerFields } from '../../../../components/exams/ExamAnswerFields'
 import { ExamPdf } from '../../../../components/exams/ExamPdf'
@@ -122,6 +123,7 @@ export function StudentPracticeResult({ state, retrying, retryError, onRetry, on
 
     return (
         <section className={ui.releasedReviewRoom}>
+            <StudentPhoneTitle title="Kết quả luyện tập" focus />
             <header className={ui.reviewBanner}>
                 <nav className={ui.reviewBannerPath} aria-label="Vị trí trong Tự luyện">
                     <Link href="/student-practice" className={ui.reviewBack}>

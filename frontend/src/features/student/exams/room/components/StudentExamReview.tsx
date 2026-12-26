@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { MonitorCheck } from 'lucide-react'
+import { StudentPhoneTitle } from '../../../../../components/layout/student/StudentPhoneTitle'
 import { ExamAnswerFields } from '../../../../../components/exams/ExamAnswerFields'
 import { ExamPdf } from '../../../../../components/exams/ExamPdf'
 import { ExamQuestionText } from '../../../../../components/exams/ExamQuestionText'
@@ -40,7 +41,8 @@ export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }:
     const score = typeof result !== 'string' ? formatExamScore(result) : null
 
     return (
-        <section className={released ? ui.releasedReviewRoom : `${ui.room} rounded-2xl p-4 sm:p-6`}>
+        <section className={released ? ui.releasedReviewRoom : `${ui.room} rounded-2xl max-sm:min-h-0 max-sm:bg-none sm:p-6`}>
+            <StudentPhoneTitle title="Xem bài làm" back={{ label: 'Về phòng thi', onClick: onBack }} focus />
             <header className={ui.reviewBanner}>
                 <nav className={ui.reviewBannerPath} aria-label="Vị trí trong Phòng thi ảo">
                     <button type="button" className={ui.reviewBack} onClick={onBack}>
