@@ -77,6 +77,12 @@ export function StudentNoticeSummary({ matches }: { matches: (item: StudentNotic
 
 export const studentHighlight = ' has-[[data-student-new]]:bg-[#edf6ff]! max-sm:motion-safe:transition-colors max-sm:motion-safe:duration-700'
 
+// IntersectionObserver vẫn báo nhãn nằm trong màn hình khi hộp thoại hoặc chuông che nó.
+function labelExposed(label: HTMLElement) {
+  const box = label.getBoundingClientRect()
+  return label.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+}
+
 export function StudentNewLabel({ matches }: { matches: (item: StudentNotice) => boolean }) {
   const path = usePathname()
   const ids = useStudentNotices().filter(item => item.path === path && matches(item)).map(item => item.id).join(',')
@@ -89,9 +95,19 @@ export function StudentNewLabel({ matches }: { matches: (item: StudentNotice) =>
     if (!label || !ids) return
     let timer: number | undefined
     let visible = false
+    let acknowledged = false
     function update() {
       window.clearTimeout(timer)
-      if (visible && !document.hidden) timer = window.setTimeout(acknowledge, 3000)
+      if (acknowledged || !visible || document.hidden || !label) return
+      if (!labelExposed(label)) {
+        timer = window.setTimeout(update, 1000)
+        return
+      }
+      timer = window.setTimeout(() => {
+        if (document.hidden || !labelExposed(label)) return update()
+        acknowledged = true
+        acknowledge()
+      }, 3000)
     }
     // Không đánh dấu các mục dưới nếp gấp hoặc sau thanh điều hướng.
     const observer = new IntersectionObserver(([entry]) => {
@@ -100,10 +116,12 @@ export function StudentNewLabel({ matches }: { matches: (item: StudentNotice) =>
     }, { threshold: 0.9, rootMargin: '0px 0px -76px' })
     observer.observe(label)
     document.addEventListener('visibilitychange', update)
+    document.addEventListener('toggle', update, true)
     return () => {
       window.clearTimeout(timer)
       observer.disconnect()
       document.removeEventListener('visibilitychange', update)
+      document.removeEventListener('toggle', update, true)
     }
   }, [ids])
   return ids ? <span key={ids} ref={ref} data-student-new="" className="inline-flex shrink-0 items-center rounded-full bg-[#d9ebff] px-2 py-1 align-middle text-[11px] leading-none font-bold text-[#1258a9] motion-safe:transition-colors motion-safe:duration-[1600ms] motion-safe:starting:bg-[#1966bd] motion-safe:starting:text-white">Mới</span> : null
