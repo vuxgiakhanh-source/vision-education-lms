@@ -18,6 +18,10 @@ class Backup(BaseModel):
     files: NonNegativeInt
 
 
+class DailyBackup(Backup):
+    complete: bool
+
+
 class Release(BaseModel):
     version: int
     present: bool
@@ -54,6 +58,7 @@ class Report(BaseModel):
     groups: DiskGroups | None = None
     at: float
     backups: list[Backup]
+    daily: list[DailyBackup] | None = None
     versions: list[Release]
     cleanup: Cleanup
     history: dict[date, NonNegativeInt]

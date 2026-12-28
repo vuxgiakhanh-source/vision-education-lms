@@ -1,12 +1,49 @@
 """Run as the rootless Podman owner in ~/vision-lms-live, alongside release_retention.py."""
 import json
 import os
+import re
 import shutil
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from subprocess import SubprocessError, check_output, run
 
-from release_retention import ROLES, inventory, revision, snapshot
+if __package__:
+    from .release_retention import ROLES, inventory, revision, snapshot
+else:
+    from release_retention import ROLES, inventory, revision, snapshot
+
+
+def daily_archives(blocks=Path("backups/daily/blocks")):
+    # Read authenticated manifests through the backup tool. Never publish paths or block IDs.
+    try:
+        catalog = json.loads(check_output(
+            [sys.executable, "-B", "ops/daily/vps_daily.py", "list"], timeout=30))
+        sizes = {}
+
+        def size(entry):
+            total = 0
+            for key in entry["blocks"]:
+                if not re.fullmatch("[a-f0-9]{64}", key):
+                    return None
+                if key not in sizes:
+                    path = blocks / (key + ".bin")
+                    sizes[key] = path.stat().st_size if path.is_file() else 0
+                if not sizes[key]:
+                    return None
+                total += sizes[key]
+            return total
+
+        result = []
+        for data in catalog:
+            database = size(data["db"])
+            files = [size(entry) for entry in data["files"].values()]
+            complete = bool(database) and None not in files
+            result.append(dict(at=datetime.fromisoformat(data["captured"]).timestamp(),
+                               database=database or 0, files=sum(n or 0 for n in files), complete=complete))
+        return sorted(result, key=lambda item: item["at"], reverse=True)
+    except (OSError, SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def archives():
@@ -95,7 +132,8 @@ def generate(folder):
         groups = disk_groups()
     except (OSError, StopIteration, KeyError, ValueError, SubprocessError):
         groups = None
-    report = dict(groups=groups, at=now.timestamp(), versions=releases, backups=archives(), cleanup=cleanup(now),
+    report = dict(groups=groups, at=now.timestamp(), versions=releases, backups=archives(),
+                  daily=daily_archives(), cleanup=cleanup(now),
                   history={k: v for k, v in history.items() if k > cutoff})
     temp = target.with_suffix(".tmp")
     temp.write_text(json.dumps(report))

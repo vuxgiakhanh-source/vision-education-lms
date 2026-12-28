@@ -31,11 +31,14 @@ const labels = {
     cache: 'Bộ nhớ đệm VPS',
     releases: 'Mã triển khai',
 }
+type Backup = { at: number; database: number; files: number }
+type DailyBackup = Backup & { complete: boolean }
 type Report = {
     groups: Record<keyof typeof labels, number> | null
     at: number
     versions: { version: number; present: boolean; web: number; api: number; sweeper: number }[]
-    backups: { at: number; database: number; files: number }[]
+    backups: Backup[]
+    daily?: DailyBackup[] | null
     history: Record<string, number>
     cleanup: { enabled: boolean; delta: number | null; log: { at: number; removed: number; delta: number | null }[] }
 }
@@ -86,7 +89,7 @@ const stamp = (t?: number) => (t ? date(new Date(t * 1000).toISOString()) : '—
 export function Operations({ refresh }: { refresh: number }) {
     const revision = useLiveRevision(true, 'admin_operations', 'admin_access')
     const { data, error } = useRead<Data>('/admin/operations', refresh + revision, true)
-    const [backup, inspect] = useState<Report['backups'][number]>()
+    const [backup, inspect] = useState<(Backup & { complete: boolean; daily: boolean })>()
     const [parts, expand] = useState(false)
     const [check, verify] = useState(false)
     const [all, show] = useState(false)
@@ -102,8 +105,12 @@ export function Operations({ refresh }: { refresh: number }) {
     if (!data) return <Load error={error} />
     const { report: r, used, total, files, database, now } = data
     const versions = r?.versions ?? [],
-        backups = r?.backups ?? [],
+        backups = [
+            ...(r?.daily ?? []).map(b => ({ ...b, daily: true })),
+            ...(r?.backups ?? []).map(b => ({ ...b, daily: false, complete: !!(b.database && b.files) })),
+        ].sort((a, b) => b.at - a.at),
         latest = backups[0],
+        daily = r?.daily?.[0],
         cleanup = r?.cleanup,
         last = cleanup?.log[0]
     const ready = versions.slice(1).filter((v) => v.present).length
@@ -116,17 +123,24 @@ export function Operations({ refresh }: { refresh: number }) {
     if (!r || stale)
         alerts.push(['warn', 'Báo cáo VPS', r ? 'Quá 15 phút chưa cập nhật' : 'Chưa nhận được báo cáo', r?.at])
     if (r && !stale) {
-        if (!latest || !latest.database || !latest.files)
-            alerts.push(['error', 'Sao lưu thiếu tệp', 'Thiếu bản SQL hoặc tệp đính kèm trên VPS.', latest?.at])
-        else if (now - latest.at > 86400)
-            alerts.push(['warn', 'Sao lưu quá hạn', 'Đã quá 24 giờ từ bản lưu gần nhất trên VPS.', latest.at])
+        if (!r.daily)
+            alerts.push(['warn', 'Sao lưu tự động', 'Chưa đọc được danh sách bản sao lưu hằng ngày trên VPS.'])
+        else if (!daily)
+            alerts.push(['error', 'Sao lưu tự động', 'Chưa có bản sao lưu hằng ngày trên VPS.'])
+        else if (!daily.complete)
+            alerts.push(['error', 'Sao lưu tự động thiếu dữ liệu', 'Thiếu dữ liệu SQL hoặc tệp đính kèm.', daily.at])
+        else if (now - daily.at > 86400)
+            alerts.push(['warn', 'Sao lưu quá hạn', 'Đã quá 24 giờ từ bản tự động gần nhất trên VPS.', daily.at])
         else
             alerts.push([
                 'ok',
-                'Sao lưu đủ tệp',
-                'SQL ' + bytes(latest.database) + ' và tệp nén ' + bytes(latest.files) + '.',
-                latest.at,
+                'Sao lưu tự động',
+                'Bản hằng ngày trên VPS có đủ các khối dữ liệu.',
+                daily.at,
             ])
+        const archive = r.backups[0]
+        if (archive && (!archive.database || !archive.files))
+            alerts.push(['error', 'Bản lưu thủ công thiếu tệp', 'Thiếu bản SQL hoặc tệp nén trên VPS.', archive.at])
         if (versions[0])
             alerts.push([
                 versions[0].present ? 'ok' : 'error',
@@ -219,9 +233,9 @@ export function Operations({ refresh }: { refresh: number }) {
                     }
                     note={
                         latest ? (
-                            latest.database && latest.files ? (
+                            latest.complete ? (
                                 <span className={chip('green', { dot: 'hide' })}>
-                                    <CircleCheck size={14} className="h-[14px] w-[14px]" /> Đủ tệp
+                                    <CircleCheck size={14} className="h-[14px] w-[14px]" /> {latest.daily ? 'Tự động' : 'Đủ tệp'}
                                 </span>
                             ) : (
                                 <span className={chip('orange')}>Thiếu tệp</span>
@@ -300,10 +314,10 @@ export function Operations({ refresh }: { refresh: number }) {
                                         <td>{bytes(b.database)}</td>
                                         <td>{bytes(b.files)}</td>
                                         <td>
-                                            {b.database && b.files ? (
+                                            {b.complete ? (
                                                 <span className={chip('green', tableChip)}>
                                                     <CircleCheck size={14} />
-                                                    Đủ tệp
+                                                    {b.daily ? 'Tự động' : 'Đủ tệp'}
                                                 </span>
                                             ) : (
                                                 <span className={chip('orange', tableChip)}>Thiếu tệp</span>
@@ -551,7 +565,8 @@ export function Operations({ refresh }: { refresh: number }) {
                     <div className={opLine}>
                         Tệp nén <b>{bytes(backup.files)}</b>
                     </div>
-                    <p>Đủ tệp chưa xác nhận khả năng phục hồi. Chỉ bao gồm bản lưu trên VPS.</p>
+                    {backup.daily && <p>Bản tự động tính theo các khối đã nén và mã hóa. Các bản có thể dùng chung khối dữ liệu.</p>}
+                    <p>Kiểm tra đủ tệp trên VPS chưa bao gồm bước khôi phục thử.</p>
                 </Modal>
             )}
             {check && (
