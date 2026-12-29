@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { TeacherReviewPartOptions } from '../../components/TeacherReviewPartOptions'
 import type { ReviewPartScore, ReviewPartScoring } from '../../reviewScoring'
 import type { usePdfDocument } from '../../components/TeacherPdfPages'
@@ -8,7 +9,8 @@ import { TeacherPdfQuestionCard, type PdfQuestionDraft } from './TeacherPdfQuest
 import type { PdfQuestionReview, ReviewablePdfKind } from '../usePdfQuestionReview'
 
 /** Nội dung tab "Duyệt câu": chọn phần, điểm phần, loại câu và thẻ từng câu cắt từ PDF. */
-export function TeacherPdfQuestionReview({ review, document, partScore, worksheetAnswers, onDraftChange, onKindChange, onPartScore, onOpenWorksheet }: {
+export function TeacherPdfQuestionReview({ review, document, partScore, worksheetAnswers, onDraftChange, onKindChange, onPartScore, onOpenWorksheet, tags }: {
+    tags?: ReactNode
     review: PdfQuestionReview
     document: ReturnType<typeof usePdfDocument>
     /** Điểm của phần đang xem trên phiếu; không có khi phần thuộc đề khác với đề đang khai phiếu. */
@@ -77,6 +79,7 @@ export function TeacherPdfQuestionReview({ review, document, partScore, workshee
                 key={`${draftKey}:${question.kind}`}
                 document={document}
                 question={question}
+                tags={tags}
                 draft={worksheetAnswers ? { ...draft, answers: worksheetAnswers } : draft}
                 next={nextQuestionPosition(review.foundSections, question)}
                 onPage={() => review.setJump({ page: question.page })}

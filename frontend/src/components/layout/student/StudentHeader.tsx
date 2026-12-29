@@ -71,6 +71,8 @@ export function StudentHeader({ history, data, user, dashboard, menuOpen, pageLa
         { title: 'Buổi học', panel: dashboard ? '#sessions' : '/student-dashboard#sessions' },
         { title: 'Thành viên', panel: dashboard ? '#members' : '/student-dashboard#members' },
       ].filter(item => searchText(item.title).includes(normalized))
+  // Ô này chỉ biết tên các mục; tên tài liệu thì mở kho với sẵn từ khóa để tìm tiếp.
+  const materialsHref = '/student-materials?q=' + encodeURIComponent(query.trim())
   const resultsOpen = showResults && Boolean(normalized)
 
   useEffect(() => {
@@ -110,11 +112,12 @@ export function StudentHeader({ history, data, user, dashboard, menuOpen, pageLa
           <button type="button" className="-me-2 grid size-9 flex-none place-items-center rounded-full sm:hidden" aria-label="Đóng tìm kiếm" onClick={closeSearch}><X size={20} aria-hidden="true" /></button>
         </form>
         <div className={resultsPanel} id={resultsId} hidden={!resultsOpen}>
-          {results.length === 0 ? <p>Không tìm thấy kết quả.</p> : results.map(item => dashboard && (data || item.panel.startsWith('#')) ? (
+          {results.map(item => dashboard && (data || item.panel.startsWith('#')) ? (
             <a key={item.title} href={data ? '#' + item.panel : item.panel} onClick={closeSearch}>{item.title}</a>
           ) : (
             <Link key={item.title} href={item.panel} onClick={closeSearch}>{item.title}</Link>
           ))}
+          <Link href={materialsHref} onClick={closeSearch}>Tìm “{query.trim()}” trong Kho tài liệu</Link>
         </div>
       </div>
       <div className="flex items-center gap-[calc(.45*var(--student-unit))] max-lg:ms-auto lg:gap-[calc(1.65*var(--student-unit))]">

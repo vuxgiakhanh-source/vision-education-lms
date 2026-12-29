@@ -6,7 +6,7 @@ import { teacherClassPanels } from '../../components/teacherClassPanelClasses'
 import { classPanels } from '../../../../../components/materials/materialWorkspace'
 import Link from 'next/link'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowRight, BookOpen, FileText, GraduationCap, Plus, Settings, Users, RotateCcw } from 'lucide-react'
+import { ArrowRight, BookOpen, GraduationCap, Plus, Settings, RotateCcw } from 'lucide-react'
 import { isAxiosError } from 'axios'
 import { useTeacherClassList } from '../useTeacherClassList'
 import { createTeacherClass, type EndClassResult, restoreTeacherClass } from '../services/teacherClassesService'
@@ -24,6 +24,13 @@ import overview from '../components/teacherClassOverviewClasses'
 function subscribeToClassHash(onChange: () => void) {
     window.addEventListener('hashchange', onChange)
     return () => window.removeEventListener('hashchange', onChange)
+}
+
+/** Gộp các thứ cùng giờ để vừa một dòng trên thẻ: "T6 · 18:00–21:00", "CN · 18:00–21:00" thành "T6, CN · 18:00–21:00". */
+function shortSchedule(schedule: string[]) {
+    const days = new Map<string, string[]>()
+    for (const [day, time] of schedule.map(item => item.split(' · '))) days.set(time, [...days.get(time) ?? [], day])
+    return [...days].map(([time, names]) => `${names.join(', ')} · ${time}`).join('; ')
 }
 
 export function TeacherClassesPage({ attendanceTarget }: {
@@ -95,7 +102,7 @@ export function TeacherClassesPage({ attendanceTarget }: {
                                 {selectedClass.grade !== undefined && <><span className={styles.separator} aria-hidden="true" /><span>Khối {selectedClass.grade}</span></>}
                                 <span className={styles.separator} aria-hidden="true" /><h1 aria-current="page">{selectedClass.title}</h1>
                             </nav>
-                            {selectedClass.live && <span className={styles.sessionStatus} data-state="live">Đang diễn ra</span>}
+                            {selectedClass.live && <span className={styles.sessionStatus} data-state="live">Đang học</span>}
                             {realClass?.status === 'ended' && <span className={styles.sessionStatus} data-state="past">Đã kết thúc</span>}
                         </div>
                         {canEditClass && realClass?.status === 'ended' ? <button type="button" className={styles.button}
@@ -178,18 +185,16 @@ export function TeacherClassesPage({ attendanceTarget }: {
                                     <li key={`db-${entry.id}`}>
                                         <a className={`${overview.tile} ${entry.status === 'live' ? overview.liveTile : ''}`} href={`#lop-hoc/db-${entry.id}`}>
                                             <div className={overview.tileHead}>
-                                                <div>
-                                                    <h3 title={entry.name}>{entry.name}</h3>
-                                                    <p title={entry.schedule.join(' · ') || undefined}>{entry.schedule.length ? entry.schedule.join(' · ') : 'Chưa có lịch'}</p>
-                                                </div>
-                                                <span className={entry.status === 'live' ? overview.live : overview.state}>
-                                                    {({ live: 'Đang diễn ra', active: 'Đang hoạt động', upcoming: 'Sắp khai giảng', ended: 'Đã kết thúc' })[entry.status]}
-                                                </span>
+                                                <h3 title={entry.name}>{entry.name}</h3>
+                                                {/* Lớp đang mở bình thường không cần nhãn, để chỗ cho tên lớp. */}
+                                                {entry.status === 'live' && <span className={overview.live}>Đang học</span>}
+                                                {entry.status === 'upcoming' && <span className={overview.upcoming}>Sắp khai giảng</span>}
+                                                <p className="mt-0! basis-full" title={entry.schedule.join(' · ') || undefined}>{shortSchedule(entry.schedule) || 'Chưa có lịch'}</p>
                                             </div>
                                             <div className={overview.tileFooter}>
                                                 <span className={overview.stats}>
-                                                    <span><Users size={15} aria-hidden="true" />{entry.students}/{entry.capacity} học sinh</span>
-                                                    <span><FileText size={15} aria-hidden="true" />{entry.lessons} buổi</span>
+                                                    <span>{entry.students}/{entry.capacity} học sinh</span>
+                                                    <span>{entry.lessons} buổi</span>
                                                 </span>
                                                 <span className={overview.arrow}><ArrowRight size={15} aria-hidden="true" /></span>
                                             </div>

@@ -31,7 +31,7 @@ const styles = {
         'gap-[0.65rem] min-h-16 [padding:0.85rem_1rem_0.65rem] rounded-[1.35rem] text-white',
         'bg-[linear-gradient(151deg,transparent_43%,#3e84c130_43.2%,transparent_74%),linear-gradient(100deg,#12294b,#1b3e6d_58%,#24558d)]',
         '[&>svg]:w-8 [&>svg]:h-8 [&>svg]:p-[0.375rem] [&>svg]:rounded-[0.75rem] [&>svg]:bg-[#ffffff1f]',
-        '[&_h1]:font-bold [&_h1]:text-[21px] [&_h1]:leading-[1.3] [&_h1]:tracking-[-0.025em]',
+        '[&_h1]:font-bold [&_h1]:text-[21px] [&_h1]:leading-[1.3] [&_h1]:tracking-[-.02em]',
         '[@media(max-width:639px)]:[&_h1]:text-[19px]',
     ].join(' '),
     tools: [
@@ -151,7 +151,7 @@ const styles = {
         'grid-cols-[repeat(3,1fr)]',
         '[@media(max-width:650px)]:grid-cols-[1fr]',
     ].join(' '),
-    scroll: 'max-h-[max(17rem,calc(100dvh_-_27rem))] overflow-auto [scrollbar-width:thin] [scrollbar-color:#b8cae6_transparent]',
+    scroll: 'relative max-h-[max(17rem,calc(100dvh_-_27rem))] overflow-auto [scrollbar-width:thin] [scrollbar-color:#b8cae6_transparent]',
     head: [
         'grid grid-cols-[1rem_minmax(0,2.4fr)_1fr_1.1fr_1.25fr_9rem] items-center gap-[0.85rem] [padding:0.38rem_0.7rem]',
         'min-h-[2.85rem]',

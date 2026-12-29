@@ -99,7 +99,7 @@ export function StudentExamList({
                 ) : exams.length ? (
                     <StudentExamEmptyState icon={CalendarDays} title="Không có bài phù hợp với bộ lọc.">Thử chọn loại bài hoặc trạng thái khác.</StudentExamEmptyState>
                 ) : (
-                    <StudentExamEmptyState icon={CalendarDays} title="Bạn chưa có kỳ thi được giao.">Khi cô giao bài thi, kỳ thi sẽ hiện ở đây.</StudentExamEmptyState>
+                    <StudentExamEmptyState icon={CalendarDays} title="Em chưa có kỳ thi được giao.">Khi cô giao bài thi, kỳ thi sẽ hiện ở đây.</StudentExamEmptyState>
                 )
             ) : (
                 <ul className={`${styles.examList} gap-0! border-t border-[#e3ebf7]`}>

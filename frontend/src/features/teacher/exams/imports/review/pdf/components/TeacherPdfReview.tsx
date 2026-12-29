@@ -199,6 +199,23 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
         }
     }
 
+    // Bỏ phần hoặc đổi loại câu làm mất đáp án của phần, nên hỏi trước khi phần đã có đáp án.
+    async function confirmLosingAnswers(part: WorksheetPart, question: string) {
+        return !part.answers?.some(answers => answers.some(answer => answer.trim())) || confirmDialog(question)
+    }
+
+    async function changePartKind(part: WorksheetPart, kind: ReviewablePdfKind) {
+        if (!await confirmLosingAnswers(part, 'Đổi loại câu sẽ xóa đáp án đã nhập ở phần này. Tiếp tục?')) return
+        worksheetChanged.current = true
+        updateWorksheetPart(part.id, current => ({ ...current, kind, answers: undefined, statementCounts: undefined }))
+    }
+
+    async function removePart(part: WorksheetPart, index: number) {
+        if (!await confirmLosingAnswers(part, `Bỏ phần ${index + 1} sẽ xóa đáp án đã nhập ở phần này. Tiếp tục?`)) return
+        worksheetChanged.current = true
+        setWorksheetParts(previous => (previous ?? parts).filter(item => item.id !== part.id))
+    }
+
     function addPart() {
         worksheetChanged.current = true
         const id = nextPartId.current++
@@ -316,7 +333,7 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
                                     scoring={scoring}
                                     locked={published}
                                     onCount={count => updateWorksheetPart(part.id, current => ({ ...current, count }))}
-                                    onKind={kind => updateWorksheetPart(part.id, current => ({ ...current, kind, answers: undefined, statementCounts: undefined }))}
+                                    onKind={kind => void changePartKind(part, kind)}
                                     onStatements={(question, count) => updateWorksheetPart(part.id, current => ({
                                         ...current,
                                         answers: current.answers?.map((answer, index) => index === question ? answer.slice(0, count) : answer),
@@ -324,22 +341,18 @@ export function TeacherPdfReview({ practice = false, bankOnly = false, pdfUrl, f
                                     }))}
                                     onAnswer={(question, values) => changeWorksheetAnswer(part, question, values)}
                                     onScore={score => editPartScore(part, score)}
-                                    onRemove={!published && parts.length > 1 ? () => {
-                                        worksheetChanged.current = true
-                                        setWorksheetParts(previous => (previous ?? parts).filter(item => item.id !== part.id))
-                                    } : undefined}
+                                    onRemove={!published && parts.length > 1 ? () => void removePart(part, index) : undefined}
                                 />
                             ))}
                         </form>}
-                        {mode === 'review' && tagKey && !practice && !published && <TeacherReviewQuestionTags
-                            key={tagKey} folders={folders} value={tags[tagKey]}
-                            onChange={value => {
-                                worksheetChanged.current = true
-                                setTags(current => ({ ...current, [tagKey]: value }))
-                            }} />}
                         {mode === 'review' && <TeacherPdfQuestionReview review={{ ...review, question: cardQuestion }} document={pdf} partScore={activeScoredPart?.scoring}
                             worksheetAnswers={worksheetAnswers} onDraftChange={changeQuestionDraft} onKindChange={changeQuestionKind}
-                            onPartScore={score => activeScoredPart && editPartScore(activeScoredPart.part, score)} onOpenWorksheet={openWorksheet} />}
+                            onPartScore={score => activeScoredPart && editPartScore(activeScoredPart.part, score)} onOpenWorksheet={openWorksheet}
+                            tags={tagKey && !practice && !published && cardQuestion && <TeacherReviewQuestionTags number={cardQuestion.number} folders={folders} value={tags[tagKey]}
+                                onChange={value => {
+                                    worksheetChanged.current = true
+                                    setTags(current => ({ ...current, [tagKey]: value }))
+                                }} />} />}
                     </div>
                     <footer className="exam-review-footer" aria-busy={saving}>
                         {mode === 'review' ? (

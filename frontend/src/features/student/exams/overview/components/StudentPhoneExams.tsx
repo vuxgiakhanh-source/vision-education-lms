@@ -1,9 +1,9 @@
 import { StudentNewLabel, StudentNoticeSummary, studentHighlight } from '../../../../../components/layout/student/StudentPhoneNotices'
 import { useEffect, useState } from 'react'
-import { CalendarClock, CircleCheck, CircleMinus, Clock, ListChecks } from 'lucide-react'
+import { CalendarClock, CircleCheck, CircleMinus, Clock, ListChecks, Timer } from 'lucide-react'
 import { StudentPhoneBadge, StudentPhoneChips, StudentPhoneMessage, StudentPhoneRow, StudentPhoneSection, phoneCard, phonePrimary, phoneScreen, phoneSoft } from '../../../../../components/layout/student/StudentPhoneParts'
 import { formatDayMonth } from '../../../../../lib/date'
-import { scoreFormat } from '../../../../../lib/score'
+import { scoreFormat, scoreTone } from '../../../../../lib/score'
 import type { StudentExamListItem, StudentExamListProps } from './StudentExamList'
 import { closedExamLabel, examAction, examBadge, examDay, examDeadline, isHomework, pendingExams, timeLeft } from './studentPhoneExamText'
 import { useExamScores } from './useExamScores'
@@ -39,6 +39,8 @@ function StudentPendingCard({ exam, starting, onEnter }: {
                 {exam.question_count !== undefined ? <span><ListChecks size={16} aria-hidden="true" />{exam.question_count} câu</span>
                     : <span><ListChecks size={16} aria-hidden="true" />{homework ? `Bài tập${exam.homework_week ? ` buổi ${exam.homework_week}` : ''}` : 'Kiểm tra'}</span>}
                 <span><Clock size={16} aria-hidden="true" />{time}</span>
+                {/* Đồng hồ chạy ngay khi bấm vào bài, nên em phải biết trước được làm bao lâu. */}
+                {(!waiting || homework) && exam.duration_minutes && <span><Timer size={16} aria-hidden="true" />Làm trong {exam.duration_minutes} phút</span>}
             </p>
             {action && <button type="button" className={(exam.state === 'lobby' ? phoneSoft : phonePrimary) + ' mt-3.5'} disabled={starting !== null} onClick={() => onEnter(exam.exam_id)}>
                 {starting === exam.exam_id ? 'Đang vào…' : action}
@@ -77,7 +79,7 @@ export function StudentPhoneExams({ exams, starting, startError, onEnter, onRevi
             label={<StudentNewLabel matches={item => item.href === `/student-exams#exam-${exam.exam_id}`} />}
             note={submitted ? submittedAt ? 'Nộp ' + formatDayMonth(submittedAt.slice(0, 10)) : 'Đã nộp' : 'Đóng ' + formatDayMonth(examDeadline(exam).slice(0, 10))}
             onClick={submitted && attemptId !== null && onReview ? () => onReview(exam.exam_id, attemptId) : undefined}
-            end={score ? <b className="text-[18px] text-[#0c7350] tabular-nums">{scoreFormat.format(score.value)}</b>
+            end={score ? <b className={'text-[18px] tabular-nums ' + scoreTone(score.value)}>{scoreFormat.format(score.value)}</b>
                 : <StudentPhoneBadge tone={!submitted && closedExamLabel(exam) === 'Quá hạn' ? 'red' : 'gray'}>{submitted ? 'Chưa có điểm' : closedExamLabel(exam)}</StudentPhoneBadge>} />
     }
 

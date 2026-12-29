@@ -39,7 +39,7 @@ export async function getExamSourceFile(source: ExamSourceInfo, signal: AbortSig
 }
 
 export type PdfQuestionKind = 'multiple_choice' | 'true_false' | 'short_answer' | 'unknown'
-export type PdfReviewFlag = { code: string; message: string }
+export type PdfReviewFlag = { code: string; message: string; severity?: 'error' | 'info' }
 
 export type PdfReviewQuestion = {
     number: number

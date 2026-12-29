@@ -106,7 +106,7 @@ const styles = {
         '[&[data-grade="12"]]:[--ink:#1856ab] [&[data-grade="12"]]:[--bg:#eaf3ff] [&[data-grade="12"]]:[--border:#d3e5ff]',
         '[&[data-grade="12"]]:[--arc:#1460cb09]',
         '[&_b]:flex [&_b]:items-center [&_b]:gap-[8px] [&_b]:text-[16px] [&_b]:text-[color:var(--ink)]',
-        '[&_strong]:block [&_strong]:text-[24px] [&_strong]:tracking-[-.04em] [&_strong]:[margin:7px_0_4px]',
+        '[&_strong]:block [&_strong]:text-[24px] [&_strong]:tracking-[-.02em] [&_strong]:[margin:7px_0_4px]',
         '[&_summary]:font-semibold',
         '[&_strong_span]:text-[14px] [&_strong_span]:font-semibold [&_strong_span]:text-[#516785]',
         '[&_button]:text-[13px] [&_button]:[padding:5px_2px]! [&_button]:text-[color:var(--ink,#1757a9)]',

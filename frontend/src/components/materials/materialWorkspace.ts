@@ -63,7 +63,7 @@ export const workspaceContainer = [
 export const fileBrowser = [
     'material-file-browser [&_svg]:flex-none [&_svg]:size-[1.25em] [&_svg]:stroke-[1.8]',
     '[&_.lesson-dialog]:w-[min(32rem,100%_-_24px)]!',
-    '[&_.class-search_input]:text-[#091a38]! [&_.class-search_input]:[font:400_.9rem/1.5_var(--teacher-reference-font)]! [&_.class-search_input]:tracking-[-.035em]',
+    '[&_.class-search_input]:text-[#091a38]! [&_.class-search_input]:[font:400_.9rem/1.5_var(--teacher-reference-font)]! [&_.class-search_input]:tracking-[-.02em]',
     '[&_.class-search_input::placeholder]:text-[#526a8b] [&_.class-search_input::placeholder]:opacity-100',
     '[&_input[type=checkbox]]:size-4 [&_input[type=checkbox]]:m-0 [&_input[type=checkbox]]:accent-[#0856bd] [&_input[type=checkbox]]:cursor-pointer',
     '[&_:is(button,summary,input,select,textarea):not(:where(.files-week-search_input)):focus-visible]:outline-2!',
@@ -93,7 +93,7 @@ export const fileCard = [
 export const fileHeading = [
     'flex items-center gap-[.55rem] [&>div]:min-w-0',
     '[&_h2]:block! [&_h2]:m-0 [&_h2]:text-[#091a38] [&_h2]:text-[clamp(1rem,.92rem_+_.36vw,1.28rem)]!',
-    '[&_h2]:font-extrabold! [&_h2]:tracking-[-.044em]! [&_h2]:leading-[1.3] [&_h2]:wrap-anywhere',
+    '[&_h2]:font-extrabold! [&_h2]:tracking-[-.02em]! [&_h2]:leading-[1.3] [&_h2]:wrap-anywhere',
     '[&_p]:mt-1 [&_p]:text-[#536b8d] [&_p]:text-[.84rem]',
 ].join(' ')
 
@@ -103,7 +103,7 @@ export const fileSelection = 'flex min-h-9 items-center justify-between gap-2 te
 
 export const libraryScroll = [
     '[@container_class-workspace_(width>56rem)]:flex-auto! [@container_class-workspace_(width>56rem)]:min-h-0',
-    '[@container_class-workspace_(width>56rem)]:overflow-auto [@container_class-workspace_(width>56rem)]:overscroll-y-contain',
+    '[@container_class-workspace_(width>56rem)]:overflow-auto',
     '[@container_class-workspace_(width>56rem)]:[scrollbar-width:thin] [@container_class-workspace_(width>56rem)]:[scrollbar-color:#bbcce5_transparent]',
     '[@container_class-workspace_(width>56rem)]:content-start',
 ].join(' ')

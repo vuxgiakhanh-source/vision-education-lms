@@ -44,7 +44,7 @@ export function TeacherClassificationPrompt() {
         try {
             await navigator.clipboard.writeText(value)
             setFallback('')
-            setStatus('Đã sao chép vào clipboard')
+            setStatus('Đã chép. Cô dán vào AI kèm đề Word để gắn nhãn từng câu.')
         } catch {
             setFallback(value)
         }
@@ -60,26 +60,27 @@ export function TeacherClassificationPrompt() {
             if (value) await copy(value)
             else setStatus('Chưa có bài nào trong cây Ngân hàng câu hỏi.')
         } catch {
-            setStatus('Chưa tải được cây kiến thức. Bấm Lấy prompt để thử lại.')
+            setStatus('Chưa tải được cây kiến thức. Cô thử lại nhé.')
         } finally {
             setBusy(false)
         }
     }
 
-    return <>
-        <button type="button" className={b.outline + ' ' + b.promptButton} disabled={busy} aria-busy={busy}
+    return <div className="relative">
+        <button type="button" disabled={busy} aria-busy={busy} title="Dán vào AI kèm đề Word để gắn nhãn từng câu rồi tải lên"
+            className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-[.48rem] rounded-[.7rem] bg-white px-[.8rem] py-[.45rem] text-[.85rem] font-bold whitespace-nowrap text-[#114a9e] hover:bg-[#edf5ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default"
             onClick={() => void fetchPrompt()}>
-            <ClipboardCopy aria-hidden="true" />{busy ? 'Đang lấy prompt…' : 'Lấy prompt'}
+            <ClipboardCopy size={16} aria-hidden="true" />{busy ? 'Đang chép…' : 'Chép lệnh cho AI'}
         </button>
-        <span role="status" className={status ? b.promptToast : undefined}>{status}</span>
-        {fallback && <TeacherBankDialog icon={ClipboardCopy} title="Sao chép prompt" close={() => setFallback('')} wide>
+        <div role="status" className={status ? 'absolute top-[calc(100%+.5rem)] right-0 z-10 w-max max-w-[min(22rem,80vw)] rounded-[.8rem] border border-[#dbe5f5] bg-white p-[.8rem] text-[.82rem] font-normal text-[#176346] shadow-[0_8px_24px_#12294b24]' : undefined}>{status}</div>
+        {fallback && <TeacherBankDialog icon={ClipboardCopy} title="Chép lệnh cho AI" close={() => setFallback('')} wide>
             <p>Trình duyệt chưa cho sao chép tự động. Cô có thể chọn và sao chép đoạn dưới.</p>
-            <textarea className={b.promptText} aria-label="Prompt gắn nhãn đề Word" readOnly value={fallback}
+            <textarea className={b.promptText} aria-label="Lệnh cho AI gắn nhãn đề Word" readOnly value={fallback}
                 rows={14} onFocus={event => event.currentTarget.select()} />
             <div className={dialogFooter}>
                 <button type="button" className={primaryButton}
                     onClick={() => void copy(fallback)}>Thử sao chép lại</button>
             </div>
         </TeacherBankDialog>}
-    </>
+    </div>
 }

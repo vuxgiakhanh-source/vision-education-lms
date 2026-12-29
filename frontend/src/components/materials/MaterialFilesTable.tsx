@@ -39,8 +39,9 @@ export function MaterialFilesTable<File extends MaterialRow>({
         if (selectAll.current) selectAll.current.indeterminate = files.some(file => checked.includes(file.id)) && !allChecked
     }, [allChecked, checked, files])
 
-    const scroll = library ? libraryScroll + ' [@container_class-workspace_(width>56rem)]:[&_thead]:sticky [@container_class-workspace_(width>56rem)]:[&_thead]:top-0 [@container_class-workspace_(width>56rem)]:[&_thead]:z-1' : ''
-    return <div className={'max-w-full overflow-auto rounded-[.7rem] ' + scroll} role="region" aria-labelledby={headingId} tabIndex={0}>
+    // Màn rộng: danh sách lăn trong khung và giữ hàng tiêu đề, khung cao gần hết màn hình.
+    const scroll = (library ? libraryScroll : '') + ' [@container_class-workspace_(min-width:39.01rem)]:max-h-[max(20rem,calc(100dvh_-_12.5rem))] [@container_class-workspace_(min-width:39.01rem)]:[&_thead]:sticky [@container_class-workspace_(min-width:39.01rem)]:[&_thead]:top-0 [@container_class-workspace_(min-width:39.01rem)]:[&_thead]:z-1'
+    return <div className={'relative max-w-full overflow-auto rounded-[.7rem] ' + scroll} role="region" aria-labelledby={headingId} tabIndex={0}>
         <table aria-labelledby={headingId} className="w-full border-spacing-0 text-start text-[.84rem] [@container_class-workspace_(max-width:39rem)]:block
             [&_input]:m-0 [&_input]:size-4 [&_input]:cursor-pointer [&_input]:accent-[#0856bd]">
             <thead className="[@container_class-workspace_(max-width:39rem)]:block [&_th]:bg-[#eaf2fd] [&_th]:px-[.45rem] [&_th]:py-[.62rem] [&_th]:text-start [&_th]:font-extrabold [&_th]:text-[#142d52]">

@@ -52,20 +52,21 @@ const styles = {
         'bg-[#edf6f0] border-[#c4dccc]',
         '[&_.ve-teacher-class-overview-tileHead]:[border-inline-start-color:#20734a]',
     ].join(' '),
-    state: 'flex-none text-[#445d7e] text-[.75rem] font-[650] whitespace-nowrap',
+    upcoming: 'flex-none -my-1 rounded-[2rem] bg-[#fdf0d5] px-[.55rem] py-[.25rem] text-[.75rem] font-[750] whitespace-nowrap text-[#855000]',
     tileHead: [
-        've-teacher-class-overview-tileHead flex justify-between items-start [gap:.35rem_.65rem] [border-inline-start:4px_solid_var(--grade-ink)] rounded-[3px]',
+        've-teacher-class-overview-tileHead flex flex-wrap justify-between items-center [gap:.2rem_.65rem] [border-inline-start:4px_solid_var(--grade-ink)] rounded-[3px]',
         'ps-[.7rem] min-w-0 wrap-anywhere',
         '[&>:first-child]:flex-1 [&>:first-child]:min-w-0',
     ].join(' '),
     live: [
         'inline-flex items-center justify-self-start gap-[.35rem] [padding:.25rem_.45rem] rounded-[2rem] bg-[#d5f0df]',
-        'text-[#17552b] text-[.73rem] font-[750] whitespace-nowrap',
+        'flex-none -my-1 text-[#17552b] text-[.75rem] font-[750] whitespace-nowrap',
         "[&::before]:[content:''] [&::before]:w-[.43rem] [&::before]:aspect-square [&::before]:rounded-[50%]",
         '[&::before]:[background:currentColor]',
     ].join(' '),
     tileFooter: [
-        'flex items-center flex-wrap [gap:.38rem_.65rem]',
+        // Nút mũi tên luôn nằm cuối hàng, không rớt xuống dòng riêng khi thẻ hẹp.
+        'flex items-center gap-[.5rem]',
         'justify-between ms-[.9rem]',
     ].join(' '),
     stats: [
@@ -75,7 +76,7 @@ const styles = {
         '[&>span+span]:[border-inline-start:1px_solid_var(--card-border)] [&>span+span]:ps-[.55rem]',
     ].join(' '),
     arrow: [
-        'grid place-items-center w-9 h-[1.85rem] ms-auto [border:1px_solid_var(--card-border)] rounded-[.65rem]',
+        'grid flex-none place-items-center w-[1.85rem] h-[1.85rem] ms-auto [border:1px_solid_var(--card-border)] rounded-[.65rem]',
         'text-[color:var(--grade-ink)]',
     ].join(' '),
     create: [

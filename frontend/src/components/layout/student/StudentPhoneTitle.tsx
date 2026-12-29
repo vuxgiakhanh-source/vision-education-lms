@@ -26,7 +26,7 @@ export function StudentPhoneTitle({ title, note, back, focus }: {
       </button>}
       <div className="@container min-w-0 flex-1">
         <h1 ref={focus ? focusHeading : undefined} tabIndex={focus ? -1 : undefined}
-          className={`leading-[1.2] font-[750] tracking-[-.035em] outline-none ${focus || back ? 'text-[clamp(17px,11cqw,24px)] text-balance' : 'truncate text-[clamp(21px,6.1vw,25px)]'}`}>{title}</h1>
+          className={`leading-[1.2] font-[750] tracking-[-.02em] outline-none ${focus || back ? 'text-[clamp(17px,11cqw,24px)] text-balance' : 'truncate text-[clamp(21px,6.1vw,25px)]'}`}>{title}</h1>
         {note && <p className="mt-0.5 truncate text-[13.5px] leading-[1.35] text-[#d3e1f5]">{note}</p>}
       </div>
     </div>,

@@ -73,7 +73,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
         void getTeacherTransferOptions(transferFromSessionId, transferStudentId, request.signal, editingTransfer ? session.id : undefined).then(result => {
             if (request.signal.aborted) return
             if (editingTransfer && result.original_session_id !== session.id) {
-                setActionError('Lượt chuyển ca đã thay đổi. Đóng hộp thoại rồi tải lại danh sách.')
+                setActionError('Lượt chuyển ca đã thay đổi. Đóng hộp thoại rồi mở lại.')
                 return
             }
             setOptions(result)
@@ -87,6 +87,8 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
         ? [...attendance.students].sort((first, second) => assignmentOrder[first.assignment] - assignmentOrder[second.assignment])
         : []
     const canMark = typeof attendance === 'object' && attendance?.can_mark
+    // Danh sách tự cập nhật, nên nút tải lại chỉ hiện khi mất kết nối hoặc có dòng lưu hỏng.
+    const needsReload = attendance === 'failed' || reconnecting || Object.values(rowSaves).some(save => save && !save.saving)
     const closed = typeof attendance === 'object' && Boolean(attendance?.closed_at)
     const participants = students.filter(student => student.assignment !== 'transferred_out' || student.absent || student.can_mark_after_close)
     const totals = { present: 0, absent: 0, pending: 0 }
@@ -184,7 +186,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
             dialog.current?.close()
             reloadAttendance()
         } catch (error) {
-            setActionError(attendanceError(error, 'Chưa xác nhận được kết quả. Đóng hộp thoại rồi tải lại danh sách để kiểm tra.'))
+            setActionError(attendanceError(error, 'Chưa xác nhận được kết quả. Đóng hộp thoại rồi xem lại danh sách.'))
         } finally {
             setActionBusy(false)
         }
@@ -232,9 +234,8 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                             </div>
                         </div>
                         <div className="attendance-live-actions">
-                            {closed && <span className="attendance-tag" role="status">Đã tính vắng</span>}
-                            <button className="class-button attendance-reload" type="button" aria-label="Tải lại danh sách" title="Tải lại danh sách"
-                                onClick={reloadAttendance} disabled={!attendance || hasPendingSave}><RefreshCw size={16} aria-hidden="true" /></button>
+                            {needsReload && <button className="class-button" type="button" onClick={reloadAttendance} disabled={!attendance || hasPendingSave}>
+                                <RefreshCw size={16} aria-hidden="true" />Tải lại danh sách</button>}
                             {attendance && attendance !== 'failed' && attendance.can_add &&
                                 <button type="button" className="class-button class-primary" disabled={hasPendingSave}
                                     onClick={() => { setFilter(''); setAdding(true) }}><Plus size={16} aria-hidden="true" />

@@ -1,12 +1,14 @@
+import { TeacherTrueFalseChoice } from '../../components/TeacherTrueFalseChoice'
 import { Pencil } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { questionKindLabel } from '../../components/TeacherReviewPartOptions'
 import { TeacherPdfQuestionImage, type PdfQuestionPosition, type usePdfDocument } from '../../components/TeacherPdfPages'
 import type { PdfReviewQuestion } from '../../../../../../../components/exams/examSourceService'
 
 export type PdfQuestionDraft = { text: string; checked: boolean; answers: string[] }
 
-export function TeacherPdfQuestionCard({ document, question, draft, next, onChange, onPage }: {
+export function TeacherPdfQuestionCard({ document, question, draft, next, onChange, onPage, tags }: {
+    tags?: ReactNode
     document: ReturnType<typeof usePdfDocument>
     question: PdfReviewQuestion
     draft: PdfQuestionDraft
@@ -26,6 +28,7 @@ export function TeacherPdfQuestionCard({ document, question, draft, next, onChan
                 <div className="exam-review-pdf-card-title">
                     <h3>Câu {number}</h3>
                     <span className="exam-review-badge">{questionKindLabel[kind]}</span>
+                    {tags}
                     <label className="exam-review-pdf-card-state" data-confirmed={draft.checked || undefined}>
                         <input type="checkbox" aria-label="Đã đối chiếu với trang gốc" checked={draft.checked}
                             onChange={(event) => onChange({ ...draft, checked: event.target.checked })} />
@@ -77,16 +80,11 @@ export function TeacherPdfQuestionCard({ document, question, draft, next, onChan
                         if (field.value && field.validity.valid) onChange({ ...draft, answers: Array.from({ length: field.valueAsNumber }, (_, i) => draft.answers[i] ?? '') })
                     }} /></label>
                     {Array.from({ length: slotCount }, (_, index) => (
-                        <label key={index}>Ý {String.fromCharCode(97 + index)}
-                            <select value={draft.answers[index] ?? ''} onChange={(event) => {
-                                const answer = event.target.value
-                                onChange({ ...draft, answers: Array.from({ length: slotCount }, (_, i) => i === index ? answer : draft.answers[i] ?? '') })
-                            }}>
-                                <option value="">Chọn</option>
-                                <option>Đúng</option>
-                                <option>Sai</option>
-                            </select>
-                        </label>
+                        <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[.55rem] bg-[#f3f7fd] p-[.6rem] max-[480px]:grid-cols-1">
+                            <span>Ý {String.fromCharCode(97 + index)}</span>
+                            <TeacherTrueFalseChoice label={String.fromCharCode(97 + index)} value={draft.answers[index] ?? ''} onChange={answer =>
+                                onChange({ ...draft, answers: Array.from({ length: slotCount }, (_, i) => i === index ? answer : draft.answers[i] ?? '') })} />
+                        </div>
                     ))}
                 </div>
             )}

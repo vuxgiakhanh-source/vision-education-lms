@@ -4,6 +4,7 @@ import { randomUuid } from '../../../../lib/randomUuid'
 import { useInputDialog } from '../../../../components/useInputDialog'
 import { StudentPaperLabelsDialog } from './StudentPaperLabelsDialog'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
+import { usePhone } from '../../../../lib/usePhone'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowDownUp, BookOpen, Eye, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, CloudUpload, Shuffle, FileText, Layers, LayoutGrid, List, Play, RotateCcw, SlidersHorizontal, UserRound, LibraryBig } from 'lucide-react'
@@ -313,6 +314,7 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
   const pageCount = Math.max(1, Math.ceil(results.length / pageSize))
   const currentPage = Math.min(page, pageCount)
   const offset = (currentPage - 1) * pageSize
+  const phone = usePhone()
   const visible = questions ? results : results.slice(offset, offset + pageSize)
   const noun = questions ? 'câu hỏi' : 'đề'
 
@@ -512,7 +514,20 @@ export function StudentPracticeLibrary({ initialSource, questionFilter, uploadin
           {showPaperCards ? (
             visible.length ? <PaperCards entries={visible} openEntry={entry => showPanel({ kind: 'entry', entry })} paperStart={paperStart} /> :
               !hideNoMatch && <p className={`${styles.libraryCard} p-5 text-center text-[#526885]`}>Không có đề phù hợp với bộ lọc.</p>
-          ) : <div className={questions ? styles.questionRows : undefined} tabIndex={questions ? 0 : undefined}
+          ) : questions && phone ? <ul className="border-t border-[#e2eaf5]" aria-label="Danh sách câu hỏi">
+            {visible.map(entry => <li key={entry.id} className="flex gap-1 border-b border-[#e8eef7] py-3 last:border-b-0">
+              <label className="grid size-11 flex-none cursor-pointer place-items-center"><input type="checkbox" className="size-5 accent-blue-600"
+                aria-label={'Chọn câu ' + entry.title} checked={selected.includes(entry.id)}
+                onChange={event => setSelected(event.target.checked ? [...selected, entry.id] : selected.filter(id => id !== entry.id))} /></label>
+              <button type="button" className="min-w-0 flex-1 pt-2 pe-2 text-start" onClick={() => showPanel({ kind: 'entry', entry })}>
+                <span className="line-clamp-3 text-[15px] leading-[1.5] font-semibold wrap-anywhere text-[#132a4c]"><QuestionPreview entry={entry} /></span>
+                <span className="mt-1.5 block text-[13px] leading-[1.4] text-[#566d89]">
+                  {[entry.owner === 'teacher' ? 'Của cô' : 'Của em', entry.grade && `Khối ${entry.grade}`, entry.bank?.difficulty, comparisonLabels[getAttemptStatus(entry)]].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+            </li>)}
+            {!visible.length && !hideNoMatch && <li className="p-5 text-center text-[#526885]">Không có câu hỏi phù hợp với bộ lọc.</li>}
+          </ul> : <div className={questions ? styles.questionRows : undefined} tabIndex={questions ? 0 : undefined}
             role={questions ? 'region' : undefined} aria-label={questions ? 'Danh sách câu hỏi có thể cuộn' : undefined}>
             <table className={styles.libraryTable} aria-label={questions ? 'Danh sách câu hỏi' : 'Danh sách đề'}>
             <thead><tr>

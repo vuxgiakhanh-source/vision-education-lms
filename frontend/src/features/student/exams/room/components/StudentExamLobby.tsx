@@ -113,7 +113,7 @@ export function StudentExamLobby({ title, examId, starting, error, onStart, onBa
     const seconds = String(left % 60).padStart(2, '0')
     const notice = room?.state === 'cancelled' ? 'Giáo viên đã hủy kỳ thi.'
         : room?.state === 'closed' ? 'Phòng thi đã đóng.'
-        : room?.state === 'unavailable' ? 'Bạn không còn quyền vào phòng thi này.'
+        : room?.state === 'unavailable' ? 'Em không còn quyền vào phòng thi này.'
         : room?.state === 'upcoming' ? 'Giờ thi đã thay đổi. Phòng chờ chưa mở.' : ''
     const ready = connected && room?.state === 'open'
 

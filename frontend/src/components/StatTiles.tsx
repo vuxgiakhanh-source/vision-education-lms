@@ -28,9 +28,9 @@ const tileIcon = [
 ].join(' ')
 const tileText = [
     'min-w-0',
-    '[&>span]:block [&>span]:text-[.89rem] [&>span]:font-extrabold [&>span]:leading-[1.28] [&>span]:tracking-[-.05em]',
+    '[&>span]:block [&>span]:text-[.89rem] [&>span]:font-extrabold [&>span]:leading-[1.28] [&>span]:tracking-[-.02em]',
     '[&>strong]:block [&>strong]:mt-[calc(3_*_var(--metric-unit))] [&>strong]:text-[clamp(1.28rem,1.03rem_+_.75vw,1.72rem)]',
-    '[&>strong]:font-extrabold [&>strong]:leading-[1.16] [&>strong]:tracking-[-.06em]',
+    '[&>strong]:font-extrabold [&>strong]:leading-[1.16] [&>strong]:tracking-[-.02em]',
     '[@container(max-width:33rem)]:[&>span]:text-[.775rem]',
     '[@container(max-width:33rem)]:[&>strong]:text-[clamp(1rem,4.5cqw,1.28rem)]',
 ].join(' ')

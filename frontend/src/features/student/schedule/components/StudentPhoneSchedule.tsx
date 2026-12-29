@@ -108,7 +108,7 @@ export function StudentPhoneSchedule({ week, today, selectedDate, loadError, upc
             <StudentPhoneSection title={formatWeekdayDate(day)}>
                 {loadError && <div className="mb-[9px]"><StudentPhoneMessage alert>{loadError}</StudentPhoneMessage></div>}
                 {week && !loadError && <StudentNoticeSummary matches={item =>
-                    item.href === '/student-schedule' || (item.href === `/student-schedule?date=${day}` && !own.some(session => session.status === 'mine'))
+                    (item.href === '/student-schedule' && day === today) || (item.href === `/student-schedule?date=${day}` && !own.some(session => session.status === 'mine'))
                 } />}
                 {own.length ? <ul className="grid gap-[9px]">{own.map(sessionCard)}</ul>
                     : !loadError && <StudentPhoneMessage>{!week ? 'Đang tải lịch…' : day === today ? 'Hôm nay em không có buổi học.' : 'Ngày này em không có buổi học.'}</StudentPhoneMessage>}

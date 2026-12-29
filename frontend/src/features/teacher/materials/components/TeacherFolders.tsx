@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isAxiosError } from 'axios'
 import { Pencil } from 'lucide-react'
+import { randomUuid } from '../../../../lib/randomUuid'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { folderIndex, readFolders, saveFolders, type Scope, type Tree } from '../services/teacherFolderService'
 import { TeacherFolderEditor } from './TeacherFolderEditor'
@@ -63,6 +64,16 @@ export function useTeacherFolders(scope: Scope, grade: number, enabled = true) {
         } finally {
             setBusy(false)
         }
+    }
+    /** Thêm một mục vào cây và trả về mã của nó. Tên đã có ở cùng chỗ thì dùng lại mục đó. */
+    async function add(parent: string, name: string, kind: 'folder' | 'type') {
+        if (!tree) return
+        const same = tree.nodes.find(node => node.parent === parent && node.name.toLocaleLowerCase('vi') === name.toLocaleLowerCase('vi'))
+        if (same) return same.id
+        const id = 'f-' + randomUuid()
+        if (await save({ ...tree, nodes: [...tree.nodes, { id, name, kind, parent }] })) return id
+        // Cây vừa đổi ở nơi khác: nạp bản mới để lần bấm sau lưu được.
+        setRetry(value => value + 1)
     }
     function picker(ids: string[], itemGrade: string, done?: () => void) {
         const choices = options.filter((o) => o.grade === itemGrade)
@@ -140,5 +151,5 @@ export function useTeacherFolders(scope: Scope, grade: number, enabled = true) {
                 )}
         </>
     )
-    return { control, options, ancestors, picker, ready: Boolean(tree), version: tree?.version }
+    return { control, options, ancestors, picker, add, busy, error, ready: Boolean(tree), version: tree?.version }
 }

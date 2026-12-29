@@ -269,7 +269,7 @@ const styles = {
         '[&_.teacher-page-heading]:[background:var(--page-banner-fill)]',
         '[&_.teacher-page-heading_:is(h1,.detail-path)]:text-[19px]',
         '[&_.teacher-page-heading_:is(h1,.detail-path)]:leading-[1.3] [&_.teacher-page-heading_:is(h1,.detail-path)]:font-bold',
-        '[&_.teacher-page-heading_:is(h1,.detail-path)]:tracking-[-0.025em]',
+        '[&_.teacher-page-heading_:is(h1,.detail-path)]:tracking-[-.02em]',
         '[&_.teacher-page-title]:flex [&_.teacher-page-title]:min-w-0 [&_.teacher-page-title]:items-center',
         '[&_.teacher-page-title]:gap-[0.625rem]',
         '[&_.teacher-page-icon]:grid [&_.teacher-page-icon]:place-items-center [&_.teacher-page-icon]:flex-none',

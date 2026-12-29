@@ -45,7 +45,7 @@ const styles = {
         'flex items-center gap-[.65rem]',
         'p-[.6rem] rounded-[.8rem] text-[#087752] bg-[#e3f8ee]',
     ].join(' '),
-    scroll: 'max-h-[28dvh] overflow-auto mt-[.7rem] [border:1px_solid_#e3eaf6] rounded-[.75rem]',
+    scroll: 'relative max-h-[28dvh] overflow-auto mt-[.7rem] [border:1px_solid_#e3eaf6] rounded-[.75rem]',
     drop: 've-teacher-import-dialog-drop',
     primary: 've-teacher-import-dialog-primary',
     error: 've-teacher-import-dialog-error',

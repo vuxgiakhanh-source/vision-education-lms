@@ -438,9 +438,9 @@ export function TeacherPaperSettings({
                                     <div className={b.settingQuestion} key={q.id}>
                                         <strong>Câu {q.number}</strong>
                                         <div className={b.paperSettingGrid}>
-                                            <TeacherReviewQuestionTags folders={folders}
+                                            <div className="flex flex-wrap items-center gap-1.5"><TeacherReviewQuestionTags folders={folders} number={q.number}
                                                 value={q.id in changes ? changes[q.id] ?? undefined : details.question_classification?.[q.id]}
-                                                onChange={tag => setChanges(old => ({ ...old, [q.id]: tag ?? null }))} />
+                                                onChange={tag => setChanges(old => ({ ...old, [q.id]: tag ?? null }))} /></div>
                                             <label>
                                                 Chủ đề (tùy chọn)
                                                 <input

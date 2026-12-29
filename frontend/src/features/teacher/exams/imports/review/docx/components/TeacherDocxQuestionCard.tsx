@@ -1,14 +1,17 @@
-import { Pencil } from 'lucide-react'
-import { useId, useState } from 'react'
+import { Pencil, TriangleAlert } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
 import { questionEditText, splitQuestionEdit } from '../../../../../../../components/exams/ExamQuestionText'
 import { MathFormula } from '../../../../../../../lib/math'
+import { TeacherTrueFalseChoice } from '../../components/TeacherTrueFalseChoice'
 import { questionKindLabel } from '../../components/TeacherReviewPartOptions'
 import type { DocxReviewBlock, DocxReviewQuestion } from '../../../../../../../components/exams/examSourceService'
 import { docxQuestionOptions, type DocxDraft, type DocxQuestionKind } from '../docxPaper'
 import { ExamDocxBlocks } from '../../../../../../../components/exams/ExamDocxBlocks'
 
 // contentLocked: đề đã phát hành, chỉ đổi đáp án; nội dung câu giữ như học sinh đang thấy.
-export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChange, sourceFileId }: {
+export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChange, sourceFileId, tags }: {
+    /** Nhãn kiến thức, dạng bài, mức độ của câu. */
+    tags?: ReactNode
     sourceFileId: number
     contentLocked: boolean
     question: DocxReviewQuestion
@@ -29,13 +32,16 @@ export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChan
         if (edit === undefined) return <ExamDocxBlocks blocks={blocks} sourceFileId={sourceFileId} />
         const { parts, rest } = splitQuestionEdit(edit, blocks)
         return <>{parts.map((part, index) => {
-            if (typeof part === 'string') return part
+            if (typeof part === 'string') return <span key={index} className="whitespace-pre-line">{part}</span>
             if ('latex' in part) return <MathFormula key={index} latex={part.latex} className="exam-docx-math" />
             return <ExamDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceFileId} />
         })}<ExamDocxBlocks blocks={rest} sourceFileId={sourceFileId} /></>
     }
     const setAnswer = (key: string, value: string) => onChange({ ...draft, answers: { ...draft.answers, [key]: value } })
     const suggestion = question.answer.status === 'suggested' ? question.answer.value : null
+    const suggestionFilled = suggestion !== null && (typeof suggestion === 'string'
+        ? (draft.answers.choice ?? draft.answers.short) === suggestion
+        : Object.entries(suggestion).every(([label, value]) => draft.answers[label] === (value ? 'Đúng' : 'Sai')))
 
     return (
         <article className="exam-review-pdf-card">
@@ -43,6 +49,7 @@ export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChan
                 <div className="exam-review-pdf-card-title">
                     <h3>Câu {question.number}</h3>
                     <span className="exam-review-badge">{questionKindLabel[kind]}</span>
+                    {tags}
                     {question.flags.some((flag) => flag.code === 'formula_unverified') && (
                         <span className="exam-review-pdf-card-state">Cần đối chiếu</span>
                     )}
@@ -76,8 +83,11 @@ export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChan
                     ))}
                 </div>
             ) : <div className="exam-review-pdf-card-copy">{question.stem.length || draft.edits.stem ? contentFor('stem', question.stem) : 'Xem nội dung trích từ Word.'}</div>}
-            {question.flags.map((flag) => <p className="exam-review-note" key={flag.code}>{flag.message}</p>)}
-            {suggestion !== null && (
+            {question.flags.map((flag) => <p key={flag.code} className={flag.severity === 'error'
+                ? 'flex items-start gap-2 rounded-[.6rem] border border-[#f1c98b] bg-[#fff4e2] px-3 py-2 text-[#6f3d00]' : 'exam-review-note'}>
+                {flag.severity === 'error' && <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}{flag.message}
+            </p>)}
+            {suggestion !== null && (suggestionFilled ? <p className="exam-review-note">Đáp án điền sẵn từ tệp Word.</p> :
                 <p className="exam-review-note">Gợi ý từ tệp: {typeof suggestion === 'string' ? suggestion
                     : Object.entries(suggestion).map(([key, value]) => `${key} ${value ? 'Đúng' : 'Sai'}`).join(' · ')}</p>
             )}
@@ -95,14 +105,10 @@ export function TeacherDocxQuestionCard({ question, draft, contentLocked, onChan
             {kind === 'true_false' && (
                 <div className="exam-review-pdf-card-statements">
                     {options.map(([option, blocks]) => (
-                        <label key={option}>
+                        <div key={option} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[.55rem] bg-[#f3f7fd] p-[.6rem] max-[480px]:grid-cols-1">
                             <span>{option}. {contentFor(option, blocks)}</span>
-                            <select value={draft.answers[option] ?? ''} onChange={(event) => setAnswer(option, event.target.value)}>
-                                <option value="">Chọn</option>
-                                <option>Đúng</option>
-                                <option>Sai</option>
-                            </select>
-                        </label>
+                            <TeacherTrueFalseChoice label={option} value={draft.answers[option] ?? ''} onChange={value => setAnswer(option, value)} />
+                        </div>
                     ))}
                 </div>
             )}

@@ -146,7 +146,7 @@ export function DocumentFolders({ referenceOnly, editor, custom, grade, grades, 
         <header className={`flex items-center gap-1 ${collapsed
             ? 'justify-center [@container_class-workspace_(max-width:56rem)]:justify-between'
             : 'mb-[1.55rem] justify-between [@container_class-workspace_(max-width:56rem)]:mb-4'}`}>
-            <h2 className={`mr-auto items-center gap-[.8rem] text-[1.23rem] leading-[1.3] font-extrabold tracking-[-.04em] ${collapsed ? 'hidden! [@container_class-workspace_(max-width:56rem)]:flex!' : 'flex'}`}>
+            <h2 className={`mr-auto items-center gap-[.8rem] text-[1.23rem] leading-[1.3] font-extrabold tracking-[-.02em] ${collapsed ? 'hidden! [@container_class-workspace_(max-width:56rem)]:flex!' : 'flex'}`}>
                 <span className="grid size-[2.45rem] place-items-center rounded-xl bg-[#e4edff] text-[#175fe2]"><Folder aria-hidden /></span>Thư mục
             </h2>
             {!collapsed && byTopic && editor}

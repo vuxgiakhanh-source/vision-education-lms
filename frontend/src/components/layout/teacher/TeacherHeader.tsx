@@ -71,7 +71,7 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
                 }
             }}>
                 <Search className="size-[1.43rem] shrink-0 [@media(max-width:480px)]:size-[1.05rem]" strokeWidth={1.8} aria-hidden="true" />
-                <input type="search" aria-label="Tìm kiếm" value={search} onChange={event => { setSearch(event.target.value); setSearchOpen(true) }} onFocus={() => setSearchOpen(true)} onKeyDown={event => { if (event.key === 'Escape') setSearchOpen(false) }} className="min-w-0 flex-1 bg-transparent py-[.55rem] text-[.97rem] leading-[1.5] tracking-[-.04em] outline-none placeholder:text-[#526a8b] [@media(max-width:480px)]:text-[.83rem]" placeholder={placeholder} />
+                <input type="search" aria-label="Tìm kiếm" value={search} onChange={event => { setSearch(event.target.value); setSearchOpen(true) }} onFocus={() => setSearchOpen(true)} onKeyDown={event => { if (event.key === 'Escape') setSearchOpen(false) }} className="min-w-0 flex-1 bg-transparent py-[.55rem] text-[.97rem] leading-[1.5] tracking-[-.02em] outline-none placeholder:text-[#526a8b] [@media(max-width:480px)]:text-[.83rem]" placeholder={placeholder} />
             </form>
             {!isExamPage && searchOpen && query && (
                 <TeacherSearchResults query={query} close={() => { setSearchOpen(false); setSearch('') }} />
@@ -83,8 +83,8 @@ export function TeacherHeader({ menuOpen, onOpenMenu }: { menuOpen: boolean; onO
                 <NotificationBadge count={history.unread} />
             </button>
             <button type="button" popoverTarget="teacher-profile" aria-label={`Tài khoản ${teacherName}`} className="flex items-center gap-[.45rem] lg:gap-[.8rem]">
-                <span aria-hidden="true" className="grid size-[3.05rem] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[1.23rem] font-extrabold tracking-[-.08em] text-[#153568] [@media(max-width:480px)]:size-[2.35rem] [@media(max-width:480px)]:text-[.98rem]">{initials}</span>
-                <strong className="hidden whitespace-nowrap text-[1.02rem] font-extrabold tracking-[-.045em] sm:inline">{title} {teacherName}</strong>
+                <span aria-hidden="true" className="grid size-[3.05rem] place-items-center rounded-full bg-[linear-gradient(145deg,#e2eafb,#f2f5fc)] text-[1.23rem] font-extrabold tracking-[-.02em] text-[#153568] [@media(max-width:480px)]:size-[2.35rem] [@media(max-width:480px)]:text-[.98rem]">{initials}</span>
+                <strong className="hidden whitespace-nowrap text-[1.02rem] font-extrabold tracking-[-.02em] sm:inline">{title} {teacherName}</strong>
                 <ChevronDown size={13} className="hidden sm:block" aria-hidden="true" />
             </button>
             <NotificationPopover id="teacher-notifications" history={history} push={push} teacher />

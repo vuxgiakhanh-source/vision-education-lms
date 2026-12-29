@@ -44,8 +44,9 @@ function libraryGrades(current: number | null | undefined) {
     return current == null ? [] : [12, 11, 10]
 }
 
-function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade, phone }: {
+function StudentMaterialFiles({ initialQuery, library, referenceOnly, week, grade, onGrade, phone }: {
     phone: boolean
+    initialQuery: string
     week?: string
     grade: number
     onGrade: (grade: number) => void
@@ -53,7 +54,7 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade, ph
     referenceOnly: boolean
 }) {
     const [folder, setFolder] = useState(week ? 'week:' + week : 'all')
-    const [query, setQuery] = useState('')
+    const [query, setQuery] = useState(initialQuery)
     const [kind, setKind] = useState('')
     const [collapsed, setCollapsed] = useState(false)
     const [newestFirst, setNewestFirst] = useState(true)
@@ -176,7 +177,7 @@ function StudentMaterialFiles({ library, referenceOnly, week, grade, onGrade, ph
     )
 }
 
-export function StudentMaterialsPage({ tab, week }: { tab: StudentMaterialTab; week?: string }) {
+export function StudentMaterialsPage({ tab, week, initialQuery = '' }: { tab: StudentMaterialTab; week?: string; initialQuery?: string }) {
     const phone = usePhone()
     const [library, setLibrary] = useState<StudentMaterialLibrary>()
     const [selectedGrade, setSelectedGrade] = useState<number>()
@@ -225,7 +226,7 @@ export function StudentMaterialsPage({ tab, week }: { tab: StudentMaterialTab; w
                     <RetryButton onClick={() => setRevision(value => value + 1)} />
                 </p>}
                 {!library && !loadFailed && <p className="class-card" role="status">Đang tải tài liệu…</p>}
-                {library && <StudentMaterialFiles key={tab + (phone ? 'phone' : grade) + (week ?? '')} phone={phone}
+                {library && <StudentMaterialFiles key={tab + (phone ? 'phone' : grade) + (week ?? '') + initialQuery} phone={phone} initialQuery={initialQuery}
                     week={tab === 'documents' && selectedGrade === undefined ? week : undefined} grade={grade} onGrade={setSelectedGrade}
                     library={library} referenceOnly={tab === 'reference'} />}
             </div>

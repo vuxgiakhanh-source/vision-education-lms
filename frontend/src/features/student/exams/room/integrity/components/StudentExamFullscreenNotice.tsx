@@ -11,7 +11,7 @@ export function StudentExamFullscreenNotice({ onResume }: { onResume: () => Prom
         <section className={ui.fullscreenNotice} aria-labelledby="student-exam-fullscreen">
             <Maximize aria-hidden="true" />
             <h1 id="student-exam-fullscreen">Bật toàn màn hình để làm tiếp</h1>
-            <p>Đồng hồ vẫn chạy trong lúc bạn bật lại toàn màn hình.</p>
+            <p>Đồng hồ vẫn chạy trong lúc em bật lại toàn màn hình.</p>
             {failed && <p role="alert">Trình duyệt chưa bật được toàn màn hình. Hãy thử lại.</p>}
             <button ref={button} type="button" className={ui.primary} onClick={async () => {
                 setFailed(false)

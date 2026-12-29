@@ -15,7 +15,7 @@ const styles = {
     sessionControls: [
         'flex justify-between items-center flex-wrap [gap:.6rem_1rem] mb-[.85rem]',
         '[&_h2]:flex [&_h2]:items-center [&_h2]:gap-[.45rem] [&_h2]:text-[1.06rem] [&_h2]:font-extrabold',
-        '[&_h2]:tracking-[-.042em]',
+        '[&_h2]:tracking-[-.02em]',
         '[&_h2_svg]:text-[#1b5eaa]',
     ].join(' '),
     sessionList: [
@@ -30,8 +30,8 @@ const styles = {
         '[&:hover]:border-[#bed3f1] [&:hover]:bg-[#eaf2fd]',
         '[&:focus-visible]:outline-offset-[-3px]',
         '[@container_class-workspace_(max-width:33rem)]:grid-cols-[auto_minmax(0,1fr)_auto]',
-        '[@container_class-workspace_(max-width:33rem)]:[&_.ve-teacher-class-sessions-sessionStatus]:col-[2]',
-        '[@container_class-workspace_(max-width:33rem)]:[&_.ve-teacher-class-sessions-sessionStatus]:row-[2]',
+        '[@container_class-workspace_(max-width:33rem)]:[&:not(:has(.ve-teacher-class-sessions-duty))_[data-state]]:col-[2]',
+        '[@container_class-workspace_(max-width:33rem)]:[&:not(:has(.ve-teacher-class-sessions-duty))_[data-state]]:row-[2] [@container_class-workspace_(max-width:33rem)]:[&:not(:has(.ve-teacher-class-sessions-duty))_[data-state]]:justify-self-start',
         '[@container_class-workspace_(max-width:33rem)]:[&>svg]:col-[3]',
         '[@container_class-workspace_(max-width:33rem)]:[&>svg]:row-[1]',
         '[&:has(.ve-teacher-class-sessions-duty)]:grid-cols-[auto_minmax(0,1fr)_minmax(195px,23%)_96px_16px]',
@@ -44,7 +44,7 @@ const styles = {
     sessionCopy: [
         'grid gap-[.2rem] text-left wrap-anywhere',
         "[&::after]:[content:''] [&::after]:absolute [&::after]:inset-0 [&::after]:rounded-[.8rem]",
-        '[&_strong]:text-[.9rem] [&_strong]:font-extrabold [&_strong]:tracking-[-.025em]',
+        '[&_strong]:text-[.9rem] [&_strong]:font-extrabold [&_strong]:tracking-[-.02em]',
         '[&_small]:text-[#526885] [&_small]:text-[.79rem] [&_small]:leading-[1.4]',
     ].join(' '),
     sessionWeek: '[padding:.46rem_.55rem] rounded-[.55rem] bg-[#eaf2fd] text-[#1a5095] text-[.79rem] font-[750] whitespace-nowrap',

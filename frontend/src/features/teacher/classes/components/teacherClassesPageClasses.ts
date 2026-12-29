@@ -20,7 +20,7 @@ const styles = {
     ].join(' '),
     title: [
         'flex items-center flex-wrap',
-        'gap-[.625rem] min-w-0 text-[19px] font-bold leading-[1.3] tracking-[-.025em]',
+        'gap-[.625rem] min-w-0 text-[19px] font-bold leading-[1.3] tracking-[-.02em]',
         '[&_h1]:wrap-anywhere',
         '[&_a:hover]:underline',
         '[@media(min-width:40rem)]:text-[21px]',

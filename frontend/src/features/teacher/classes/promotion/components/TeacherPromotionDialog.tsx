@@ -46,6 +46,8 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
     const visible = inGrade.filter(student => searchText(`${student.full_name} ${student.phone_number}`).includes(searchText(query)))
     const ready = visible.filter(student => student.status === 'ready')
     const chosen = inGrade.filter(student => selected.has(student.student_id))
+    // Em đã chọn vẫn giữ khi gõ tìm, nên báo rõ số em đang bị ẩn khỏi danh sách.
+    const hiddenChosen = chosen.filter(student => !visible.includes(student)).length
     const inClass = inGrade.filter(student => student.status === 'in_class').length
     const undoable = visible.filter(student => student.can_undo)
     const allChosen = ready.length > 0 && ready.every(student => selected.has(student.student_id))
@@ -119,11 +121,20 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
             <DialogHead icon={GraduationCap} title={confirming ? `Chuyển ${chosen.length} học sinh lên Khối ${grade + 1}?` : 'Chuyển khối năm học mới'} id="teacher-promotion-title" busy={busy} note="Khối 12 không chuyển khối. Dùng Kết thúc lớp khi các em học xong." />
             <div className={styles.fields}>
                 {confirming ? (
+                    <>
                     <ul className={styles.endNotes}>
                         <li>Các em lên Khối {grade + 1} và bắt đầu từ buổi 1 của khối mới.</li>
                         <li>Điểm danh và điểm số của khối cũ được giữ lại.</li>
                         <li>Sau khi chuyển, xếp lớp mới cho các em ở tab Học sinh của lớp.</li>
                     </ul>
+                    <ul className={layout.list} aria-label="Học sinh sẽ chuyển khối">
+                        {chosen.map(student => (
+                            <li key={student.student_id} className={layout.row}>
+                                <span>{student.full_name}<small>{student.phone_number}</small></span>
+                            </li>
+                        ))}
+                    </ul>
+                    </>
                 ) : !students ? !error && <p role="status">Đang tải danh sách…</p> : (
                     <>
                         <div className={styles.fieldGrid}>
@@ -134,13 +145,17 @@ export function TeacherPromotionDialog({ onClose, onPromoted }: { onClose: () =>
                             <label>Tìm học sinh<input type="search" placeholder="Tên hoặc SĐT" value={query} onChange={event => setQuery(event.target.value)} /></label>
                         </div>
                         {inClass > 0 && <p className={styles.help}>{inClass} em còn trong lớp. Kết thúc lớp hoặc cho các em rời lớp trước khi chuyển.</p>}
-                        <label className={`${layout.row} ${layout.selectAll}`}>
+                        {chosen.length > 0 && <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[.7rem] bg-[#eaf2fd] px-3 py-2 text-[.85rem] text-[#1a4a86]">
+                            <span><strong>Đã chọn {chosen.length} em</strong>{hiddenChosen > 0 && `, ${hiddenChosen} em không nằm trong kết quả tìm`}</span>
+                            <button type="button" className="min-h-8 cursor-pointer font-bold underline-offset-2 hover:underline" onClick={() => setSelected(new Set())}>Bỏ chọn hết</button>
+                        </p>}
+                        {(ready.length > 0 || undoable.length > 1) && <label className={`${layout.row} ${layout.selectAll}`}>
                             <input type="checkbox" checked={allChosen} disabled={!ready.length}
                                 onChange={event => toggle(ready.map(student => student.student_id), event.target.checked)} />
                             <span>Chọn tất cả em có thể chuyển ({ready.length})</span>
                             {undoable.length > 1 && <button type="button" className={layout.undo} disabled={busy}
                                 onClick={event => { event.preventDefault(); void undo(undoable) }}>Hoàn tác {undoable.length} em vừa chuyển</button>}
-                        </label>
+                        </label>}
                         <ul className={layout.list} aria-label={`Học sinh Khối ${grade}`}>
                             {visible.map(student => (
                                 <li key={student.student_id}>

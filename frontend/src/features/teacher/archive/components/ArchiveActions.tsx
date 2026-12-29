@@ -3,7 +3,7 @@ import { UserRound } from 'lucide-react'
 import { DialogHead } from '../../../../components/DialogHead'
 import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { masked, placement, statuses, updateStudent, type Former } from '../services/archiveService'
+import { placement, statuses, updateStudent, type Former } from '../services/archiveService'
 
 const dialogClass = `m-auto w-[min(440px,92vw)] rounded-[18px] border-0 bg-white p-[24px] text-inherit backdrop:bg-[#0c234266]
     [&_h2]:text-[1.3rem] [&_h2]:font-[750] [&_p]:mt-[10px] [&_p]:[overflow-wrap:anywhere] [&_[role=alert]]:text-[#a82032]
@@ -84,7 +84,7 @@ export function ArchiveActions({ student, admin, close, refresh }: Props) {
 
     return <dialog ref={dialog} className={dialogClass} aria-labelledby="archive-person"
         onCancel={e => { e.preventDefault(); if (!busy && !password) close() }}>
-        <DialogHead icon={UserRound} title={person.name} id="archive-person" note={`HS${person.id} · ${masked(person.phone)} · Khối ${person.grade}`} flush busy={busy || !!password} onClose={close} />
+        <DialogHead icon={UserRound} title={person.name} id="archive-person" note={`HS${person.id} · ${person.phone} · Khối ${person.grade}`} flush busy={busy || !!password} onClose={close} />
         {!done && <p>{statuses(person) || 'Chưa xếp lớp'}</p>}
         {message && <p role="status">{message}</p>}
         {password && <p>Mật khẩu tạm <code>{password}</code></p>}

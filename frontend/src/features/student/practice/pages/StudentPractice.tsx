@@ -155,13 +155,17 @@ export default function StudentPractice({ fromTeacher = false }: { fromTeacher?:
             <Icon />{shortName ? <><span className={styles.full}>{name}</span><span className={styles.short}>{shortName}</span></> : name}
           </button>
         ))}
-        {stats && <label className={styles.statsRange}>
+        {stats && !phone && <label className={styles.statsRange}>
           <select aria-label="Khoảng thời gian thống kê" value={statisticsPeriod} onChange={event => setStatisticsPeriod(Number(event.target.value))}>
             <option value={7}>7 ngày gần nhất</option>
             <option value={30}>30 ngày gần nhất</option>
           </select>
         </label>}
       </nav>
+      {stats && phone && <div role="group" aria-label="Khoảng thời gian thống kê" className="mb-1 grid grid-cols-2 gap-1 rounded-[14px] bg-[#e4ebf5] p-1">
+        {[7, 30].map(days => <button key={days} type="button" aria-pressed={statisticsPeriod === days} onClick={() => setStatisticsPeriod(days)}
+          className="min-h-10 rounded-[11px] text-[14px] font-[650] text-[#3f5878] aria-pressed:bg-white aria-pressed:text-[#185aa9]">{days} ngày</button>)}
+      </div>}
       <input hidden type="file" ref={picker} accept=".docx" onChange={event => {
         const file = event.currentTarget.files?.[0]
         event.currentTarget.value = ''

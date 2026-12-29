@@ -1,7 +1,7 @@
 import { DialogHead } from '../../../../../components/DialogHead'
 import { TeacherStudentProfile } from '../../../students/components/TeacherStudentProfile'
 import { TeacherStudentStatus } from '../../../students/components/TeacherStudentStatus'
-import { Eye, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react'
+import { Eye, Plus, Search, UserPlus, Users } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { rosterIdentities } from '../../../../../components/TeacherRosterIdentity'
@@ -46,6 +46,8 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
     const add = useRef<HTMLDialogElement>(null)
     const selected = available.filter(item => selection.includes(item.key)).map(item => item.key)
     const candidates = available.filter(item => searchText(item.label).includes(searchText(candidateQuery)))
+    // Em đã chọn vẫn giữ khi gõ tìm, nên báo rõ số em đang bị ẩn khỏi danh sách.
+    const hiddenSelected = selected.filter(key => !candidates.some(item => item.key === key)).length
     const seats = Math.max(capacity - total, 0)
     const identity = rosterIdentities(students)
     const listed = students.filter(student => searchText([student.name, student.phone,
@@ -100,8 +102,6 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                         {sortOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
                     <div className="flex items-center gap-[.6rem] justify-self-end">
-                        <button type="button" className="class-button" title="Làm mới" aria-label="Làm mới danh sách học sinh"
-                            onClick={() => { setNotice(''); onRefresh() }}><RefreshCw size={16} aria-hidden="true" /></button>
                         <button className="class-button class-primary" type="button" disabled={!canAdd || !seats}
                             onClick={() => { setNotice(''); add.current?.showModal() }}><Plus aria-hidden="true" />
                             {!canAdd ? 'Lớp không nhận học sinh' : !seats ? 'Lớp đã đầy' : 'Thêm học sinh'}</button>
@@ -164,7 +164,9 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                         {error && <p role="alert" className="text-red-800">{error}</p>}
                     </div>
                     <footer className="dialog-footer">
-                        <p className="class-meta class-student-count" aria-live="polite">Đã chọn {selected.length} học sinh</p>
+                        <p className="class-meta class-student-count" aria-live="polite">Đã chọn {selected.length} học sinh{hiddenSelected > 0 && `, ${hiddenSelected} em không nằm trong kết quả tìm`}
+                            {selected.length > 0 && !error && <button type="button" disabled={busy} className="ml-2 min-h-8 cursor-pointer font-bold text-[#1a4a86] underline-offset-2 hover:underline"
+                                onClick={() => setSelection([])}>Bỏ chọn hết</button>}</p>
                         <button className="class-button" type="button" disabled={busy} onClick={() => add.current?.close()}>Hủy</button>
                         {error ? <button className="class-button class-primary" type="button"
                             onClick={() => { add.current?.close(); onRefresh() }}>Tải lại danh sách</button> :

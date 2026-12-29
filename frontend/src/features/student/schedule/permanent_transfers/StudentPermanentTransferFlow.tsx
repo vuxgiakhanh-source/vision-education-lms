@@ -234,7 +234,7 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
                         <button type="button" onClick={() => reloadOptions(step)} className={secondaryButton}>Thử lại</button>
                     </div>
                 )}
-                {data && !current && <p className="mt-4 text-sm text-slate-700">Bạn chưa có lớp hiện tại để chuyển.</p>}
+                {data && !current && <p className="mt-4 text-sm text-slate-700">Em chưa có lớp hiện tại để chuyển.</p>}
 
                 {step === 1 && current && (
                     <div className="mt-4 space-y-5">
@@ -305,8 +305,8 @@ export function StudentPermanentTransferFlow({ upcoming, upcomingError, onExit, 
                             <span>
                                 {selected.first_session
                                     ? 'Lớp mới áp dụng ngay. Bài tập còn hạn theo lịch học sẽ chuyển sang buổi tiếp theo của lớp mới.'
-                                    : 'Bạn vẫn có thể chuyển lớp. Bài tập theo lịch học giữ hạn hiện tại cho đến khi lớp mới có lịch hoặc bài hết hạn.'}
-                                {' '}Hạn chung cô đã đặt vẫn giữ nguyên.
+                                    : 'Em vẫn có thể chuyển lớp. Bài tập theo lịch học giữ hạn hiện tại cho đến khi lớp mới có lịch hoặc bài hết hạn.'}
+                                {' '}Hạn chung cô đã đặt vẫn giữ nguyên. Ca đổi tạm thời và ca học bù em chưa học sẽ bị hủy.
                             </span>
                         </p>
                         <div className="flex flex-wrap justify-between gap-3">

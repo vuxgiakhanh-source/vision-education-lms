@@ -15,9 +15,9 @@ export function TeacherMaterialsPage({ tab, initialQuery = '' }: { tab: TeacherM
             <header className={s.banner}>
                 <FileText aria-hidden="true" />
                 <h1>Tài liệu</h1>
-                <div className={s.bannerAction}>
+                {(tab === 'papers' || tab === 'questions') && <div className={s.bannerAction}>
                     <TeacherClassificationPrompt />
-                </div>
+                </div>}
             </header>
             <MaterialTabs role="teacher" tab={tab} />
             {tab === 'papers' && <TeacherPaperBank />}

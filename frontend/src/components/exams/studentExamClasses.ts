@@ -33,7 +33,7 @@ export const brand = join(
 )
 export const brandLogo = 'w-[3.15rem] h-auto [filter:hue-rotate(-27deg)_saturate(.92)_brightness(.96)] @max-[42rem]/exam-room:w-[2.2rem]'
 export const identity = join(rowGap, 'flex-[1_1_auto] min-w-0 flex-wrap')
-export const identityTitle = 'm-0 text-[clamp(1.13rem,1.7vw,1.65rem)] font-[850] tracking-[-.045em] text-balance'
+export const identityTitle = 'm-0 text-[clamp(1.13rem,1.7vw,1.65rem)] font-[850] tracking-[-.02em] text-balance'
 export const badges = 'flex items-center flex-wrap gap-[.35rem]'
 export const badge = 'inline-flex items-center gap-[.35rem] whitespace-nowrap rounded-[999px] py-[.48rem] px-[.75rem] bg-(--pill) text-[.9rem] font-bold'
 export const badgeIcon = 'size-[1rem]'
@@ -57,7 +57,7 @@ export const saveStatusIcon = 'size-[1rem]'
 
 export function timer(urgent: boolean) {
     return join(
-        'inline-flex items-center gap-[.35rem] whitespace-nowrap text-[clamp(1.4rem,2.2vw,2.1rem)] font-[850] tabular-nums tracking-[-.035em]',
+        'inline-flex items-center gap-[.35rem] whitespace-nowrap text-[clamp(1.4rem,2.2vw,2.1rem)] font-[850] tabular-nums tracking-[-.02em]',
         urgent ? 'text-[#b3233b]' : '',
     )
 }
@@ -80,7 +80,7 @@ export const workspace = join(
 const panel = 'min-w-0 border border-[#e8effd] rounded-[clamp(.85rem,1.4vw,1.5rem)] [background:var(--surface)] [box-shadow:var(--dashboard-card-shadow)]'
 export const questionPanel = join(panel, 'min-h-[min(32rem,55dvh)] @max-[42rem]/exam-room:min-h-0')
 export const questionHeader = 'flex items-center justify-between gap-[1rem] py-[.75rem] px-[clamp(1rem,3vw,2.6rem)] border-b border-b-(--line)'
-const panelHeading = 'm-0 text-[clamp(1.06rem,1.75vw,1.48rem)] font-extrabold tracking-[-.035em]'
+const panelHeading = 'm-0 text-[clamp(1.06rem,1.75vw,1.48rem)] font-extrabold tracking-[-.02em]'
 export const questionHeading = join(panelHeading, '[&_strong]:text-[#0756dd] [&_strong]:me-[.15em]')
 export const questionBody = 'p-[clamp(1rem,2.4vw,2.5rem)] @container/exam-question'
 export const stem = 'm-0 mb-[1.35rem] text-[clamp(1.08rem,1.8vw,1.6rem)] leading-[1.52] font-[650] wrap-anywhere text-pretty'

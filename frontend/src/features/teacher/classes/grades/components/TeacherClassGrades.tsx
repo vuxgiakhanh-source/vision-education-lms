@@ -1,5 +1,5 @@
 import { RetryButton } from '../../../../../components/RetryButton'
-import { ChartNoAxesColumn, Eye, RefreshCw, Search, X } from 'lucide-react'
+import { ChartNoAxesColumn, Eye, Search, X } from 'lucide-react'
 import { searchText } from '../../../../../lib/text'
 import { Fragment, useState } from 'react'
 import { lessonOptions } from '../../components/sessionOptions'
@@ -60,10 +60,6 @@ export function TeacherClassGrades({ classId, active, title }: ClassGradesProps)
                     {!schedule?.sessions.length && <option value={0}>{schedule ? 'Chưa có buổi học' : 'Chọn buổi học'}</option>}
                     {lessonOptions(schedule?.sessions ?? []).map(row => <option value={row.id} key={row.id}>{row.label}</option>)}
                 </select>}
-                {data && !failed && <button className="class-button grades-refresh" type="button"
-                    title="Làm mới" aria-label="Làm mới bảng điểm" onClick={refresh}>
-                    <RefreshCw size={17} aria-hidden="true" />
-                </button>}
                 {bySession && <span ref={setFormActions} style={{ display: 'contents' }} />}
             </div>
         </div>

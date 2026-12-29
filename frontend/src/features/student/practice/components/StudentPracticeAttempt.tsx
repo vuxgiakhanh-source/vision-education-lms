@@ -84,7 +84,7 @@ export function StudentPracticeAttempt({ initial, onFinished, onPaperClosed }: {
     return (
         <section className={ui.room} data-student-exam-active>
             <header className={ui.topbar}>
-                <div className={ui.brand}><Image src={logo} alt="" className={ui.brandLogo} /><span>Vision<br />Education</span></div>
+                <div className={`${ui.brand} max-sm:hidden`}><Image src={logo} alt="" className={ui.brandLogo} /><span>Vision<br />Education</span></div>
                 <div className={ui.identity}>
                     <h1 className={ui.identityTitle}>{initial.paper_title}</h1>
                     <div className={ui.badges}>

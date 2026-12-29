@@ -105,7 +105,7 @@ const styles = {
         '[&_svg]:w-[2.9rem] [&_svg]:h-[2.9rem] [&_svg]:p-[0.55rem] [&_svg]:flex-none [&_svg]:text-[color:var(--ink)]',
         '[&_svg]:[background:var(--tint)] [&_svg]:rounded-[0.75rem]',
         '[&_strong]:block [&_strong]:[margin:0.15rem_0] [&_strong]:text-[clamp(1rem,1.45vw,1.65rem)]',
-        '[&_strong]:tracking-[-0.025em]',
+        '[&_strong]:tracking-[-.02em]',
         '[@media(max-width:1150px)]:[&_article]:p-3 [@media(max-width:1150px)]:[&_article]:gap-[0.45rem]',
         '[@media(max-width:1150px)]:[&_svg]:w-8 [@media(max-width:1150px)]:[&_svg]:h-8 [@media(max-width:1150px)]:[&_svg]:p-1',
         '[@media(max-width:850px)]:grid-cols-2',
@@ -165,7 +165,7 @@ const styles = {
         '[@media(max-width:580px)]:[&_button]:text-[0.64rem]',
         '[@media(max-width:580px)]:gap-0',
     ].join(' '),
-    scroll: 've-teacher-finance-scroll overflow-auto max-h-[clamp(16rem,100dvh_-_22rem,45rem)] [scrollbar-color:#b9cbe3_transparent]',
+    scroll: 've-teacher-finance-scroll relative overflow-auto max-h-[clamp(16rem,100dvh_-_22rem,45rem)] [scrollbar-color:#b9cbe3_transparent]',
     expandButton: [
         'inline-flex items-center gap-[.35rem] ms-auto [padding:.4rem_.6rem] [border:1px_solid_#ccd9ed] rounded-[.55rem]',
         'text-[#1c457c] text-[.82rem] whitespace-nowrap',
@@ -322,7 +322,8 @@ const styles = {
     chartArea: 'overflow-x-auto [scrollbar-width:thin]',
     attendance: [
         'min-w-100 gap-[0.15rem]!',
-        '[&_button]:min-w-16 [&_button]:text-[0.7rem]!',
+        '[&_button]:min-w-[4.8rem] [&_button]:text-[0.75rem]!',
+        '[&_span]:max-w-full [&_span]:overflow-hidden [&_span]:text-ellipsis',
         "[&_button[data-grade='12']_i]:bg-[#143874]",
         "[&_button[data-grade='11']_i]:bg-[#306ac5]",
         "[&_button[data-grade='10']_i]:bg-[#6da8f8]",

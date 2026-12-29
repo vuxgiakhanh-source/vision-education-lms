@@ -104,7 +104,7 @@ export function StudentExamRoomPage() {
             if (isFullscreenSupported() && !isFullscreen()) {
                 leaveFullscreen()
                 reloadExams()
-                setStartError('Bạn đã thoát toàn màn hình khi đang mở bài. Bấm Tiếp tục để vào lại ở chế độ toàn màn hình.')
+                setStartError('Em đã thoát toàn màn hình khi đang mở bài. Bấm Tiếp tục để vào lại ở chế độ toàn màn hình.')
                 return
             }
             const draftKey = `lms-student-exam-draft:${profile.id}:${examId}:${attempt.attempt_id}`

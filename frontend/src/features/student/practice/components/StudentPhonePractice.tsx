@@ -1,4 +1,5 @@
 import dynamic from 'next/dynamic'
+import { scoreTone } from '../../../../lib/score'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { FileText, History, PencilLine, Upload } from 'lucide-react'
@@ -14,7 +15,8 @@ import { StudentPracticePrompt } from './StudentPracticePrompt'
 const StudentRandomReview = dynamic(() => import('./StudentRandomReview'))
 
 const tile = 'flex min-h-[116px] flex-col justify-between gap-3.5 rounded-[20px] p-[17px] text-left text-[16px] leading-[1.3] font-bold disabled:opacity-60 '
-const barColors = ['bg-[#e0563f]', 'bg-[#e79a25]', 'bg-[#2573d3]']
+/** Màu theo mức làm đúng, để hai chương cùng phần trăm không khác màu. */
+const barColor = (percent: number) => percent < 50 ? 'bg-[#e0563f]' : percent < 80 ? 'bg-[#e79a25]' : 'bg-[#2573d3]'
 
 function StudentUnfinishedPapers({ onOpenLibrary }: { onOpenLibrary: (source: PracticeSource) => void }) {
   const [library, setLibrary] = useState<StudentPracticePapers>()
@@ -89,12 +91,12 @@ export function StudentPhonePractice({ chapters, history, feedback, uploading, o
       <StudentPhoneSection title="Chương cần cải thiện" action={{ label: 'Xem chi tiết', onClick: onStatistics }}>
         <div className={phoneCard + ' p-4'}>
           {!chapters.length && <p className="mb-4 text-center text-[14px] text-[#566d89]">Chưa có kết quả theo chương trong 30 ngày qua.</p>}
-          {chapters.slice(0, 3).map(({ chapter, correct, checked }, index) => {
+          {chapters.slice(0, 3).map(({ chapter, correct, checked }) => {
             const percent = Math.round(100 * correct / checked)
             return <div key={chapter} className="mb-[15px]">
               <p className="mb-[7px] flex items-baseline justify-between gap-3 text-[14px] leading-[1.35]"><b className="min-w-0 wrap-anywhere">{chapter}</b><span className="flex-none text-[13px] text-[#566d89]">{percent}% đúng</span></p>
               <div className="h-2 overflow-hidden rounded-full bg-[#e8eef6]" aria-hidden="true">
-                <div className={'h-full w-(--accuracy) rounded-full ' + barColors[index]} style={{ '--accuracy': percent + '%' } as CSSProperties} />
+                <div className={'h-full w-(--accuracy) rounded-full ' + barColor(percent)} style={{ '--accuracy': percent + '%' } as CSSProperties} />
               </div>
             </div>
           })}
@@ -109,7 +111,7 @@ export function StudentPhonePractice({ chapters, history, feedback, uploading, o
               title={item.paper_title + (item.available ? '' : ' (đề đã xóa)')}
               note={`${dayLabel(item)} · ${item.gradable ? `${item.correct}/${item.gradable} câu đúng` : 'Chưa có đáp án'}`}
               onClick={item.random_id ? () => setReview(item) : item.available ? () => router.push(`/student-practice/attempts/${item.attempt_id}`) : undefined}
-              end={item.gradable > 0 && <b className="text-[18px] text-[#0c7350] tabular-nums">{Math.round(100 * item.correct / item.gradable)}%</b>} />)}
+              end={item.gradable > 0 && <b className={'text-[18px] tabular-nums ' + scoreTone(10 * item.correct / item.gradable)}>{Math.round(100 * item.correct / item.gradable)}%</b>} />)}
           </ul>}
       </StudentPhoneSection>
 

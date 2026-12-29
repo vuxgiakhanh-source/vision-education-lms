@@ -223,7 +223,7 @@ function EditedBlocks({ blocks, edit, sourceId }: { blocks: DocxReviewBlock[]; e
   if (edit === undefined) return <ExamDocxBlocks blocks={blocks} sourceFileId={sourceId} />
   const { parts, rest } = splitQuestionEdit(edit, blocks)
   return <>{parts.map((part, index) => {
-    if (typeof part === 'string') return part
+    if (typeof part === 'string') return <span key={index} className="whitespace-pre-line">{part}</span>
     if ('latex' in part) return <MathFormula key={index} latex={part.latex} className="exam-docx-math" />
     return <ExamDocxBlocks key={index} blocks={[part.block]} sourceFileId={sourceId} />
   })}<ExamDocxBlocks blocks={rest} sourceFileId={sourceId} /></>

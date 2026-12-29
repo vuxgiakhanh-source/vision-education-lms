@@ -1,3 +1,4 @@
+import { shortClassName } from '../../../../lib/text'
 import { RetryButton } from '../../../../components/RetryButton'
 import { useEffect, useState } from 'react'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
@@ -35,7 +36,7 @@ function AttendanceChart({ month, switchTab }: Pick<Props, 'month' | 'switchTab'
             <button key={row.class_id} data-grade={row.grade} onClick={() => switchTab(1, row.class_name)}
                 title={`${row.class_name} · ${row.present} có mặt, ${row.absent} vắng · Xem học phí`}>
                 <i style={{ height: row.rate + '%' }}><strong>{row.rate.toFixed(1).replace('.', ',')}%</strong></i>
-                <span>{row.class_name}</span>
+                <span>{shortClassName(row.class_name)}</span>
             </button>
         ))}
     </div>

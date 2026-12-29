@@ -2,6 +2,7 @@
 
 import { confirmDialog } from '../../../../../components/confirmDialog'
 import Link from 'next/link'
+import { TeacherClassificationPrompt } from '../../../materials/components/TeacherClassificationPrompt'
 import { practiceDefaults, type BankLabels } from '../../exam_bank/services/examBankService'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -133,6 +134,9 @@ function TeacherExamDraftEditor({ teacherId, examId, draftKey, start }: Props & 
                                 </li>
                             </ol>
                         </nav>
+                        <div className="ms-auto">
+                            <TeacherClassificationPrompt />
+                        </div>
                     </header>
                     {status === 'loading' ? (
                         <p role="status">Đang mở bản nháp…</p>

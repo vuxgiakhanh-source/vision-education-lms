@@ -40,7 +40,7 @@ export function TeacherWeeklySessionCard({ session, weekday, isNext, onSelect }:
             onClick={() => onSelect(session)}
             aria-label={label}
         >
-            <strong className={'leading-[1.2] font-extrabold tracking-[-.02em] ' + (name.length > 6 ? 'text-[16px]' : 'text-[20px]')}>{name}</strong>
+            <strong className={'leading-[1.2] font-extrabold tracking-[-.02em] ' + (name.length > 6 ? 'text-[16px] [@media(981px<=width<=1400px)]:text-[14px]' : 'text-[20px]')}>{name}</strong>
             {!unset && <span title={topic} className="mt-1 line-clamp-3 text-[12.5px] leading-[1.4] font-medium">{topic}</span>}
             {(badge || teachingWeek !== undefined) && (
                 <span className="mt-auto pt-2 text-[12.5px] leading-[1.35] font-semibold">{badge || `Buổi ${teachingWeek}`}</span>

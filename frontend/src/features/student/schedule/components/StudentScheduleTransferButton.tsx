@@ -30,7 +30,7 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
                 dialog.current?.showModal()
             }} />
 
-            <p role="status" className={transferComplete ? 'mt-2 text-sm font-medium text-green-700' : 'sr-only'}>
+            <p role="status" className={transferComplete ? `mt-2 text-sm font-medium text-green-700 ${buttonClass ? 'text-center' : ''}` : 'sr-only'}>
                 {transferComplete ? 'Đổi ca thành công.' : ''}
             </p>
 
@@ -67,6 +67,7 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
                                 className="min-h-11 cursor-pointer rounded-xl border border-slate-200 p-3 text-left text-sm font-medium text-slate-800 hover:bg-brand-light focus-visible:outline-2 focus-visible:outline-brand-primary disabled:cursor-default disabled:text-slate-500 disabled:hover:bg-white"
                             >
                                 Đổi tạm thời
+                                <span className="mt-0.5 block text-[.82rem] font-normal text-slate-600">Học một buổi ở lớp khác, các buổi sau vẫn ở lớp cũ.</span>
                             </button>
                             <button
                                 type="button"
@@ -78,6 +79,7 @@ export function StudentScheduleTransferButton({ onRefreshSchedule, onOpenPermane
                                 className="min-h-11 cursor-pointer rounded-xl border border-slate-200 p-3 text-left text-sm font-medium text-slate-800 hover:bg-brand-light focus-visible:outline-2 focus-visible:outline-brand-primary disabled:cursor-default disabled:text-slate-500 disabled:hover:bg-white"
                             >
                                 Đổi cố định
+                                <span className="mt-0.5 block text-[.82rem] font-normal text-slate-600">Chuyển hẳn sang lớp khác từ các buổi tới.</span>
                             </button>
                         </div>
                         <form method="dialog" className="mt-4 flex justify-end">

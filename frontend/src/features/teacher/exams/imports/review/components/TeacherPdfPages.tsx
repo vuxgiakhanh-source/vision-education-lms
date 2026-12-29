@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Minus, Plus } from 'lucide-react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
 // pdfUrl null: chưa có tệp để mở (ví dụ bản PDF máy chủ đang tạo), chưa tải gì.
@@ -33,6 +34,9 @@ export function usePdfDocument(pdfUrl: string | null) {
     return { pdf: current?.pdf, failed: !!current && !current.pdf }
 }
 
+const minZoom = 0.5
+const maxZoom = 2.5
+
 // onFirstPage: trang 1 đã vẽ xong (hoặc lỗi), để nơi gọi giữ bản xem tạm tới lúc đó thay vì để khung trắng.
 export function TeacherPdfPages({ document, jump, onFirstPage }: {
     document: ReturnType<typeof usePdfDocument>
@@ -41,6 +45,38 @@ export function TeacherPdfPages({ document, jump, onFirstPage }: {
 }) {
     const { pdf, failed } = document
     const pages = useRef<HTMLDivElement>(null)
+    // Chỉ phóng trang đề, không phóng cả màn hình. anchor: điểm trong khung giữ nguyên vị trí khi đổi cỡ.
+    const [zoom, setZoom] = useState(1)
+    const shownZoom = useRef(1)
+    const anchor = useRef({ x: 0, y: 0 })
+    const zoomTo = useEffectEvent((next: number, x: number, y: number) => {
+        anchor.current = { x, y }
+        setZoom(Math.min(maxZoom, Math.max(minZoom, next)))
+    })
+
+    useLayoutEffect(() => {
+        const viewport = pages.current?.parentElement
+        const ratio = zoom / shownZoom.current
+        shownZoom.current = zoom
+        if (!viewport || ratio === 1) return
+        const { x, y } = anchor.current
+        viewport.scrollTo((viewport.scrollLeft + x) * ratio - x, (viewport.scrollTop + y) * ratio - y)
+    }, [zoom])
+
+    useEffect(() => {
+        const viewport = pages.current?.parentElement
+        if (!pdf || !viewport) return
+        // Chụm hai ngón trên bàn di cũng đến dưới dạng wheel kèm ctrlKey.
+        const onWheel = (event: WheelEvent) => {
+            if (!event.ctrlKey) return
+            event.preventDefault()
+            const box = viewport.getBoundingClientRect()
+            const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1)
+            zoomTo(shownZoom.current * Math.exp(-delta * 0.0015), event.clientX - box.left, event.clientY - box.top)
+        }
+        viewport.addEventListener('wheel', onWheel, { passive: false })
+        return () => viewport.removeEventListener('wheel', onWheel)
+    }, [pdf])
 
     useEffect(() => {
         if (!jump || !pdf || !pages.current) return
@@ -54,12 +90,27 @@ export function TeacherPdfPages({ document, jump, onFirstPage }: {
     if (failed) return <p className="exam-review-source-message" role="status">Chưa hiển thị được PDF. Hãy thử mở đề gốc trong tab mới.</p>
     if (!pdf) return <p className="exam-review-source-message" role="status">Đang mở PDF…</p>
 
+    const zoomStep = (step: number) => {
+        anchor.current = { x: (pages.current?.parentElement?.clientWidth ?? 0) / 2, y: 0 }
+        setZoom(current => Math.min(maxZoom, Math.max(minZoom, Math.round((current + step) * 4) / 4)))
+    }
+    const zoomButton = 'grid size-9 cursor-pointer place-items-center rounded-full text-[#17375e] hover:bg-[#e6effb] focus-visible:outline-2 focus-visible:outline-[#0a57d0] disabled:cursor-default disabled:opacity-40'
     return (
-        <div className="exam-review-source" ref={pages}>
-            {Array.from({ length: pdf.numPages }, (_, index) => (
-                <PdfPage key={index} pdf={pdf} number={index + 1} onShown={index === 0 ? onFirstPage : undefined} />
-            ))}
-        </div>
+        <>
+            <div className="exam-review-source mx-auto" ref={pages} style={{ width: `${zoom * 100}%` }}>
+                {Array.from({ length: pdf.numPages }, (_, index) => (
+                    <PdfPage key={index} pdf={pdf} number={index + 1} onShown={index === 0 ? onFirstPage : undefined} />
+                ))}
+            </div>
+            <div className="pointer-events-none sticky bottom-13 left-0 z-10 flex h-0 w-full justify-center">
+                <div role="group" aria-label="Cỡ trang đề" className="pointer-events-auto flex h-10 items-center rounded-full border border-[#c9d8ec] bg-white px-0.5 shadow-[0_2px_8px_#18375526]">
+                    <button type="button" className={zoomButton} aria-label="Thu nhỏ đề" disabled={zoom <= minZoom} onClick={() => zoomStep(-.25)}><Minus size={16} aria-hidden="true" /></button>
+                    <button type="button" className="min-w-12 cursor-pointer text-center text-[13px] font-semibold text-[#17375e] tabular-nums" title="Về vừa khung"
+                        onClick={() => zoomStep(1 - zoom)}>{Math.round(zoom * 100)}%</button>
+                    <button type="button" className={zoomButton} aria-label="Phóng to đề" disabled={zoom >= maxZoom} onClick={() => zoomStep(.25)}><Plus size={16} aria-hidden="true" /></button>
+                </div>
+            </div>
+        </>
     )
 }
 

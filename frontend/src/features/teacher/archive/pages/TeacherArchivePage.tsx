@@ -9,7 +9,7 @@ import { rosterIdentities } from '../../../../components/TeacherRosterIdentity'
 import { TeacherStudentStatus } from '../../students/components/TeacherStudentStatus'
 import { searchText } from '../../../../lib/text'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
-import { dateText, getArchive, masked, matches, years, statuses, type Former, type Course, type Pupil } from '../services/archiveService'
+import { dateText, getArchive, matches, years, statuses, type Former, type Course, type Pupil } from '../services/archiveService'
 import { ExportButton, Filter, Metric, Pager } from '../components/ArchiveControls'
 import { ArchiveActions } from '../components/ArchiveActions'
 import { teacherReferenceMain } from '../../../../components/layout/teacher/teacherShellClasses'
@@ -162,7 +162,7 @@ export function TeacherArchivePage({ adminLayout = false, refresh = 0 }: { admin
             : <section aria-label="Kết quả tra cứu">
                 {single && onlyPupils && <div className={cls.identity}>
                     <span className={cls.bigIcon}><GraduationCap /></span>
-                    <div><h2>{single.name}</h2><p><Phone size={16} /> {masked(single.phone)}</p></div>
+                    <div><h2>{single.name}</h2><p><Phone size={16} /> {single.phone}</p></div>
                     <span className={cls.found}><CircleCheck size={17} /> Đã tìm thấy học sinh</span>
                 </div>}
                 <div className="overflow-x-auto"><table className={cls.list}>
@@ -181,7 +181,7 @@ export function TeacherArchivePage({ adminLayout = false, refresh = 0 }: { admin
                         const name = <>
                             <span className={cls.icon}>{showName ? p.name.trim().split(' ').at(-1)?.[0] : <Users size={17} />}</span>
                             <span><strong>{showName ? identity(p) : c?.name}</strong>
-                                {showName ? <small>HS{p.id} · {masked(p.phone)}{c && ' · ' + c.name}</small>
+                                {showName ? <small>HS{p.id} · {p.phone}{c && ' · ' + c.name}</small>
                                     : !p && c && <small>Đã kết thúc: {dateText(c.end)}</small>}
                                 {!status && record && <small>{statuses(record)}</small>}
                             </span>

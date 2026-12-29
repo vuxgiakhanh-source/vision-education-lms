@@ -28,7 +28,7 @@ const styles = {
     draftHeading: [
         'flex items-center gap-[0.65rem] mb-0',
         '[&_h2]:min-w-0 [&_h2]:m-0 [&_h2]:text-[clamp(1.15rem,1.45vw,1.55rem)] [&_h2]:font-extrabold [&_h2]:leading-[1.25]',
-        '[&_h2]:tracking-[-0.04em]',
+        '[&_h2]:tracking-[-.02em]',
     ].join(' '),
     draftIcon: 'grid flex-none place-items-center w-9 aspect-square rounded-[0.7rem] bg-[#ffedcd] text-[#ad5806]',
     draftCount: [
@@ -63,7 +63,7 @@ const styles = {
         'flex items-center gap-[0.8rem] min-h-[clamp(4.5rem,11dvh,6.4rem)] [padding:0.8rem_1.1rem] rounded-[1.35rem]',
         'text-[#fff]',
         'bg-[linear-gradient(151deg,transparent_43%,#3e84c130_43.2%,transparent_74%),linear-gradient(100deg,#12294b,#1b3e6d_58%,#24558d)]',
-        '[&_h1]:m-0 [&_h1]:text-[clamp(1.3rem,1.15rem_+_0.55vw,1.75rem)] [&_h1]:leading-[1.2] [&_h1]:tracking-[-0.025em]',
+        '[&_h1]:m-0 [&_h1]:text-[clamp(1.3rem,1.15rem_+_0.55vw,1.75rem)] [&_h1]:leading-[1.2] [&_h1]:tracking-[-.02em]',
         '[&_h1]:font-[750]',
         '[@media(max-width:780px)]:min-h-0 [@media(max-width:780px)]:[padding:0.78rem_0.85rem]',
         '[@media(max-width:780px)]:gap-[0.65rem]',
@@ -89,7 +89,7 @@ const styles = {
     ].join(' '),
     actionCopy: [
         'grid gap-[0.2rem] min-w-0 flex-1',
-        '[&_strong]:text-[clamp(1rem,0.85rem_+_0.65vw,1.52rem)] [&_strong]:font-extrabold [&_strong]:tracking-[-0.045em]',
+        '[&_strong]:text-[clamp(1rem,0.85rem_+_0.65vw,1.52rem)] [&_strong]:font-extrabold [&_strong]:tracking-[-.02em]',
     ].join(' '),
     actionIcon: [
         'room-action-icon',
@@ -151,7 +151,7 @@ const styles = {
         '[@media(max-width:780px)]:ms-0',
     ].join(' '),
     tableWrap: [
-        'max-w-full overflow-auto [scrollbar-width:thin] [container:exam-table_/_inline-size]',
+        'relative max-w-full overflow-auto [scrollbar-width:thin] [container:exam-table_/_inline-size]',
         '[@media(min-width:96rem)_and_(min-height:54rem)]:min-h-0',
     ].join(' '),
     table: [

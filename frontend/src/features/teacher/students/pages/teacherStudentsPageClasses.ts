@@ -166,7 +166,7 @@ const styles = {
     blue: '[--tint:#e5efff] [--ink:#1558c3]',
     amber: '[--tint:#fff4dc] [--ink:#b67700]',
     scroll: [
-        '[container:roster_/_inline-size] overflow-auto max-h-[clamp(17rem,calc(100dvh_-_26rem),65dvh)]',
+        '[container:roster_/_inline-size] relative overflow-auto max-h-[clamp(17rem,calc(100dvh_-_26rem),65dvh)] [@media(min-width:761px)]:max-h-[max(20rem,calc(100dvh_-_12.5rem))]',
         '[scrollbar-color:#bacbe4_transparent]',
     ].join(' '),
     row: [

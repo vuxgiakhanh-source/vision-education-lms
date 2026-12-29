@@ -58,7 +58,7 @@ export function TeacherAttendanceAddStudent({ sessionId, upcoming, onClose, onAd
             onAdded()
         } catch (error) {
             const detail = isAxiosError<{ detail?: { message?: string } }>(error) ? error.response?.data.detail : undefined
-            setError(detail?.message ?? 'Chưa xác nhận được kết quả. Tải lại danh sách để kiểm tra.')
+            setError(detail?.message ?? 'Chưa xác nhận được kết quả. Đóng hộp thoại rồi xem lại danh sách.')
             refresh()
         } finally {
             submitting.current = false

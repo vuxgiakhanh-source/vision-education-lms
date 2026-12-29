@@ -14,7 +14,7 @@ import {
     type LucideIcon,
 } from 'lucide-react'
 import dashboardBanner from '../assets/dashboard-banner.webp'
-import { formatCenterDate, parseCenterDateTime } from '../../../../lib/date'
+import { formatCenterDate, formatDayMonth, parseCenterDateTime } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { isAxiosError } from 'axios'
 import { remindStudent, loadAttendance, loadAttention, loadTasks, loadTodaySessions, type WeeklyAttendanceClass } from '../services/teacherDashboardService'
@@ -26,9 +26,11 @@ const toneVars = {
     amber: '[--tone-ink:#b67700] [--tone-bg:#fff4dc] [--session-ink:#815300] [--session-bg:#fbefda] [--session-accent:#ffb337]',
     green: '[--tone-ink:#118457] [--tone-bg:#e3f7f0]',
 }
-const alertBadge = 'rounded-[9999px] px-[.5rem] py-[.125rem] bg-[#f9e2ec] text-[#a23147] text-[.81rem] font-semibold tracking-[-.025em]'
-const tasksBox = 'grid gap-[.55rem] pt-[.25rem] pb-[.5rem] [@media(width>980px)]:flex-1 [@media(width>980px)]:content-center [@media(width>980px)]:auto-rows-fr'
-const taskRow = 'grid grid-cols-[auto_minmax(0,1fr)_auto] border-s-4 rounded-[15px] px-[.85rem] py-[.55rem] bg-white items-center gap-[calc(13*var(--unit))] min-h-[calc(49*var(--unit))] cursor-pointer hover:bg-[#f6f9ff] max-[480.98px]:gap-[.45rem]'
+// Hai danh sách cuối trang lăn trong khung, để khung không dài theo số việc hay số học sinh.
+const listBox = 'relative max-h-[22rem] overflow-auto [scrollbar-width:thin] [scrollbar-color:#bbcce5_transparent] border-t border-[#e2eaf7] [&>li+li]:border-t [&>li+li]:border-[#e8eef8]'
+const taskRow = 'grid min-h-[3.6rem] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-1 py-2 hover:bg-[#edf4fc] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#1665ad]'
+const taskIcon = 'grid size-9 place-items-center rounded-[.8rem]'
+const taskAction = 'inline-flex items-center gap-1 whitespace-nowrap text-[.8rem] font-bold text-[#135eaa]'
 // Hàng có nút Điểm danh xuống dòng ở màn hẹp và 981–1280px.
 const ongoingRow = '[@media(max-width:480px),(981px<=width<=1280px)]:flex-wrap [@media(max-width:480px),(981px<=width<=1280px)]:gap-0 [@media(max-width:480px),(981px<=width<=1280px)]:pb-[.4rem]'
 const ongoingSession = '[@media(max-width:480px),(981px<=width<=1280px)]:basis-full'
@@ -36,6 +38,20 @@ const ongoingSession = '[@media(max-width:480px),(981px<=width<=1280px)]:basis-f
 const metricIcons = { violet: Users, sky: CalendarDays, amber: TriangleAlert, green: ChartPie }
 const sessionStatusLabels = { ended: 'Đã kết thúc', ongoing: 'Đang diễn ra', upcoming: 'Sắp tới' }
 const sessionTones = { morning: 'sky', afternoon: 'amber', evening: 'violet' }
+
+/** Buổi hôm nay và sắp tới đứng trước, gần nhất lên đầu; buổi đã dạy xếp sau. */
+function orderTasks<Task extends { date: string }>(tasks: Task[], today: string) {
+    const coming = tasks.filter(task => task.date >= today).sort((a, b) => a.date.localeCompare(b.date))
+    const taught = tasks.filter(task => task.date < today).sort((a, b) => b.date.localeCompare(a.date))
+    return [...coming, ...taught]
+}
+
+function taskDay(date: string, today: string) {
+    const days = Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000)
+    if (days === 0) return 'Dạy hôm nay'
+    if (days === 1) return 'Dạy ngày mai'
+    return `${days < 0 ? 'Đã dạy' : 'Dạy'} ngày ${formatDayMonth(date)}`
+}
 
 type AttendanceCounts = { present: number; absent: number; excused: number }
 
@@ -66,7 +82,7 @@ function DashboardPanel({ id, title, icon: Icon, action, children }: {
     return (
         <section id={id} aria-labelledby={`${id}-title`} className={`${panelBox} [background:var(--dashboard-card-fill)] pb-[calc(11*var(--unit))] scroll-mt-4 [@media(width>980px)]:flex [@media(width>980px)]:flex-col`}>
             <div className="flex justify-between items-center gap-[calc(8*var(--unit))] min-h-[calc(54*var(--unit))] max-[570.98px]:flex-wrap max-[570.98px]:py-[.35rem]">
-                <h2 id={`${id}-title`} className="flex min-w-0 items-center gap-2.5 font-extrabold text-[length:clamp(1rem,.785rem_+_.48vw,1.34rem)] leading-[1.25] tracking-[-.053em] max-[480.98px]:text-[1rem]">
+                <h2 id={`${id}-title`} className="flex min-w-0 items-center gap-2.5 font-extrabold text-[length:clamp(1rem,.785rem_+_.48vw,1.34rem)] leading-[1.25] tracking-[-.02em] max-[480.98px]:text-[1rem]">
                     <Icon aria-hidden="true" className="size-[1em] shrink-0 text-[#1665ad]" strokeWidth={1.8} />
                     {title}
                 </h2>
@@ -97,7 +113,6 @@ export function TeacherDashboardPage() {
     const attendance = useTeacherScheduleData(false, today, loadAttendance, `${latestEnd}:${reportRevision}`)
     const weeklyAttendance = attendance.data
     const attention = useTeacherScheduleData(false, today, loadAttention, `${latestEnd}:${reportRevision}`)
-    const [expanded, setExpanded] = useState(false)
     const [sending, setSending] = useState<number>()
     const [feedback, setFeedback] = useState('')
     async function remind(id: number, version: string, name: string) {
@@ -116,7 +131,7 @@ export function TeacherDashboardPage() {
             attention.retry()
         }
     }
-    const watched = attention.data?.students.slice(0, expanded ? undefined : 5).map(student => ({
+    const watched = attention.data?.students.map(student => ({
             ...student,
             reason: [
                 student.absence_warning && 'Vắng 2 buổi liên tiếp',
@@ -159,7 +174,7 @@ export function TeacherDashboardPage() {
         { label: 'Có mặt:', value: recorded?.present ?? 0, color: '#32ab77' },
         { label: 'Vắng:', value: recorded?.absent ?? 0, color: '#fa5f76' },
     ]
-    const linkStyle = 'inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[.91rem] font-semibold tracking-[-.035em] text-[#135eaa] max-[480px]:text-xs'
+    const linkStyle = 'inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[.91rem] font-semibold tracking-[-.02em] text-[#135eaa] max-[480px]:text-xs'
     const scheduleLinkStyle = assistant ? `${linkStyle} min-h-[44px] px-2 -mx-2` : linkStyle
 
     return (
@@ -172,7 +187,7 @@ export function TeacherDashboardPage() {
                     <GraduationCap aria-hidden="true" className="size-[3.05rem] max-[752px]:size-9 max-[570px]:size-7" strokeWidth={1.8} />
                 </span>
                 <div className="relative min-w-0">
-                    <h1 className="text-[length:clamp(2rem,1.4rem_+_1.2vw,2.65rem)] font-extrabold leading-[1.1] tracking-[-.07em] max-[752.98px]:text-[length:clamp(1.7rem,1.27rem_+_2.8vw,2.1rem)] max-[570.98px]:text-[1.6rem] max-[570.98px]:tracking-[-.05em]">Tổng quan</h1>
+                    <h1 className="text-[length:clamp(2rem,1.4rem_+_1.2vw,2.65rem)] font-extrabold leading-[1.1] tracking-[-.02em] max-[752.98px]:text-[length:clamp(1.7rem,1.27rem_+_2.8vw,2.1rem)] max-[570.98px]:text-[1.6rem] max-[570.98px]:tracking-[-.02em]">Tổng quan</h1>
                 </div>
             </header>
             {(schedule.failed || attendance.failed) && <p role="status" className="text-sm text-amber-900">
@@ -193,8 +208,8 @@ export function TeacherDashboardPage() {
                                     <Icon aria-hidden="true" className="size-[55%]" strokeWidth={1.8} />
                                 </span>
                                 <div className="min-w-0">
-                                    <p className="text-[.89rem] font-extrabold leading-[1.28] tracking-[-.05em] max-[570.98px]:text-[.8rem]">{metric.label}</p>
-                                    <strong className="block text-[length:clamp(1.28rem,1.03rem_+_.75vw,1.72rem)] font-extrabold leading-[1.16] tracking-[-.085em] mt-[calc(3*var(--unit))]">{metric.value}</strong>
+                                    <p className="text-[.89rem] font-extrabold leading-[1.28] tracking-[-.02em] max-[570.98px]:text-[.8rem]">{metric.label}</p>
+                                    <strong className="block text-[length:clamp(1.28rem,1.03rem_+_.75vw,1.72rem)] font-extrabold leading-[1.16] tracking-[-.02em] mt-[calc(3*var(--unit))]">{metric.value}</strong>
                                 </div>
                             </div>
                         )
@@ -215,8 +230,8 @@ export function TeacherDashboardPage() {
                                         data-tone={sessionTones[session.shift]}
                                         className={`relative grid flex-1 min-w-0 grid-cols-[calc(150*var(--unit))_minmax(0,1fr)_max-content] items-center gap-[calc(24*var(--unit))] min-h-[calc(61*var(--unit))] py-[calc(3*var(--unit))] pr-0 pl-[calc(21*var(--unit))] hover:bg-[#edf4fc] focus-visible:outline-2 focus-visible:outline-[#1665ad] focus-visible:-outline-offset-2 before:content-[''] before:absolute before:inset-[calc(11*var(--unit))_auto_calc(11*var(--unit))_0] before:w-[calc(4*var(--unit))] before:rounded-[99px] before:bg-[color:var(--session-accent)] max-[570.98px]:grid-cols-[calc(108*var(--unit))_minmax(0,1fr)_max-content] max-[570.98px]:gap-[calc(10*var(--unit))] max-[570.98px]:pl-[calc(12*var(--unit))] ${toneVars[sessionTones[session.shift] as keyof typeof toneVars]}${session.status === 'ongoing' ? ` ${ongoingSession}` : ''}`}
                                     >
-                                        <span className="grid place-items-center min-h-[calc(39*var(--unit))] rounded-[calc(10*var(--unit))] bg-[color:var(--session-bg)] text-[color:var(--session-ink)] text-[.82rem] font-semibold tracking-[-.035em] whitespace-nowrap">{session.timeRange}</span>
-                                        <strong className="min-w-0 [overflow-wrap:anywhere] text-[.89rem] leading-tight font-extrabold tracking-[-.065em]">{session.className}</strong>
+                                        <span className="grid place-items-center min-h-[calc(39*var(--unit))] rounded-[calc(10*var(--unit))] bg-[color:var(--session-bg)] text-[color:var(--session-ink)] text-[.82rem] font-semibold tracking-[-.02em] whitespace-nowrap">{session.timeRange}</span>
+                                        <strong className="min-w-0 [overflow-wrap:anywhere] text-[.89rem] leading-tight font-extrabold tracking-[-.02em]">{session.className}</strong>
                                         <span className="justify-self-end rounded-[99px] px-[.5rem] py-[.2rem] bg-[#e9f4ff] text-[#185ba2] text-[.76rem] font-semibold whitespace-nowrap data-[status=ongoing]:bg-[#dcf5e8] data-[status=ongoing]:text-[#146342] data-[status=ended]:bg-[#e9edf2] data-[status=ended]:text-[#475569]" data-status={session.status}>
                                             {sessionStatusLabels[session.status]}
                                         </span>
@@ -241,29 +256,36 @@ export function TeacherDashboardPage() {
                         action={<Link className={scheduleLinkStyle} href="/teacher-schedule">Lịch làm việc <ArrowRight size={15} /></Link>}>
                         <AssistantMonth today={today} now={now} />
                     </DashboardPanel> : <DashboardPanel id="viec-can-lam" title="Việc cần làm" icon={SquareCheck}>
-                        <div className={tasksBox} aria-live="polite">
-                            {tasks.failed ? <p role="alert">Chưa cập nhật được công việc.{' '}
-                                <RetryButton onClick={tasks.retry} />
-                            </p> : !tasks.data ? <p>Đang tải công việc…</p>
-                                : !tasks.data.materials.length && !tasks.data.unpaid &&
-                                    <p className="py-8 text-center text-sm text-[#536b8d]">Không có việc cần làm.</p>}
-                            {tasks.data?.materials.map(task => (
-                                <Link key={task.session_id} href={`/teacher-schedule?session=${task.session_id}&date=${task.date}#tai-lieu-buoi-hoc`}
-                                    className={taskRow} style={{ borderInlineStartColor: '#1665ad' }}>
-                                    <FolderPlus size={18} aria-hidden="true" />
-                                    <span className="text-sm font-semibold">Thêm tài liệu · Khối {task.grade} · Buổi {task.week}</span>
-                                    <ChevronRight size={16} aria-hidden="true" />
-                                </Link>
-                            ))}
-                            {tasks.data && tasks.data.unpaid !== null && tasks.data.unpaid > 0 && (
-                                <Link href={`/teacher-finance?unpaid=${tasks.data.period}`}
-                                    className={taskRow} style={{ borderInlineStartColor: '#d97706' }}>
-                                    <Wallet size={18} aria-hidden="true" />
-                                    <span className="text-sm font-semibold">Chưa đóng đủ học phí tháng {tasks.data.period.split('-').reverse().join('/')}</span>
-                                    <span className={alertBadge}>{tasks.data.unpaid} em</span>
-                                </Link>
-                            )}
-                        </div>
+                        {tasks.failed && <p role="alert">Chưa cập nhật được công việc.{' '}
+                            <RetryButton onClick={tasks.retry} />
+                        </p>}
+                        {!tasks.data ? !tasks.failed && <p role="status">Đang tải công việc…</p>
+                            : !tasks.data.materials.length && !tasks.data.unpaid
+                                ? !tasks.failed && <p className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">Không có việc cần làm.</p>
+                                : <ul className={listBox} aria-live="polite">
+                                    {(tasks.data.unpaid ?? 0) > 0 && <li>
+                                        <Link href={`/teacher-finance?unpaid=${tasks.data.period}`} className={taskRow}>
+                                            <span className={`${taskIcon} bg-[#fdf0d5] text-[#855000]`}><Wallet size={18} aria-hidden="true" /></span>
+                                            <span className="min-w-0">
+                                                <strong className="block text-[.89rem] font-bold leading-[1.3]">{tasks.data.unpaid} em chưa đóng đủ học phí</strong>
+                                                <span className="text-[.79rem] text-[#4b607d]">Tháng {tasks.data.period.split('-').reverse().join('/')}</span>
+                                            </span>
+                                            <span className={taskAction}>Xem danh sách <ChevronRight size={14} aria-hidden="true" /></span>
+                                        </Link>
+                                    </li>}
+                                    {orderTasks(tasks.data.materials, today).map(task => (
+                                        <li key={task.session_id}>
+                                            <Link href={`/teacher-schedule?session=${task.session_id}&date=${task.date}#tai-lieu-buoi-hoc`} className={taskRow}>
+                                                <span className={`${taskIcon} ${task.date < today ? 'bg-[#edf1f7] text-[#53698a]' : 'bg-[#e5efff] text-[#1558c3]'}`}><FolderPlus size={18} aria-hidden="true" /></span>
+                                                <span className="min-w-0">
+                                                    <strong className="block text-[.89rem] font-bold leading-[1.3]">Khối {task.grade}, buổi {task.week} chưa có tài liệu</strong>
+                                                    <span className={`text-[.79rem] ${task.date === today ? 'font-bold text-[#a14b00]' : 'text-[#4b607d]'}`}>{taskDay(task.date, today)}</span>
+                                                </span>
+                                                <span className={taskAction}>Thêm <ChevronRight size={14} aria-hidden="true" /></span>
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>}
                     </DashboardPanel>}
                 </div>
 
@@ -286,9 +308,9 @@ export function TeacherDashboardPage() {
                         {weeklyAttendance === undefined ? (!attendance.failed && <p role="status">Đang tải chuyên cần…</p>)
                             : rate === null ? <p>Tuần này chưa có kết quả điểm danh.</p> : <div className="grid grid-cols-[calc(146*var(--unit))_minmax(0,calc(170*var(--unit)))] justify-center items-center gap-[calc(30*var(--unit))] min-h-[calc(155*var(--unit))] border-t border-[#e7edf6] [@media(width>980px)]:flex-1 [@media(width>980px)]:content-center max-[570.98px]:grid-cols-[calc(115*var(--unit))_minmax(0,calc(170*var(--unit)))] max-[570.98px]:gap-[calc(13*var(--unit))]" aria-live="polite">
                             <div className="relative grid place-content-center aspect-square text-center before:content-[''] before:absolute before:inset-0 before:rounded-[50%] before:[background:conic-gradient(from_225deg,#4d94ed,#4192e2_var(--dial-fill),#c9e1fa_var(--dial-fill)_75%,transparent_75%)] before:[mask:radial-gradient(farthest-side,transparent_77%,#000_78%)]" style={{ '--dial-fill': `${rate * .695}%` } as CSSProperties}>
-                                <strong className="block text-[length:clamp(1.28rem,1.03rem_+_.75vw,1.72rem)] font-extrabold leading-[1.16] tracking-[-.085em]">{rate}%</strong><span className="text-[.86rem] font-[625] tracking-[-.03em]">Chuyên cần</span>
+                                <strong className="block text-[length:clamp(1.28rem,1.03rem_+_.75vw,1.72rem)] font-extrabold leading-[1.16] tracking-[-.02em]">{rate}%</strong><span className="text-[.86rem] font-[625] tracking-[-.02em]">Chuyên cần</span>
                             </div>
-                            <ul className="grid min-w-0 gap-1.5 text-[.87rem] font-semibold tracking-[-.04em]">
+                            <ul className="grid min-w-0 gap-1.5 text-[.87rem] font-semibold tracking-[-.02em]">
                                 {attendanceRows.map(row => (
                                     <li key={row.label} className="flex items-center justify-between gap-1.5 whitespace-nowrap">
                                         <span className="flex items-center gap-2"><span aria-hidden="true" className="size-[9px] shrink-0 rounded-full" style={{ backgroundColor: row.color }} />{row.label}</span>
@@ -301,27 +323,28 @@ export function TeacherDashboardPage() {
 
                     <DashboardPanel id="hoc-sinh-can-chu-y" title="Học sinh cần chú ý" icon={Users} action={
                         <Link href="/teacher-students?attention=1" className={linkStyle}>
-                            Xem chi tiết <ArrowRight size={13} aria-hidden="true" />
+                            {attention.data?.total ? `Xem cả ${attention.data.total} em` : 'Xem chi tiết'} <ArrowRight size={13} aria-hidden="true" />
                         </Link>
                     }>
                         {attention.failed && <p role="alert">
                             {watched ? 'Chưa cập nhật được cảnh báo. Đang hiển thị dữ liệu lần trước.' : 'Không tải được cảnh báo.'}{' '}
                             <RetryButton onClick={attention.retry} />
                         </p>}
-                        {watched?.length ? <ul className="border-t border-[#e2eaf7] [&>li+li]:border-t [&>li+li]:border-[#e2eaf7]" aria-live="polite">
+                        {watched?.length ? <ul className={listBox} aria-live="polite">
                             {watched.map(student => (
-                                <li key={student.id} className="grid grid-cols-[calc(34*var(--unit))_minmax(0,1fr)_minmax(0,1.35fr)_auto] items-center gap-[calc(13*var(--unit))] min-h-[calc(48*var(--unit))] py-[calc(5*var(--unit))] max-[1330.98px]:grid-cols-[calc(34*var(--unit))_minmax(0,1fr)_auto] max-[1330.98px]:gap-x-[calc(9*var(--unit))] max-[1330.98px]:gap-y-[calc(3*var(--unit))]">
-                                    <span aria-hidden="true" className="grid place-items-center w-[calc(32*var(--unit))] aspect-square rounded-[50%] bg-[#eaf1fb] text-[#375f8d] font-bold max-[1330.98px]:row-span-2">
+                                <li key={student.id} className="grid min-h-[3.6rem] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-1 py-2">
+                                    <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-[#eaf1fb] text-[.85rem] font-bold text-[#375f8d]">
                                         {student.name.split(' ').at(-1)?.[0]}
                                     </span>
-                                    <div>
-                                        <strong className="block [overflow-wrap:anywhere] text-[.89rem] font-bold leading-[1.25]">{student.name}</strong><p className="block [overflow-wrap:anywhere] mt-[2px] text-[.76rem] leading-[1.25] text-[#4b607d] max-[480.98px]:text-[.74rem]">{student.group} · HS{student.id}</p>
+                                    <div className="min-w-0">
+                                        <strong className="block text-[.89rem] font-bold leading-[1.3] [overflow-wrap:anywhere]">{student.name}</strong>
+                                        <p className="text-[.79rem] leading-[1.35] text-[#4b607d]">{student.group} · HS{student.id} · <span className="font-semibold text-[#a23147]">{student.reason}</span></p>
                                     </div>
-                                    <span className={`${alertBadge} justify-self-start min-w-0 max-w-full leading-[1.35] [overflow-wrap:anywhere] max-[1330.98px]:col-[2]`}>{student.reason}</span>
-                                    <button type="button" className="inline-flex items-center gap-[calc(6*var(--unit))] px-[calc(9*var(--unit))] py-[calc(5*var(--unit))] border border-[#bfd6f2] rounded-[.5rem] bg-[#e6f0ff] text-[#185ba2] text-[.78rem] font-bold whitespace-nowrap max-[1330.98px]:col-[3] max-[1330.98px]:row-[1/span_2] max-[480.98px]:px-[.55rem] max-[480.98px]:text-[.75rem] enabled:cursor-pointer enabled:min-h-[36px] enabled:hover:bg-[#d2e6ff] disabled:text-[#536b8d] disabled:bg-[#f3f6fb]"
+                                    <button type="button" aria-label={`${student.reminded ? 'Đã nhắc' : 'Nhắc nhở'} ${student.name}`}
+                                        className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[.8rem] font-bold text-[#135eaa] enabled:cursor-pointer enabled:hover:bg-[#dfecfd] focus-visible:outline-2 focus-visible:outline-[#1665ad] disabled:text-[#64789a]"
                                         disabled={attention.failed || student.reminded || sending !== undefined}
                                         onClick={() => remind(student.id, student.version, student.name)}>
-                                        <Bell size={13} aria-hidden="true" />
+                                        {!student.reminded && <Bell size={14} aria-hidden="true" />}
                                         {student.reminded ? 'Đã nhắc' : sending === student.id ? 'Đang gửi…' : 'Nhắc nhở'}
                                     </button>
                                 </li>
@@ -329,10 +352,6 @@ export function TeacherDashboardPage() {
                         </ul> : !attention.failed && <p role="status" className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">
                             {watched ? 'Không có học sinh cần chú ý.' : 'Đang tải cảnh báo…'}
                         </p>}
-                        {(attention.data?.total ?? 0) > 5 &&
-                            <button type="button" className={linkStyle} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                                {expanded ? 'Thu gọn' : `Xem cả ${attention.data?.total} học sinh`}
-                            </button>}
                         {feedback && <p role="status" className="text-sm">{feedback}</p>}
                     </DashboardPanel>
                 </div>

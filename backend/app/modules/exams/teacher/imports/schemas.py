@@ -20,6 +20,7 @@ class ExamSourceInfo(ExamSourceUploadResponse):
 class PdfReviewFlag(BaseModel):
     code: str
     message: str
+    severity: Literal["error", "info"] = "info"
 
 
 class PdfReviewText(BaseModel):

@@ -116,7 +116,7 @@ const styles = {
     line: 'w-full h-44 mt-[.8rem] fill-[#263b61] [font:600_10px_var(--teacher-reference-font)] [text-anchor:middle]',
     empty: '[padding:1.8rem_.4rem] text-[#576c8d] text-center',
     scroll: [
-        'overflow-auto mt-[.8rem] max-h-108',
+        'relative overflow-auto mt-[.8rem] max-h-108',
         '[&_table]:w-full [&_table]:text-left [&_table]:text-[.76rem] [&_table]:font-semibold',
         '[&_th]:[padding:.38rem_.5rem] [&_th]:[border-bottom:1px_solid_#ecf1f9]',
         '[&_td]:[padding:.38rem_.5rem] [&_td]:[border-bottom:1px_solid_#ecf1f9]',

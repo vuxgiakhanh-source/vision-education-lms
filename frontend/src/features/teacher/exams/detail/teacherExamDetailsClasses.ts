@@ -78,7 +78,7 @@ const styles = {
         '[box-shadow:var(--dashboard-card-shadow)]',
         'min-w-0 p-[clamp(.75rem,1.55vw,1.25rem)]',
         '[&_h2]:flex [&_h2]:items-center [&_h2]:gap-[.58rem] [&_h2]:[margin:0_0_.85rem]',
-        '[&_h2]:text-[clamp(1.06rem,.785rem_+_.48vw,1.34rem)] [&_h2]:font-extrabold [&_h2]:tracking-[-.04em]',
+        '[&_h2]:text-[clamp(1.06rem,.785rem_+_.48vw,1.34rem)] [&_h2]:font-extrabold [&_h2]:tracking-[-.02em]',
         '[&_h2]:leading-[1.25]',
         '[&_h2_svg]:w-[1.15em] [&_h2_svg]:h-[1.15em] [&_h2_svg]:text-[color:var(--detail-blue)] [&_h2_svg]:flex-none',
         '[&_h2_svg]:stroke-[1.8]',
@@ -107,7 +107,7 @@ const styles = {
         '[&_button[aria-pressed=true]]:font-extrabold',
         '[&_button:hover]:bg-[#e8f0fd]',
     ].join(' '),
-    tableScroll: 'max-h-[clamp(15rem,49vh,32rem)] overflow-auto rounded-[.65rem]',
+    tableScroll: 'relative max-h-[clamp(15rem,49vh,32rem)] overflow-auto rounded-[.65rem]',
     table: [
         'w-full min-w-172 border-separate border-spacing-0 text-start text-[.92rem]',
         '[&_thead]:sticky [&_thead]:top-0 [&_thead]:z-2',
@@ -182,7 +182,7 @@ const styles = {
         'mt-[.9rem] pt-3 [border-block-start:1px_solid_var(--detail-line)]',
         '[&_h3]:[margin:0_0_.6rem] [&_h3]:text-[1.08rem] [&_h3]:font-[830]',
     ].join(' '),
-    classScroll: 'overflow-auto [border:1px_solid_var(--detail-line)] rounded-[.65rem]',
+    classScroll: 'relative overflow-auto [border:1px_solid_var(--detail-line)] rounded-[.65rem]',
     classTable: [
         'w-full min-w-92 border-spacing-0 text-[.86rem]',
         '[&_:is(th,td)]:[padding:.56rem_.65rem] [&_:is(th,td)]:text-start [&_:is(th,td)]:whitespace-nowrap',

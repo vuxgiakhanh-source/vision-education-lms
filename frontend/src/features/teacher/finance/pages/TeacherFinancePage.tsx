@@ -359,7 +359,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                 </tbody>
             </table>
             {!(tab === 0 ? byClass.length : tab === 1 ? visible.length : history.length) &&
-                    <p className="p-6 text-center">Không có kết quả phù hợp.</p>}
+                    <p className="p-6 text-center">{tab === 0 && !rows.length ? 'Tháng này chưa có khoản phải thu.' : 'Không có kết quả phù hợp.'}</p>}
         </div>
     )
     const ledgerList = <>
@@ -446,7 +446,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             {directoryError && <p className={s.notice} role="alert">Chưa tải được danh sách học sinh.{' '}
                 <RetryButton onClick={() => setReload(n => n + 1)} /></p>}
             {ready && tab < 2 && rows.some(row => row.missing) &&
-                <p className={s.notice} role="alert">Có buổi thiếu đơn giá. Tổng tiền tạm tính chỉ gồm các buổi đã có giá.</p>}
+                <p className={s.notice} role="alert">Có buổi thiếu đơn giá. Tổng tiền tạm tính chỉ gồm các buổi đã có giá.{' '}
+                    <button type="button" className="cursor-pointer" onClick={() => switchTab(4)}>Nhập đơn giá</button></p>}
             {actionError && !selection && !adjustment && <p className={s.notice} role="alert">{actionError}</p>}
             {!ready && loadError !== key && !directoryError && <p role="status">Đang tải sổ học phí…</p>}
             {ready && tab === 0 && (

@@ -18,14 +18,14 @@ type LoadState =
     | { status: 'ready'; data: TransferOptions }
 
 const blockedMessages = {
-    NO_UPCOMING_SESSION: 'Bạn chưa có buổi học nào để đổi ca.',
+    NO_UPCOMING_SESSION: 'Em chưa có buổi học nào để đổi ca.',
     MISSING_TEACHING_WEEK: 'Buổi học này chưa có số thứ tự nên chưa thể đổi ca.',
     NO_ELIGIBLE_SESSIONS: 'Không còn ca phù hợp để đổi.',
 }
 
 const conflictMessages = {
-    SOURCE_CHANGED: 'Lịch của bạn đã thay đổi. Hãy chọn lại ca từ danh sách mới.',
-    ALREADY_PRESENT: 'Bạn đã được điểm danh ở ca vừa chọn đổi. Danh sách đã chuyển sang buổi có thể đổi tiếp theo.',
+    SOURCE_CHANGED: 'Lịch của em đã thay đổi. Hãy chọn lại ca từ danh sách mới.',
+    ALREADY_PRESENT: 'Em đã được điểm danh ở ca vừa chọn đổi. Danh sách đã chuyển sang buổi có thể đổi tiếp theo.',
     TARGET_UNAVAILABLE: 'Ca này không còn hợp lệ. Hãy chọn một ca khác.',
     SESSION_TIME_CHANGED: 'Ca đã đổi giờ. Hãy kiểm tra giờ mới và xác nhận lại.',
 }

@@ -21,7 +21,7 @@ const styles = {
         '[@container_teacher-week_(max-width:480px)]:grid-cols-1',
     ].join(' '),
     weekTitle: [
-        'text-[21px] font-bold tracking-[-.025em] leading-[1.5]',
+        'text-[21px] font-bold tracking-[-.02em] leading-[1.5]',
         '[@media(max-width:480px)]:text-[19px]',
     ].join(' '),
     notice: '[margin:.4rem_.75rem] text-[#385574] text-[.875rem]',
@@ -101,7 +101,7 @@ const styles = {
     rail: 'grid min-w-0 gap-3',
     nextTitle: [
         'flex items-center gap-[.82rem] min-h-[2.17rem] text-[#091831] text-[clamp(1rem,.785rem_+_.48vw,1.34rem)]',
-        'font-extrabold leading-[1.25] tracking-[-.053em]',
+        'font-extrabold leading-[1.25] tracking-[-.02em]',
         '[&_svg]:w-6 [&_svg]:h-6',
         '[@media(max-width:480px)]:text-[1rem] [@media(max-width:480px)]:gap-2',
         '[@media(max-width:480px)]:[&_svg]:w-[1.16rem] [@media(max-width:480px)]:[&_svg]:h-[1.16rem]',

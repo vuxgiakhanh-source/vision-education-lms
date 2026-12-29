@@ -282,7 +282,7 @@ const styles = {
     search: 've-teacher-bank-search flex-[2.2_1_230px]',
     // Rộng theo lựa chọn dài nhất để chữ không chạm mũi tên.
     filter: 've-teacher-bank-filter flex-[1_0_auto] [&_select]:bg-position-[right_center]! [&_select]:pr-[1.4rem]! [&_select]:cursor-pointer',
-    wrap: 've-teacher-bank-wrap overflow-auto [scrollbar-width:thin] [scrollbar-color:#becfec_transparent] max-h-[65vh]',
+    wrap: 've-teacher-bank-wrap relative overflow-auto [scrollbar-width:thin] [scrollbar-color:#becfec_transparent] max-h-[65vh]',
     title: [
         've-teacher-bank-title w-full min-w-[185px] max-w-0',
         '[&_strong]:overflow-hidden [&_strong]:whitespace-nowrap [&_strong]:text-ellipsis [&_strong]:block',
@@ -446,16 +446,6 @@ const styles = {
     questionOptionsForm: 'grid gap-[8px]',
     statementFields: 'grid grid-cols-[minmax(0,1fr)_minmax(95px,0.42fr)] gap-[8px]',
     promptText: 'w-full my-[10px] [padding:10px_12px] [border:1px_solid_#d9e6f8] rounded-[10px] [background:#f7faff] resize-y',
-    promptButton: [
-        'inline-flex items-center justify-center gap-[.45rem] [border:1px_solid_#b9d2fa] rounded-[10px] [padding:7px_12px]',
-        '[background:#eef5ff] text-[#164d9d] text-[13px] font-bold whitespace-nowrap',
-        '[&:hover]:[background:#e2eeff]',
-        '[&_svg]:w-[16px] [&_svg]:h-[16px]',
-    ].join(' '),
-    promptToast: [
-        'fixed z-50 [inset:auto_18px_18px_auto] max-w-[calc(100vw_-_36px)] [border:1px_solid_#c6e0d5] rounded-[10px]',
-        '[padding:10px_14px] [background:#f0f9f4] text-[#15523b] shadow-[0_6px_18px_#1329391a] text-[13px] font-[650]',
-    ].join(' '),
     primary: 've-teacher-bank-primary',
     outline: 've-teacher-bank-outline',
     random: 've-teacher-bank-random',

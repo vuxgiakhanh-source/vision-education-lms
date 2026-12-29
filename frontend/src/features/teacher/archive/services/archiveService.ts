@@ -73,7 +73,6 @@ export function years(c: Course) {
 }
 export const dateText = (day: string) => day.split('-').reverse().join('/')
 export const numberText = (n: number | null, suffix = '') => n == null ? '—' : scoreFormat.format(n) + suffix
-export const masked = (phone: string) => phone.length > 6 ? phone.slice(0, 4) + '***' + phone.slice(-3) : '••••'
 export function matches(p: Pick<Pupil, 'id' | 'name' | 'phone'>, query: string) {
     const digits = query.replace(/[ .()-]/g, '')
     return 'hs' + p.id === query || searchText(p.name).includes(query) || (/^\d{3,}$/.test(digits) && p.phone.includes(digits))

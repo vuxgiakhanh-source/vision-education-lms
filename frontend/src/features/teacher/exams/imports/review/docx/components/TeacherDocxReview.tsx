@@ -1,5 +1,5 @@
 import { summaryArrow } from '../../../../../../../components/selectArrowClasses'
-import { Check, ChevronLeft, Download } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { getPaperScoring, type PaperScoring } from '../../../../scoring/services/paperScoringService'
 import { TeacherReviewPartOptions } from '../../components/TeacherReviewPartOptions'
@@ -81,6 +81,8 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
     const hasMultipleExams = parts.some((item) => (item.exam ?? 1) !== currentExam)
     const activeScore = part && docxPartScore(part.questions, partIndex, drafts, partScores[partIndex])
     const examParts = parts.flatMap((item, index) => (item.exam ?? 1) === currentExam ? [{ item, index }] : [])
+    const examSteps = examParts.flatMap(({ item, index }) => item.questions.map((_, i) => ({ part: index, question: i })))
+    const currentStep = examSteps.findIndex(step => step.part === partIndex && step.question === questionIndex)
     const scoreOf = (index: number) => docxPartScore(parts[index].questions, index, drafts, partScores[index])
     const totalPoints = reviewTotalPoints(examParts.map(({ index }) => scoreOf(index)))
     const examQuestionCount = examParts.reduce((count, { item }) => count + item.questions.length, 0)
@@ -352,10 +354,6 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
                         )}
                         {result === null && <p role="status">Đang đọc câu hỏi trong Word…</p>}
                         {result && result !== 'failed' && !question && <p role="status">Chưa tìm được câu hỏi trong tệp Word.</p>}
-                        {result && result !== 'failed' && result.exam_code && <p className="exam-review-note">Mã đề {result.exam_code}</p>}
-                        {shuffleQuestions === false && fileHasAnswers && <p className="exam-review-note exam-docx-answers-warning">
-                            Tệp có sẵn đáp án hoặc lời giải. Để bật chế độ Cả trang cho học sinh, hãy tải bản đề sạch.
-                        </p>}
                         {result && result !== 'failed' && result.flags.filter(flag => flag.code === 'no_answer_marks').map(flag => (
                             <p key={flag.code} className="exam-review-note">{flag.message}</p>
                         ))}
@@ -394,7 +392,6 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
                                     <TeacherReviewSectionPoints points={activeScore.score.points}
                                         onChange={published ? undefined : points => editPartScore({ ...activeScore.score, points })} />
                                 </div>
-                                {part.flags?.map(flag => <p key={flag.code} className="exam-review-note">{flag.message}</p>)}
                                 {activeScore.trueFalse && <TeacherReviewTrueFalseScoring
                                     score={activeScore.score} onChange={published ? undefined : editPartScore} />}
                                 <ExamQuestionStrip
@@ -406,38 +403,45 @@ export function TeacherDocxReview({ practice = false, bankOnly = false, url, fil
                                     currentIndex={questionIndex}
                                     onSelect={(index) => selectQuestion(partIndex, index)}
                                     completedLabel="Đã có đáp án"
+                                    warnings={part.flags?.map(flag => flag.message)}
                                 />
+                                <TeacherDocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
+                                    contentLocked={published}
+                                    tags={!practice && !published && activeClassification && <TeacherReviewQuestionTags number={question.number}
+                                        folders={folders} value={activeClassification.tag}
+                                        onChange={value => setTags(current => ({ ...current, [key]: value }))}
+                                        level={activeClassification.level} onLevel={level => setLevels(current => ({ ...current, [key]: level }))} />}
+                                    onChange={(draft) => editDraft(key, draft)} />
+                                <nav aria-label="Chuyển câu" className="flex justify-between gap-2">
+                                    {([[-1, 'Câu trước'], [1, 'Câu tiếp theo']] as const).map(([step, label]) => <button key={step}
+                                        className="exam-button" type="button" disabled={!examSteps[currentStep + step]} onClick={event => {
+                                            const target = examSteps[currentStep + step]
+                                            selectQuestion(target.part, target.question)
+                                            event.currentTarget.closest('.exam-review-pdf-parts')?.scrollTo({ top: 0 })
+                                        }}>
+                                        {step < 0 && <ChevronLeft aria-hidden="true" />}{label}{step > 0 && <ChevronRight aria-hidden="true" />}
+                                    </button>)}
+                                </nav>
                                 {!practice && !published && activeClassification && <>
                                     {!folders.ready && <p className="exam-review-note">Đang tải cây kiến thức để đối chiếu mã Word.</p>}
                                     {!!needsClassification.length && <details className="exam-review-tag-check">
                                         <summary className={summaryArrow}>{needsClassification.length} câu cần rà nhãn</summary>
                                         <ul>{needsClassification.map(issue => <li key={issue.partIndex + ':' + issue.questionIndex}>
-                                            <button className="exam-button" type="button" onClick={() =>
-                                                selectQuestion(issue.partIndex, issue.questionIndex)}>
+                                            <button className="exam-button" type="button" onClick={event => {
+                                                selectQuestion(issue.partIndex, issue.questionIndex)
+                                                event.currentTarget.closest('.exam-review-pdf-parts')?.scrollTo({ top: 0 })
+                                            }}>
                                                 {issue.label} · Câu {issue.number}
                                             </button>
                                             <span>{issue.issues.join(' ')}</span>
                                         </li>)}</ul>
                                     </details>}
-                                    <TeacherReviewQuestionTags key={'tags-' + key}
-                                        folders={folders} value={activeClassification.tag}
-                                        onChange={value => setTags(current => ({ ...current, [key]: value }))} />
-                                    <label className="exam-review-pdf-extracted-label">Mức độ
-                                        <select value={activeClassification.level ?? ''} onChange={event =>
-                                            setLevels(current => ({ ...current, [key]: event.target.value as QuestionLevel || undefined }))}>
-                                            <option value="">Chưa chọn mức độ</option>
-                                            {Object.values(levelCodes).map(level => <option key={level}>{level}</option>)}
-                                        </select>
-                                    </label>
-                                    {folders.ready && !!activeClassification.issues.length && <p className="exam-review-note">
-                                        Câu {question.number}: {activeClassification.issues.join(' ')}
-                                    </p>}
                                 </>}
-                                <TeacherDocxQuestionCard key={key} sourceFileId={sourceFileId} question={question} draft={drafts[key] ?? emptyDraft}
-                                    contentLocked={published}
-                                    onChange={(draft) => editDraft(key, draft)} />
                             </>
                         )}
+                        {shuffleQuestions === false && fileHasAnswers && <p className="exam-review-note exam-docx-answers-warning">
+                            Tệp có sẵn đáp án hoặc lời giải. Để bật chế độ Cả trang cho học sinh, hãy tải bản đề sạch.
+                        </p>}
                     </div>
                     <footer>
                         {confirmation && <TeacherAnswerConfirmation {...confirmation} />}

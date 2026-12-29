@@ -91,7 +91,7 @@ export function NotificationPopover({ id, history, push, teacher = false }: {
             onToggle={event => { if (event.newState === 'closed') filterUnread(false) }}
             aria-label={teacher ? 'Thông báo giáo viên' : 'Thông báo của em'}>
             <div className="flex flex-none items-center justify-between pt-[14px] pr-[14px] pb-[5px] pl-[20px]">
-                <h2 className="text-[21px] font-[750] tracking-[-.035em]">Thông báo</h2>
+                <h2 className="text-[21px] font-[750] tracking-[-.02em]">Thông báo</h2>
                 <button className={button + ' w-[36px] rounded-[50%] text-[#546781] hover:bg-[#edf3fb]'} aria-label="Đóng thông báo" popoverTarget={id} popoverTargetAction="hide"><X size={19} /></button>
             </div>
             <div className="flex flex-none items-center gap-[2px] border-b border-[#e5ebf4] pr-[18px] pb-[11px] pl-[12px] [@media(max-width:500px)]:pr-3 [@media(max-width:500px)]:pl-2">

@@ -1,7 +1,7 @@
 import { RetryButton } from '../../../../../components/RetryButton'
 import { useLiveRevision } from '../../../../../lib/useLiveRevision'
 import { useEffect, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Download, FileCheck2, GraduationCap, RefreshCw, TriangleAlert, Trophy, Users } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Download, FileCheck2, GraduationCap, TriangleAlert, Trophy, Users } from 'lucide-react'
 import { formatCenterDate } from '../../../../../lib/date'
 import { scoreFormat } from '../../../../../lib/score'
 import { rosterIdentities } from '../../../../../components/TeacherRosterIdentity'
@@ -131,7 +131,6 @@ export function TeacherClassReport({ classId, title, active }: { classId: number
                 <button aria-label="Tháng sau" disabled={!valid || month === '2099-12' || busy} onClick={() => shiftMonth(1)}><ChevronRight /></button>
             </div>
             <div>
-                <button title="Làm mới" aria-label="Làm mới báo cáo" onClick={() => setRevision(n => n+1)}><RefreshCw /></button>
                 <button disabled={busy || !valid} onClick={download}><Download />Excel điểm danh</button>
                 <button className={s.download} disabled={busy || !data} onClick={() => setExporting(true)}><Download />Xuất báo cáo</button>
             </div>

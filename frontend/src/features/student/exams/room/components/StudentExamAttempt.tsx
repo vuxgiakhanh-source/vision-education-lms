@@ -265,7 +265,7 @@ export function StudentExamAttempt({ started, examId, draftKey, restoredDraft, o
             )}
             {!attemptEnded && <dialog ref={dialog} className={ui.confirm} aria-labelledby="student-exam-submit-title">
                 <DialogHead icon={Send} title="Nộp bài thi?" id="student-exam-submit-title" flush />
-                <p>Bạn đã làm {answered}/{questions.length} câu. Sau khi nộp, bạn không thể sửa đáp án.</p>
+                <p>Em đã làm {answered}/{questions.length} câu. Sau khi nộp, em không thể sửa đáp án.</p>
                 <div>
                     <button type="button" className={secondaryButton} autoFocus onClick={() => dialog.current?.close()}>Làm tiếp</button>
                     <button type="button" className={primaryButton} disabled={working || attemptEnded || locked || !canWrite} onClick={submit}>Xác nhận nộp</button>
