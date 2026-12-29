@@ -3,11 +3,13 @@ import re
 from collections import defaultdict
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.core import clock
 from app.models.exam import Exam, ExamParticipant
 from app.models.exam_attempt import ExamAttempt
+from app.models.material import GradeMaterial
+from app.models.notification import Notification
 from app.models.schedule import ClassSession
 from app.models.student import Student
 from app.modules.classes.teacher.attendance.repository import (
@@ -60,9 +62,8 @@ def schedule_changes(db, changes, now, *, postponed=False):
         schedule_notice(db, ids, title, body, new)
 
 
-def material_uploaded(db, file):
-    recipients = db.scalars(select(Student.user_id).where(
-        Student.grade == file.grade, Student.withdrawn_at.is_(None)))
+def _material_notice(file):
+    """Tiêu đề, tên tệp, đường dẫn và khóa gộp của thông báo tài liệu. Lúc gửi và lúc gỡ dùng chung."""
     week = file.teaching_week
     link = "/student-materials"
     if week:
@@ -74,12 +75,42 @@ def material_uploaded(db, file):
         title += f" · Buổi {week}"
     # Đuôi tệp không giúp gì cho người đọc thông báo trên điện thoại.
     name = re.sub(r"\.(pdf|docx?|pptx?|xlsx?|png|jpe?g)$", "", file.name, flags=re.IGNORECASE)
-    bucket = file.created_at.replace(minute=file.created_at.minute // 10 * 10, second=0, microsecond=0)
+    bucket = _material_bucket(file.created_at)
     key = f"files:{file.grade}:{week}:{file.kind}:{bucket.isoformat()}" if week else None
+    return title, name, link, key
+
+
+def _material_bucket(value):
+    return value.replace(minute=value.minute // 10 * 10, second=0, microsecond=0)
+
+
+def material_uploaded(db, file):
+    recipients = db.scalars(select(Student.user_id).where(
+        Student.grade == file.grade, Student.withdrawn_at.is_(None)))
+    title, name, link, key = _material_notice(file)
     NotificationRepository(db).student_messages(
         recipients, "materials", title, name, link, file.created_at, key,
-        grouped="Cô vừa đăng thêm nhiều tệp. Mở thư mục để xem." if week else None,
+        grouped="Cô vừa đăng thêm nhiều tệp. Mở thư mục để xem." if key else None,
     )
+
+
+def material_deleted(db, file):
+    """Gỡ thông báo đã gửi để học sinh không mở tới tệp không còn. Gọi sau khi đã xóa tài liệu khỏi phiên."""
+    _, name, _, key = _material_notice(file)
+    # Tệp gửi lúc chưa gắn buổi rồi mới gắn vẫn còn thông báo riêng không có khóa.
+    chosen = and_(Notification.created_at == file.created_at, Notification.body == name,
+                  Notification.event_key.is_(None))
+    if key:
+        start = _material_bucket(file.created_at)
+        remaining = db.scalar(select(GradeMaterial.id).where(
+            GradeMaterial.grade == file.grade, GradeMaterial.teaching_week == file.teaching_week,
+            GradeMaterial.kind == file.kind, GradeMaterial.created_at >= start,
+            GradeMaterial.created_at < start + timedelta(minutes=10)).limit(1))
+        if not remaining:  # Còn tệp khác trong đợt thì thông báo gộp vẫn đúng.
+            chosen = or_(chosen, Notification.event_key == key)
+    NotificationRepository(db).withdraw(select(Notification.id, Notification.user_id).join(
+        Student, Student.user_id == Notification.user_id).where(
+        Student.grade == file.grade, Notification.topic == "materials", chosen))
 
 
 def grade_notice(db, sid, ids, *, edited=False):

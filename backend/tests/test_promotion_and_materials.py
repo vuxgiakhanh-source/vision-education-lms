@@ -1524,6 +1524,32 @@ def test_teacher_notices_time_windows_grouping_and_exam_owner(api, monkeypatch):
     assert [row["title"] for row in scan(NOW)].count("Đã công bố kết quả theo lịch") == 1
 
 
+def test_deleting_a_material_withdraws_its_notice(api):
+    client, factory = api
+    recipient = auth(4)
+
+    def titles():
+        return [(row["title"], row["body"]) for row in client.get("/notifications", headers=recipient).json()["items"]]
+
+    kept = upload(client, name="Giữ lại.pdf").json()
+    gone = upload(client, name="Xóa đi.pdf").json()
+    assert client.delete(f"{MATERIALS}/{gone['id']}").is_success
+    assert [body for _, body in titles()] == ["Giữ lại"]
+    # Thông báo gộp của một buổi chỉ mất khi tệp cuối cùng của đợt bị xóa.
+    first = upload(client, name="Một.pdf", teaching_week=8).json()
+    second = upload(client, name="Hai.pdf", teaching_week=8).json()
+    assert client.delete(f"{MATERIALS}/{first['id']}").is_success
+    assert len(titles()) == 2
+    assert client.delete(f"{MATERIALS}/{second['id']}").is_success
+    assert [body for _, body in titles()] == ["Giữ lại"]
+    # Gắn buổi sau khi gửi rồi mới xóa: thông báo cũ không có khóa gộp vẫn được gỡ.
+    from app.models.material import GradeMaterial
+    with factory.begin() as db:
+        db.get(GradeMaterial, kept["id"]).teaching_week = 9
+    assert client.delete(f"{MATERIALS}/{kept['id']}").is_success
+    assert titles() == []
+
+
 def test_unread_filter_and_grouped_upload_beyond_first_page(api):
     client, _ = api
     recipient = auth(4)

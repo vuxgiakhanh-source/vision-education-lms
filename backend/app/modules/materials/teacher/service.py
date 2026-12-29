@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core import clock
 from app.core.logger import logger
 from app.models.material import GradeMaterial
-from app.modules.notifications.student import material_uploaded
+from app.modules.notifications.student import material_deleted, material_uploaded
 
 from ..exceptions import MaterialNotFound
 from ..repository import MaterialRepository
@@ -339,6 +339,8 @@ class MaterialService:
                 return  # Gửi lại sau khi đã xóa.
             path = material_path(self.root, material.storage_path)
             self.repo.delete(material)
+            self.repo.db.flush()
+            material_deleted(self.repo.db, material)
         # Xóa tệp sau khi DB đã ghi: nếu bước này lỗi thì chỉ dư một tệp, không có tài liệu nào mất tệp.
         try:
             path.unlink(missing_ok=True)

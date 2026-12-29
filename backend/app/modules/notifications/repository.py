@@ -196,6 +196,13 @@ class NotificationRepository:
         if old:
             self.db.execute(delete(Notification).where(Notification.id.in_(old.values())))
 
+    def withdraw(self, rows):
+        """Gỡ thông báo theo câu chọn (id, user_id). Đọc id trước để lệnh xóa chỉ khóa đúng các dòng đó."""
+        found = self.db.execute(rows).all()
+        if found:
+            self.db.info.setdefault("bell_notices", set()).update(uid for _, uid in found)
+            self.db.execute(delete(Notification).where(Notification.id.in_([i for i, _ in found])))
+
     def _insert(self, rows, keyed):
         if not rows:
             return
