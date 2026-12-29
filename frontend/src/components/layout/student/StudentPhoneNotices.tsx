@@ -8,10 +8,15 @@ import { destination, type StudentNotice } from './studentNoticeTargets'
 import { enqueueReads, finishReads, readBatchSize, readDelay, type ReadQueue } from './studentNoticeQueue'
 
 const Notices = createContext<StudentNotice[]>([])
+const NoticeHistory = createContext<ReturnType<typeof useNotificationHistory> | undefined>(undefined)
 const Seen = createContext<(ids: number[]) => void>(() => {})
 
 export function useStudentNotices() {
   return useContext(Notices)
+}
+
+export function useStudentNoticeHistory() {
+  return useContext(NoticeHistory)
 }
 
 export function StudentNoticeProvider({ history, children }: {
@@ -60,7 +65,9 @@ export function StudentNoticeProvider({ history, children }: {
   }, [queue, saving, uid])
 
   return <Notices value={notices}>
-    <Seen value={enqueue}>{children}</Seen>
+    <NoticeHistory value={history}>
+      <Seen value={enqueue}>{children}</Seen>
+    </NoticeHistory>
   </Notices>
 }
 

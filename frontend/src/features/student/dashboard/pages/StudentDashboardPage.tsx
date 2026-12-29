@@ -11,6 +11,7 @@ import { StudentPageBanner } from '../../../../components/layout/student/Student
 import { StudentAttendanceChart } from '../components/StudentAttendanceChart'
 import { StudentClassMembers } from '../components/StudentClassMembers'
 import { StudentClassSessions } from '../components/StudentClassSessions'
+import { StudentHomeNotices } from '../components/StudentHomeNotices'
 import { StudentDashboardResources } from '../components/StudentDashboardResources'
 import { StudentPhoneHome } from '../components/StudentPhoneHome'
 import { StudentPhoneMembers } from '../components/StudentPhoneMembers'
@@ -215,6 +216,7 @@ export function StudentDashboardPage() {
               </article>
 
               <StudentDashboardResources onDocumentDetails={openDetails} />
+              <StudentHomeNotices />
             </div>
           ) : id === 'members' ? phone ? (
             <StudentPhoneMembers roster={roster} loadFailed={rosterFailed} onRetry={() => setRosterRevision(value => value + 1)} />

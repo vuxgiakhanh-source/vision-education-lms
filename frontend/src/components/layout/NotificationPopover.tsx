@@ -1,5 +1,6 @@
 import { Bell, BookOpen, CalendarDays, Check, CheckCheck, ClipboardList, GraduationCap, X } from 'lucide-react'
-import type { useNotificationHistory } from './NotificationHistory'
+import type { MouseEvent } from 'react'
+import type { Notice, useNotificationHistory } from './NotificationHistory'
 import { PushToggle, type usePush } from './PushToggle'
 
 const panel = [
@@ -31,7 +32,7 @@ const stamp = new Intl.DateTimeFormat('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric',
 })
 
-function noticeTime(value: string) {
+export function noticeTime(value: string) {
     const date = new Date(value)
     const today = new Date()
     if (day.format(date) === day.format(today)) return 'Hôm nay · ' + hour.format(date)
@@ -45,6 +46,31 @@ function groupFor(topic: string) {
     if (topic === 'questions') return 'materials'
     if (topic === 'materials' || topic === 'exams') return topic
     return ['scores', 'score_reminder', 'practice'].includes(topic) ? 'scores' : 'schedule'
+}
+
+/** Cách hiện một tin, dùng chung cho chuông và dải tin trên Trang chủ. */
+export function noticeView(row: Notice, links: ReturnType<typeof useNotificationHistory>['links'], teacher = false) {
+    const link = links[row.topic]
+    if (!link) return null
+    const group = groupFor(row.topic)
+    const [Icon, name, colors] = groups[group]
+    return {
+        Icon, colors,
+        title: row.title || (teacher && group === 'schedule' ? 'Lịch dạy' : name),
+        text: row.body || link[0],
+        href: row.href?.startsWith(teacher ? '/teacher-' : '/student-') ? row.href : link[1],
+    }
+}
+
+/** Đánh dấu đã đọc xong mới chuyển trang, để số trên chuông đúng ở trang sau. */
+export async function openNotice(event: MouseEvent<HTMLAnchorElement>, row: Notice, mark: (id: number) => Promise<boolean>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    const { href } = event.currentTarget
+    const popup = event.currentTarget.closest<HTMLElement>('[popover]')
+    if (!row.is_read) await mark(row.id)
+    if (popup?.matches(':popover-open')) popup.hidePopover()
+    window.location.assign(href)
 }
 
 export function NotificationBadge({ count = 0, className = 'top-0 left-1/2 border-2 border-white' }: { count?: number; className?: string }) {
@@ -84,25 +110,15 @@ export function NotificationPopover({ id, history, push, teacher = false }: {
                         : 'Chưa có thông báo.'}</div>}
             <ul className="m-0 overflow-y-auto overscroll-contain p-0 [scrollbar-width:thin]" key={String(onlyUnread) + data?.items.at(-1)?.id}>
                 {rows?.map(row => {
-                    const link = links[row.topic]
-                    if (!link) return null
-                    const group = groupFor(row.topic)
-                    const [Icon, name, colors] = groups[group]
-                    const title = row.title || (teacher && group === 'schedule' ? 'Lịch dạy' : name)
-                    const href = row.href?.startsWith(teacher ? '/teacher-' : '/student-') ? row.href : link[1]
+                    const view = noticeView(row, links, teacher)
+                    if (!view) return null
+                    const { Icon, colors, title, text, href } = view
                     return <li className="relative flex items-start not-first:border-t not-first:border-[#eaf0f7] data-[unread=true]:bg-[#f4f8ff] hover:bg-[#edf4fe]!" key={row.id} data-unread={!row.is_read}>
-                        <a className="flex w-full gap-[12px] py-[15px] pr-[40px] pl-[18px] wrap-anywhere text-inherit [@media(max-width:500px)]:gap-[10px] [@media(max-width:500px)]:pl-[13px]" href={href} onClick={async event => {
-                            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                            event.preventDefault()
-                            const popup = event.currentTarget.closest<HTMLElement>('[popover]')
-                            if (!row.is_read) await mark(row.id)
-                            if (popup?.matches(':popover-open')) popup.hidePopover()
-                            window.location.assign(href)
-                        }}>
+                        <a className="flex w-full gap-[12px] py-[15px] pr-[40px] pl-[18px] wrap-anywhere text-inherit [@media(max-width:500px)]:gap-[10px] [@media(max-width:500px)]:pl-[13px]" href={href} onClick={event => void openNotice(event, row, mark)}>
                             <span className={`grid size-[39px] flex-none place-items-center rounded-[13px] ${colors}`} aria-hidden="true"><Icon size={20} strokeWidth={1.85} /></span>
                             <div>
                                 <strong className={`block text-[14px] ${row.is_read ? 'font-[650]' : 'font-[750]'}`}>{title}</strong>
-                                <p className="mt-[3px] mb-[5px] text-[13.5px] text-[#405775]">{row.body || link[0]}</p>
+                                <p className="mt-[3px] mb-[5px] text-[13.5px] text-[#405775]">{text}</p>
                                 <time className="block text-[12px] text-[#60738e] tabular-nums" dateTime={row.created_at}>{noticeTime(row.created_at)}</time>
                             </div>
                         </a>

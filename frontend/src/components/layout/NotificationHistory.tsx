@@ -31,6 +31,8 @@ export function useNotificationHistory(uid: number | undefined, links: Links, ba
     const before = uid && cursor?.uid === uid ? cursor.before : undefined
     const [snapshot, setSnapshot] = useState<{ uid: number; before?: number; onlyUnread: boolean; data: History }>()
     const [newest, setNewest] = useState<{ uid: number; id: number }>()
+    // Các tin mới nhất ở trang đầu, giữ nguyên khi người dùng lật trang hoặc lọc trong chuông.
+    const [recent, setRecent] = useState<{ uid: number; items: Notice[] }>()
     const [failed, setFailed] = useState(false)
     const [saving, setSaving] = useState(false)
     const [saveFailed, setSaveFailed] = useState(false)
@@ -48,6 +50,7 @@ export function useNotificationHistory(uid: number | undefined, links: Links, ba
         history.then(data => {
                 if (controller.signal.aborted) return
                 setSnapshot({ uid, before, onlyUnread, data })
+                if (before === undefined && !onlyUnread) setRecent({ uid, items: data.items })
                 const id = before === undefined ? data.items[0]?.id : undefined
                 if (id) setNewest(old => old?.uid === uid && old.id > id ? old : { uid, id })
                 setFailed(false)
@@ -62,6 +65,7 @@ export function useNotificationHistory(uid: number | undefined, links: Links, ba
         setSaveFailed(false)
         try {
             await authenticatedApi.put('/notifications/read', body)
+            setRecent(old => old && { ...old, items: old.items.map(item => ('ids' in body ? body.ids.includes(item.id) : item.id <= body.up_to) ? { ...item, is_read: true } : item) })
             retry()
             return true
         } catch {
@@ -76,6 +80,7 @@ export function useNotificationHistory(uid: number | undefined, links: Links, ba
     const data = own && own.before === before && own.onlyUnread === onlyUnread ? own.data : undefined
     return {
         uid, onlyUnread, snapshot: own?.data,
+        recent: uid && recent?.uid === uid ? recent.items : undefined,
         filterUnread(value: boolean) {
             setCursor(undefined)
             setOnlyUnread(value)

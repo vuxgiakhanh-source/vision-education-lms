@@ -28,6 +28,9 @@ const resultsPanel = [
   '[&>*]:block [&>*]:rounded-[calc(.5*var(--student-unit))] [&>*]:px-[calc(.8*var(--student-unit))] [&>*]:py-[calc(.65*var(--student-unit))] [&>*]:text-[length:calc(.9*var(--student-unit))] [&>a:hover]:bg-[#eaf2fd]',
 ].join(' ')
 
+/** Mã của hộp chuông, để nơi khác trên trang cũng mở được. */
+export const studentNoticesId = 'student-notices'
+
 export const studentNotices = {
   score_reminder: ['Cô nhắc em ôn lại bài sau 2 lần liên tiếp dưới 7 điểm.', '/student-practice'],
   attendance_reminder: ['Cô nhắc em đi học đều sau 2 buổi vắng liên tiếp.', '/student-schedule'],
@@ -50,7 +53,6 @@ export function StudentHeader({ history, data, user, dashboard, menuOpen, pageLa
   titleSlotRef: (slot: HTMLElement | null) => void
   onOpenMobileMenu: () => void
 }) {
-  const noticesId = useId()
   const push = usePush(history)
   const resultsId = useId()
   const [query, setQuery] = useState('')
@@ -117,11 +119,11 @@ export function StudentHeader({ history, data, user, dashboard, menuOpen, pageLa
       </div>
       <div className="flex items-center gap-[calc(.45*var(--student-unit))] max-lg:ms-auto lg:gap-[calc(1.65*var(--student-unit))]">
         <button type="button" className={iconButton + ' grid sm:hidden'} aria-label="Tìm kiếm" aria-expanded={searchOpen} onClick={() => setSearchOpen(true)}><Search strokeWidth={1.9} aria-hidden="true" /></button>
-        <button type="button" aria-label={history.unread ? `Thông báo, ${history.unread} chưa đọc` : 'Thông báo'} popoverTarget={noticesId} className={iconButton + ' inline-grid'}>
+        <button type="button" aria-label={history.unread ? `Thông báo, ${history.unread} chưa đọc` : 'Thông báo'} popoverTarget={studentNoticesId} className={iconButton + ' inline-grid'}>
           <Bell className="size-[calc(1.62*var(--student-unit))] stroke-[1.8]" aria-hidden="true" />
           <NotificationBadge count={history.unread} className="-top-px sm:top-0 sm:left-1/2 sm:border-2 sm:border-white max-sm:-right-px" />
         </button>
-        <NotificationPopover id={noticesId} history={history} push={push} />
+        <NotificationPopover id={studentNoticesId} history={history} push={push} />
         <StudentProfileDropdown user={user} />
       </div>
       <StudentPushReminder push={push} />
