@@ -47,9 +47,14 @@ async function main() {
             await page.keyboard.insertText(input)
             assert.equal(await phone.inputValue(), number)
         }
+        await page.locator('input[name=school]').fill('THPT Minh Anh')
+        await page.locator('select[name=grade]').selectOption('10')
         const posted = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/admin/accounts'))
         await save.click()
-        assert.equal((await posted).postDataJSON().phone, number)
+        const person = (await posted).postDataJSON()
+        assert.equal(person.phone, number)
+        assert.equal(person.school, 'THPT Minh Anh')
+        assert.equal(person.grade, 10)
         console.log('Account phone checks passed')
     } finally {
         await browser.close()

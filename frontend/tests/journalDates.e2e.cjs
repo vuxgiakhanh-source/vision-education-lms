@@ -49,7 +49,7 @@ async function check(browser, role, locale, width) {
     await start.pressSequentially('03122026')
     await request
     assert.equal(await start.inputValue(), '03/12/2026')
-    await page.locator('.journal-date input[type=date]').first().fill('2026-12-17')
+    await page.getByLabel('Chọn lịch – Từ ngày', { exact: true }).fill('2026-12-17')
     assert.equal(await start.inputValue(), '17/12/2026')
     assert.ok(await start.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     if (process.env.QA_DIR && root) await page.screenshot({ path: process.env.QA_DIR + '/UI08-' + width + '.png' })

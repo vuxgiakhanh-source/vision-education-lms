@@ -1,10 +1,6 @@
 from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
-
 from app.core.clock import center_local_now
 from app.core.enums.user_role import UserRole
 from app.core.security import create_access_token
@@ -14,6 +10,9 @@ from app.models.admin import AuditEntry
 from app.models.student import Student
 from app.models.user import User
 from app.modules.admin.monitor.repository import sample_system
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
 
 def auth(uid):
@@ -218,7 +217,7 @@ def test_admin_settings_version_and_delegation(admin):
     client, _ = admin
     body = client.get("/admin/settings").json()
     body["data"]["teacher_rights"]["journal"] = True
-    body["data"]["assistant_rights"] = dict(accounts=False, manage=False, journal=True)
+    body["data"]["assistant_rights"] = {"accounts": False, "manage": False, "journal": True}
     assert client.put("/admin/settings", json=body).status_code == 200
     assert client.get("/admin/accounts", headers=auth(3)).status_code == 403
     assert client.get("/teacher/access", headers=auth(3)).json() == {"accounts": False, "journal": False}
@@ -227,7 +226,7 @@ def test_admin_settings_version_and_delegation(admin):
     assert client.get("/teacher/students/4/account", headers=auth(3)).status_code == 403
     assert client.post("/teacher/students/4/account/reset-password", headers=auth(3)).status_code == 403
     body = client.get("/admin/settings").json()
-    body["data"]["assistant_rights"] = dict(accounts=True, manage=True, journal=True)
+    body["data"]["assistant_rights"] = {"accounts": True, "manage": True, "journal": True}
     assert client.put("/admin/settings", json=body, headers=auth(3)).status_code == 403
     assert client.put("/admin/settings", json=body).status_code == 200
     assert client.put("/admin/settings", json=body).status_code == 409
@@ -287,7 +286,7 @@ def test_support_rechecks_access_after_hashing(admin, monkeypatch, revoke):
 def test_teacher_account_support_can_be_read_only_without_admin_access(admin):
     client, _ = admin
     settings = client.get("/admin/settings").json()
-    settings["data"]["teacher_rights"] = dict(accounts=True, manage=False, journal=False)
+    settings["data"]["teacher_rights"] = {"accounts": True, "manage": False, "journal": False}
     assert client.put("/admin/settings", json=settings).status_code == 200
     assert client.get("/teacher/students/4/account", headers=auth(2)).json()["can_manage"] is False
     assert client.put("/teacher/students/4/account/active", headers=auth(2), json={"is_active": False}).status_code == 403
@@ -297,11 +296,61 @@ def test_teacher_account_support_can_be_read_only_without_admin_access(admin):
     assert client.get("/admin/accounts", headers=auth(2)).status_code == 403
 
 
+def test_login_alert_per_account_and_history(admin, monkeypatch):
+    from app.modules.admin.monitor import repository
+
+    client, factory = admin
+    now = center_local_now().replace(microsecond=0)
+    monkeypatch.setattr(repository, "center_local_now", lambda: now)
+
+    def log(target, count, status=401, at=now):
+        with factory.begin() as db:
+            db.add_all(AuditEntry(at=at, area="Tài khoản", action="Đăng nhập", target=target,
+                                  status=status, ip="192.0.2.1", changes={}) for _ in range(count))
+
+    def messages(result, key="alerts"):
+        return [a["message"] for a in result[key] if a["message"].startswith("Tài khoản #")]
+
+    log("Tài khoản #2", 9)
+    log("Tài khoản #20", 1)
+    log("Tài khoản #3", 9)
+    log("/login", 12)
+    log("Tài khoản #2", 1, status=429)
+    log("Tài khoản #2", 1, at=now - timedelta(minutes=10))
+    sample_system(factory, True)
+    assert not messages(client.get("/admin/monitor").json())
+
+    now += timedelta(seconds=30)
+    log("Tài khoản #2", 1, at=now)
+    sample_system(factory, True)
+    alerts = messages(client.get("/admin/overview").json())
+    assert len(alerts) == 1 and alerts[0].startswith("Tài khoản #2 ")
+    entries = client.get("/admin/journal", params={
+        "start": (now - timedelta(days=1)).date(), "end": now.date(), "action": "Đăng nhập",
+        "query": "Tài khoản #2", "result": "failed",
+    }).json()["items"]
+    assert entries and {entry["target"] for entry in entries} == {"Tài khoản #2"}
+    for uid in (2, 3, 4):
+        assert client.get("/admin/monitor", headers=auth(uid)).status_code == 403
+
+    now += timedelta(seconds=30)
+    log("Tài khoản #2", 1, at=now)
+    sample_system(factory, True)
+    result = client.get("/admin/monitor").json()
+    assert messages(result) == messages(result, "history") == alerts
+
+    now += timedelta(minutes=9)
+    sample_system(factory, True)
+    result = client.get("/admin/monitor").json()
+    assert not messages(result)
+    assert messages(result, "history") == alerts
+
+
 def test_admin_presence_and_monitor(admin, monkeypatch):
     client, factory = admin
     assert client.get("/admin/monitor/stream", headers=auth(4)).status_code == 403
     for _ in range(2):
-        assert client.post("/activity/pulse", headers=auth(4), json=dict(area="materials", view=True)).status_code == 200
+        assert client.post("/activity/pulse", headers=auth(4), json={"area": "materials", "view": True}).status_code == 200
     result = client.get("/admin/overview").json()
     assert result["activity"] == [1, 2, 0, 2]
     assert result["active_roles"] == result["by_role"] == {"student": 1}
@@ -317,7 +366,7 @@ def test_admin_presence_and_monitor(admin, monkeypatch):
     stale = client.get("/admin/monitor").json()
     assert "Mất tín hiệu từ Sweeper" in [alert["message"] for alert in stale["alerts"]]
     assert stale["data"]["sweeper"] is False
-    assert client.post("/activity/pulse", headers=auth(4), json=dict(area="exams")).status_code == 422
+    assert client.post("/activity/pulse", headers=auth(4), json={"area": "exams"}).status_code == 422
 
 
 def test_monitor_live_window_excludes_stale_workers(tmp_path, monkeypatch):
@@ -332,7 +381,7 @@ def test_monitor_live_window_excludes_stale_workers(tmp_path, monkeypatch):
     monkeypatch.setattr(admin_metrics.counters, "streams", 1)
     monkeypatch.setattr("app.modules.admin.monitor.repository.host", lambda: {"ticks": [110, 65]})
     for name, age in (("sibling", 0), ("stale", 10)):
-        sample = dict(seconds=1, latency={20: 2}, streams=3, errors=0)
+        sample = {"seconds": 1, "latency": {20: 2}, "streams": 3, "errors": 0}
         (tmp_path / (name + ".json")).write_text(json.dumps([time.monotonic() - age, [sample]]))
     result = live_sample({"ticks": [100, 60]})
     assert result["cpu"] == 50 and result["latency"] == 20
@@ -343,16 +392,16 @@ def test_admin_creates_first_teacher_and_distinguishes_conflicts(admin):
     client, factory = admin
     with factory.begin() as db:
         db.get(User, 2).role = UserRole.TEACHING_ASSISTANT
-    body = dict(role="teacher", name="Minh An", phone="0900777777")
+    body = {"role": "teacher", "name": "Minh An", "phone": "0900777777"}
     duplicate = client.post("/admin/accounts", json={**body, "phone": "0900000003"})
     assert duplicate.status_code == 409 and "điện thoại" in duplicate.json()["detail"]
     created = client.post("/admin/accounts", json=body)
     assert created.status_code == 201
-    login = client.post("/login", json=dict(phone_number=body["phone"], password=created.json()["temporary_password"]))
+    login = client.post("/login", json={"phone_number": body["phone"], "password": created.json()["temporary_password"]})
     assert login.status_code == 200 and login.json()["must_change_password"]
     again = client.post("/admin/accounts", json={**body, "phone": "0900777778"})
     assert again.status_code == 409 and "giáo viên chính" in again.json()["detail"]
-    edit = client.post("/admin/accounts/3", json=dict(action="edit", version=0, person=body))
+    edit = client.post("/admin/accounts/3", json={"action": "edit", "version": 0, "person": body})
     assert edit.status_code == 409 and "giáo viên chính" in edit.json()["detail"]
     with factory() as db:
         assert db.scalars(select(User.id).where(User.role == UserRole.TEACHER)).all() == [created.json()["id"]]
@@ -360,12 +409,12 @@ def test_admin_creates_first_teacher_and_distinguishes_conflicts(admin):
 
 def test_admin_temporary_secret_and_audit(admin):
     client, factory = admin
-    body = dict(role="teaching_assistant", name="Lan", phone="0900777777")
+    body = {"role": "teaching_assistant", "name": "Lan", "phone": "0900777777"}
     created = client.post("/admin/accounts", json=body)
     assert created.status_code == 201
     password = created.json()["temporary_password"]
     assert client.post("/admin/accounts", json=body).status_code == 409
-    login = client.post("/login", json=dict(phone_number=body["phone"], password=password, remember=True))
+    login = client.post("/login", json={"phone_number": body["phone"], "password": password, "remember": True})
     assert login.status_code == 200 and login.json()["must_change_password"]
     assert client.get("/admin/overview", headers={"Authorization": "Bearer "+login.json()["access_token"]}).status_code == 403
     today = center_local_now().date().isoformat()
@@ -374,7 +423,7 @@ def test_admin_temporary_secret_and_audit(admin):
     assert password not in journal.text and login.json()["access_token"] not in journal.text
     logout = client.post("/auth/logout")
     assert logout.status_code == 204
-    wrong = client.post("/login", json=dict(phone_number=body["phone"], password=password + "x"))
+    wrong = client.post("/login", json={"phone_number": body["phone"], "password": password + "x"})
     assert wrong.status_code == 401
     with factory() as db:
         assert db.scalar(select(AuditEntry).where(AuditEntry.action=="Tạo tài khoản"))
@@ -412,24 +461,24 @@ def test_admin_reset_forces_student_password_change_before_lms_access(admin):
 
 def test_admin_creates_students_with_initial_password_and_staff_with_random(admin):
     client, _ = admin
-    student = client.post("/admin/accounts", json=dict(name="Mai", phone="0900557777", role="student", grade=10,
-                                                       school="THPT Chu Văn An"))
-    assistant = client.post("/admin/accounts", json=dict(name="Hà", phone="0900558888", role="teaching_assistant"))
+    student = client.post("/admin/accounts", json={"name": "Mai", "phone": "0900557777", "role": "student", "grade": 10,
+                                                       "school": "THPT Chu Văn An"})
+    assistant = client.post("/admin/accounts", json={"name": "Hà", "phone": "0900558888", "role": "teaching_assistant"})
     assert student.status_code == assistant.status_code == 201
     assert student.json()["temporary_password"] == "1"
     assert assistant.json()["temporary_password"] not in (None, "1")
     for phone, password in (("0900557777", "1"), ("0900558888", assistant.json()["temporary_password"])):
-        login = client.post("/login", json=dict(phone_number=phone, password=password))
+        login = client.post("/login", json={"phone_number": phone, "password": password})
         assert login.status_code == 200 and login.json()["must_change_password"]
 
 
 def test_admin_optional_student_birth_date(admin):
     client, factory = admin
-    body = dict(name="Mai", phone="0900557777", role="student", grade=10, school="THPT Chu Văn An")
+    body = {"name": "Mai", "phone": "0900557777", "role": "student", "grade": 10, "school": "THPT Chu Văn An"}
     for invalid in ("2010-02-29", "2999-01-01", 0):
         assert client.post("/admin/accounts", json={**body, "date_of_birth": invalid}).status_code == 422
     body["date_of_birth"] = "2012-02-29"
-    staff = dict(name="Mai", phone="0900557777", role="teaching_assistant", date_of_birth=body["date_of_birth"])
+    staff = {"name": "Mai", "phone": "0900557777", "role": "teaching_assistant", "date_of_birth": body["date_of_birth"]}
     assert client.post("/admin/accounts", json=staff).status_code == 422
     created = client.post("/admin/accounts", json=body)
     assert created.status_code == 201
@@ -439,7 +488,7 @@ def test_admin_optional_student_birth_date(admin):
 
 def test_admin_student_school_grade_and_parent_phone(admin):
     client, factory = admin
-    body = dict(name="Mai", phone="0900557777", role="student", grade=10, school="  THPT Chu Văn An  ")
+    body = {"name": "Mai", "phone": "0900557777", "role": "student", "grade": 10, "school": "  THPT Chu Văn An  "}
     for missing, words in (("school", "trường"), ("grade", "khối")):
         refused = client.post("/admin/accounts", json={k: v for k, v in body.items() if k != missing})
         assert refused.status_code == 409 and words in refused.json()["detail"]
@@ -460,7 +509,7 @@ def test_admin_student_school_grade_and_parent_phone(admin):
 
 def test_account_lifecycle_and_stale_commands(admin):
     client, _ = admin
-    body = dict(name="Lan", phone="0900556666", role="student", grade=11)
+    body = {"name": "Lan", "phone": "0900556666", "role": "student", "grade": 11}
     result = client.post("/admin/accounts", json={**body, "school": "THPT Chu Văn An"})
     assert result.status_code == 201
     uid = result.json()["id"]
@@ -474,15 +523,15 @@ def test_account_lifecycle_and_stale_commands(admin):
     assert row()["name"] == "Ngọc"
     old = row()["version"]
     assert change("lock").status_code == 200 and not row()["active"]
-    assert client.post(path, json=dict(action="unlock", version=old)).status_code == 409
+    assert client.post(path, json={"action": "unlock", "version": old}).status_code == 409
     assert change("unlock").status_code == 200 and row()["active"]
-    previous = client.post("/login", json=dict(phone_number=body["phone"],
-                                              password=result.json()["temporary_password"], remember=True))
+    previous = client.post("/login", json={"phone_number": body["phone"],
+                                              "password": result.json()["temporary_password"], "remember": True})
     assert previous.status_code == 200
     secret = change("reset").json()["temporary_password"]
     assert client.get("/me", headers={"Authorization": "Bearer " + previous.json()["access_token"]}).status_code == 401
     assert client.post("/auth/refresh").status_code == 401
-    login = client.post("/login", json=dict(phone_number=body["phone"], password=secret, remember=True))
+    login = client.post("/login", json={"phone_number": body["phone"], "password": secret, "remember": True})
     assert login.status_code == 200 and login.json()["must_change_password"]
     token = row()["sessions"][0]["id"]
     assert change("session", session_id=token).status_code == 200 and not row()["sessions"]
@@ -493,7 +542,7 @@ def test_account_lifecycle_and_stale_commands(admin):
     assert change("revoke").status_code == 200
     assert client.get("/me", headers={"Authorization":"Bearer "+login.json()["access_token"]}).status_code == 401
     for action in ("lock", "reset", "revoke", "session"):
-        assert client.post("/admin/accounts/1", json=dict(action=action, version=0)).status_code == 403
+        assert client.post("/admin/accounts/1", json={"action": action, "version": 0}).status_code == 403
 
 
 def test_trace_export_and_permissions(admin):
@@ -526,7 +575,7 @@ def test_browser_allowlist_and_trace_privacy(admin, monkeypatch):
     records = []
     sink = logger.add(lambda msg: records.append(msg.record))
     try:
-        event = dict(kind="runtime", area="student", category="TypeError")
+        event = {"kind": "runtime", "area": "student", "category": "TypeError"}
         for _ in range(2):
             assert client.post("/client-errors", json=event).status_code == 204
         assert client.post("/client-errors", json=dict(event, message="private-body")).status_code == 422
@@ -547,29 +596,30 @@ def test_browser_allowlist_and_trace_privacy(admin, monkeypatch):
 def test_teacher_grade_prices_and_concurrent_edits(admin):
     client, _ = admin
     url = "/teacher/finance/rates"
-    price = dict(scope="grade", target=12, kind="fixed", value=220000, starts_on="2026-09-01", revision=0)
+    price = {"scope": "grade", "target": 12, "kind": "fixed", "value": 220000, "starts_on": "2026-09-01", "revision": 0}
     for uid in [1, 3, 4]:
         assert client.get(url, headers=auth(uid)).status_code == 403
         assert client.put(url, headers=auth(uid), json=price).status_code == 403
     h = auth(2)
     assert client.get(url, headers=h).json()["rates"] == []
-    for changes in [dict(kind="discount"), dict(value=0), dict(target=9), dict(ends_on="2026-12-01"),
-                    dict(value=True), dict(value=-1), dict(unknown=5)]:
+    for changes in [{"kind": "discount"}, {"value": 0}, {"target": 9}, {"ends_on": "2026-12-01"},
+                    {"value": True}, {"value": -1}, {"unknown": 5}]:
         assert client.put(url, headers=h, json=price | changes).status_code == 422
     assert client.put(url, headers=h, json=price).status_code == 204
-    assert client.put(url, headers=h, json=price | dict(value=300000)).status_code == 409
-    assert client.put(url, headers=h, json=price | dict(revision=1)).status_code == 409
-    new = price | dict(revision=1, starts_on="2027-01-01", value=240000)
+    assert client.put(url, headers=h, json=price | {"value": 300000}).status_code == 409
+    assert client.put(url, headers=h, json=price | {"revision": 1}).status_code == 409
+    new = price | {"revision": 1, "starts_on": "2027-01-01", "value": 240000}
     assert client.put(url, headers=h, json=new).status_code == 204
     data = client.get(url, headers=h).json()
     assert [r["value"] for r in data["rates"]] == [240000, 220000]
-    assert client.put(url, headers=h, json=new | dict(id=data["rates"][0]["id"], revision=2,
-                                                     value=230000)).status_code == 204
+    assert client.put(url, headers=h, json=new | {"id": data["rates"][0]["id"], "revision": 2,
+                                                     "value": 230000}).status_code == 204
     assert client.get(url, headers=h).json()["rates"][0]["value"] == 230000
 
 
 def test_tuition_rates_lowest_without_stacking(admin):
     from datetime import date, datetime
+
     from app.models.classroom import Class
     from app.models.schedule import ClassSession
     from app.models.tuition import TuitionCharge, TuitionRate
@@ -624,10 +674,10 @@ def test_receipt_correction_credit_and_refund(admin):
     def ledger(period):
         return client.get(root, headers=auth(2), params={"period": period, "received_period": dec}).json()
 
-    post("/charges/" + dec, dict(student_id=4, amount=500))
-    post("/charges/" + jan, dict(student_id=4, amount=100))
+    post("/charges/" + dec, {"student_id": 4, "amount": 500})
+    post("/charges/" + jan, {"student_id": 4, "amount": 100})
     path = "/charges/1/receipts"
-    pay = dict(amount=300, received_on=dec, method="cash", client_key=str(uuid4()))
+    pay = {"amount": 300, "received_on": dec, "method": "cash", "client_key": str(uuid4())}
     post(path, pay)
     edit = path + "/" + pay["client_key"] + "/correct"
     data = dict(pay, reason="Nhầm số tiền", student_id=4, period=dec, source_paid=300,
@@ -638,8 +688,8 @@ def test_receipt_correction_credit_and_refund(admin):
     post(edit, data)
     post(edit, dict(data, client_key=str(uuid4())), 409)
     assert {r["replacement_id"] for r in ledger(dec)["receipts"]} == {None, data["client_key"]}
-    carry = dict(kind="carry", student_id=4, period=dec, expected=500, previous_paid=800,
-                 amount=150, client_key=str(uuid4()))
+    carry = {"kind": "carry", "student_id": 4, "period": dec, "expected": 500, "previous_paid": 800,
+                 "amount": 150, "client_key": str(uuid4())}
     post("/adjustments", carry, 403, 3)
     post("/adjustments", dict(carry, amount=301), 409)
     post("/adjustments", carry)
@@ -676,10 +726,10 @@ def test_move_payment_between_students_preserves_receipt_and_cash(admin):
 
     for uid, month in [(4, dec), (5, jan)]:
         assert client.post(root + "/charges/" + month, headers=headers,
-                           json=dict(student_id=uid, amount=500)).status_code == 204
+                           json={"student_id": uid, "amount": 500}).status_code == 204
     first = ledger(dec)["charges"][0]
     path = root + f"/charges/{first['id']}/receipts"
-    pay = dict(amount=200, received_on=dec, method="cash", client_key=str(uuid4()))
+    pay = {"amount": 200, "received_on": dec, "method": "cash", "client_key": str(uuid4())}
     assert client.post(path, headers=headers, json=pay).status_code == 204
     edit = path + "/" + pay["client_key"] + "/correct"
     data = dict(pay, reason="Nhầm học sinh", student_id=5, period=jan, source_paid=200,

@@ -1,15 +1,42 @@
-from sqlalchemy import String, cast, delete, func, insert, literal, or_, select, true, update
+from app.core.enums.user_role import TEACHING_STAFF, UserRole
+from app.models.notification import Notification, PushSubscription
+from app.models.user import User
+from sqlalchemy import (
+    String,
+    cast,
+    delete,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from app.core.enums.user_role import TEACHING_STAFF, UserRole
-from app.models.notification import Notification
-from app.models.user import User
+ADMIN_SECURITY = "admin_security"
 
 
 class NotificationRepository:
     def __init__(self, db):
         self.db = db
+
+    def admin_security_alert(self, now):
+        # Only queue for enrolled devices. Details stay in the authenticated monitor.
+        admins = self.db.scalars(select(User.id).join(
+            PushSubscription, PushSubscription.user_id == User.id
+        ).where(
+            User.role == UserRole.ADMIN, User.is_active.is_(True), User.must_change_password.is_(False),
+            PushSubscription.access_version == User.access_version,
+        ).distinct())
+        self._insert([{
+            "user_id": uid, "topic": ADMIN_SECURITY, "created_at": now, "is_read": False,
+            "event_key": f"admin-security:{now.isoformat()}", "title": "Vision Education · Bảo mật",
+            "body": "Có hoạt động cần kiểm tra. Mở mục Bảo mật để xem chi tiết.",
+            "href": "/admin/security",
+        } for uid in admins], True)
 
     def staff(self):
         return dict(self.db.execute(select(User.id, User.role).where(
@@ -26,8 +53,8 @@ class NotificationRepository:
         for uid, topic, title, body, href, key in messages:
             if uid not in teachers:
                 continue
-            row = dict(user_id=uid, topic=topic, title=title, body=body[:512], href=href,
-                       event_key=key, created_at=now, is_read=False)
+            row = {"user_id": uid, "topic": topic, "title": title, "body": body[:512], "href": href,
+                       "event_key": key, "created_at": now, "is_read": False}
             if key:
                 pending[uid, key] = row
             else:
@@ -94,7 +121,8 @@ class NotificationRepository:
                  .correlate(ClassSession).scalar_subquery())
         lesson = (select(ClassSession.id).join(Class, Class.id == ClassSession.class_id)
                   .where(duty_owner(shift) == n.user_id, n.href.startswith(link)).correlate(n).exists())
-        return or_(n.href.is_(None), teacher,
+        # Security alerts belong to the admin monitor, never the teaching inbox or its badge.
+        return (n.topic != ADMIN_SECURITY) & or_(n.href.is_(None), teacher,
                    (~n.href.startswith("/teacher-students?q=HS") & ~n.href.startswith("/teacher-schedule?session=")),
                    student, lesson)
 
@@ -151,8 +179,8 @@ class NotificationRepository:
         # Concurrent uploads may both see an empty group. Lock the actual recipients
         # in order before looking up the group, not two overlapping empty key ranges.
         users = self.db.scalars(recipients_query.with_for_update() if grouped else recipients_query)
-        rows = [dict(user_id=uid, topic=topic, title=title, body=body[:512], href=href,
-                     event_key=key, created_at=now, is_read=False) for uid in users]
+        rows = [{"user_id": uid, "topic": topic, "title": title, "body": body[:512], "href": href,
+                     "event_key": key, "created_at": now, "is_read": False} for uid in users]
         # Replace a grouped upload atomically, keeping the id cursor chronological.
         old = {}
         if grouped and rows:

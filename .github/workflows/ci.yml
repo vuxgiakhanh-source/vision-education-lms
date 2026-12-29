@@ -175,9 +175,9 @@ jobs:
         run: >-
           pip-audit --no-deps --disable-pip -r backend/constraints.txt
           --ignore-vuln PYSEC-2026-4298 --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
-      - name: Lỗ hổng mức cao trong thư viện frontend chạy thật
+      - name: Kiểm tra High và Critical trong frontend và công cụ phát triển
         working-directory: frontend
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --include=dev --audit-level=high
 
   secrets:
     runs-on: ubuntu-latest

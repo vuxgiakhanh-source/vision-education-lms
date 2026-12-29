@@ -1,21 +1,103 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from sqlalchemy import func, select
-
-from app.models.exam_source import ExamSourceFile
+from app.core.config import settings
+from app.core.enums.user_role import UserRole
+from app.models.exam_source import ExamSourceFile, ExamUploadWindow
+from app.models.user import User
 from app.modules.exams.teacher.imports import router as upload_router
+from app.modules.exams.teacher.imports import service as upload_service
 from app.modules.exams.teacher.imports.repository import ExamImportRepository
 from app.modules.exams.teacher.imports.service import ExamImportService
 from exam_documents import make_docx, make_pdf, opts, p, run
 from exam_uploads import UPLOAD_URL, authorization
 from exam_uploads import upload_client as upload_client_fixture  # noqa: F401 - pytest fixture
 from exam_uploads import upload_session_factory as upload_session_fixture  # noqa: F401 - pytest fixture
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import sessionmaker
+from starlette.requests import Request
 
 PDF = b"%PDF-1.7\nSource bytes"
+
+
+def test_upload_admission_precedes_multipart_and_retries_do_not_extend_wait(
+    upload_client, upload_session_factory, monkeypatch,
+):
+    url = "/student/practice/imports/source-files"
+    now = upload_service.center_local_now().replace(microsecond=0)
+    monkeypatch.setattr(upload_service, "center_local_now", lambda: now)
+    files = {"file": ("de.pdf", PDF)}
+    headers = authorization(2)
+    assert upload_client.post(UPLOAD_URL, headers=headers, files=files).status_code == 403
+    for _ in range(10):
+        assert upload_client.post(url, files=files, headers=headers).status_code == 415
+    with monkeypatch.context() as patch:
+        patch.setattr(Request, "form", lambda *a, **kw: pytest.fail("Rejected upload read multipart"))
+        for elapsed in (0, 599):
+            now += timedelta(seconds=elapsed)
+            result = upload_client.post(url, files=files, headers=headers)
+            assert result.status_code == 429
+            assert int(result.headers["retry-after"]) == 600 - elapsed
+    with upload_session_factory() as db:
+        assert len(db.get(ExamUploadWindow, 2).attempts) == 10
+        assert db.scalar(select(func.count()).select_from(ExamSourceFile)) == 0
+    with upload_session_factory.begin() as db:
+        db.add(User(id=4, full_name="Student", phone_number="4", hashed_password="unused",
+                    role=UserRole.STUDENT, is_active=True, must_change_password=False))
+    other = {"file": ("de.docx", make_docx(p(run("Câu 1. Tính 1 + 1.")), opts(b="H")))}
+    assert upload_client.post(url, files=other, headers=authorization(4)).status_code == 200
+    now += timedelta(seconds=1)
+    assert upload_client.post(url, files=files, headers=headers).status_code == 415
+
+
+def test_teacher_upload_budget_is_per_account_and_does_not_block_reading(upload_client):
+    files = {"file": ("de.pdf", PDF)}
+    teacher = authorization(1)
+    for _ in range(30):
+        result = upload_client.post(UPLOAD_URL, files=files, headers=teacher)
+        assert result.status_code == 200
+    source_id = result.json()["source_file_id"]
+    assert upload_client.post(UPLOAD_URL, files=files, headers=teacher).status_code == 429
+    assert upload_client.get(f"{UPLOAD_URL}/{source_id}", headers=teacher).status_code == 200
+    assert upload_client.post(UPLOAD_URL, files=files, headers=authorization(3)).status_code == 200
+
+
+@pytest.mark.skipif(os.getenv("SCHEDULE_MYSQL_TESTS") != "1", reason="requires migrated test MySQL")
+def test_mysql_concurrent_uploads_share_one_budget(tmp_path):
+    from threading import Barrier
+    from uuid import uuid4
+
+    engine = create_engine(settings.database_url, pool_size=12)
+    factory = sessionmaker(bind=engine)
+    with factory.begin() as db:
+        user = User(full_name="Upload", phone_number=uuid4().hex[:10], hashed_password="x", role=UserRole.STUDENT)
+        db.add(user)
+        db.flush()
+        uid = user.id
+    ready = Barrier(12, timeout=15)
+
+    def reserve(_):
+        with factory() as db:
+            service = upload_service.ExamImportService(ExamImportRepository(db), tmp_path)
+            ready.wait()
+            wait = service.reserve_upload(uid, 10)
+            assert not db.in_transaction()
+            return wait
+
+    try:
+        with ThreadPoolExecutor(max_workers=12) as workers:
+            waits = list(workers.map(reserve, range(12)))
+        assert waits.count(0) == 10 and sum(wait > 0 for wait in waits) == 2
+    finally:
+        with factory.begin() as db:
+            db.delete(db.get(User, uid))
+        engine.dispose()
 
 
 def test_review_uses_uploaded_pdf_and_requires_ownership(upload_client):
@@ -308,8 +390,8 @@ def test_student_preview_hides_solutions_and_saves_only_complete_keys(upload_cli
 def test_student_word_tags_and_key_after_answer(upload_client, upload_session_factory):
     from uuid import uuid4
 
-    from app.models.material import DocumentFolderTree
     from app.models.exam_paper import PaperCategories
+    from app.models.material import DocumentFolderTree
     from app.models.student import Student
 
     chapter, lesson, kind = [f"f-{uuid4()}" for _ in range(3)]
@@ -317,9 +399,9 @@ def test_student_word_tags_and_key_after_answer(upload_client, upload_session_fa
         db.add(Student(user_id=2, grade=12))
         db.add(PaperCategories(id=1, version=1, names=["Tổng ôn"]))
         db.add(DocumentFolderTree(id=1, version=1, assignments={}, nodes=[
-            dict(id=chapter, name="Hàm số", parent="11", kind="folder"),
-            dict(id=lesson, name="Đạo hàm", parent=chapter, kind="folder"),
-            dict(id=kind, name="Tính đạo hàm", parent=lesson, kind="type"),
+            {"id": chapter, "name": "Hàm số", "parent": "11", "kind": "folder"},
+            {"id": lesson, "name": "Đạo hàm", "parent": chapter, "kind": "folder"},
+            {"id": kind, "name": "Tính đạo hàm", "parent": lesson, "kind": "type"},
         ]))
     headers = authorization(2)
     base = "/student/practice"
@@ -344,12 +426,12 @@ def test_student_word_tags_and_key_after_answer(upload_client, upload_session_fa
     assert "Tổng ôn" in preview.json()["categories"]
     assert preview.json()["sections"][0]["paper_labels"] == {"grade": 11, "category": "Tổng ôn"}
     a, b, c = preview.json()["sections"][0]["questions"]
-    assert a["classification"] == dict(labels=["Khối 11", "Hàm số", "Đạo hàm", "Tính đạo hàm", "Thông hiểu"], issues=[])
+    assert a["classification"] == {"labels": ["Khối 11", "Hàm số", "Đạo hàm", "Tính đạo hàm", "Thông hiểu"], "issues": []}
     assert a["has_answer"] and "Chọn B" not in preview.text and "LMS:" not in preview.text
     assert len(b["classification"]["issues"]) == 2
     assert c["classification"]["issues"] == ["Sai cú pháp thẻ LMS"]
-    saved = upload_client.post(url + "/save", headers=headers, params=dict(
-        kind="docx", title="Đề luyện", exam=1, grade=12, category="Tổng ôn", client_key=str(uuid4())))
+    saved = upload_client.post(url + "/save", headers=headers, params={
+        "kind": "docx", "title": "Đề luyện", "exam": 1, "grade": 12, "category": "Tổng ôn", "client_key": str(uuid4())})
     assert saved.status_code == 201, saved.text
     papers = upload_client.get(base + "/papers", headers=headers).json()["papers"]
     stored = next(p for p in papers if p["id"] == saved.json()["paper_id"])
@@ -360,12 +442,12 @@ def test_student_word_tags_and_key_after_answer(upload_client, upload_session_fa
     assert (item["grade"], item["lesson"], item["exercise_type"], item["difficulty"]) == (
         11, "Đạo hàm", "Tính đạo hàm", "Thông hiểu")
     check = upload_client.post(f"{base}/questions/{item['paper_id']}/1.1", headers=headers,
-                               json=dict(action="answer", answer="A", client_key=str(uuid4())))
+                               json={"action": "answer", "answer": "A", "client_key": str(uuid4())})
     assert check.json()["correct"] == "B"
     def submit(qid, answer):
         return upload_client.post(f"{base}/questions/{item['paper_id']}/{qid}", headers=headers,
-                                  json=dict(action="answer", answer=answer, client_key=str(uuid4())))
+                                  json={"action": "answer", "answer": answer, "client_key": str(uuid4())})
     assert submit("2.1", {"a": True}).status_code == 422
-    assert submit("2.1", dict.fromkeys("abcd", False)).json()["correct"] == dict(a=True, b=False, c=True, d=False)
+    assert submit("2.1", dict.fromkeys("abcd", False)).json()["correct"] == {"a": True, "b": False, "c": True, "d": False}
     assert submit("3.1", " ").status_code == 422
     assert submit("3.1", "11").json()["correct"] == "12"

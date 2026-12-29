@@ -3,9 +3,19 @@
 Quy ước chung của các bảng Phòng thi ảo: xem app/models/exam.py.
 """
 
-from sqlalchemy import JSON, BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
-
 from app.core.base import Base
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 
 
 class ExamSourceFile(Base):
@@ -25,6 +35,14 @@ class ExamSourceFile(Base):
     page_count = Column(Integer, nullable=True)
     storage_path = Column(String(500), nullable=False)
     created_at = Column(DateTime, nullable=False)
+
+
+class ExamUploadWindow(Base):
+    """One bounded list of recent upload admissions per account, shared across workers."""
+
+    __tablename__ = "exam_upload_windows"
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    attempts = Column(JSON, nullable=False)
 
 
 class ExamImportJob(Base):

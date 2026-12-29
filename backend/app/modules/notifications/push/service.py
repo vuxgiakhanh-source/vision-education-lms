@@ -8,12 +8,11 @@ from functools import lru_cache
 from threading import local
 
 import requests
+from app.core.config import settings
+from app.core.logger import logger
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
-
-from app.core.config import settings
-from app.core.logger import logger
 
 from ..service import shown_href, shown_topic
 
@@ -106,10 +105,10 @@ class PushDispatcher:
                 if stopping():
                     break
                 if not self.send(device, message(notice, counts.get(device.user_id, 0))):
-                    return device.id
+                    return device
             return None
 
-        gone = [device_id for device_id in self.workers.map(deliver, devices) if device_id is not None]
+        gone = [device for device in self.workers.map(deliver, devices) if device is not None]
         if gone:
             with self.factory() as db, db.begin():
                 self.repository(db).remove_expired(gone)

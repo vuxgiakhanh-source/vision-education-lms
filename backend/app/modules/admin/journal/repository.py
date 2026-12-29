@@ -1,10 +1,9 @@
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
-
 from app.core.clock import to_center_iso
 from app.models.admin import AuditEntry as Entry
 from app.models.user import User
+from sqlalchemy import func, or_, select
 
 
 def journal(service, start, end, role, area, action, result, query, page, size, actor, through=None):
@@ -25,15 +24,18 @@ def journal(service, start, end, role, area, action, result, query, page, size, 
         filters.append(Entry.status < 400)
     if result == "failed":
         filters.append(Entry.status >= 400)
-    if query:
+    if action == "Đăng nhập" and query.startswith("Tài khoản #") and query.removeprefix("Tài khoản #").isdecimal():
+        # A link from Security must not mix account #2 with #20 or #21.
+        filters.append(Entry.target == query)
+    elif query:
         columns = [User.full_name, Entry.target, Entry.action] + ([Entry.ip] if service.root else [])
         filters.append(or_(*(col.contains(query, autoescape=True) for col in columns)))
     base = select(Entry, User.full_name).outerjoin(User, User.id == Entry.actor).where(*filters)
     rows = db.execute(base.order_by(Entry.id.desc()).offset((page - 1) * size).limit(size))
-    items = [dict(id=r.id, at=to_center_iso(r.at), actor=r.actor, name=name, role=r.role, action=r.action,
-                  area=r.area, target=r.target, status=r.status, ip=r.ip if service.root else None,
-                  trace=r.changes.get("_trace", [None, None])[1],
-                  changes={k: v for k, v in r.changes.items() if k != "_trace"} if service.root else {})
+    items = [{"id": r.id, "at": to_center_iso(r.at), "actor": r.actor, "name": name, "role": r.role, "action": r.action,
+                  "area": r.area, "target": r.target, "status": r.status, "ip": r.ip if service.root else None,
+                  "trace": r.changes.get("_trace", [None, None])[1],
+                  "changes": {k: v for k, v in r.changes.items() if k != "_trace"} if service.root else {}}
              for r, name in rows]
     counts = dict(db.execute(base.with_only_columns(Entry.action, func.count()).group_by(Entry.action)).all())
-    return dict(items=items, total=sum(counts.values()), counts=counts)
+    return {"items": items, "total": sum(counts.values()), "counts": counts}

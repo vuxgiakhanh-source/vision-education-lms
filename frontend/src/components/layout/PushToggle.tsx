@@ -45,8 +45,11 @@ function usePhoneNotices({ uid, unread, data, retry }: ReturnType<typeof useNoti
 
 /** Trạng thái thông báo đẩy của máy đang dùng, chung cho chuông và thẻ nhắc. */
 export function usePush(history: ReturnType<typeof useNotificationHistory>) {
-    const { uid } = history
     usePhoneNotices(history)
+    return useDevicePush(history.uid)
+}
+
+export function useDevicePush(uid: number | null | undefined) {
     const [push, setPush] = useState<{ state: PushState; publicKey?: string }>({ state: 'unsupported' })
     const [busy, setBusy] = useState(false)
     const [failed, setFailed] = useState(false)

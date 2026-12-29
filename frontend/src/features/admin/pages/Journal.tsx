@@ -126,7 +126,11 @@ const areas = [
 export function Journal({ root, refresh }: { root: boolean; refresh: number }) {
     const revision = useLiveRevision(true, 'admin_journal', 'admin_access')
     const params = useSearchParams()
-    const [fields, set] = useState(() => ({ ...initial(), actor: params.get('actor') || '' }))
+    const [fields, set] = useState(() => ({
+        ...initial(), actor: params.get('actor') || '',
+        query: params.get('query') || '', action: params.get('action') || '',
+        result: params.get('result') === 'failed' ? 'failed' : '',
+    }))
     const filters = { ...fields, start: toIsoDay(fields.start), end: toIsoDay(fields.end) }
     const [page, go] = useState(1)
     const [size, resize] = useState(8)

@@ -1,6 +1,6 @@
 import type { UserRole } from '../../auth/me/types/meTypes'
 
-export const sections = ['overview', 'online', 'accounts', 'monitor', 'journal', 'operations', 'settings', 'archive'] as const
+export const sections = ['overview', 'online', 'accounts', 'security', 'monitor', 'journal', 'operations', 'settings', 'archive'] as const
 export type Section = (typeof sections)[number]
 export const names = {
     admin: 'Super Admin',
@@ -11,6 +11,7 @@ export const names = {
 export type Rights = { accounts: boolean; manage: boolean; journal: boolean }
 export type Access = Rights & { root: boolean; name: string }
 export type Alert = { at: string; message: string }
+export type SecurityEvent = Alert & { key: string; kind: 'login' | 'denied' | 'rights'; actor?: number; target?: string }
 export type Summary = {
     at: string
     total: number
@@ -93,6 +94,7 @@ type Sample = {
 }
 export type System = {
     data: Sample & {
+        security?: SecurityEvent[]
         sweeperAt?: string | null
         capacity: number
         used: number
@@ -105,6 +107,8 @@ export type System = {
     samples: Sample[]
     alerts: Alert[]
     history: Alert[]
+    security_history?: SecurityEvent[]
+    security_stale?: boolean
 }
 export type Options = {
     name: string

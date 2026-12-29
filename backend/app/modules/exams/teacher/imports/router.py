@@ -1,25 +1,11 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import (
-    APIRouter,
-    Body,
-    Depends,
-    File,
-    HTTPException,
-    Path,
-    Query,
-    Response,
-    UploadFile,
-    status,
-)
-from fastapi.responses import FileResponse
-
 from app.core.config import settings
 from app.core.dependencies import require_student_access, require_teacher_access
 from app.core.http_errors import mapped_error_route
-from app.database.database import DbSession
 from app.core.system_settings import options
+from app.database.database import DbSession
 from app.modules.exams.source_files.exceptions import (
     OfficeConversionFailed,
     OfficeConverterBusy,
@@ -53,6 +39,19 @@ from app.modules.practice.student.preview import (
 )
 from app.modules.practice.student.repository import StudentPracticeRepository
 from app.modules.practice.student.schemas import PracticeTextEdits
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+    status,
+)
+from fastapi.responses import FileResponse
+from starlette.datastructures import UploadFile
 
 from .repository import ExamImportRepository
 from .schemas import (
@@ -61,7 +60,12 @@ from .schemas import (
     ExamSourceUploadResponse,
     PdfReviewResponse,
 )
-from .service import STUDENT_READER_SLOTS, ExamImportService
+from .service import (
+    STAFF_UPLOAD_LIMIT,
+    STUDENT_READER_SLOTS,
+    STUDENT_UPLOAD_LIMIT,
+    ExamImportService,
+)
 
 ImportRoute = mapped_error_route({
     InvalidPaperError: 422,
@@ -99,10 +103,32 @@ def _import_router(prefix: str, access) -> APIRouter:
     ImportService = Annotated[ExamImportService, Depends(
         get_student_import_service if access is require_student_access else get_import_service
     )]
+    upload_limit = STUDENT_UPLOAD_LIMIT if access is require_student_access else STAFF_UPLOAD_LIMIT
+
+    def admit_upload(owner_id: OwnerId, service: ImportService):
+        wait = service.reserve_upload(owner_id, upload_limit)
+        if wait:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                f"Bạn đã dùng hết {upload_limit} lượt tải đề trong 10 phút. Thử lại sau {wait} giây.",
+                headers={"Retry-After": str(wait)},
+            )
+
+    async def admitted_file(request: Request, _: Annotated[None, Depends(admit_upload)]):
+        # FastAPI's File() parses the body before authentication and admission.
+        async with request.form(max_files=1, max_fields=0) as form:
+            file = form.get("file")
+            if not isinstance(file, UploadFile) or not file.filename:
+                raise HTTPException(422, "Vui lòng chọn một tệp đề.")
+            yield file
 
     @router.post(
         "/source-files",
+        openapi_extra={"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
+            "type": "object", "required": ["file"], "properties": {"file": {"type": "string", "format": "binary"}},
+        }}}}},
         responses={
+            429: {"description": "Hết lượt tải đề. Retry-After cho biết số giây cần chờ."},
             status.HTTP_401_UNAUTHORIZED: {"description": "Phiên đăng nhập không hợp lệ."},
             status.HTTP_403_FORBIDDEN: {"description": "Tài khoản không có quyền tải đề."},
             status.HTTP_413_CONTENT_TOO_LARGE: {"description": UPLOAD_TOO_LARGE_MESSAGE},
@@ -110,11 +136,11 @@ def _import_router(prefix: str, access) -> APIRouter:
         },
     )
     def upload_exam_source_file(
-        file: Annotated[UploadFile, File()],
+        file: Annotated[UploadFile, Depends(admitted_file, scope="function")],
         owner_id: OwnerId,
         service: ImportService,
     ) -> ExamSourceUploadResponse:
-        # Multipart đã được đọc ở đây. Mẫu Nginx giới hạn toàn bộ request ở 55 MiB trước FastAPI.
+        # Nginx giới hạn toàn bộ request ở 55 MiB trước FastAPI.
         if file.size is not None and file.size > MAX_UPLOAD_BYTES:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, UPLOAD_TOO_LARGE_MESSAGE)
         with service.repository.transaction():

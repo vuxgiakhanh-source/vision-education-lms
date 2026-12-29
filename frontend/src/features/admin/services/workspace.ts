@@ -1,7 +1,8 @@
 import { createContext, useContext } from 'react'
 import type { Access, Settings } from '../types/admin'
+import type { useDevicePush } from '../../../components/layout/PushToggle'
 
-export const AdminContext = createContext<{ access: Access; refresh: number } | null>(null)
+export const AdminContext = createContext<{ access: Access; refresh: number; push: ReturnType<typeof useDevicePush> } | null>(null)
 
 // Each authenticated workspace owns its snapshots. Never persist them in browser storage.
 export class ScreenCache {

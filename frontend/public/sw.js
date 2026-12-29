@@ -43,6 +43,11 @@ self.addEventListener('notificationclick', event => {
     event.notification.close()
     const { id, href } = event.notification.data || {}
     event.waitUntil((async () => {
+        if (href === '/admin/security' || href === '/admin/monitor#alerts') {
+            // Không điều hướng một tab đang làm bài hoặc đang nhập liệu.
+            await self.clients.openWindow(href)
+            return
+        }
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
         const open = windows.find(client => client.focused) || windows[0]
         if (open) {

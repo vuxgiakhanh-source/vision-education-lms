@@ -3,6 +3,7 @@
 import { RetryButton } from '../../RetryButton'
 import { staffFont } from '../staffFont'
 import { StaffBrand, staffNavItem } from '../StaffBrand'
+import { useDevicePush } from '../PushToggle'
 import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
 import { AdminContext, CacheContext, ScreenCache } from '../../../features/admin/services/workspace'
@@ -18,6 +19,7 @@ import {
     House,
     Menu,
     MonitorCog,
+    ShieldCheck,
     RefreshCw,
     Search,
     Settings,
@@ -31,6 +33,7 @@ import { names, sections, type Access } from '../../../features/admin/types/admi
 import { useRead } from '../../../features/admin/services/admin'
 import { Load } from '../../../features/admin/components/Widgets'
 const pages = {
+    security: [ShieldCheck, 'Bảo mật', 'Theo dõi đăng nhập, thao tác bị từ chối và thay đổi phân quyền.'],
     overview: [House, 'Tổng quan', ''],
     online: [Radio, 'Người dùng trực tuyến', 'Theo dõi hoạt động, thiết bị và tín hiệu kết nối của từng tài khoản.'],
     operations: [DatabaseBackup, 'Sao lưu & vận hành', 'Quản lý dữ liệu, phiên bản triển khai và tình trạng lưu trữ.'],
@@ -77,6 +80,7 @@ const root =
     '[background:radial-gradient(ellipse_at_70%_82%,#e5eeff,transparent_66%),linear-gradient(123deg,#f5f7ff,#f9faff_56%,#f2f6ff)] ' +
     generic
 const art = {
+    security: '[--art:url(./assets/images/admin-monitor.webp)]',
     overview: '[--art:url(./assets/images/admin-overview.webp)]',
     online: '[--art:url(./assets/images/admin-accounts.webp)]',
     accounts: '[--art:url(./assets/images/admin-accounts.webp)]',
@@ -172,6 +176,7 @@ function Workspace({ children }: { children: ReactNode }) {
                     className="grid gap-[6px] [&_a]:h-auto [&_a]:gap-[12px] [&_a]:[padding:10px_4px_10px_14px] [&_a]:leading-[1.5] [&_a:hover:not([aria-current])]:[background:#e6eef9] [&_a_svg]:text-[#4b6c92] [&_a[aria-current]]:[background:#e0ecfc] [&_a[aria-current]]:font-[700] [&_a[aria-current]]:text-[#10457e] [&_a[aria-current]]:[box-shadow:inset_3px_0_#3972b7] [&_a[aria-current]_svg]:text-inherit"
                 >
                     {sections.map((s) => {
+                        if (s === 'security' && !access.root) return null
                         const [Item, label] = pages[s]
                         return (
                             <Link
@@ -324,8 +329,10 @@ function Workspace({ children }: { children: ReactNode }) {
 
 function Authorized({ access, refresh, children }: { access: Access; refresh: number; children: ReactNode }) {
     const [cache] = useState(() => new ScreenCache())
+    const profile = useAuthProfile()
+    const push = useDevicePush(access.root ? profile?.id : undefined)
     return (
-        <AdminContext.Provider value={{ access, refresh }}>
+        <AdminContext.Provider value={{ access, refresh, push }}>
             <CacheContext.Provider value={cache}>{children}</CacheContext.Provider>
         </AdminContext.Provider>
     )

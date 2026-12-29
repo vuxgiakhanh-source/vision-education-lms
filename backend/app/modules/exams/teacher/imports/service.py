@@ -1,11 +1,11 @@
 import json
+import math
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path, PureWindowsPath
 from threading import BoundedSemaphore
 from typing import BinaryIO
-
-from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import center_local_now
 from app.models.exam_source import ExamSourceFile
@@ -23,6 +23,7 @@ from app.modules.exams.source_files.repository import (
     save_source,
 )
 from app.modules.exams.source_files.safety import MAX_FILE_BYTES, UnsafeFileError
+from sqlalchemy.exc import IntegrityError
 
 from .repository import ExamImportRepository
 from .schemas import ExamSourceInfo, ExamSourceKind
@@ -34,6 +35,9 @@ STUDENT_READER_SLOTS = BoundedSemaphore(2)
 # A publish must still be possible when both interactive review slots are busy.
 _PUBLISH_SLOT = BoundedSemaphore(1)
 _READER_TIMEOUT = 25
+UPLOAD_WINDOW = timedelta(minutes=10)
+STUDENT_UPLOAD_LIMIT = 10
+STAFF_UPLOAD_LIMIT = 30
 
 
 class ExamImportService:
@@ -45,6 +49,17 @@ class ExamImportService:
         self.storage_root = storage_root
         self.reader_slots = reader_slots
         self.allow_pdf = allow_pdf
+
+    def reserve_upload(self, owner_id: int, limit: int) -> int:
+        """Commit before reading multipart. Rejected retries never extend the wait."""
+        with self.repository.transaction():
+            row = self.repository.lock_upload_window(owner_id)
+            now = center_local_now()
+            recent = sorted(at for at in map(datetime.fromisoformat, row.attempts) if at > now - UPLOAD_WINDOW)
+            if len(recent) >= limit:
+                return math.ceil((recent[-limit] + UPLOAD_WINDOW - now).total_seconds())
+            row.attempts = [at.isoformat() for at in recent] + [now.isoformat()]
+            return 0
 
     def upload_source(self, owner_id: int, original_name: str | None, file: BinaryIO) -> tuple[int, ExamSourceKind]:
         filename = PureWindowsPath(original_name or "").name.strip()

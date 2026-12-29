@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Link from 'next/link'
 import {
     Activity,
     Bell,
@@ -256,6 +257,9 @@ export function Monitor({ refresh }: { refresh: number }) {
                 </section>
                 <section id="alerts" className={panel}>
                     <Title icon={Bell}>Cảnh báo hệ thống</Title>
+                    <Link className="inline-block py-2 font-semibold text-blue-700 hover:underline" href="/admin/security">
+                        Xem bảo mật và bật thông báo điện thoại
+                    </Link>
                     <Alerts items={result.alerts} />
                 </section>
                 <div className="grid gap-[14px] max-[1260.98px]:col-span-full">

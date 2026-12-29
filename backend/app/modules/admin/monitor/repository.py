@@ -5,18 +5,17 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, func, select, text
-
 from app.core.changes import publish
 from app.core.clock import center_local_now, to_center_iso
 from app.core.config import settings
-from app.models.admin import Activity, MetricSample, PresenceWindow
+from app.core.system_settings import options
+from app.models.admin import Activity, AuditEntry, MetricSample, PresenceWindow
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_source import ExamSourceFile
 from app.models.material import GradeMaterial
 from app.models.practice import PracticeAttempt
-
-from app.core.system_settings import options
+from app.modules.notifications.repository import NotificationRepository
+from sqlalchemy import delete, func, select, text
 
 
 def percentile(histogram):
@@ -39,16 +38,16 @@ def summarize(rows):
         errors += data["errors"]
         streams[row.source] = data["streams"]
     requests = sum(histogram.values())
-    return dict(latency=percentile(histogram), requests=round(requests / max(1, max(span.values())), 2) if span else None,
-                streams=sum(streams.values()) if streams else None, workers=len(streams),
-                errors=round(100 * errors / requests, 2) if requests else None)
+    return {"latency": percentile(histogram), "requests": round(requests / max(1, max(span.values())), 2) if span else None,
+                "streams": sum(streams.values()) if streams else None, "workers": len(streams),
+                "errors": round(100 * errors / requests, 2) if requests else None}
 
 
 def host():
     path = settings.exam_source_storage_root
     disk = shutil.disk_usage(path if path.exists() else Path.cwd())
-    data = dict(disk=round(disk.used * 100 / disk.total, 1), used=disk.used, capacity=disk.total,
-                memory=None, cpu=None)
+    data = {"disk": round(disk.used * 100 / disk.total, 1), "used": disk.used, "capacity": disk.total,
+                "memory": None, "cpu": None}
     try:
         mem = {line.split(":")[0]: int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()}
         if mem["MemTotal"] > 0 and 0 <= mem["MemAvailable"] <= mem["MemTotal"]:
@@ -95,6 +94,43 @@ def latest(db):
                      .order_by(MetricSample.at.desc()).limit(1))
 
 
+def security_events(db, now):
+    # Count recorded password failures, not requests blocked during cooldown.
+    # Unknown accounts share the generic /login target and must not be grouped.
+    targets = db.scalars(
+        select(AuditEntry.target).where(
+            AuditEntry.at > now - timedelta(minutes=10),
+            AuditEntry.at <= now,
+            AuditEntry.area == "Tài khoản",
+            AuditEntry.action == "Đăng nhập",
+            AuditEntry.status == 401,
+            AuditEntry.target.startswith("Tài khoản #"),
+        ).group_by(AuditEntry.target).having(func.count() >= 10).order_by(AuditEntry.target)
+    )
+    events = [{"key": f"login:{target}", "kind": "login", "target": target,
+                   "message": f"{target} có ít nhất 10 lần sai mật khẩu trong 10 phút."}
+              for target in targets]
+    denied = db.scalars(select(AuditEntry.actor).where(
+        AuditEntry.at > now - timedelta(minutes=5), AuditEntry.at <= now,
+        AuditEntry.status == 403, AuditEntry.actor.is_not(None),
+    ).group_by(AuditEntry.actor).having(func.count() >= 5).order_by(AuditEntry.actor))
+    events.extend({"key": f"denied:{uid}", "kind": "denied", "actor": uid,
+                       "message": f"Tài khoản #{uid} bị từ chối ít nhất 5 thao tác trong 5 phút."}
+                  for uid in denied)
+    changes = db.execute(select(AuditEntry.id, AuditEntry.actor, AuditEntry.changes).where(
+        AuditEntry.at > now - timedelta(minutes=10), AuditEntry.at <= now,
+        AuditEntry.area == "Cấu hình", AuditEntry.action == "Cập nhật cấu hình",
+        AuditEntry.status.between(200, 299),
+    ).order_by(AuditEntry.id.desc()))
+    for entry in changes:
+        groups = [name for field, name in (("teacher_rights", "giáo viên"), ("assistant_rights", "trợ giảng"))
+                  if field in entry.changes]
+        if groups:
+            events.append({"key": f"rights:{entry.id}", "kind": "rights", "actor": entry.actor,
+                               "message": f"Đã thay đổi quyền của {' và '.join(groups)}. Kiểm tra nhật ký #{entry.id}."})
+    return events
+
+
 def sample_system(factory, success):
     now = center_local_now().replace(microsecond=0)
     data = host()
@@ -107,7 +143,15 @@ def sample_system(factory, success):
         data.update(summarize(recent_workers(db, now)))
         data["sweeper"] = success
         config = options(db)
-        alerts = []
+        events = security_events(db, now)
+        active = {item["key"]: item["at"] for item in old.get("security", [])}
+        for event in events:
+            event["at"] = active.get(event["key"], to_center_iso(now))
+        # Queue once per sample, with a separate lifetime for each account and rule.
+        if any(event["key"] not in active for event in events):
+            NotificationRepository(db).admin_security_alert(now)
+        data["security"] = events
+        alerts = [event["message"] for event in events]
         for key, label in (("cpu", "CPU"), ("memory", "RAM"), ("disk", "Ổ đĩa"),
                            ("latency", "P95 API"), ("errors", "Tỷ lệ lỗi 5xx")):
             value = data[key]
@@ -132,9 +176,9 @@ def warnings(db, config, now):
     sample = latest(db)
     if not sample:
         return []
-    entries = [dict(at=to_center_iso(sample.at), message=m) for m in sample.data["alerts"]]
+    entries = [{"at": to_center_iso(sample.at), "message": m} for m in sample.data["alerts"]]
     if (now - sample.at).total_seconds() > config.sweeper:
-        entries.append(dict(at=to_center_iso(sample.at), message="Mất tín hiệu từ Sweeper"))
+        entries.append({"at": to_center_iso(sample.at), "message": "Mất tín hiệu từ Sweeper"})
     return entries
 
 
@@ -162,9 +206,15 @@ def monitor(db, config, minutes):
         m.status == "in_progress", m.deadline_at < now - timedelta(minutes=1))) for m in (ExamAttempt, PracticeAttempt))
     alerts = warnings(db, config, now)
     history = []
+    security_history = {}
     last = set()
     for row in rows:
+        for event in row.data.get("security", []):
+            if event["at"] == to_center_iso(row.at):
+                security_history[event["key"], event["at"]] = event
         for message in set(row.data["alerts"]) - last:
-            history.append(dict(at=to_center_iso(row.at), message=message))
+            history.append({"at": to_center_iso(row.at), "message": message})
         last = set(row.data["alerts"])
-    return dict(data=data, samples=samples, alerts=alerts, history=history[-50:][::-1])
+    return {"data": data, "samples": samples, "alerts": alerts, "history": history[-50:][::-1],
+                "security_history": list(security_history.values())[-50:][::-1],
+                "security_stale": not current or (now - current.at).total_seconds() > config.sweeper}

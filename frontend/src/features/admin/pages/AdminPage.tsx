@@ -5,6 +5,7 @@ import type { Section } from '../types/admin'
 import { Overview } from './Overview'
 import { Accounts } from './Accounts'
 import { Monitor } from './Monitor'
+import { Security } from './Security'
 import { Journal } from './Journal'
 import { Configuration } from './Configuration'
 import { Online } from './Online'
@@ -13,6 +14,7 @@ import { TeacherArchivePage } from '../../teacher/archive/pages/TeacherArchivePa
 
 export function AdminPage({ section }: { section: Section }) {
     const { access, refresh } = useContext(AdminContext)!
+    if (section === 'security') return access.root ? <Security refresh={refresh} /> : <p>Chỉ quản trị viên được xem mục Bảo mật.</p>
     return section === 'archive' ? (
         <TeacherArchivePage adminLayout refresh={refresh} />
     ) : section === 'overview' ? (

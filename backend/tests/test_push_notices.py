@@ -6,13 +6,6 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from fastapi.testclient import TestClient
-from scripts.create_push_key import create_key
-from sqlalchemy import create_engine, delete, select, update
-from sqlalchemy.orm import sessionmaker
-
 from app.core.clock import center_local_now
 from app.core.config import settings
 from app.core.enums.user_role import UserRole
@@ -25,6 +18,12 @@ from app.modules.notifications.push import service
 from app.modules.notifications.push.repository import MAX_DEVICES, PushRepository
 from app.modules.notifications.push.service import PushDispatcher
 from app.modules.notifications.repository import NotificationRepository
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi.testclient import TestClient
+from scripts.create_push_key import create_key
+from sqlalchemy import create_engine, delete, select, update
+from sqlalchemy.orm import sessionmaker
 
 URL = "/notifications/push"
 
@@ -161,6 +160,17 @@ def test_unsubscribed_phone_is_removed_and_others_still_receive(client, factory)
         assert db.scalars(select(PushSubscription.endpoint)).all() == ["https://fcm.googleapis.com/fcm/send/ok"]
 
 
+def test_expired_response_cannot_delete_new_admin_registration(client, factory):
+    phone = device()
+    assert client.put(URL, json=phone, headers=auth(10)).status_code == 204
+    with factory() as db:
+        old = PushRepository(db).devices([10])
+    assert client.put(URL, json=phone, headers=auth(20)).status_code == 204
+    with factory.begin() as db:
+        PushRepository(db).remove_expired(old)
+        assert len(PushRepository(db).devices([20])) == 1
+
+
 def test_coach_reminder_has_readable_text(client, factory):
     client.put(URL, json=device(), headers=auth(10))
     with factory.begin() as db:
@@ -186,12 +196,100 @@ def test_server_only_contacts_browser_push_services(client, endpoint):
     assert client.put(URL, json=device() | {"endpoint": endpoint}, headers=auth(10)).status_code == 422
 
 
-def test_admin_and_anonymous_cannot_register(client):
-    assert client.put(URL, json=device(), headers=auth(20)).status_code == 403
+def test_admin_can_register_device_but_not_access_teaching_inbox(client):
+    assert client.put(URL, json=device(), headers=auth(20)).status_code == 204
+    assert client.get("/notifications", headers=auth(20)).status_code == 403
     assert client.put(URL, json=device()).status_code in (401, 403)
     bad = device()
     bad["keys"]["p256dh"] = "abc"
     assert client.put(URL, json=bad, headers=auth(10)).status_code == 422
+
+
+def test_admin_security_burst_only_pushes_once_and_omits_account_details(client, factory, monkeypatch):
+    from app.models.admin import AuditEntry
+    from app.modules.admin.monitor import repository
+
+    now = center_local_now().replace(microsecond=0)
+    monkeypatch.setattr(repository, "center_local_now", lambda: now)
+    for uid in (1, 10, 20):
+        assert client.put(URL, json=device(str(uid)), headers=auth(uid)).status_code == 204
+    with factory.begin() as db:
+        db.add_all(AuditEntry(at=now, area="Tài khoản", action="Đăng nhập", target=f"Tài khoản #{uid}",
+                              status=401, changes={}) for uid in (1, 10) for _ in range(10))
+    repository.sample_system(factory, True)
+    [(target, data)] = dispatch(factory)
+    assert target == "20" and data["href"] == "/admin/security"
+    assert "#" not in data["body"] and data["unread"] == 0
+    now += timedelta(seconds=30)
+    repository.sample_system(factory, True)
+    assert dispatch(factory) == []
+    # An ongoing login alert must not suppress a different account or rule.
+    with factory.begin() as db:
+        db.add_all(AuditEntry(at=now, area="Điểm số", action="Sửa", actor=uid, target="Bài thi",
+                              status=403, changes={}) for uid in (1, 10) for _ in range(4))
+    now += timedelta(seconds=30)
+    repository.sample_system(factory, True)
+    assert dispatch(factory) == []
+    with factory.begin() as db:
+        db.add(AuditEntry(at=now, area="Điểm số", action="Sửa", actor=10, target="Bài thi",
+                          status=403, changes={}))
+    now += timedelta(seconds=30)
+    repository.sample_system(factory, True)
+    [(target, data)] = dispatch(factory)
+    assert target == "20" and data["href"] == "/admin/security"
+    report = client.get("/admin/monitor", headers=auth(20)).json()
+    assert [e["actor"] for e in report["data"]["security"] if e["kind"] == "denied"] == [10]
+    assert len(report["security_history"]) == 3
+    now += timedelta(minutes=5)
+    repository.sample_system(factory, True)
+    report = client.get("/admin/monitor", headers=auth(20)).json()
+    assert all(e["kind"] == "login" for e in report["data"]["security"])
+    assert len(report["security_history"]) == 3
+    assert dispatch(factory) == []
+
+
+def test_only_rights_changes_notify_admin(client, factory, monkeypatch):
+    from app.modules.admin.monitor import repository
+
+    assert client.put(URL, json=device("admin"), headers=auth(20)).status_code == 204
+    now = center_local_now().replace(microsecond=0) + timedelta(seconds=5)
+    monkeypatch.setattr(repository, "center_local_now", lambda: now)
+    for field in ("notice", "assistant_rights"):
+        settings_body = client.get("/admin/settings", headers=auth(20)).json()
+        settings_body["data"][field] = "Tin chung" if field == "notice" else {"accounts": False, "manage": False, "journal": False}
+        assert client.put("/admin/settings", json=settings_body, headers=auth(20)).status_code == 200
+        repository.sample_system(factory, True)
+        if field == "notice":
+            assert dispatch(factory) == []
+        now += timedelta(seconds=30)
+    [(target, payload)] = dispatch(factory)
+    assert target == "admin" and "trợ giảng" not in payload["body"]
+    report = client.get("/admin/monitor", headers=auth(20)).json()
+    [event] = report["data"]["security"]
+    assert event["kind"] == "rights" and event["actor"] == 20
+    assert report["security_stale"] is False
+    now += timedelta(hours=1)
+    assert client.get("/admin/monitor", headers=auth(20)).json()["security_stale"] is True
+
+
+@pytest.mark.parametrize("change", ["role", "locked", "version", "logout", "switch"])
+def test_pending_security_alert_respects_device_and_role_changes(client, factory, change):
+    phone = device()
+    assert client.put(URL, json=phone, headers=auth(20)).status_code == 204
+    with factory.begin() as db:
+        NotificationRepository(db).admin_security_alert(center_local_now())
+        admin = db.get(User, 20)
+        if change == "role":
+            admin.role = UserRole.TEACHER
+        elif change == "locked":
+            admin.is_active = False
+        elif change == "version":
+            admin.access_version += 1
+    if change == "logout":
+        assert client.request("DELETE", URL, json=phone, headers=auth(20)).status_code == 204
+    elif change == "switch":
+        assert client.put(URL, json=phone, headers=auth(10)).status_code == 204
+    assert dispatch(factory) == []
 
 
 @pytest.mark.parametrize("status, kept", [(201, True), (404, False), (410, False), (500, True), (302, True)])
@@ -202,7 +300,7 @@ def test_send_encrypts_and_reports_removed_devices(monkeypatch, status, kept):
     class Session:
         def post(self, url, data=None, headers=None, **options):
             calls.append((url, data, headers, options))
-            return SimpleNamespace(status_code=status, reason="", text="", content=b"", headers={}, json=lambda: {})
+            return SimpleNamespace(status_code=status, reason="", text="", content=b"", headers={}, json=dict)
 
     monkeypatch.setattr(service._thread, "session", Session(), raising=False)
     target = device()
@@ -252,7 +350,7 @@ def test_wording_is_short_enough_for_a_phone(factory, monkeypatch):
     from app.modules.notifications import student
 
     created = center_local_now().replace(minute=1)
-    file = dict(grade=12, kind="exercise", teaching_week=8, is_reference=False, created_at=created)
+    file = {"grade": 12, "kind": "exercise", "teaching_week": 8, "is_reference": False, "created_at": created}
     old = created.replace(month=12, day=27, hour=18, minute=0)
     monkeypatch.setattr(student, "assignments", lambda *_: {5: {10}})
     with factory.begin() as db:
