@@ -1,7 +1,8 @@
 'use client'
 
 import { RetryButton } from '../../../../components/RetryButton'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
+import { Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import { isAxiosError } from 'axios'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -16,9 +17,32 @@ import { MIN_NEW_PASSWORD_CHARACTERS } from '../../passwordPolicy'
 import type { ChangePasswordFormData } from '../types/changePasswordTypes'
 import { AuthFormCard, authFormStyles } from '../../AuthFormCard'
 
+function PasswordField({ id, label, toggleName, help, error, ...input }: ComponentProps<'input'> & {
+    id: string; label: string; toggleName: string; help?: string; error?: string
+}) {
+    const [shown, setShown] = useState(false)
+    const ToggleIcon = shown ? EyeOff : Eye
+    return (
+        <div className="space-y-1.5">
+            <label htmlFor={id} className={authFormStyles.label}>{label}</label>
+            <div className="relative flex items-center">
+                <span className={authFormStyles.fieldIcon}><LockKeyhole className="size-4" strokeWidth={1.8} aria-hidden="true" /></span>
+                <input id={id} type={shown ? 'text' : 'password'} {...input}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={[help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined}
+                    className={`${authFormStyles.field} pl-10 pr-11`} />
+                <button type="button" onClick={() => setShown(!shown)} aria-label={`${shown ? 'Ẩn' : 'Hiện'} ${toggleName}`}
+                    className={authFormStyles.passwordToggle}>
+                    <ToggleIcon className="size-4" strokeWidth={1.8} aria-hidden="true" />
+                </button>
+            </div>
+            {help && <p id={`${id}-help`} className={`text-xs text-[#49617d] ${authFormStyles.phoneText}`}>{help}</p>}
+            {error && <p id={`${id}-error`} role="alert" className={`mt-1 text-xs font-medium text-red-700 ${authFormStyles.phoneError}`}>{error}</p>}
+        </div>
+    )
+}
+
 export function ChangePasswordForm() {
-    const [showNewPassword, setShowNewPassword] = useState(false)
-    const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false)
     const [successMessage, setSuccessMessage] = useState<string | null>(null)
     const [account, setAccount] = useState<MeResponse | 'failed'>()
     const firstChange = account === 'failed' ? 'failed' : account?.must_change_password
@@ -96,102 +120,15 @@ export function ChangePasswordForm() {
                         <RetryButton onClick={() => window.location.reload()} />
                     </p>
                 )}
-                {firstChange === false && <label className={authFormStyles.label}>
-                    Mật khẩu hiện tại
-                    <input type="password" autoComplete="current-password" required {...register('currentPassword')}
-                        className={`${authFormStyles.field} mt-1 px-3.5`} />
-                    {errors.currentPassword && <span role="alert">{errors.currentPassword.message}</span>}
-                </label>}
-                {/* Mật khẩu mới */}
-                <div className="space-y-1.5">
-                    <label htmlFor="new-password" className={authFormStyles.label}>
-                        Mật khẩu mới
-                    </label>
-                    <div className="relative flex items-center">
-                        <span className={authFormStyles.fieldIcon}>
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                            </svg>
-                        </span>
-                        <input
-                            id="new-password"
-                            type={showNewPassword ? "text" : "password"}
-                            autoComplete="new-password"
-                            aria-describedby={errors.newPassword ? 'new-password-help new-password-error' : 'new-password-help'}
-                            aria-invalid={Boolean(errors.newPassword)}
-                            placeholder="Nhập mật khẩu mới"
-                            {...register("newPassword")}
-                            className={`${authFormStyles.field} pl-10 pr-11`}
-                        />
-                        <button
-                            type="button"
-                            onClick={() => setShowNewPassword(!showNewPassword)}
-                            aria-label={showNewPassword ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
-                            className={authFormStyles.passwordToggle}
-                        >
-                            {showNewPassword ? (
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858-5.908a10.025 10.025 0 011.53-.163c4.478 0 8.268 2.943 9.542 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21m-2.122-2.122L3 3" />
-                                </svg>
-                            ) : (
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                </svg>
-                            )}
-                        </button>
-                    </div>
-                    <p id="new-password-help" className={`text-xs text-[#49617d] ${authFormStyles.phoneText}`}>
-                        Ít nhất {MIN_NEW_PASSWORD_CHARACTERS} ký tự.
-                    </p>
-                    {errors.newPassword && (
-                        <p id="new-password-error" className={`text-red-700 text-xs mt-1 font-medium ${authFormStyles.phoneError}`}>{errors.newPassword.message}</p>
-                    )}
-                </div>
-
-                {/* Xác nhận mật khẩu mới */}
-                <div className="space-y-1.5">
-                    <label htmlFor="confirm-new-password" className={authFormStyles.label}>
-                        Xác nhận mật khẩu mới
-                    </label>
-                    <div className="relative flex items-center">
-                        <span className={authFormStyles.fieldIcon}>
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                            </svg>
-                        </span>
-                        <input
-                            id="confirm-new-password"
-                            type={showConfirmNewPassword ? "text" : "password"}
-                            autoComplete="new-password"
-                            aria-invalid={Boolean(errors.confirmNewPassword)}
-                            aria-describedby={errors.confirmNewPassword ? 'confirm-new-password-error' : undefined}
-                            placeholder="Nhập lại mật khẩu mới"
-                            {...register("confirmNewPassword")}
-                            className={`${authFormStyles.field} pl-10 pr-11`}
-                        />
-                        <button
-                            type="button"
-                            onClick={() => setShowConfirmNewPassword(!showConfirmNewPassword)}
-                            aria-label={showConfirmNewPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
-                            className={authFormStyles.passwordToggle}
-                        >
-                            {showConfirmNewPassword ? (
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858-5.908a10.025 10.025 0 011.53-.163c4.478 0 8.268 2.943 9.542 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21m-2.122-2.122L3 3" />
-                                </svg>
-                            ) : (
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                </svg>
-                            )}
-                        </button>
-                    </div>
-                    {errors.confirmNewPassword && (
-                        <p id="confirm-new-password-error" className={`text-red-700 text-xs mt-1 font-medium ${authFormStyles.phoneError}`}>{errors.confirmNewPassword.message}</p>
-                    )}
-                </div>
+                {firstChange === false && <PasswordField id="current-password" label="Mật khẩu hiện tại" toggleName="mật khẩu hiện tại"
+                    placeholder="Nhập mật khẩu hiện tại" autoComplete="current-password" required
+                    error={errors.currentPassword?.message} {...register('currentPassword')} />}
+                <PasswordField id="new-password" label="Mật khẩu mới" toggleName="mật khẩu mới"
+                    placeholder="Nhập mật khẩu mới" autoComplete="new-password" help={`Ít nhất ${MIN_NEW_PASSWORD_CHARACTERS} ký tự.`}
+                    error={errors.newPassword?.message} {...register('newPassword')} />
+                <PasswordField id="confirm-new-password" label="Xác nhận mật khẩu mới" toggleName="mật khẩu xác nhận"
+                    placeholder="Nhập lại mật khẩu mới" autoComplete="new-password"
+                    error={errors.confirmNewPassword?.message} {...register('confirmNewPassword')} />
 
                 {/* Lỗi server */}
                 {errors.root && (

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { StudentExamEmptyState } from './StudentExamEmptyState'
 import { formatCenterDate, formatDayMonth, formatLocalDateTimeRange } from '../../../../../lib/date'
 import type { StudentExam } from '../../room/types/studentExamRoomTypes'
+import { closedExamLabel } from './studentPhoneExamText'
 import styles from './studentExamOverviewClasses'
 
 const states = {
@@ -57,13 +58,13 @@ export function StudentExamList({
         return a.state === 'upcoming' ? a.opens_at.localeCompare(b.opens_at) : b.opens_at.localeCompare(a.opens_at)
     }) : []
     const visible = sorted.filter(exam => view === 'history'
-        ? exam.state === 'submitted' || exam.state === 'closed'
+        ? exam.state === 'submitted'
         : (filter === 'all' || exam.state === filter) && (kindFilter === 'all' || (exam.kind ?? 'exam') === kindFilter))
 
     return (
         <section className={`${styles.panel} ${styles.listPanel}`} aria-labelledby="student-exams-title">
             <div className={styles.panelHeader}>
-                <h2 id="student-exams-title" className={`${styles.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`}>
+                <h2 id="student-exams-title" className={`${styles.heading} text-[1.1rem]! font-[750]! tracking-[-.02em]!`}>
                     <ViewIcon aria-hidden="true" />
                     {view === 'exams' ? 'Danh sách kỳ thi' : 'Lịch sử thi'}
                 </h2>
@@ -94,7 +95,7 @@ export function StudentExamList({
                 </div>
             ) : visible.length === 0 ? (
                 view === 'history' ? (
-                    <StudentExamEmptyState icon={Clock3} title="Chưa có kỳ thi đã nộp hoặc đã đóng.">Bài em đã nộp sẽ hiện ở đây để xem lại.</StudentExamEmptyState>
+                    <StudentExamEmptyState icon={Clock3} title="Em chưa nộp bài nào.">Bài em đã nộp sẽ hiện ở đây để xem lại.</StudentExamEmptyState>
                 ) : exams.length ? (
                     <StudentExamEmptyState icon={CalendarDays} title="Không có bài phù hợp với bộ lọc.">Thử chọn loại bài hoặc trạng thái khác.</StudentExamEmptyState>
                 ) : (
@@ -120,6 +121,7 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
     const enterLabel = exam.state === 'open' ? (isHomework ? 'Làm bài' : 'Vào thi') : exam.state === 'lobby' ? 'Vào phòng chờ' : 'Tiếp tục'
     const { attempt_id: attemptId } = exam
     const state = states[exam.state]
+    const closed = exam.state === 'closed' ? closedExamLabel(exam) : undefined
     const StateIcon = state.icon
     const opensOn = exam.opens_at.slice(0, 10)
     const openDay = opensOn === formatCenterDate(new Date()) ? 'Hôm nay' : formatDayMonth(opensOn)
@@ -144,7 +146,7 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
             <div className={styles.examCopy}>
                 <div className={styles.examHeading}>
                     <h3 className={`${styles.examTitle} text-[.95rem]! font-bold! leading-[1.35]! tracking-[-.02em]!`}>{exam.title}</h3>
-                    <span className={`${styles.kindBadge} px-[.4rem]! py-[.1rem]! text-[.69rem]! tracking-normal! ${kindColors[kind]}`} data-kind={kind}>{examKindLabels[kind]}{isHomework && exam.homework_week ? ` · Buổi ${exam.homework_week}` : null}</span>
+                    <span className={`${styles.kindBadge} px-[.4rem]! py-[.1rem]! text-[.75rem]! tracking-normal! ${kindColors[kind]}`} data-kind={kind}>{examKindLabels[kind]}{isHomework && exam.homework_week ? ` · Buổi ${exam.homework_week}` : null}</span>
                 </div>
                 <div className={`${styles.examMeta} mt-[.28rem]! text-[.82rem]! tracking-normal!`}>
                     {isHomework ? (
@@ -157,7 +159,7 @@ function ExamRow({ exam, starting, onEnter, onReview }: {
                 </div>
             </div>
             <div className={`${styles.rowActions} @min-[61rem]/student-exams:grid! @min-[61rem]/student-exams:grid-cols-[7rem_7rem]! @min-[61rem]/student-exams:justify-items-end`}>
-                <span className={`${styles.badge} text-[.73rem]! tracking-normal! ${statusColors[exam.state]}`} data-status={exam.state}>{state.label}</span>
+                <span className={`${styles.badge} text-[.75rem]! tracking-normal! ${closed === 'Quá hạn' ? 'bg-[#ffe6ea]! text-[#a31c36]!' : statusColors[exam.state]}`} data-status={exam.state}>{closed ?? state.label}</span>
                 {canEnter ? <button type="button" disabled={starting !== null} onClick={() => onEnter(exam.exam_id)} className={`${styles.enter} ${actionSize} text-[.82rem]!`} aria-describedby={detailId}>
                     <Play size={15} aria-hidden="true" />{starting === exam.exam_id ? 'Đang vào…' : enterLabel}
                 </button> : exam.state === 'submitted' && attemptId !== null && onReview ? (

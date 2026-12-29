@@ -1226,13 +1226,21 @@ def test_student_class_members_are_scoped_to_current_class(api, monkeypatch):
     assert grouped[2].my_index == 0 and grouped[5].my_index == 1
     assert grouped[2].names == grouped[5].names == ["HS 2", "HS 5"]
     assert client.get(url, headers=auth(2), params={"class_id": 2}).json() == {
-        "class_name": "10A", "teacher_name": "Lưu Hạnh", "names": ["HS 2", "HS 5"], "my_index": 0,
+        "class_name": "10A", "teacher_name": "Lưu Hạnh", "assistant_name": None, "names": ["HS 2", "HS 5"], "my_index": 0,
     }
     with factory.begin() as db:
         db.get(User, 5).full_name = "HS 2"
+        db.add(User(id=90, full_name="Đỗ Minh Trang", phone_number="0999999990", hashed_password="x",
+                    role="TEACHING_ASSISTANT", must_change_password=False, is_active=True))
+        db.flush()
+        db.get(Class, 1).assistant_id = 90
     assert client.get(url, headers=auth(5)).json() == {
-        "class_name": "10A", "teacher_name": "Lưu Hạnh", "names": ["HS 2", "HS 2"], "my_index": 1,
+        "class_name": "10A", "teacher_name": "Lưu Hạnh", "assistant_name": "Đỗ Minh Trang",
+        "names": ["HS 2", "HS 2"], "my_index": 1,
     }
+    with factory.begin() as db:
+        db.get(User, 90).is_active = False
+    assert client.get(url, headers=auth(5)).json()["assistant_name"] is None
     assert client.get(url, headers=auth(4)).json() is None
     assert client.get(url, headers=auth(6)).json() is None
     with factory.begin() as db:

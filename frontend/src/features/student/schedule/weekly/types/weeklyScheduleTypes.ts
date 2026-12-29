@@ -24,11 +24,6 @@ export type WeeklySession = {
     label?: string
     className?: string
     topic: string
-    topicFlags?: {
-        hasAlgebra?: boolean
-        hasGeometry?: boolean
-        isReview?: boolean
-    }
     status?: 'mine' | 'transferred'
 }
 

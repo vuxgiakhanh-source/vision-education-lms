@@ -2,9 +2,6 @@ import type { TeacherSessionRecord, TeachingSessionResponse } from '../types/tea
 import { formatLocalTimeRange } from '../../../../lib/date'
 import { authenticatedApi } from '../../../auth/session/authenticatedApi'
 
-/** Nội dung mặc định backend gán khi tạo lớp; nghĩa là cô chưa nhập nội dung buổi. */
-export const UNSET_TOPIC = 'Chưa cập nhật nội dung'
-
 export function teacherClassLabel(name: string, grade?: number) {
     return grade == null ? name : `${name} · Khối ${grade}`
 }

@@ -11,7 +11,7 @@ import styles from './studentExamStatisticsClasses'
 type Topic = { name: string; correct: number; total: number }
 
 const number = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const panelHeading = `${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`
+const panelHeading = `${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.02em]!`
 export function StudentExamStatistics() {
     const [allTopics, setAllTopics] = useState(false)
     const { rows, attempts, graded, average, best, retry, topics: topicRows } = useExamScores(true)

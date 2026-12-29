@@ -115,7 +115,7 @@ export function StudentPhonePractice({ chapters, history, feedback, uploading, o
 
       <StudentPhoneSection title="Soạn đề Word để tải lên">
         <div className={phoneCard + ' flex overflow-visible! items-center justify-between gap-3 p-4 [&_[role=status]]:top-auto! [&_[role=status]]:bottom-full! [&_[role=status]]:mb-2'}>
-          <p className="min-w-0 text-[13px] leading-[1.45] text-[#566d89]">Sao chép prompt, dán vào AI để chuyển đề sang Word đúng mẫu.</p>
+          <p className="min-w-0 text-[13px] leading-[1.45] text-[#566d89]">Chép lệnh, dán vào AI để chuyển đề sang Word đúng mẫu.</p>
           <StudentPracticePrompt />
         </div>
       </StudentPhoneSection>

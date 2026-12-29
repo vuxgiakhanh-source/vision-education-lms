@@ -24,12 +24,12 @@ const fullIcon = [
 ].join(' ')
 
 const fullTitle = [
-  'tracking-[-.07em] text-[clamp(2*var(--student-unit),1.4*var(--student-unit)_+_1.2vw,2.65*var(--student-unit))]',
+  'tracking-[-.02em] text-[clamp(2*var(--student-unit),1.4*var(--student-unit)_+_1.2vw,2.65*var(--student-unit))]',
   '[@container(max-width:45em)]:text-[clamp(1.7*var(--student-unit),1.27*var(--student-unit)_+_2.8vw,2.1*var(--student-unit))]',
 ].join(' ')
 
 const copy = [
-  'min-w-0 [&>h1+*]:mt-[calc(.67*var(--student-unit))] [&>h1+*]:text-[#edf4ff] [&>h1+*]:tracking-[-.025em]',
+  'min-w-0 [&>h1+*]:mt-[calc(.67*var(--student-unit))] [&>h1+*]:text-[#edf4ff] [&>h1+*]:tracking-[-.02em]',
   // Preserve the banner's font size over the dashboard's unlayered .heroMeta rule.
   '[&>h1+*]:text-[clamp(.83*var(--student-unit),.6*var(--student-unit)_+_.4vw,1.14*var(--student-unit))]!',
 ].join(' ')
@@ -60,7 +60,7 @@ export function StudentPageBanner({ title, phoneNote, icon, children, className,
       <div className={copy}>
         <h1 className={[
           'font-extrabold leading-[1.1]',
-          compact ? 'text-[clamp(1.22rem,1.05rem_+_.65cqi,1.52rem)] tracking-[-.05em]' : fullTitle,
+          compact ? 'text-[clamp(1.22rem,1.05rem_+_.65cqi,1.52rem)] tracking-[-.02em]' : fullTitle,
         ].join(' ')}>{title}</h1>
         {children}
       </div>

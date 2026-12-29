@@ -53,6 +53,9 @@ export function StudentPhoneMembers({ roster, loadFailed, onRetry }: {
       {roster.teacher_name && <StudentPhoneSection title="Giáo viên">
         <StudentTeacherCard name={roster.teacher_name} />
       </StudentPhoneSection>}
+      {roster.assistant_name && <StudentPhoneSection title="Trợ giảng">
+        <ul className={phoneCard}><StudentMemberRow name={roster.assistant_name} tone={phoneTones.blue} me={false} /></ul>
+      </StudentPhoneSection>}
       <StudentPhoneSection title="Học sinh" note={wanted ? `${students.length}/${roster.names.length} em` : `${roster.names.length} em`}>
         <label className="mb-[9px] flex min-h-12 items-center gap-2.5 rounded-[14px] border border-[#d8e3f0] bg-white px-3.5 focus-within:border-[#2573d3] focus-within:ring-2 focus-within:ring-[#2573d340]">
           <Search size={19} className="flex-none text-[#566d89]" aria-hidden="true" />

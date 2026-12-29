@@ -124,6 +124,7 @@ export function TeacherSchedulePage({ initialDate, initialSessionId }: {
                 weekStart={weekStart}
                 highlightedDate={today}
                 sessions={sessions}
+                nextSessionId={upcoming.data?.id}
                 notice={notice}
                 onWeekChange={changeWeek}
                 onAddSlot={!assistant && displayedWeek && !weekly.failed ? setSlot : undefined}

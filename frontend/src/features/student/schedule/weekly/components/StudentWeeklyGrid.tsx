@@ -10,6 +10,7 @@ const SHIFT_ROWS = [
     {
         id: 'morning',
         label: 'Ca 1 · Sáng',
+        time: '07:30–10:30',
         icon: (
             <svg viewBox="0 0 32 32" className={styles.shiftIcon} fill="none" aria-hidden="true">
                 <path d="M16 6V8.5M9.5 8.8L11.2 10.5M22.5 8.8L20.8 10.5M5.8 15H8.3M23.7 15H26.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -22,6 +23,7 @@ const SHIFT_ROWS = [
     {
         id: 'afternoon',
         label: 'Ca 2 · Chiều',
+        time: '14:00–17:00',
         icon: (
             <svg viewBox="0 0 32 32" className={styles.shiftIcon} fill="none" aria-hidden="true">
                 <circle cx="16" cy="16" r="5.5" fill="currentColor" />
@@ -32,6 +34,7 @@ const SHIFT_ROWS = [
     {
         id: 'evening',
         label: 'Ca 3 · Tối',
+        time: '18:00–21:00',
         icon: (
             <svg viewBox="0 0 32 32" className={styles.shiftIcon} fill="none" aria-hidden="true">
                 <path d="M22.8 20.3C21.5 20.9 20 21.2 18.5 21.2C13.1 21.2 8.8 16.9 8.8 11.5C8.8 9.8 9.2 8.2 10 6.8C7.1 8.3 5.2 11.3 5.2 14.7C5.2 19.7 9.3 23.8 14.3 23.8C18 23.8 21.2 21.6 22.6 18.4C22.7 19 22.8 19.7 22.8 20.3Z" fill="currentColor" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -132,6 +135,7 @@ export function StudentWeeklyGrid({ week, today, onWeekChange, loadError }: Prop
                         <div className={styles.shift} data-shift={shift.id}>
                             {shift.icon}
                             <span className={styles.shiftLabel}>{shift.label}</span>
+                            <span className={styles.shiftTime}>{shift.time}</span>
                         </div>
                         {days.map(({ label, date }) => {
                             const sessions = (week?.sessions ?? []).filter(session =>
@@ -143,10 +147,10 @@ export function StudentWeeklyGrid({ week, today, onWeekChange, loadError }: Prop
                                     key={label}
                                     role={sessions.length > 1 ? 'group' : undefined}
                                     aria-label={sessions.length > 1 ? `${label}, ${shift.label}` : undefined}
-                                    className={`${styles.slot} ${sessions.length ? 'flex flex-col gap-1.5 p-0.5' : ''}`}
+                                    className={`${styles.slot}`}
                                 >
                                     {sessions.map(session => (
-                                        <StudentWeeklySessionCard key={session.id} session={session} stacked={sessions.length > 1} />
+                                        <StudentWeeklySessionCard key={session.id} session={session} shiftTime={shift.time} />
                                     ))}
                                 </div>
                             )

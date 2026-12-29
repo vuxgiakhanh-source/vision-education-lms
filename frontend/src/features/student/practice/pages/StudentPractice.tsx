@@ -20,6 +20,7 @@ import { StudentPracticeStatistics } from '../components/StudentPracticeStatisti
 import { StudentPhoneTitle } from '../../../../components/layout/student/StudentPhoneTitle'
 import { StudentPhonePractice } from '../components/StudentPhonePractice'
 import { usePhone } from '../../../../lib/usePhone'
+import { formatCenterDateTime, formatDayMonth } from '../../../../lib/date'
 import styles from '../studentPracticeClasses'
 
 const StudentRandomReview = dynamic(() => import('../components/StudentRandomReview'))
@@ -30,9 +31,10 @@ const tabs = [
   ['Thống kê', ChartColumn],
 ] as const
 
-const submittedTime = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-})
+function submittedTime(value: string) {
+  const time = formatCenterDateTime(new Date(value))
+  return `${formatDayMonth(time.slice(0, 10))} · ${time.slice(11, 16)}`
+}
 
 function HistoryRows({ items }: { items: PracticeHistoryItem[] }) {
   const [review, setReview] = useState<PracticeHistoryItem>()
@@ -43,7 +45,7 @@ function HistoryRows({ items }: { items: PracticeHistoryItem[] }) {
 
         <span className={styles.symbol}><FileText /></span>
         <strong className="break-words">{item.paper_title}{!item.available && ' (đề đã xóa)'}</strong>
-        <small>{submittedTime.format(new Date(item.submitted_at))} · {Math.floor(item.seconds / 60)} phút {item.seconds % 60} giây</small>
+        <small>{submittedTime(item.submitted_at)} · {Math.floor(item.seconds / 60)} phút {item.seconds % 60} giây</small>
         <span className={styles.badge} data-tone={item.gradable > 0 && item.correct === item.gradable ? 'green' : 'orange'}>
           {item.gradable ? `${item.correct}/${item.gradable} câu đúng` : 'Chưa có đáp án đối chiếu'}
         </span>

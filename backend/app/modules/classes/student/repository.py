@@ -36,3 +36,8 @@ class StudentClassRepository:
                  .where(Student.grade == grade, Student.withdrawn_at.is_(None), enrolled)
                  .order_by(User.full_name, User.id))
         return [(uid, name) for uid, name in self.db.execute(query)]
+
+    def active_user_name(self, user_id: int | None) -> str | None:
+        if user_id is None:
+            return None
+        return self.db.scalar(select(User.full_name).where(User.id == user_id, User.is_active.is_(True)))

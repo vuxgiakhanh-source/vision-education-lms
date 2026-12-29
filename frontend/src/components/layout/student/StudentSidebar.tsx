@@ -9,7 +9,7 @@ import { useStudentNotices } from './StudentPhoneNotices'
 import logo from '../../../assets/images/logo.webp'
 
 const brand = [
-  'mb-[calc(28*var(--student-pixel))] flex items-center gap-[calc(12*var(--student-pixel))] p-[calc(8*var(--student-pixel))] pt-[calc(16*var(--student-pixel))] leading-[1.25] tracking-[-.025em]',
+  'mb-[calc(28*var(--student-pixel))] flex items-center gap-[calc(12*var(--student-pixel))] p-[calc(8*var(--student-pixel))] pt-[calc(16*var(--student-pixel))] leading-[1.25] tracking-[-.02em]',
   '[&_img]:h-[calc(38*var(--student-pixel))] [&_img]:w-auto [&_img]:object-contain [&_img]:[filter:hue-rotate(-27deg)_saturate(.92)_brightness(.96)]',
   '[&_strong]:block [&_strong]:text-[length:calc(16*var(--student-pixel))] [&_strong]:font-bold [&_strong]:text-[#142c50]',
   '[&_span]:block [&_span]:text-[length:calc(13.5*var(--student-pixel))] [&_span]:font-semibold [&_span]:text-[#476684]',
@@ -26,9 +26,9 @@ const navItem = [
 
 export const navigation = [
   { label: 'Trang chủ', icon: House, href: '/student-dashboard' },
+  { label: 'Lịch học', icon: Calendar, href: '/student-schedule' },
   { label: 'Phòng thi ảo', shortLabel: 'Phòng thi', icon: FileText, href: '/student-exams' },
   { label: 'Tự luyện', icon: ClipboardCheck, href: '/student-practice' },
-  { label: 'Lịch học', icon: Calendar, href: '/student-schedule' },
   { label: 'Kho tài liệu', shortLabel: 'Tài liệu', icon: Folder, href: '/student-materials' },
 ]
 

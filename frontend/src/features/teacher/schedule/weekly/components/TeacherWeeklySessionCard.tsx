@@ -1,6 +1,6 @@
+import { shortClassName, UNSET_TOPIC } from '../../../../../lib/text'
 import { teacherClassLabel } from '../../../sessions/services/teacherSessionService'
-import { BookOpen } from 'lucide-react'
-import { formatDayMonth } from '../../../../../lib/date'
+import { formatDayMonth, parseCenterDateTime } from '../../../../../lib/date'
 import { teachingShifts } from '../../../sessions/types/teacherSessionTypes'
 import type { TeacherSession } from '../../types/teacherScheduleTypes'
 import styles from '../../components/teacherScheduleClasses'
@@ -8,33 +8,43 @@ import styles from '../../components/teacherScheduleClasses'
 type Props = {
     session: TeacherSession
     weekday: string
+    isNext: boolean
     onSelect: (session: TeacherSession) => void
 }
 
-export function TeacherWeeklySessionCard({ session, weekday, onSelect }: Props) {
+const stateLabels = { past: 'Đã qua', now: 'Đang dạy', next: 'Tiếp theo' }
+
+function sessionState(session: TeacherSession, isNext: boolean) {
+    const now = Date.now()
+    if (parseCenterDateTime(session.endsAt) <= now) return 'past'
+    if (parseCenterDateTime(session.startsAt) <= now) return 'now'
+    return isNext ? 'next' : undefined
+}
+
+export function TeacherWeeklySessionCard({ session, weekday, isNext, onSelect }: Props) {
     const { id, className, grade, date, shift, teachingWeek, topic } = session
     const duty = session.duty === 'cover' ? 'Làm thay' : session.duty === 'swap' ? 'Đổi ca' : ''
-    const displayClassName = teacherClassLabel(className, grade)
+    const unset = topic === UNSET_TOPIC
+    const state = sessionState(session, isNext)
+    const badge = duty || (state === 'now' || state === 'next' ? stateLabels[state] : '')
+    const name = shortClassName(className)
+    const label = [teacherClassLabel(className, grade), `${weekday} ${formatDayMonth(date)}`, teachingShifts[shift].label,
+        teachingWeek !== undefined && `Buổi ${teachingWeek}`, duty, topic, state && stateLabels[state]].filter(Boolean).join(', ')
     return (
         <button
             type="button"
             data-session-id={id}
             data-grade={grade}
+            data-state={state}
             className={styles.session}
             onClick={() => onSelect(session)}
-            aria-label={`${displayClassName}, ${weekday} ${formatDayMonth(date)}, ${teachingShifts[shift].label}, ${duty} ${topic}`}
+            aria-label={label}
         >
-            {duty ? <span className={'mb-2 rounded-md px-1.5 py-0.5 text-[11px] font-bold ' +
-                (session.duty === 'cover' ? 'bg-violet-100 text-violet-800' : 'bg-emerald-100 text-emerald-800')}>
-                {duty}
-            </span> : teachingWeek !== undefined && (
-                <span className="mb-2 inline-flex max-w-full items-center gap-1 rounded-md bg-[#dbe8fa] px-1.5 py-0.5 text-[10px] leading-normal font-semibold text-[#275685]">
-                    <BookOpen size={11} aria-hidden="true" className="shrink-0" />
-                    <span>Buổi {teachingWeek}</span>
-                </span>
+            <strong className={'leading-[1.2] font-extrabold tracking-[-.02em] ' + (name.length > 6 ? 'text-[16px]' : 'text-[20px]')}>{name}</strong>
+            {!unset && <span title={topic} className="mt-1 line-clamp-3 text-[12.5px] leading-[1.4] font-medium">{topic}</span>}
+            {(badge || teachingWeek !== undefined) && (
+                <span className="mt-auto pt-2 text-[12.5px] leading-[1.35] font-semibold">{badge || `Buổi ${teachingWeek}`}</span>
             )}
-            <strong className="max-w-full text-[13px] leading-snug font-bold tracking-[-.02em] text-balance">{displayClassName}</strong>
-            {topic && <span className="mt-1 max-w-full text-[12px] leading-[1.4] text-[#345476]">{topic}</span>}
         </button>
     )
 }

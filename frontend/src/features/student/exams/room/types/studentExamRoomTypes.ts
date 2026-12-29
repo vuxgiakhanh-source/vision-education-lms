@@ -53,4 +53,4 @@ export type AttemptState = {
 }
 
 export type StartedExam = AttemptState & { paper: ExamPaper }
-export type StudentExamReviewData = ExamReviewData & { receipt_code: string | null; pdf_size?: number }
+export type StudentExamReviewData = ExamReviewData & { receipt_code: string | null; pdf_size?: number; answers_enabled: boolean }

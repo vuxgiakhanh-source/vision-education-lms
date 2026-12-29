@@ -29,7 +29,7 @@ const styles = {
         '[background:linear-gradient(151deg,transparent_43%,#3e84c130_43.2%,transparent_74%),linear-gradient(100deg,#12294b,#1b3e6d_58%,#24558d)]',
         '[&>span]:grid [&>span]:place-items-center [&>span]:w-8 [&>span]:aspect-square [&>span]:rounded-[.75rem]',
         '[&>span]:bg-[#ffffff1f]',
-        '[&_h1]:text-[19px] [&_h1]:font-bold [&_h1]:leading-[1.3] [&_h1]:tracking-[-.025em]',
+        '[&_h1]:text-[19px] [&_h1]:font-bold [&_h1]:leading-[1.3] [&_h1]:tracking-[-.02em]',
         '[@media(min-width:40rem)]:[&_h1]:text-[21px]',
     ].join(' '),
     grid: [
@@ -41,7 +41,7 @@ const styles = {
         '[&_section]:col-[span_10] [&_section]:[padding:1.1em_1.5em] [&_section]:min-w-0',
         '[&_.ve-student-practice-actions]:col-[span_4] [&_.ve-student-practice-actions]:flex',
         '[&_.ve-student-practice-actions]:gap-[.85em]',
-        '[&_h2]:text-[clamp(1.06rem,1.24vw,1.25rem)] [&_h2]:font-extrabold [&_h2]:tracking-[-.042em] [&_h2]:mb-[.55em]',
+        '[&_h2]:text-[clamp(1.06rem,1.24vw,1.25rem)] [&_h2]:font-extrabold [&_h2]:tracking-[-.02em] [&_h2]:mb-[.55em]',
         '[&_h2]:leading-[1.3]',
         '[&_h2_svg]:text-[color:var(--blue)]',
         '[&_h2_button]:text-[color:var(--blue)]',
@@ -66,7 +66,7 @@ const styles = {
         '[&_button]:flex [&_button]:items-center',
         '[&_button]:relative [&_button]:gap-[calc(.58_*_var(--student-unit))] [&_button]:min-h-[calc(4_*_var(--student-unit))]',
         '[&_button]:px-[clamp(.72rem,1.75cqw,1.9rem)] [&_button]:text-[#142d52]',
-        '[&_button]:text-[calc(.98_*_var(--student-unit))] [&_button]:font-[670] [&_button]:tracking-[-.04em]',
+        '[&_button]:text-[calc(.98_*_var(--student-unit))] [&_button]:font-[670] [&_button]:tracking-[-.02em]',
         '[&_button]:whitespace-nowrap',
         '[&_button:hover]:bg-[#eaf2fd7c]',
         '[&_button[aria-current]]:text-[#0955b9]',
@@ -91,7 +91,7 @@ const styles = {
         '[&_button]:[border:1px_solid_var(--action-line)] [&_button]:rounded-[var(--dashboard-card-radius)]',
         '[&_button]:[background:linear-gradient(145deg,var(--action-fill),var(--action-end))]',
         '[&_button]:text-[color:var(--action-ink)] [&_button]:[box-shadow:var(--dashboard-card-shadow)]',
-        '[&_button]:text-[clamp(1.06rem,1.24vw,1.25rem)] [&_button]:font-extrabold [&_button]:tracking-[-.035em]',
+        '[&_button]:text-[clamp(1.06rem,1.24vw,1.25rem)] [&_button]:font-extrabold [&_button]:tracking-[-.02em]',
         '[&_button]:leading-[1.26] [&_button]:[--accent:#1456ad] [&_button]:[--action-ink:#102d58]',
         '[&_button]:[--action-fill:#e1edff] [&_button]:[--action-end:#c5dcff] [&_button]:[--action-line:#bdd3f5]',
         '[&_button+button]:[--accent:#087365] [&_button+button]:[--action-ink:#123d3b]',
@@ -406,7 +406,7 @@ const styles = {
     ].join(' '),
     paperTags: [
         'flex flex-wrap items-center [gap:.3rem_.55rem]',
-        '[&_span]:[padding:.12rem_.48rem] [&_span]:rounded-[.55rem] [&_span]:bg-[#e9eff8] [&_span]:text-[.74rem]',
+        '[&_span]:[padding:.12rem_.48rem] [&_span]:rounded-[.55rem] [&_span]:bg-[#e9eff8] [&_span]:text-[.75rem]',
         '[&_span]:font-bold [&_span]:wrap-anywhere',
         '[&_[data-chapter]]:[background:var(--paper-tint)] [&_[data-chapter]]:text-[color:var(--paper-ink)]',
     ].join(' '),
@@ -526,18 +526,18 @@ const styles = {
     statsNote: 've-student-practice-statsNote col-[1_/_-1]',
     statsPanelHead: [
         'mb-4',
-        '[&_.ve-student-practice-statsTitle]:tracking-[-.025em]',
+        '[&_.ve-student-practice-statsTitle]:tracking-[-.02em]',
     ].join(' '),
     statsTitle: [
         've-student-practice-statsTitle flex items-center gap-[calc(.82_*_var(--student-unit))] text-[#091831]',
         'text-[clamp(calc(1_*_var(--student-unit)),calc(.785_*_var(--student-unit))_+_.48vw,calc(1.34_*_var(--student-unit)))]',
-        'font-extrabold leading-[1.25] tracking-[-.053em]',
+        'font-extrabold leading-[1.25] tracking-[-.02em]',
         '[&_svg]:flex-none [&_svg]:text-[color:var(--dashboard-icon-ink)] [&_svg]:stroke-[1.8]',
     ].join(' '),
     statsAction: [
         'inline-flex items-center justify-center gap-[calc(.48_*_var(--student-unit))] flex-none',
         'min-h-[calc(2_*_var(--student-unit))] [padding:0_calc(.25_*_var(--student-unit))] whitespace-nowrap',
-        'text-[color:var(--dashboard-action-ink)] text-[calc(.91_*_var(--student-unit))] font-[670] tracking-[-.035em]',
+        'text-[color:var(--dashboard-action-ink)] text-[calc(.91_*_var(--student-unit))] font-[670] tracking-[-.02em]',
         'no-underline [&:hover]:underline text-[length:var(--stats-detail-size)]',
     ].join(' '),
     statsRange: [
@@ -552,7 +552,7 @@ const styles = {
     ].join(' '),
     statsDurationPart: [
         'whitespace-nowrap',
-        '[&>span]:text-[.57em] [&>span]:font-bold [&>span]:tracking-[-.025em]',
+        '[&>span]:text-[.57em] [&>span]:font-bold [&>span]:tracking-[-.02em]',
     ].join(' '),
     statsChapter: [
         've-student-practice-statsChapter [&+.ve-student-practice-statsChapter]:[border-top:1px_solid_var(--dashboard-card-line)]',
@@ -641,12 +641,12 @@ const styles = {
     questionBadges: [
         'flex items-center gap-[4px]',
         '[&_span]:inline-block [&_span]:[padding:.22rem_.48rem] [&_span]:rounded-[1rem] [&_span]:bg-[#e2edff]',
-        '[&_span]:text-[#184f91] [&_span]:text-[.72rem] [&_span]:font-bold',
+        '[&_span]:text-[#184f91] [&_span]:text-[.75rem] [&_span]:font-bold',
         '[&_span:nth-child(2)]:max-w-[155px] [&_span:nth-child(2)]:overflow-hidden [&_span:nth-child(2)]:whitespace-nowrap',
         '[&_span:nth-child(2)]:text-ellipsis [&_span:nth-child(2)]:bg-[#f0eaff] [&_span:nth-child(2)]:text-[#5d398e]',
     ].join(' '),
     questionLevel: [
-        'inline-block [padding:.22rem_.48rem] rounded-[1rem] text-[.72rem] font-bold',
+        'inline-block [padding:.22rem_.48rem] rounded-[1rem] text-[.75rem] font-bold',
         'bg-[#e2f5ec] text-[#176346]',
     ].join(' '),
     bannerPrompt: [

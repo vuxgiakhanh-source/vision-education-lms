@@ -82,7 +82,7 @@ export function StudentHeader({ history, data, user, dashboard, menuOpen, pageLa
 
   return (
     <header className={topbar}>
-      <div ref={titleSlotRef} data-title={pageLabel} className="min-w-0 flex-1 empty:before:text-[clamp(21px,6.1vw,25px)] empty:before:font-[750] empty:before:tracking-[-.035em] empty:before:content-[attr(data-title)] sm:hidden" />
+      <div ref={titleSlotRef} data-title={pageLabel} className="min-w-0 flex-1 empty:before:text-[clamp(21px,6.1vw,25px)] empty:before:font-[750] empty:before:tracking-[-.02em] empty:before:content-[attr(data-title)] sm:hidden" />
       <button
         type="button" className={iconButton + ' hidden flex-none sm:grid lg:hidden'} aria-label="Mở menu"
         aria-expanded={menuOpen} aria-controls="student-menu" onClick={onOpenMobileMenu}
@@ -98,7 +98,7 @@ export function StudentHeader({ history, data, user, dashboard, menuOpen, pageLa
           <Search className="size-[calc(1.43*var(--student-unit))] flex-none stroke-[1.8]" aria-hidden="true" />
           <input
             ref={searchInput}
-            className="w-full min-w-0 border-0 bg-transparent px-0 py-[calc(.55*var(--student-unit))] text-[length:calc(.97*var(--student-unit))] leading-[1.5] tracking-[-.04em]
+            className="w-full min-w-0 border-0 bg-transparent px-0 py-[calc(.55*var(--student-unit))] text-[length:calc(.97*var(--student-unit))] leading-[1.5] tracking-[-.02em]
               text-[color:var(--ink)] outline-none! max-sm:[&::-webkit-search-cancel-button]:hidden placeholder:text-[#526a8b] placeholder:opacity-100"
             type="search" aria-label="Tìm kiếm trong lớp" aria-controls={resultsId}
             placeholder="Tìm kiếm…" autoComplete="off"

@@ -6,7 +6,7 @@ const styles = {
     ].join(' '),
     header: [
         'flex justify-between items-center flex-wrap gap-3',
-        '[&_h2]:text-[clamp(1.25rem,1.04rem_+_.85cqi,1.85rem)] [&_h2]:font-extrabold [&_h2]:tracking-[-.045em]',
+        '[&_h2]:text-[clamp(1.25rem,1.04rem_+_.85cqi,1.85rem)] [&_h2]:font-extrabold [&_h2]:tracking-[-.02em]',
         '[&_h2]:leading-[1.15]',
     ].join(' '),
     sample: 'mt-[.32rem] text-[color:var(--exam-muted)] text-[.8rem]',

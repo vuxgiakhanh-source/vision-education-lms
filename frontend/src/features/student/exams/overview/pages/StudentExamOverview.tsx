@@ -55,9 +55,7 @@ export function StudentExamOverview({ exams, starting, startError, onEnter, onRe
     return (
         <div className={styles.overview} data-student-exam-overview>
             <div>
-                <StudentPageBanner title="Phòng thi ảo" phoneNote={waiting === undefined ? undefined : waiting ? `${waiting} bài đang chờ em` : 'Không có bài đang chờ em'} icon={<Trophy />}>
-                    <p>Tham gia các kỳ thi và theo dõi kết quả của bạn.</p>
-                </StudentPageBanner>
+                <StudentPageBanner title="Phòng thi ảo" phoneNote={waiting === undefined ? undefined : waiting ? `${waiting} bài đang chờ em` : 'Không có bài đang chờ em'} icon={<Trophy />} />
 
                 <div className={styles.tabHeader}>
                     <div role="tablist" aria-label="Mục trong Phòng thi ảo" className={styles.tabs} onKeyDown={handleTabKeyDown}>

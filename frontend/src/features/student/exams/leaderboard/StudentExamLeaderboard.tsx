@@ -65,7 +65,7 @@ export function StudentExamLeaderboard() {
         <section className={styles.panel} aria-labelledby="student-leaderboard-title">
             <header className={styles.header}>
                 <div>
-                    <h2 id="student-leaderboard-title" className={`${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`}>
+                    <h2 id="student-leaderboard-title" className={`${layout.heading} text-[1.1rem]! font-[750]! tracking-[-.02em]!`}>
                         <BarChart3 aria-hidden="true" />Bảng xếp hạng
                     </h2>
                     <p className={styles.sample}>Kỳ thi tập trung đã công bố kết quả</p>

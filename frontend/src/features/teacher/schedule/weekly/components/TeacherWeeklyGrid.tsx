@@ -35,13 +35,14 @@ type TeacherWeeklyGridProps = {
     weekStart: string
     highlightedDate: string
     sessions: TeacherSession[]
+    nextSessionId?: number
     notice?: ReactNode
     onAddSlot?: (slot: TeachingSlot) => void
     onWeekChange: (weekStart: string) => void
     onSelectSession: (session: TeacherSession) => void
 }
 
-export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, notice, onAddSlot, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
+export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, nextSessionId, notice, onAddSlot, onWeekChange, onSelectSession }: TeacherWeeklyGridProps) {
     const assistant = useAuthProfile()?.role === 'teaching_assistant'
     const dates = weekdays.map((day, index) => ({ day, date: addCalendarDays(weekStart, index) }))
     const sessionsBySlot = new Map<string, TeacherSession[]>()
@@ -119,6 +120,7 @@ export function TeacherWeeklyGrid({ weekStart, highlightedDate, sessions, notice
                                                                 key={session.id}
                                                                 session={session}
                                                                 weekday={day}
+                                                                isNext={session.id === nextSessionId}
                                                                 onSelect={onSelectSession}
                                                             />
                                                         ))}

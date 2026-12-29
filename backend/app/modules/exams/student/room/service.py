@@ -223,7 +223,7 @@ class StudentRoomService:
             paper=paper,
             pdf_size=row.source_size if row.source_kind == "pdf" else None,
             receipt_code=attempt.receipt_code, score=attempt.score, max_score=attempt.max_score,
-            answers=attempt.answers, correct_answers=correct, short_answer_matches=short_answer_matches,
+            answers=attempt.answers, answers_enabled=row.show_correct_answers, correct_answers=correct, short_answer_matches=short_answer_matches,
         )
         self.repository.db.rollback()
         return result

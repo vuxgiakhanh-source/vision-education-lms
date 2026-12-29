@@ -1071,6 +1071,7 @@ def test_review_releases_answers_only_when_allowed(room, scenario):
     assert own.json()["paper"] == first["paper"] and own.json()["answers"] == FULL
     assert own.json()["score"] is not None
     assert "correct_answers" not in own.json()
+    assert own.json()["answers_enabled"] is (scenario != "disabled")
     assert "short_answer_matches" not in own.json()
     assert client.get(url, headers=login(ids["outsider"])).status_code == 404
     assert client.get(url + "/paper-file", headers=classmate).status_code == 404

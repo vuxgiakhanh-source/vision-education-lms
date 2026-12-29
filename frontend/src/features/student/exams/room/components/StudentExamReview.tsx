@@ -62,6 +62,9 @@ export function StudentExamReview({ examId, attemptId, includeAnswers, onBack }:
                         <span>Điểm</span>
                         <strong>{score}</strong>
                     </p>}
+                    {!released && <p className="text-[.85rem] text-[#526d94]">
+                        {result.answers_enabled ? 'Đáp án sẽ hiện khi kỳ thi kết thúc.' : 'Cô không mở đáp án cho kỳ thi này.'}
+                    </p>}
                 </div>
             )}
             {result === 'loading' ? <p role="status">Đang tải bài đã nộp…</p> : result === 'failed' ? (

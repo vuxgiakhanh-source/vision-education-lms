@@ -1,6 +1,6 @@
 import { RetryButton } from '../../../../components/RetryButton'
 import Link from 'next/link'
-import { Activity, ArrowRight, ClipboardList, Download, Ellipsis, FileText, Folder } from 'lucide-react'
+import { ArrowRight, ClipboardList, Download, Ellipsis, Folder } from 'lucide-react'
 import { useState } from 'react'
 import { formatDayMonth, formatDayMonthYear } from '../../../../lib/date'
 import type { StudentExam } from '../../exams/room/types/studentExamRoomTypes'
@@ -15,8 +15,6 @@ export function StudentDashboardResources({ onDocumentDetails }: {
   onDocumentDetails: (detail: { title: string; copy: string }) => void
 }) {
   const { files, exams: homework } = useStudentResources('homework')
-  const recentFiles = Array.isArray(files) ? files : []
-  const materials = recentFiles.filter(file => file.kind !== 'exercise')
   return <>
     <article className={styles.card + ' ' + styles.homeworkCard}>
       <div className={styles.cardHead}>
@@ -30,24 +28,8 @@ export function StudentDashboardResources({ onDocumentDetails }: {
         <h2 className={styles.sectionTitle}><Folder className={styles.icon} aria-hidden />Tài liệu lớp học</h2>
         <Link className={styles.textLink} href="/student-materials">Xem tất cả <ArrowRight className={styles.icon} aria-hidden /></Link>
       </div>
-      <StudentDashboardMaterialList files={Array.isArray(files) ? materials.slice(0, 3) : files} onDocumentDetails={onDocumentDetails} />
+      <StudentDashboardMaterialList files={Array.isArray(files) ? files.filter(file => file.kind !== 'exercise').slice(0, 3) : files} onDocumentDetails={onDocumentDetails} />
     </article>
-    <aside className={styles.card + ' ' + styles.activityCard}>
-      <div className={styles.cardHead}>
-        <h2 className={styles.sectionTitle}><Activity className={styles.icon} aria-hidden />Hoạt động gần đây</h2>
-      </div>
-      {recentFiles.length ? <ol className={styles.activityList}>
-        {recentFiles.slice(0, 3).map(file => {
-          const isExercise = file.kind === 'exercise'
-          const Icon = isExercise ? ClipboardList : FileText
-          return <li key={file.id} data-activity={isExercise ? 'exercise' : 'material'}>
-            <span className={styles.activityIcon}><Icon className={styles.icon} aria-hidden /></span>
-            <div><strong className={styles.activityTitle}>{isExercise ? 'Cập nhật phiếu bài tập' : 'Cập nhật tài liệu'}</strong><p>{file.name}</p>
-              <time dateTime={file.updated_at}>{formatDayMonth(file.updated_at.slice(0, 10))}</time></div>
-          </li>
-        })}
-      </ol> : <p className={styles.resourceMessage}>{!files ? 'Đang tải…' : files === 'failed' ? 'Chưa tải được hoạt động.' : 'Chưa có hoạt động.'}</p>}
-    </aside>
   </>
 }
 

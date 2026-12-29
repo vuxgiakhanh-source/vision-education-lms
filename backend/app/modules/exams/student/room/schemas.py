@@ -116,6 +116,8 @@ class StudentExamReview(BaseModel):
     score: Decimal | None
     max_score: Decimal | None
     answers: dict[str, Any]
+    # Cô có mở đáp án cho kỳ thi hay không, để giải thích khi correct_answers chưa có.
+    answers_enabled: bool
     correct_answers: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
     short_answer_matches: dict[str, bool] | None = Field(default=None, exclude_if=lambda value: value is None)
 

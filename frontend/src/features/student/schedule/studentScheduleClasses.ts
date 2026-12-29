@@ -32,7 +32,7 @@ const styles = {
         '[padding:calc(.85_*_var(--student-unit))_var(--student-unit)_calc(.65_*_var(--student-unit))]',
         '[border-start-start-radius:inherit] [border-start-end-radius:inherit] [background:var(--page-banner-fill)]',
         '[&_h1]:text-[#fff] [&_h1]:text-[calc(1.3125_*_var(--student-unit))] [&_h1]:font-bold [&_h1]:leading-[1.5]',
-        '[&_h1]:tracking-[-.025em]',
+        '[&_h1]:tracking-[-.02em]',
         '[&_.ve-student-schedule-weekNavButton:focus-visible]:[outline-color:#fff]',
         '[@container_weekly_(min-width:25rem)]:grid-cols-[minmax(0,1fr)_auto]',
     ].join(' '),
@@ -54,7 +54,7 @@ const styles = {
     ].join(' '),
     weekLabel: [
         '[border:1px_solid_#eaeff5] rounded-[100vw] bg-[#fff] [padding:calc(.375_*_var(--student-unit))_var(--student-unit)]',
-        'text-[#1e293b] text-[calc(.8125_*_var(--student-unit))] font-semibold leading-[1.5] whitespace-nowrap',
+        'text-[#1e293b] text-[max(12px,calc(.8125_*_var(--student-unit)))] font-semibold leading-[1.5] whitespace-nowrap',
     ].join(' '),
     weekMessage: '[margin:.4rem_.75rem_.5rem]',
     scrollHint: [
@@ -90,12 +90,21 @@ const styles = {
     ].join(' '),
     slot: [
         'rounded-[calc(1_*_var(--student-unit))]',
-        'min-w-0 bg-[#f6f8fc]',
+        'flex min-w-0 flex-col gap-1 bg-[#f6f8fc]',
     ].join(' '),
+    session: [
+        'flex min-w-0 flex-[1_0_auto] flex-col rounded-[calc(1_*_var(--student-unit))] text-start wrap-anywhere',
+        '[padding:calc(.8_*_var(--student-unit))_calc(.6_*_var(--student-unit))_calc(.75_*_var(--student-unit))_calc(.75_*_var(--student-unit))]',
+        'bg-[#edf4fe] text-[#466d9f]',
+        'data-[status=mine]:bg-[#d3eedf] data-[status=mine]:text-[#125a35]',
+        'data-[status=transferred]:bg-[#e8eef3] data-[status=transferred]:text-[#4a6278]',
+    ].join(' '),
+    sessionText: 'text-[max(12px,calc(.8125_*_var(--student-unit)))] leading-[1.4]',
     dayName: 'text-[calc(.84375_*_var(--student-unit))] leading-[1.25] font-bold',
-    dayDate: 've-student-schedule-dayDate mt-[.125rem] text-[color:var(--schedule-meta)] text-[calc(.6875_*_var(--student-unit))] leading-[1.25] font-medium',
+    dayDate: 've-student-schedule-dayDate mt-[.125rem] text-[color:var(--schedule-meta)] text-[max(12px,calc(.6875_*_var(--student-unit)))] leading-[1.25] font-medium',
     shiftIcon: 'w-[calc(1.625_*_var(--student-unit))] h-[calc(1.625_*_var(--student-unit))] flex-none',
     shiftLabel: 'text-[clamp(calc(.75_*_var(--student-unit)),1.25cqi,calc(.9_*_var(--student-unit)))] leading-[1.375] font-extrabold',
+    shiftTime: 'text-[max(12px,calc(.75_*_var(--student-unit)))] leading-[1.375] font-medium tabular-nums',
     upcoming: [
         'relative min-w-0 min-h-[calc(10.625_*_var(--student-unit))] overflow-clip',
         '[padding:calc(1.18_*_var(--student-unit))_calc(1.15_*_var(--student-unit))_calc(1.04_*_var(--student-unit))]',
@@ -106,7 +115,7 @@ const styles = {
     upcomingTitle: [
         'flex items-center gap-[calc(.82_*_var(--student-unit))] min-h-[calc(2.17_*_var(--student-unit))]',
         '[&_h2]:text-[clamp(var(--student-unit),calc(.785_*_var(--student-unit)_+_.48vw),calc(1.34_*_var(--student-unit)))]',
-        '[&_h2]:font-extrabold [&_h2]:leading-[1.25] [&_h2]:tracking-[-.053em]',
+        '[&_h2]:font-extrabold [&_h2]:leading-[1.25] [&_h2]:tracking-[-.02em]',
         '[@media(width<=480px)]:gap-2',
         '[@media(width<=480px)]:[&_h2]:text-[1rem]',
     ].join(' '),
@@ -117,7 +126,7 @@ const styles = {
     grade: [
         'inline-flex mt-[calc(.875_*_var(--student-unit))] rounded-[100vw]',
         '[padding:calc(.25_*_var(--student-unit))_calc(.75_*_var(--student-unit))] [background:var(--dashboard-blue-fill)]',
-        'text-[color:var(--dashboard-blue-ink)] text-[calc(.75_*_var(--student-unit))] font-semibold leading-[1.33]',
+        'text-[color:var(--dashboard-blue-ink)] text-[max(12px,calc(.75_*_var(--student-unit)))] font-semibold leading-[1.33]',
     ].join(' '),
     upcomingDetails: [
         'grid gap-[calc(.625_*_var(--student-unit))] mt-[calc(.875_*_var(--student-unit))] text-[color:var(--schedule-meta)]',

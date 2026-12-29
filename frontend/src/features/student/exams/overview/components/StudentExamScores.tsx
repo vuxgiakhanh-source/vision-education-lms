@@ -13,7 +13,7 @@ export function StudentExamScores() {
     return (
         <aside className={styles.panel} aria-labelledby="student-exam-score-title">
             <div className={styles.panelHeader}>
-                <h2 id="student-exam-score-title" className={`${styles.heading} text-[1.1rem]! font-[750]! tracking-[-.025em]!`}><BarChart3 aria-hidden="true" />Thống kê điểm thi</h2>
+                <h2 id="student-exam-score-title" className={`${styles.heading} text-[1.1rem]! font-[750]! tracking-[-.02em]!`}><BarChart3 aria-hidden="true" />Thống kê điểm thi</h2>
             </div>
             {rows === null ? <p role="status" className="py-4">Đang tải điểm thi…</p> : rows === 'failed' ? (
                 <div role="alert" className="py-4">

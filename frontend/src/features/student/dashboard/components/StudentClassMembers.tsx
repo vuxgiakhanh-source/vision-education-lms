@@ -21,9 +21,10 @@ export function StudentClassMembers({ roster: current, loadFailed, onRetry }: {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'ascending' | 'descending'>()
   const rosterScroll = useRef<HTMLTableSectionElement>(null)
-  const staff = current?.teacher_name
-    ? [{ name: current.teacher_name, role: 'Giáo viên phụ trách', tone: 'teacher' }]
-    : []
+  const staff = [
+    { name: current?.teacher_name, role: 'Giáo viên', tone: 'teacher' },
+    { name: current?.assistant_name, role: 'Trợ giảng', tone: 'assistant' },
+  ].flatMap(({ name, ...person }) => name ? [{ name, ...person }] : [])
   const normalizedQuery = searchText(query)
   const results = (current?.names ?? []).map((name, index) => ({
     id: index,
@@ -106,7 +107,7 @@ export function StudentClassMembers({ roster: current, loadFailed, onRetry }: {
 
       {staff.length > 0 && <section className={`${styles.panel} ${styles.staffPanel}`} aria-labelledby="student-staff-title">
         <h2 id="student-staff-title" className={dashboardStyles.sectionTitle}>
-          <GraduationCap className={dashboardStyles.icon} aria-hidden="true" />Giáo viên phụ trách
+          <GraduationCap className={dashboardStyles.icon} aria-hidden="true" />{current?.assistant_name ? 'Giáo viên và trợ giảng' : 'Giáo viên'}
         </h2>
         <ul className={styles.staffList}>
           {staff.map(({ name, role, tone }) => (

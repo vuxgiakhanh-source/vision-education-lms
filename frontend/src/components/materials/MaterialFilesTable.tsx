@@ -74,7 +74,7 @@ export function MaterialFilesTable<File extends MaterialRow>({
                             </div>
                         </div>
                     </th>
-                    <td className="col-start-2"><span className={`inline-block rounded-[3rem] px-[.48rem] py-[.22rem] text-[.72rem] font-[750] whitespace-nowrap ${kindColors[file.kind] ?? 'bg-[#e9eef7] text-[#314a70]'}`} data-kind={file.kind}>{kinds[file.kind]}</span></td>
+                    <td className="col-start-2"><span className={`inline-block rounded-[3rem] px-[.48rem] py-[.22rem] text-[.75rem] font-[750] whitespace-nowrap ${kindColors[file.kind] ?? 'bg-[#e9eef7] text-[#314a70]'}`} data-kind={file.kind}>{kinds[file.kind]}</span></td>
                     <td className={numberCell + ' col-start-3'}>{file.size === undefined ? '—' : fileSize(file.size)}</td>
                     <td className={numberCell + ' col-start-2 row-start-3 [@container_class-workspace_(max-width:39rem)]:whitespace-normal'}>{updatedDate.format(file.updatedAt)} · {updatedTime.format(file.updatedAt)}</td>
                     <td className="col-start-3 row-start-3"><div className="flex items-center gap-[.1rem]">

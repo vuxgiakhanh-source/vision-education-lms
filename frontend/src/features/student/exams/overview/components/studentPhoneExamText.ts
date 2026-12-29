@@ -13,6 +13,12 @@ export const isHomework = (exam: StudentExam) => exam.kind === 'homework'
 /** Giờ em phải xong bài: hạn của bài tập, giờ đóng của kỳ thi. */
 export const examDeadline = (exam: StudentExam) => (isHomework(exam) ? exam.homework_due_at : null) ?? exam.closes_at
 
+/** Bài đã đóng mà em chưa nộp: phân biệt chưa làm với đang chờ hệ thống chốt. */
+export function closedExamLabel(exam: StudentExam) {
+    if (exam.attempt_id !== null) return 'Đang chốt bài'
+    return isHomework(exam) ? 'Quá hạn' : 'Không dự thi'
+}
+
 /** Bài còn chờ em làm: đang làm dở và đang mở đứng trước, rồi tới bài gần giờ hơn. */
 export function pendingExams<T extends StudentExam>(exams: T[]) {
     const time = (exam: Pending<T>) => exam.state === 'upcoming' || exam.state === 'lobby' ? exam.opens_at : examDeadline(exam)

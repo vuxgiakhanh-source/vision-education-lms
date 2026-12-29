@@ -24,10 +24,12 @@ def _read_members(factory, ids):
             if classroom.id not in rosters:
                 members = repo.members(classroom.id, classroom.grade, now)
                 rosters[classroom.id] = ([name for _, name in members],
-                                         {student: index for index, (student, _) in enumerate(members)})
-            names, positions = rosters[classroom.id]
+                                         {student: index for index, (student, _) in enumerate(members)},
+                                         repo.active_user_name(classroom.assistant_id))
+            names, positions, assistant = rosters[classroom.id]
             result[uid] = StudentClassMembers(
                 class_name=classroom.name, teacher_name=settings.center_teacher_name or None,
+                assistant_name=assistant,
                 names=names, my_index=positions.get(uid),
             )
         return result

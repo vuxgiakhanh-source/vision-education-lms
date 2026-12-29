@@ -5,7 +5,7 @@ import { StudentPhoneBadge, StudentPhoneChips, StudentPhoneMessage, StudentPhone
 import { formatDayMonth } from '../../../../../lib/date'
 import { scoreFormat } from '../../../../../lib/score'
 import type { StudentExamListItem, StudentExamListProps } from './StudentExamList'
-import { examAction, examBadge, examDay, examDeadline, isHomework, pendingExams, timeLeft } from './studentPhoneExamText'
+import { closedExamLabel, examAction, examBadge, examDay, examDeadline, isHomework, pendingExams, timeLeft } from './studentPhoneExamText'
 import { useExamScores } from './useExamScores'
 
 const filters = [['all', 'Tất cả'], ['exam', 'Kiểm tra'], ['homework', 'Bài tập'], ['done', 'Đã nộp']] as const
@@ -53,8 +53,8 @@ export function StudentPhoneExams({ exams, starting, startError, onEnter, onRevi
     const filter = view === 'history' ? 'done' : chosen
     const loaded = Array.isArray(exams) ? exams : undefined
     const pending = loaded && filter !== 'done' ? pendingExams(loaded).filter(exam => matches(exam, filter)) : []
-    // Mục "Đã nộp" chỉ có bài em đã nộp; Tất cả và Lịch sử có thêm bài đã đóng.
-    const withClosed = view === 'history' || filter !== 'done'
+    // Đã nộp và Lịch sử chỉ có bài em đã nộp; các mục khác có thêm bài đã đóng.
+    const withClosed = filter !== 'done'
     const done = loaded?.filter(exam => (exam.state === 'submitted' || (withClosed && exam.state === 'closed')) && matches(exam, filter))
         .toSorted((first, second) => second.opens_at.localeCompare(first.opens_at)) ?? []
     const shown = filter === 'done' ? done : done.slice(0, 5)
@@ -78,7 +78,7 @@ export function StudentPhoneExams({ exams, starting, startError, onEnter, onRevi
             note={submitted ? submittedAt ? 'Nộp ' + formatDayMonth(submittedAt.slice(0, 10)) : 'Đã nộp' : 'Đóng ' + formatDayMonth(examDeadline(exam).slice(0, 10))}
             onClick={submitted && attemptId !== null && onReview ? () => onReview(exam.exam_id, attemptId) : undefined}
             end={score ? <b className="text-[18px] text-[#0c7350] tabular-nums">{scoreFormat.format(score.value)}</b>
-                : <StudentPhoneBadge tone="gray">{submitted ? 'Chưa có điểm' : 'Đã đóng'}</StudentPhoneBadge>} />
+                : <StudentPhoneBadge tone={!submitted && closedExamLabel(exam) === 'Quá hạn' ? 'red' : 'gray'}>{submitted ? 'Chưa có điểm' : closedExamLabel(exam)}</StudentPhoneBadge>} />
     }
 
     return (

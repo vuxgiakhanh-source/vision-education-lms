@@ -23,7 +23,7 @@ export function StudentPracticePrompt() {
     setManualPrompt('')
     try {
       await navigator.clipboard.writeText(text)
-      setPromptStatus('Đã sao chép vào clipboard')
+      setPromptStatus('Đã chép. Em dán vào AI kèm đề để chuyển sang Word đúng mẫu.')
     } catch {
       setManualPrompt(text)
       setPromptStatus('Trình duyệt chưa cho sao chép tự động. Em có thể sao chép đoạn bên dưới.')
@@ -38,13 +38,14 @@ export function StudentPracticePrompt() {
 
   return <div className={styles.bannerPrompt}>
     <button type="button" className={styles.libraryOutline}
+      title="Dán vào AI để chuyển đề sang Word đúng mẫu rồi tải lên"
       disabled={busy} onClick={() => void copyPrompt()}>
-      <ClipboardCopy size={16} aria-hidden="true" /> {busy ? 'Đang lấy…' : 'Lấy prompt'}
+      <ClipboardCopy size={16} aria-hidden="true" /> {busy ? 'Đang chép…' : 'Chép lệnh cho AI'}
     </button>
     {promptStatus && <div className={styles.questionPromptStatus} role="status">
       {promptStatus}
       {manualPrompt && <>
-        <textarea aria-label="Prompt chuẩn bị đề Word" className={styles.questionPromptText}
+        <textarea aria-label="Lệnh cho AI chuyển đề sang Word" className={styles.questionPromptText}
           readOnly value={manualPrompt} onFocus={event => event.currentTarget.select()} />
         <button type="button" onClick={() => { setManualPrompt(''); setPromptStatus('') }}>Đóng</button>
       </>}
