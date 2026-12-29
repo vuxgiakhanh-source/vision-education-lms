@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 
 from app.core.base import Base
 
@@ -25,3 +25,14 @@ class RefreshToken(Base):
     expires_at = Column(DateTime, nullable=False)  # hạn của cả phiên, không kéo dài khi làm mới
     revoked_at = Column(DateTime, nullable=True)
     replaced_by_id = Column(Integer, ForeignKey("refresh_tokens.id"), nullable=True)
+
+
+class AdminTotp(Base):
+    """Xác thực hai lớp của admin. `secret` đã mã hóa; mã khôi phục chỉ lưu SHA-256."""
+
+    __tablename__ = "admin_totp"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    secret = Column(String(255), nullable=False)
+    confirmed_at = Column(DateTime, nullable=True)  # trống: mới quét mã, chưa bật
+    last_step = Column(Integer, nullable=False)  # nhịp 30 giây đã dùng gần nhất, chặn dùng lại mã
+    recovery = Column(JSON, nullable=False)

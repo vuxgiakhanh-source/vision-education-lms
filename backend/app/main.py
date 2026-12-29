@@ -48,6 +48,7 @@ from app.core.admin_audit import AuditRequests
 from app.core.request_log import RequestLog, client_router
 from app.core.admin_metrics import ApiMetrics, metrics_lifespan
 from app.modules.admin.router import activity_router, router as admin_router
+from app.modules.admin.two_factor.router import router as two_factor_router
 from app.core.error_middleware import UnhandledErrorMiddleware
 from app.core.changes import ChangeNotifications, router as changes_router
 from app.database.database import get_session_factory
@@ -68,6 +69,7 @@ app = FastAPI(**docs_urls, dependencies=[Depends(notification_context)], lifespa
 app.include_router(student_room_router)
 app.include_router(changes_router)
 app.include_router(admin_router)
+app.include_router(two_factor_router)
 app.include_router(activity_router)
 app.include_router(client_router)
 

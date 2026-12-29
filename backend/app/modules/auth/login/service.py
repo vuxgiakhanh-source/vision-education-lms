@@ -77,6 +77,8 @@ class LoginService:
         if not user.is_active:
             logger.warning(f"Đăng nhập thất bại: Tài khoản ID {user.id} đã bị khóa")
             raise UserLockedException()
+        if user.role == UserRole.ADMIN:
+            self.repository.verify_second_factor(user.id, request.otp)
         if user.failed_login_count:
             self.repository.clear_failed_logins(user.id)
         logger.info("Đăng nhập thành công: ID {}", user.id)

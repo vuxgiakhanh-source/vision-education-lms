@@ -8,6 +8,7 @@ export const authService = {
             phone_number: data.phoneNumber,
             password: data.password,
             remember: true,
+            ...(data.otp ? { otp: data.otp } : {}),
         }, { withCredentials: true, timeout: 30_000, headers: { Prefer: 'wait=24' } })
         return res.data
     }

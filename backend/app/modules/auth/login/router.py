@@ -14,6 +14,7 @@ from starlette.background import BackgroundTask
 from app.core.logger import logger
 from app.core.security import InvalidPasswordError
 from app.database.database import get_session_factory
+from app.modules.admin.two_factor.exceptions import SecondFactorRejected, SecondFactorRequired
 from app.modules.auth.session.router import (
     SessionStarter,
     clear_refresh_cookie,
@@ -162,6 +163,18 @@ async def login(
         return JSONResponse(
             status_code=401,
             content={"detail": "Mật khẩu hoặc số điện thoại không đúng"},
+            background=BackgroundTask(auth_service.record_failed_login, exc.user_id),
+        )
+    except SecondFactorRequired:
+        raise HTTPException(status_code=401, detail={
+            "code": "OTP_REQUIRED", "message": "Nhập mã 6 số trong ứng dụng xác thực.",
+        })
+    except SecondFactorRejected as exc:
+        # Tính như một lần sai mật khẩu: cùng bộ đếm, cùng thời gian chờ, cùng cảnh báo bảo mật.
+        request.state.attempted_account = exc.user_id
+        return JSONResponse(
+            status_code=401,
+            content={"detail": {"code": "OTP_INVALID", "message": str(exc)}},
             background=BackgroundTask(auth_service.record_failed_login, exc.user_id),
         )
     except InvalidPhoneNumberException:

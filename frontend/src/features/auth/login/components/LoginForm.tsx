@@ -32,11 +32,12 @@ function LoginProgress() {
 export function LoginForm() {
     const [showPassword, setShowPassword] = useState(false)
     const [showHelp, setShowHelp] = useState(false)
+    const [needsCode, setNeedsCode] = useState(false)
     const ready = useSyncExternalStore(subscribeToHydration, clientReady, serverReady)
 
     const router = useRouter()
 
-    const { register, handleSubmit, formState: { errors, isSubmitting }, setError } = useForm<LoginFormData>({
+    const { register, handleSubmit, formState: { errors, isSubmitting }, setError, resetField } = useForm<LoginFormData>({
         resolver: zodResolver(loginSchema)
     })
 
@@ -57,6 +58,12 @@ export function LoginForm() {
                 const detail = error.response?.data?.detail
                 if (typeof detail === 'string' && detail.trim()) {
                     message = detail
+                } else if (detail && typeof detail === 'object' && 'code' in detail) {
+                    // Chỉ admin đã bật xác thực hai lớp mới gặp bước này.
+                    resetField('otp')
+                    setNeedsCode(true)
+                    if (detail.code === 'OTP_REQUIRED') return
+                    message = 'Mã xác thực không đúng hoặc đã hết hạn.'
                 }
             }
 
@@ -153,6 +160,25 @@ export function LoginForm() {
                         Đăng nhập bằng mật khẩu tạm rồi đặt mật khẩu mới.
                     </p>
                 </div>
+
+                {needsCode && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="login-otp" className={authFormStyles.label}>
+                            Mã xác thực
+                        </label>
+                        <input
+                            id="login-otp"
+                            autoComplete="one-time-code"
+                            autoFocus
+                            placeholder="6 số trong ứng dụng, hoặc mã khôi phục"
+                            {...register('otp')}
+                            className={`${authFormStyles.field} px-4`}
+                        />
+                        {errors.otp && (
+                            <p className={`text-red-500 text-xs mt-1 font-medium ${authFormStyles.phoneError}`}>{errors.otp.message}</p>
+                        )}
+                    </div>
+                )}
 
                 {/* Hiển thị lỗi từ server */}
                 {errors.root && (

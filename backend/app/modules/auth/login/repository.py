@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.enums.user_role import UserRole
 from app.models.user import User
+from app.modules.admin.two_factor.repository import TwoFactorRepository
+from app.modules.admin.two_factor.service import TwoFactorService
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,10 @@ class LoginRepository:
         with self.session_factory() as db:
             account = db.execute(statement).mappings().one_or_none()
             return LoginAccount(**account) if account is not None else None
+
+    def verify_second_factor(self, user_id: int, code: str | None) -> None:
+        with self.session_factory() as db:
+            TwoFactorService(TwoFactorRepository(db)).verify_login(user_id, code)
 
     def record_failed_login(self, user_id: int, now: datetime, window: timedelta) -> None:
         """Tăng bộ đếm bằng MỘT câu UPDATE nguyên tử, không đọc rồi ghi lại (nhiều worker cùng đăng nhập sai).
