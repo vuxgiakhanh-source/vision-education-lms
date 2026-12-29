@@ -138,6 +138,14 @@ def _short_answer_suggestion(cells: list[Cell], start: int) -> tuple[str | None,
     return short_answer_value(raw)
 
 
+def _add_paragraph(q: Question, cells: list[Cell]) -> None:
+    """Nối một đoạn vào thân câu, giữ chỗ xuống dòng để các mệnh đề (1), (2), (3) không dính liền."""
+    blocks = cell_blocks(cells, 0)
+    if q.stem and cell_text(cells).strip():
+        q.stem.append(Block("text", "\n"))
+    q.stem.extend(blocks)
+
+
 class _Builder:
     def __init__(self, doc: ParsedDocument) -> None:
         self.doc = doc
@@ -402,7 +410,7 @@ class _Builder:
 
         if q.options:
             q.add_flag("text_after_options", "Có nội dung nằm sau các phương án; đã gộp vào phần đề.", "info")
-        q.stem.extend(cell_blocks(cells, 0))
+        _add_paragraph(q, cells)
 
     def _record_verdict(self, q: Question, label: str, verdict: bool) -> None:
         if label in self.conflicting_statements:
@@ -418,7 +426,7 @@ class _Builder:
     def _keep_duplicate_statement(self, q: Question) -> None:
         assert self.pending_last_statement is not None
         cells, _ = self.pending_last_statement
-        q.stem.extend(cell_blocks(cells, 0))
+        _add_paragraph(q, cells)
         q.add_flag("options_restart", "Nhãn ý bị lặp; đã giữ nội dung trong đề để cô đối chiếu.")
         self.pending_last_statement = None
 

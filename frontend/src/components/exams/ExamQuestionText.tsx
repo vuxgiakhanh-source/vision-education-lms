@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { MathFormula } from '../../lib/math'
 import type { ExamQuestionBlock } from './examPaperTypes'
 
@@ -14,7 +14,7 @@ export function ExamQuestionTable<Block>({ rows, renderCell }: {
         <table className="border-collapse [&_img]:max-w-full [&_img]:h-auto">
             <tbody>
                 {rows.map((row, rowIndex) => <tr key={rowIndex}>
-                    {row.map((cell, columnIndex) => <td key={columnIndex} className="min-w-[7rem] p-[.35rem] border border-current text-center max-[480.98px]:min-w-[2.75rem] max-[480.98px]:p-[.25rem] max-[480.98px]:wrap-anywhere">{renderCell(cell)}</td>)}
+                    {row.map((cell, columnIndex) => <td key={columnIndex} className="min-w-[4rem] p-[.35rem] border border-current text-center max-[480.98px]:min-w-[2.75rem] max-[480.98px]:p-[.25rem] max-[480.98px]:wrap-anywhere">{renderCell(cell)}</td>)}
                 </tr>)}
             </tbody>
         </table>
@@ -87,6 +87,16 @@ function QuestionImage({ reference, loadImage, alt, lazy, formula }: {
         style={displaySize.style} onLoad={displaySize.onLoad} onError={() => setUrl('failed')} />
 }
 
+/** Chỗ sang đoạn mới trong đề Word. Bộ đọc ghi đoạn mới bằng khối chữ "\n"; đề đọc trước đó không có khối này, nhưng
+ * chữ trong một đoạn luôn nằm chung một khối nên hai khối chữ liền nhau là hai đoạn. Hình và bảng tự đứng riêng dòng. */
+export function startsNewLine(blocks: { kind: ExamQuestionBlock['kind']; text: string }[], index: number): boolean {
+    const block = blocks[index], previous = blocks[index - 1], next = blocks[index + 1]
+    if (block.kind !== 'text' || !previous) return false
+    const standsAlone = (item?: { kind: string }) => item?.kind === 'image' || item?.kind === 'table'
+    if (block.text === '\n') return !standsAlone(previous) && !standsAlone(next)
+    return previous.kind === 'text' && block.text.trim() !== '' && previous.text.trim() !== ''
+}
+
 /* Nội dung cô sửa (`content.edits`) là chữ thuần: công thức có LaTeX ghi dạng `$LaTeX$`, còn hình, bảng và công
  * thức chỉ có ảnh ghi bằng mốc `[[hình 1]]`, `[[bảng 1]]`, `[[công thức 2]]` để giữ đúng chỗ trong câu. Số đếm riêng
  * theo từng loại trên các khối của chính phần đó (thân câu hoặc một phương án), kể cả công thức đã có LaTeX, nên
@@ -110,7 +120,7 @@ export function assetTokens(blocks: EditableBlock[]): (string | null)[] {
 export function questionEditText(blocks: EditableBlock[]): string {
     const tokens = assetTokens(blocks)
     return blocks.map((block, index) => {
-        if (block.kind === 'text') return block.text.normalize('NFC')
+        if (block.kind === 'text') return (block.text !== '\n' && startsNewLine(blocks, index) ? '\n' : '') + block.text.normalize('NFC')
         return block.kind === 'formula' && block.latex ? '$' + block.latex + '$' : tokens[index]
     }).join('')
 }
@@ -199,10 +209,11 @@ export function ExamQuestionText({ blocks, edit, loadImage, lazyImages = false }
             loadImage={loadImage} lazy={lazyImages} formula={block.kind === 'formula'} alt={block.text || (block.kind === 'formula' ? 'Công thức trong đề' : 'Hình minh họa trong đề')} />
         return <span key={key}>{block.kind === 'text' ? block.text : '[Hình hoặc công thức chưa hiển thị]'}</span>
     }
-    if (edit === undefined) return <>{blocks?.map(renderBlock)}</>
+    if (edit === undefined) return <>{blocks?.map((block, index) => startsNewLine(blocks, index)
+        ? <Fragment key={index}><br />{renderBlock(block, index)}</Fragment> : renderBlock(block, index))}</>
     const { parts, rest } = splitQuestionEdit(edit, blocks ?? [])
     return <>{parts.map((part, index) => {
-        if (typeof part === 'string') return part
+        if (typeof part === 'string') return <span key={index} className="whitespace-pre-line">{part}</span>
         if ('latex' in part) return <MathFormula key={index} latex={part.latex} />
         return renderBlock(part.block, `edit-${index}`)
     })}{rest.map((block, index) => renderBlock(block, `rest-${index}`))}</>

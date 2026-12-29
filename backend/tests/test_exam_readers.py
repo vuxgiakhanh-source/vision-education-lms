@@ -1154,3 +1154,14 @@ def test_verify_vector_conflicts_only_when_unique():
     assert verified_vector_choice(q) == "B"
     q.options["A"][0].latex_unverified.append("unknown")
     assert verified_vector_choice(q) is None
+
+
+def test_stem_paragraphs_keep_their_line_breaks():
+    q = only_question(read(
+        p(run("Câu 1. Xét các mệnh đề:")), p(run("(1) Mệnh đề một.")), p(run(" ")), p(run("(2) Mệnh đề hai.")),
+        opts(),
+    ))
+    assert "".join(block.text for block in q.stem).strip().split("\n") == [
+        "Xét các mệnh đề:", "(1) Mệnh đề một.", "(2) Mệnh đề hai.",
+    ]
+    assert list(q.options) == ["A", "B", "C", "D"]
