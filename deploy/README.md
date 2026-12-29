@@ -38,6 +38,16 @@ podman exec vlms-live-nginx nginx -s reload
 curl -fsS https://<tên miền>/api/health/ready
 ```
 
+## Admin mất điện thoại xác thực hai lớp
+
+Đăng nhập bằng một mã khôi phục, vào Bảo mật để tắt rồi bật lại. Nếu mất cả mã khôi phục, chạy trên VPS:
+
+```bash
+podman exec -it vlms-live-api python -m scripts.disable_admin_2fa
+```
+
+Mã bí mật được mã hóa theo `SECRET_KEY`. Đổi `SECRET_KEY` thì admin phải tắt bằng lệnh trên và bật lại.
+
 ## Dọn lịch sử trong Sweeper
 
 Khi chạy liên tục, Sweeper kiểm tra mỗi giờ, mỗi lần tối đa 500 dòng mỗi bảng. Nếu đầy lô, lần sau chạy sau một phút. Chế độ chạy một lần kiểm tra một lô. Phiên ghi nhớ được dọn sau khi hết hạn hơn 24 giờ. Token bị thu hồi nhưng chưa hết hạn vẫn được giữ để phát hiện việc dùng lại.
@@ -69,7 +79,7 @@ Bộ dọn kiểm tra 5 container, BUILD_ID trang đăng nhập, API ready, ph�
 
 VPS tự chụp MySQL và kho đề lúc 02:00 giờ Việt Nam, kể cả khi máy Windows tắt. Timer systemd có Persistent, thử lại mỗi 15 phút khi dịch vụ lỗi. Nếu VPS ngừng hoạt động qua nhiều ngày, chỉ có thể chụp trạng thái khi chạy lại. Không thể tạo lại dữ liệu các ngày đã mất.
 
-Bản cài VPS dùng Python 3 và cryptography. Đặt daily_backup.py, backup_lms.py và vps_daily.py tại `~/vision-lms-live/ops/daily/`. Kho riêng `~/vision-lms-live/backups/daily/` cần quyền 700. Tạo khóa Fernet riêng một lần tại `~/.config/vision-lms/daily-vps.key` với quyền 600. Không thay khóa khi còn bản lưu. Đặt hai tệp systemd/vision-daily.* ở `~/.config/systemd/user/`, bật linger cho tài khoản chạy Podman. Kiểm tra bằng các lệnh sau.
+Bản cài VPS dùng Python 3 và cryptography. Đặt daily_backup.py, backup_lms.py, vps_daily.py và backup_pull_only.py tại `~/vision-lms-live/ops/daily/`. Kho riêng `~/vision-lms-live/backups/daily/` cần quyền 700. Tạo khóa Fernet riêng một lần tại `~/.config/vision-lms/daily-vps.key` với quyền 600. Không thay khóa khi còn bản lưu. Đặt hai tệp systemd/vision-daily.* ở `~/.config/systemd/user/`, bật linger cho tài khoản chạy Podman. Kiểm tra bằng các lệnh sau.
 
 ```bash
 systemctl --user daemon-reload
@@ -81,7 +91,7 @@ systemctl --user show vision-daily.service -p Result -p ExecMainStatus
 
 Windows đặt `"pull_vps": true` trong settings.json. Chương trình tải các ngày còn thiếu trong 7 mốc gần nhất, kiểm tra SHA-256 và mã hóa lại bằng khóa Windows. Giữ nguyên bản trên ổ D nếu đã có mốc cùng ngày. Để lấy lại dữ liệu khi ổ D hỏng, trỏ local đến thư mục mới có sẵn và chạy lại tác vụ khi VPS còn bản lưu. Hai nơi tự giữ 7 ngày thành công gần nhất, độc lập với bản sao thủ công.
 
-Task Scheduler chạy `Vision LMS Daily Backup` lúc 02:10 giờ Việt Nam, chạy bù khi có thể và sau đăng nhập 3 phút. Chạy trong phiên người dùng, thử lại sau 30 phút tối đa 12 lần khi lỗi. Chỉ lưu vào D:/vision-education-lms-backups/Daily. Cần Internet và quyền đọc khóa SSH hiện nằm trên ổ G: để kết nối VPS. Xem backup.log cạnh chương trình để kiểm tra trạng thái local-only.
+Task Scheduler chạy `Vision LMS Daily Backup` lúc 02:10 giờ Việt Nam, chạy bù khi có thể và sau đăng nhập 3 phút. Chạy trong phiên người dùng, thử lại sau 30 phút tối đa 12 lần khi lỗi. Chỉ lưu vào D:/vision-education-lms-backups/Daily. Cần Internet và khóa SSH riêng cho sao lưu (`identity` trong settings.json). Trên VPS, dòng khóa này trong `~/.ssh/authorized_keys` bắt đầu bằng `restrict,command="python3 -B vision-lms-live/ops/daily/backup_pull_only.py"`, nên chỉ đọc được bản sao lưu đã mã hóa, không mở được shell. Khóa quản trị không dùng cho tác vụ này. Xem backup.log cạnh chương trình để kiểm tra trạng thái local-only.
 
 Bản cài nằm trong `%LOCALAPPDATA%\VisionLMS\Backup`, gồm bản chép daily_backup.py và backup_lms.py, môi trường Python 3.14 với cryptography 50.0.2 và settings.json chứa host, identity, key, local. Bỏ trường cloud để tắt ghi lên thư mục đồng bộ. Thay đổi trong repo không tự cập nhật bản cài. Mỗi ngày có tối đa một mốc khôi phục. Giữ 7 ngày sao lưu thành công gần nhất, giữ cả thư mục blocks và các tệp .snapshot. Không xóa thủ công từng khối vì nhiều ngày có thể dùng chung. MySQL dùng một lần mysqldump nhất quán, danh sách và nội dung tệp được đối chiếu trước và sau. Không bao gồm máy chủ, cấu hình bí mật hay mã nguồn.
 
