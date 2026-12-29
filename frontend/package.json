@@ -11,7 +11,7 @@
     "preview": "next start --hostname localhost --port 5173"
   },
   "dependencies": {
-    "@hookform/resolvers": "^5.9.0",
+    "@hookform/resolvers": "^7.0.24",
     "axios": "^1.19.0",
     "docx-preview": "0.4.1",
     "katex": "0.16.22",
