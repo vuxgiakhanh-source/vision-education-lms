@@ -1,4 +1,6 @@
 # Khóa giả trong ca kiểm tra, không dùng ở đâu khác.
 e4ff707516a2eddaf572f6a9a8a51b7b3843f821:backend/tests/test_admin.py:generic-api-key:41
+# Cùng UUID giả của phiếu thu khi chuyển test sang học phí theo điểm danh.
+67109043ae43ccd2e934bef5e5dcb2c04963bb1c:backend/tests/test_admin.py:generic-api-key:40
 # Chuỗi mẫu công khai trong RFC 6238, dùng để kiểm phép tính mã xác thực.
 e8faf1d8df937cde85a063efb2baca6cc226e9c6:backend/tests/test_admin_two_factor.py:generic-api-key:66

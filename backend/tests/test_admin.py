@@ -34,10 +34,12 @@ def admin(sqlite_engine, monkeypatch):
 
 
 def test_receipt_date_must_be_searchable(admin):
+    from uuid import uuid4
+
     client, factory = admin
     with factory.begin() as db:
         billable_lesson(db, 2, 4, "2026-12-01", 50000)
-    payment = {"amount": 10000, "method": "cash", "client_key": "45a3f617-3fb0-4727-b4ea-f4fe9c0d8929",
+    payment = {"amount": 10000, "method": "cash", "client_key": str(uuid4()),
                "student_id": 4, "period": "2026-12-01", "expected": 50000, "previous_paid": 0}
     for day, expected in [("1999-12-31", 422), ("2000-01-01", 204)]:
         response = client.post("/teacher/finance/attendance/receipts", headers=auth(2), json={**payment, "received_on": day})
