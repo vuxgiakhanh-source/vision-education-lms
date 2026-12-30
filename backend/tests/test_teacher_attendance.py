@@ -259,7 +259,8 @@ def test_class_attendance_schedule_picks_ongoing_then_latest_end(attendance_worl
 
 def test_dashboard_tasks_group_weeks_and_count_partial_payments(attendance_world, monkeypatch):
     from app.models.material import GradeMaterial
-    from app.models.tuition import TuitionCharge, TuitionReceipt
+    from app.models.tuition import AttendanceCharge, TuitionCharge, TuitionReceipt
+    from tuition import billable_lesson
 
     client, factory, (teacher, moved, *_), (origin, target, future, cancelled), _ = attendance_world
     path = "/teacher/dashboard/tasks"
@@ -278,9 +279,11 @@ def test_dashboard_tasks_group_weeks_and_count_partial_payments(attendance_world
         db.add(GradeMaterial(grade=12, teaching_week=1, name="file", description="", is_reference=False,
                              kind="lesson", upload_id=str(uuid4()), created_by=teacher, created_at=NOW,
                              updated_at=NOW, size_bytes=10, storage_path="test"))
+        billable_lesson(db, teacher, moved, "2026-11-01", 100)
         charge = TuitionCharge(teacher_id=teacher, student_id=moved, period=date(2026, 11, 1), amount=100)
         db.add(charge)
         db.flush()
+        db.add(AttendanceCharge(charge_id=charge.id))
         db.add(TuitionReceipt(id="r1", charge_id=charge.id, amount=50, received_on=NOW.date(), method="cash"))
     assert tasks()["unpaid"] == 1
     assert [task["week"] for task in tasks()["materials"]] == [2]
@@ -1865,7 +1868,7 @@ def test_closed_tuition_first_receipt_and_correction(attendance_world, monkeypat
         assert client.post(endpoint, headers=headers, json=body).status_code == 204
         assert row()["paid"] == 220000
         assert client.put(root + f"/charges/{row()['id']}", headers=headers,
-                          json={"previous_amount": 220000, "amount": 250000}).status_code == 409
+                          json={"previous_amount": 220000, "amount": 250000}).status_code == 404
         for status in ("absent", "pending"):
             mark(status)
             assert row()["amount"] == 0 and row()["paid"] == 220000 and row()["lessons"] == []

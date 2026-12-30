@@ -15,9 +15,6 @@ class TuitionRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def student_exists(self, student_id):
-        return self.db.scalar(select(Student.user_id).where(Student.user_id == student_id)) is not None
-
     def charge(self, teacher, charge_id):
         return self.db.scalar(select(TuitionCharge).where(
             TuitionCharge.teacher_id == teacher, TuitionCharge.id == charge_id
@@ -36,7 +33,7 @@ class TuitionRepository:
             TuitionCharge.teacher_id == teacher, TuitionCharge.period == period,
             TuitionCharge.student_id == student_id).with_for_update())
 
-    def automatic(self, charge_id):
+    def has_attendance_source(self, charge_id):
         return self.db.get(AttendanceCharge, charge_id) is not None
 
     def attended(self, start, end, student_id=None):
@@ -71,9 +68,9 @@ class TuitionRepository:
             TuitionReceipt.charge_id == TuitionCharge.id, TuitionReceipt.cancelled_at.is_(None)
         ).correlate(TuitionCharge).scalar_subquery()
         return self.db.execute(select(
-            TuitionCharge.id, TuitionCharge.student_id, User.full_name.label("student"), TuitionCharge.amount,
-            paid.label("paid"), AttendanceCharge.charge_id.is_not(None).label("automatic"),
-        ).join(User, User.id == TuitionCharge.student_id).outerjoin(
+            TuitionCharge.id, TuitionCharge.student_id, User.full_name.label("student"),
+            paid.label("paid"),
+        ).join(User, User.id == TuitionCharge.student_id).join(
             AttendanceCharge, AttendanceCharge.charge_id == TuitionCharge.id).where(
             TuitionCharge.teacher_id == teacher, TuitionCharge.period == period
         ).order_by(User.full_name, TuitionCharge.id)).mappings().all()

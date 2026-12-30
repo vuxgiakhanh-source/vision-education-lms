@@ -10,7 +10,7 @@ from app.database.database import DbSession
 
 from .exceptions import InvalidTuition, TuitionConflict, TuitionNotFound
 from .repository import TuitionRepository
-from .schemas import Adjustment, Correction, AttendancePayment, CancelPayment, CreateCharge, Ledger, Payment, RateRequest, UpdateCharge
+from .schemas import Adjustment, AttendancePayment, CancelPayment, Correction, Ledger, RateRequest
 from .service import TuitionService
 
 router = APIRouter(prefix="/teacher/finance", route_class=mapped_error_route({
@@ -33,24 +33,9 @@ def ledger(period: date, received_period: date, teacher: Teacher, service: Servi
     return service.ledger(teacher, period, received_period)
 
 
-@router.post("/charges/{period}", status_code=204)
-def charge(period: date, request: CreateCharge, teacher: Teacher, service: Service) -> None:
-    service.create_charge(teacher, period, request)
-
-
-@router.put("/charges/{charge_id}", status_code=204)
-def update_charge(charge_id: ChargeId, request: UpdateCharge, teacher: Teacher, service: Service) -> None:
-    service.update_charge(teacher, charge_id, request)
-
-
 @router.post("/attendance/receipts", status_code=204)
 def pay_attendance(request: AttendancePayment, teacher: Teacher, service: Service) -> None:
-    service.pay(teacher, None, request)
-
-
-@router.post("/charges/{charge_id}/receipts", status_code=204)
-def pay(charge_id: ChargeId, request: Payment, teacher: Teacher, service: Service) -> None:
-    service.pay(teacher, charge_id, request)
+    service.pay(teacher, request)
 
 
 @router.put("/charges/{charge_id}/receipts/{receipt_id}/cancel", status_code=204)

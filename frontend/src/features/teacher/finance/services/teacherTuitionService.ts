@@ -4,7 +4,7 @@ export type LessonFee = {
     session_id: number; starts_at: string; ends_at: string; classroom: string; topic: string
     original_day: string | null; original_class: string | null; amount: number | null; special: boolean
 }
-export type Charge = { credit?: number; outgoing?: number; automatic: boolean; lessons: LessonFee[]; missing: boolean; id: number | null; student_id: number; student: string; amount: number; paid: number }
+export type Charge = { credit?: number; outgoing?: number; lessons: LessonFee[]; missing: boolean; id: number | null; student_id: number; student: string; amount: number; paid: number }
 export type Receipt = {
     id: string
     kind?: 'payment' | 'carry' | 'refund'
@@ -40,25 +40,13 @@ export async function readLedger(period: string, receivedPeriod: string, signal:
     })).data
 }
 
-export async function createCharge(period: string, student_id: number, amount: number) {
-    await authenticatedApi.post(root + '/charges/' + period + '-01', { student_id, amount })
-}
-
 export type Payment = { amount: number; received_on: string; method: 'cash' | 'transfer'; client_key: string }
-
-export async function updateCharge(charge: Charge, amount: number) {
-    await authenticatedApi.put(root + '/charges/' + charge.id, { amount, previous_amount: charge.amount })
-}
 
 export async function postAttendancePayment(month: string, charge: Charge, payment: Payment) {
     await authenticatedApi.post(root + '/attendance/receipts', {
         ...payment, student_id: charge.student_id, period: month + '-01',
         expected: charge.amount, previous_paid: charge.paid,
     })
-}
-
-export async function postPayment(chargeId: number, payment: Payment) {
-    await authenticatedApi.post(root + '/charges/' + chargeId + '/receipts', payment)
 }
 
 export async function cancelReceipt(receipt: Receipt, reason: string) {

@@ -73,9 +73,9 @@ async function checkReceiptRecovery(browser, width) {
             case '/teacher/finance':
                 if (offline) return route.fulfill({ status: 500, json: {} })
                 return route.fulfill({ json: { receipts: [], charges: [
-                    { id: 1, student_id: 4, student: 'Mai', amount: 50000, paid: payments.length * 10000 },
+                    { id: 1, student_id: 4, student: 'Mai', lessons: [], missing: false, amount: 50000, paid: payments.length * 10000 },
                 ] } })
-            case '/teacher/finance/charges/1/receipts':
+            case '/teacher/finance/attendance/receipts':
                 payments.push(request.postDataJSON())
                 offline = true
                 return route.fulfill({ status: 204 })
@@ -118,6 +118,8 @@ async function checkReceiptRecovery(browser, width) {
         await page.getByRole('button', { name: 'Quay lại', exact: true }).click()
         assert.match(await main.innerText(), /40[.]000/)
         assert.equal(payments.length, 1)
+        assert.equal(payments[0].previous_paid, 0)
+        assert.equal(payments[0].expected, 50000)
         assert.match(payments[0].client_key, /^[a-f0-9-]{36}$/)
         console.log('Receipt recovery', width, 'OK')
     } finally {

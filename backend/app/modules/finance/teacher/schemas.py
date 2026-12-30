@@ -7,16 +7,6 @@ from pydantic import BaseModel, Field, StringConstraints
 Money = Annotated[int, Field(strict=True, gt=0, le=100_000_000)]
 
 
-class CreateCharge(BaseModel):
-    student_id: int = Field(gt=0)
-    amount: Money
-
-
-class UpdateCharge(BaseModel):
-    amount: Money
-    previous_amount: Money
-
-
 class LessonFee(BaseModel):
     session_id: int
     starts_at: datetime
@@ -31,7 +21,6 @@ class LessonFee(BaseModel):
 
 class Charge(BaseModel):
     id: int | None
-    automatic: bool
     lessons: list[LessonFee]
     missing: bool
     student_id: int
@@ -42,14 +31,11 @@ class Charge(BaseModel):
     outgoing: int = 0
 
 
-class Payment(BaseModel):
+class AttendancePayment(BaseModel):
     amount: Money
     received_on: date
     method: Literal["cash", "transfer"]
     client_key: UUID
-
-
-class AttendancePayment(Payment):
     student_id: int = Field(gt=0)
     period: date
     expected: Money

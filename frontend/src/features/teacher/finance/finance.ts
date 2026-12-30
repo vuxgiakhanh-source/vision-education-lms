@@ -1,38 +1,23 @@
-import type { Receipt } from './types/receipt'
+import type { LessonFee } from './services/teacherTuitionService'
 
 export const money = (value: number) => value.toLocaleString('vi-VN') + ' ₫'
 export const period = (month: string) => month.split('-').reverse().join('/')
 export const showDate = (date: string) => date.split('-').reverse().join('/')
 
-export type TuitionCharge = {
+export type Balance = {
     id: string
     name: string
     group: string
     expected: number
-    lessons?: import('./services/teacherTuitionService').LessonFee[]
+    paid: number
+    due: number
+    status: string
+    lessons?: LessonFee[]
     missing?: boolean
-    manual?: boolean
     credit?: number
     outgoing?: number
 }
 
-export function balances(month: string, receipts: Receipt[], charges: TuitionCharge[]) {
-    const payments = new Map<string, number>()
-    for (const r of receipts) {
-        if (!r.cancellation && r.month === month) payments.set(r.studentId, (payments.get(r.studentId) ?? 0) + r.amount)
-    }
-    return charges.map((student) => {
-        const { expected } = student
-        const paid = payments.get(student.id) ?? 0
-        return {
-            ...student,
-            paid,
-            due: expected - paid,
-            status: paid === expected ? 'Đã đóng đủ' : paid ? 'Đóng một phần' : 'Chưa đóng',
-        }
-    })
-}
-export type Balance = ReturnType<typeof balances>[number]
 export function totals(rows: Balance[]) {
     const expected = rows.reduce((a, r) => a + r.expected, 0)
     const paid = rows.reduce((a, r) => a + r.paid, 0)

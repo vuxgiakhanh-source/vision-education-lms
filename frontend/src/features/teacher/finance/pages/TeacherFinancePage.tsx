@@ -13,7 +13,7 @@ import { formatCenterDate } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { directory } from '../../students/services/studentDirectoryService'
 import type { Row } from '../../students/studentRows'
-import { cancelReceipt, postAttendancePayment, postPayment, readLedger, type Charge, type Ledger } from '../services/teacherTuitionService'
+import { cancelReceipt, postAttendancePayment, readLedger, type Charge, type Ledger } from '../services/teacherTuitionService'
 import { TeacherPrices } from '../components/TeacherPrices'
 import { downloadFinance, financeSheets, type FinanceSheet } from '../downloadFinance'
 import { TeacherAdjustmentDialog, type Adjustment } from '../components/TeacherAdjustmentDialog'
@@ -42,7 +42,7 @@ const headings = [
 function balance(student: Row | undefined, id: string, name: string, expected: number, paid: number, charge?: Charge): Balance {
     return {
         id, name, group: student?.group || 'Chưa xếp lớp', expected, paid, due: charge?.missing ? 0 : Math.max(0, expected - paid),
-        credit: charge?.credit, outgoing: charge?.outgoing, lessons: charge?.lessons, missing: charge?.missing, manual: charge?.automatic === false,
+        credit: charge?.credit, outgoing: charge?.outgoing, lessons: charge?.lessons, missing: charge?.missing,
         status: charge?.missing ? 'Thiếu đơn giá' : paid > expected ? 'Đóng thừa' :
             !expected ? (charge?.lessons?.length ? 'Miễn phí' : 'Không phát sinh') : paid === expected ? 'Đã đóng đủ' : paid ? 'Đóng một phần' : 'Chưa đóng',
     }
@@ -256,8 +256,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             if (payment.current?.signature !== signature) payment.current = { signature, key: randomUuid() }
             const client_key = payment.current.key
             const payload = { amount: entry.amount, received_on: entry.date, method, client_key } as const
-            if (!await write(() => charge.automatic ? postAttendancePayment(month, charge, payload)
-                : postPayment(charge.id!, payload))) return
+            if (!await write(() => postAttendancePayment(month, charge, payload))) return
             payment.current = null
             setReceivedMonth(entry.date.slice(0, 7))
             setNotice('Đã ghi nhận ' + money(entry.amount) + ' cho ' + selection?.student.name + '. Phiếu đã lưu, không cần thu lại.')

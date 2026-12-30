@@ -60,17 +60,16 @@ class TuitionService:
         for stored in self.repo.charges(teacher, period):
             row = dict(stored)
             item = entries.pop(row["student_id"], None)
-            row.update(lessons=item["lessons"] if item else [], missing=False)
-            if row["automatic"]:
-                row.update(amount=item["amount"] if item else 0, missing=bool(item and item["missing"]))
+            row.update(lessons=item["lessons"] if item else [], amount=item["amount"] if item else 0,
+                       missing=bool(item and item["missing"]))
             rows.append(row)
-        rows.extend(dict(id=None, student_id=uid, paid=0, automatic=True, **item)
+        rows.extend(dict(id=None, student_id=uid, paid=0, **item)
                     for uid, item in entries.items())
         indexed = {row["student_id"]: row for row in rows}
         for event, name in self.repo.adjustments(teacher, period, self._previous(period)):
             row = indexed.setdefault(event.student_id, dict(
                 id=None, student_id=event.student_id, student=name, amount=0, paid=0,
-                automatic=True, lessons=[], missing=False))
+                lessons=[], missing=False))
             incoming = event.period != period
             field = "credit" if incoming else "outgoing"
             row[field] = row.get(field, 0) + event.amount
@@ -96,42 +95,19 @@ class TuitionService:
             receipts=[Receipt.model_validate(row) for row in receipts],
         )
 
-    def create_charge(self, teacher, period, request):
-        period = self._period(period)
-        try:
-            with self.repo.db.begin():
-                if not self.repo.lock_prices(teacher):
-                    raise TuitionConflict("Tài khoản giáo viên đã thay đổi.")
-                if self._lessons(teacher, period, request.student_id):
-                    raise TuitionConflict("Học phí đã tính theo buổi học.")
-                if not self.repo.student_exists(request.student_id):
-                    raise TuitionNotFound("Không tìm thấy học sinh.")
-                self.repo.db.add(TuitionCharge(teacher_id=teacher, student_id=request.student_id,
-                                              amount=request.amount, period=period))
-        except IntegrityError as error:
-            raise TuitionConflict("Học sinh đã có khoản phải thu trong kỳ này.") from error
-
     def _charge(self, teacher, charge_id):
         charge = self.repo.charge(teacher, charge_id)
-        if charge is None:
+        if charge is None or not self.repo.has_attendance_source(charge.id):
             raise TuitionNotFound("Không tìm thấy khoản phải thu.")
         return charge
 
-    def update_charge(self, teacher, charge_id, request):
-        with self.repo.db.begin():
-            self._lock(teacher)
-            charge = self._charge(teacher, charge_id)
-            if self.repo.automatic(charge.id):
-                raise TuitionConflict("Học phí được tính theo điểm danh.")
-            if charge.amount == request.amount:
-                return
-            if charge.amount != request.previous_amount:
-                raise TuitionConflict("Khoản phải thu đã thay đổi. Hãy tải lại.")
-            if request.amount < self._net(teacher, charge.period, charge.student_id, charge):
-                raise TuitionConflict("Khoản phải thu không được thấp hơn số đã thu.")
-            charge.amount = request.amount
+    def _anchor(self, teacher, period, student_id):
+        charge = self.repo.anchor(teacher, period, student_id)
+        if charge and not self.repo.has_attendance_source(charge.id):
+            raise TuitionConflict("Khoản thu cũ không thuộc học phí theo điểm danh.")
+        return charge
 
-    def pay(self, teacher, charge_id, request):
+    def pay(self, teacher, request):
         if not 2000 <= request.received_on.year <= 2100:
             raise InvalidTuition("Ngày nhận tiền phải trong khoảng 2000–2100.")
         if request.received_on > clock.center_local_now().date():
@@ -140,14 +116,8 @@ class TuitionService:
         try:
             with self.repo.db.begin():
                 self._lock(teacher)
-                automatic = charge_id is None
-                if automatic:
-                    period = self._period(request.period)
-                    charge = self.repo.anchor(teacher, period, request.student_id)
-                else:
-                    charge = self._charge(teacher, charge_id)
-                if charge and self.repo.automatic(charge.id) != automatic:
-                    raise TuitionConflict("Nguồn học phí đã thay đổi. Tải lại sổ.")
+                period = self._period(request.period)
+                charge = self._anchor(teacher, period, request.student_id)
                 existing = self.repo.receipt(key)
                 if existing is not None:
                     if charge and (existing.charge_id, existing.amount, existing.received_on, existing.method) == (
@@ -157,24 +127,19 @@ class TuitionService:
                             raise ReceiptCancelled()
                         return
                     raise TuitionConflict("Mã phiếu đã dùng cho khoản thu khác.")
-                paid = self._net(teacher, period if automatic else charge.period,
-                                 request.student_id if automatic else charge.student_id, charge)
-                if automatic:
-                    item = self._lessons(teacher, period, request.student_id).get(request.student_id)
-                    if (not item or item["missing"] or item["amount"] != request.expected
-                            or paid != request.previous_paid):
-                        raise TuitionConflict("Điểm danh, đơn giá hoặc số đã thu đã thay đổi. Tải lại sổ.")
-                    if charge is None:
-                        charge = TuitionCharge(teacher_id=teacher, student_id=request.student_id,
-                                               period=period, amount=item["amount"])
-                        self.repo.db.add(charge)
-                        self.repo.db.flush()
-                        self.repo.db.add(AttendanceCharge(charge_id=charge.id))
-                    expected = item["amount"]
-                else:
-                    expected = charge.amount
-                if request.amount > expected - paid:
+                paid = self._net(teacher, period, request.student_id, charge)
+                item = self._lessons(teacher, period, request.student_id).get(request.student_id)
+                if (not item or item["missing"] or item["amount"] != request.expected
+                        or paid != request.previous_paid):
+                    raise TuitionConflict("Điểm danh, đơn giá hoặc số đã thu đã thay đổi. Tải lại sổ.")
+                if request.amount > item["amount"] - paid:
                     raise TuitionConflict("Số tiền vượt quá số còn thiếu. Hãy tải lại công nợ.")
+                if charge is None:
+                    charge = TuitionCharge(teacher_id=teacher, student_id=request.student_id,
+                                           period=period, amount=item["amount"])
+                    self.repo.db.add(charge)
+                    self.repo.db.flush()
+                    self.repo.db.add(AttendanceCharge(charge_id=charge.id))
                 self.repo.db.add(TuitionReceipt(id=key, charge_id=charge.id, amount=request.amount,
                                                    received_on=request.received_on, method=request.method))
         except IntegrityError as error:
@@ -209,15 +174,10 @@ class TuitionService:
         return paid
 
     def _balance(self, teacher, period, uid, charge, expected, previous_paid):
-        amount = 0
-        if charge and not self.repo.automatic(charge.id):
-            amount = charge.amount
-        else:
-            item = self._lessons(teacher, period, uid).get(uid)
-            if item and item["missing"]:
-                raise TuitionConflict("Chưa đủ đơn giá để điều chỉnh.")
-            if item:
-                amount = item["amount"]
+        item = self._lessons(teacher, period, uid).get(uid)
+        if item and item["missing"]:
+            raise TuitionConflict("Chưa đủ đơn giá để điều chỉnh.")
+        amount = item["amount"] if item else 0
         paid = self._net(teacher, period, uid, charge)
         if (amount, paid) != (expected, previous_paid):
             raise TuitionConflict("Học phí hoặc số đã thu đã thay đổi. Mở lại để kiểm tra.")
@@ -245,7 +205,7 @@ class TuitionService:
                     if all(getattr(old, k) == v for k, v in fields.items()):
                         return
                     raise TuitionConflict("Mã xử lý đã được sử dụng.")
-                charge = self.repo.anchor(teacher, period, req.student_id)
+                charge = self._anchor(teacher, period, req.student_id)
                 excess = self._balance(teacher, period, req.student_id, charge, req.expected, req.previous_paid)
                 if req.amount > excess:
                     raise TuitionConflict("Số tiền vượt quá số dư.")
@@ -268,7 +228,7 @@ class TuitionService:
                 old = self.repo.receipt(receipt_id)
                 if not old or old.charge_id != source.id:
                     raise TuitionNotFound("Không tìm thấy phiếu thu.")
-                target = self.repo.anchor(teacher, period, req.student_id)
+                target = self._anchor(teacher, period, req.student_id)
                 same = target is source
                 prior = self.repo.receipt(key)
                 if prior:

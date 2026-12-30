@@ -13,6 +13,7 @@ from app.modules.admin.monitor.repository import sample_system
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
+from tuition import billable_lesson
 
 
 def auth(uid):
@@ -33,13 +34,13 @@ def admin(sqlite_engine, monkeypatch):
 
 
 def test_receipt_date_must_be_searchable(admin):
-    client, _ = admin
-    charges = "/teacher/finance/charges"
-    assert client.post(f"{charges}/2026-12-01", headers=auth(2),
-                       json={"student_id": 4, "amount": 50000}).status_code == 204
-    payment = {"amount": 10000, "method": "cash", "client_key": "45a3f617-3fb0-4727-b4ea-f4fe9c0d8929"}
+    client, factory = admin
+    with factory.begin() as db:
+        billable_lesson(db, 2, 4, "2026-12-01", 50000)
+    payment = {"amount": 10000, "method": "cash", "client_key": "45a3f617-3fb0-4727-b4ea-f4fe9c0d8929",
+               "student_id": 4, "period": "2026-12-01", "expected": 50000, "previous_paid": 0}
     for day, expected in [("1999-12-31", 422), ("2000-01-01", 204)]:
-        response = client.post(f"{charges}/1/receipts", headers=auth(2), json={**payment, "received_on": day})
+        response = client.post("/teacher/finance/attendance/receipts", headers=auth(2), json={**payment, "received_on": day})
         assert response.status_code == expected, response.text
 
 
@@ -55,12 +56,9 @@ def test_assistant_dashboard_excludes_finance(admin):
     assert client.get("/teacher/finance", params=params, headers=auth(3)).status_code == 403
     charges = "/teacher/finance/charges"
     receipt = "45a3f617-3fb0-4727-b4ea-f4fe9c0d8929"
-    assert client.post(f"{charges}/2026-12-01", headers=auth(3),
-                       json={"student_id": 4, "amount": 50000}).status_code == 403
-    assert client.put(f"{charges}/1", headers=auth(3),
-                      json={"amount": 60000, "previous_amount": 50000}).status_code == 403
-    payment = {"amount": 50000, "received_on": "2026-12-01", "method": "cash", "client_key": receipt}
-    assert client.post(f"{charges}/1/receipts", headers=auth(3), json=payment).status_code == 403
+    payment = {"amount": 50000, "received_on": "2026-12-01", "method": "cash", "client_key": receipt,
+               "student_id": 4, "period": "2026-12-01", "expected": 50000, "previous_paid": 0}
+    assert client.post("/teacher/finance/attendance/receipts", headers=auth(3), json=payment).status_code == 403
     assert client.put(f"{charges}/1/receipts/{receipt}/cancel", headers=auth(3),
                       json={"reason": "Nhập nhầm"}).status_code == 403
 
@@ -661,10 +659,38 @@ def test_tuition_rates_lowest_without_stacking(admin):
         assert db.query(TuitionCharge).count() == 0
 
 
+def test_manual_tuition_routes_removed(admin):
+    client, _ = admin
+    root = "/teacher/finance/charges/"
+    for method, path in [("POST", "2025-12-01"), ("PUT", "1"), ("POST", "1/receipts")]:
+        assert client.request(method, root + path, headers=auth(2), json={}).status_code == 404
+
+
+def test_old_charge_cannot_be_reused_for_attendance(admin):
+    from datetime import date
+    from uuid import uuid4
+
+    from app.models.tuition import TuitionCharge
+
+    client, factory = admin
+    period = "2025-12-01"
+    with factory.begin() as db:
+        billable_lesson(db, 2, 4, period, 500)
+        db.add(TuitionCharge(teacher_id=2, student_id=4, period=date.fromisoformat(period), amount=900))
+    root = "/teacher/finance"
+    ledger = client.get(root, headers=auth(2), params={"period": period, "received_period": period}).json()
+    assert [r["amount"] for r in ledger["charges"]] == [500]
+    payment = dict(student_id=4, period=period, amount=300, expected=500, previous_paid=0,
+                   received_on=period, method="cash", client_key=str(uuid4()))
+    assert client.post(root + "/attendance/receipts", headers=auth(2), json=payment).status_code == 409
+    with factory.begin() as db:
+        assert db.query(TuitionCharge).one().amount == 900
+
+
 def test_receipt_correction_credit_and_refund(admin):
     from uuid import uuid4
 
-    client, _ = admin
+    client, factory = admin
     root = "/teacher/finance"
     dec, jan = "2025-12-01", "2026-01-01"
     def post(path, data, expected=204, actor=2):
@@ -674,11 +700,12 @@ def test_receipt_correction_credit_and_refund(admin):
     def ledger(period):
         return client.get(root, headers=auth(2), params={"period": period, "received_period": dec}).json()
 
-    post("/charges/" + dec, {"student_id": 4, "amount": 500})
-    post("/charges/" + jan, {"student_id": 4, "amount": 100})
-    path = "/charges/1/receipts"
+    with factory.begin() as db:
+        billable_lesson(db, 2, 4, dec, 500)
+        billable_lesson(db, 2, 4, jan, 100)
     pay = {"amount": 300, "received_on": dec, "method": "cash", "client_key": str(uuid4())}
-    post(path, pay)
+    post("/attendance/receipts", dict(pay, student_id=4, period=dec, expected=500, previous_paid=0))
+    path = f"/charges/{ledger(dec)['charges'][0]['id']}/receipts"
     edit = path + "/" + pay["client_key"] + "/correct"
     data = dict(pay, reason="Nhầm số tiền", student_id=4, period=dec, source_paid=300,
                 source_expected=500, expected=500, previous_paid=300, amount=800, client_key=str(uuid4()))
@@ -696,7 +723,8 @@ def test_receipt_correction_credit_and_refund(admin):
     post("/adjustments", carry)
     post("/adjustments", dict(carry, client_key=str(uuid4())), 409)
     assert ledger(jan)["charges"][0]["paid"] == 150
-    post("/charges/2/receipts", dict(pay, amount=1, client_key=str(uuid4())), 409)
+    post("/attendance/receipts", dict(pay, amount=1, client_key=str(uuid4()), student_id=4,
+                                      period=jan, expected=100, previous_paid=150), 409)
     refund = dict(carry, kind="refund", previous_paid=650, method="cash", occurred_on=dec, client_key=str(uuid4()))
     post("/adjustments", refund, 422)
     post("/adjustments", dict(refund, reason="Trả lại tiền thừa"))
@@ -724,13 +752,13 @@ def test_move_payment_between_students_preserves_receipt_and_cash(admin):
     def ledger(month):
         return client.get(root, headers=headers, params={"period": month, "received_period": dec}).json()
 
-    for uid, month in [(4, dec), (5, jan)]:
-        assert client.post(root + "/charges/" + month, headers=headers,
-                           json={"student_id": uid, "amount": 500}).status_code == 204
-    first = ledger(dec)["charges"][0]
-    path = root + f"/charges/{first['id']}/receipts"
+    with factory.begin() as db:
+        billable_lesson(db, 2, 4, dec, 500)
+        billable_lesson(db, 2, 5, jan, 500)
     pay = {"amount": 200, "received_on": dec, "method": "cash", "client_key": str(uuid4())}
-    assert client.post(path, headers=headers, json=pay).status_code == 204
+    assert client.post(root + "/attendance/receipts", headers=headers,
+                       json=dict(pay, student_id=4, period=dec, expected=500, previous_paid=0)).status_code == 204
+    path = root + f"/charges/{ledger(dec)['charges'][0]['id']}/receipts"
     edit = path + "/" + pay["client_key"] + "/correct"
     data = dict(pay, reason="Nhầm học sinh", student_id=5, period=jan, source_paid=200,
                 source_expected=500, expected=500, previous_paid=0, client_key=str(uuid4()))

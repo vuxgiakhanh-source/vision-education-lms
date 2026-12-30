@@ -40,7 +40,7 @@ export function TeacherLessonFees({ student, month }: { student: Balance; month:
         box.style.setProperty('--arrow', Math.max(20, Math.min(box.offsetWidth - 24, rect.left + rect.width / 2 - left)) + 'px')
         box.dataset.flip = String(flip)
     }
-    if (!lessons.length) return <span>{student.manual ? 'Nhập tay' : '0 buổi'}</span>
+    if (!lessons.length) return <span>0 buổi</span>
     return <>
         <button ref={trigger} type="button" popoverTarget={id} className={s.toggle}
             aria-expanded={open} aria-label={lessons.length + ' buổi của ' + student.name}>
@@ -64,7 +64,7 @@ export function TeacherLessonFees({ student, month }: { student: Balance; month:
                     </div>
                 </div>)}
             </div>
-            <div className={s.total}><span>{student.manual ? 'Khoản nhập tay' : lessons.length + ' buổi'}</span>
+            <div className={s.total}><span>{lessons.length} buổi</span>
                 <strong>{student.missing ? 'Thiếu đơn giá' : money(student.expected)}</strong></div>
         </div>
     </>

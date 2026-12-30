@@ -132,31 +132,31 @@ def test_bell_batch_limits_each_recipient_and_keeps_unread_outside_page(room):
 
 
 def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room):
-    from app.models.tuition import TuitionCharge, TuitionReceipt
+    from app.models.schedule import ClassSession, SessionAttendance
+    from app.models.tuition import AttendanceCharge, TuitionCharge, TuitionRate, TuitionReceipt
+    from tuition import billable_lesson
 
     client, ids = room
     headers = login(ids["teacher"])
     root = "/teacher/finance"
     date = "2025-12-01"
     ledger_url = root + "?period=" + date + "&received_period=" + date
+    with SessionLocal.begin() as db:
+        group_id, lesson_id, rate_id = billable_lesson(db, ids["teacher"], ids["student"], date, 90_000)
     try:
-        assert client.post(root + "/charges/" + date, headers=headers,
-                           json={"student_id": ids["student"], "amount": 100_000}).status_code == 204
-        row = client.get(ledger_url, headers=headers).json()["charges"][0]
-        path = root + f"/charges/{row['id']}/receipts"
-        samples = [{"client_key": str(uuid.uuid4()), "received_on": date, "amount": 70_000, "method": "cash"}
+        path = root + "/attendance/receipts"
+        samples = [dict(client_key=str(uuid.uuid4()), received_on=date, amount=30_000, method="cash",
+                        student_id=ids["student"], period=date, expected=90_000, previous_paid=0)
                    for _ in range(2)]
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda body: client.post(path, headers=headers, json=body), samples))
         assert sorted(response.status_code for response in results) == [204, 409], [r.text for r in results]
         winner = samples[next(index for index, response in enumerate(results) if response.status_code == 204)]
         assert client.post(path, headers=headers, json=winner).status_code == 204
-        assert client.get(ledger_url, headers=headers).json()["charges"][0]["paid"] == 70_000
-        charge_url = root + f"/charges/{row['id']}"
-        assert client.put(charge_url, headers=headers, json={"amount": 60_000, "previous_amount": 100_000}).status_code == 409
-        assert client.put(charge_url, headers=headers, json={"amount": 90_000, "previous_amount": 100_000}).status_code == 204
-        assert client.put(charge_url, headers=headers, json={"amount": 95_000, "previous_amount": 100_000}).status_code == 409
-        cancel_url = path + "/" + winner["client_key"] + "/cancel"
+        row = client.get(ledger_url, headers=headers).json()["charges"][0]
+        assert row["paid"] == 30_000
+        receipts = root + f"/charges/{row['id']}/receipts"
+        cancel_url = receipts + "/" + winner["client_key"] + "/cancel"
         assert client.put(cancel_url, headers=login(ids["other_teacher"]), json={"reason": "Điều chỉnh"}).status_code == 404
         assert client.put(cancel_url, headers=headers, json={"reason": "Điều chỉnh"}).status_code == 204
         snapshot = client.get(ledger_url, headers=headers).json()
@@ -182,13 +182,13 @@ def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room)
         assert client.post(path, headers=headers, json=replacement).status_code == 204
         assert client.post(path, headers=headers, json=winner).status_code == 409
         current = client.get(ledger_url, headers=headers).json()
-        assert current["charges"][0]["paid"] == 70_000
+        assert current["charges"][0]["paid"] == 30_000
         assert len(current["receipts"]) == 2
-        assert sum(r["amount"] for r in current["receipts"] if not r["cancelled_at"]) == 70_000
+        assert sum(r["amount"] for r in current["receipts"] if not r["cancelled_at"]) == 30_000
         assert client.get(ledger_url, headers=login(ids["student"])).status_code == 403
-        edit_url = path + "/" + replacement["client_key"] + "/correct"
+        edit_url = receipts + "/" + replacement["client_key"] + "/correct"
         change = dict(replacement, period=date, student_id=ids["student"], expected=90_000,
-                      previous_paid=70_000, source_paid=70_000, source_expected=90_000,
+                      previous_paid=30_000, source_paid=30_000, source_expected=90_000,
                       amount=140_000, reason="Sai số tiền")
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: client.post(edit_url, headers=headers,
@@ -209,7 +209,12 @@ def test_tuition_serializes_competing_receipts_and_keeps_cancelled_history(room)
             db.execute(delete(TuitionAdjustment).where(TuitionAdjustment.teacher_id == ids["teacher"]))
             charges = select(TuitionCharge.id).where(TuitionCharge.teacher_id == ids["teacher"])
             db.execute(delete(TuitionReceipt).where(TuitionReceipt.charge_id.in_(charges)))
+            db.execute(delete(AttendanceCharge).where(AttendanceCharge.charge_id.in_(charges)))
             db.execute(delete(TuitionCharge).where(TuitionCharge.teacher_id == ids["teacher"]))
+            db.execute(delete(SessionAttendance).where(SessionAttendance.session_id == lesson_id))
+            db.execute(delete(ClassSession).where(ClassSession.id == lesson_id))
+            db.execute(delete(Class).where(Class.id == group_id))
+            db.execute(delete(TuitionRate).where(TuitionRate.id == rate_id))
 
 
 def publish_exam(client, ids, *, minutes_open=120, duration=90, opens_offset=-5, docx_sections=None, show_correct_answers=False,
