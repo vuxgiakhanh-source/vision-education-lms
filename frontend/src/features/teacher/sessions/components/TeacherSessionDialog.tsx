@@ -12,7 +12,7 @@ import styles from './teacherSessionDialogClasses'
 import { TeacherSessionMaterials } from './TeacherSessionMaterials'
 
 type Props = {
-    session: TeacherSessionDetails
+    session: TeacherSessionDetails & { id?: number }
     onClose: () => void
     actions?: ReactNode
     children?: ReactNode
@@ -146,7 +146,7 @@ export function TeacherSessionDialog({ session, onClose, actions, children, head
                     <footer className={footerClass}>
                         <form method="dialog"><button className={secondaryButton} type="submit">Đóng</button></form>
                         {showClassDetails && session.classId != null && (draft === undefined && !busy ? (
-                            <Link className={primaryButton} href={`/teacher-classes#lop-hoc/db-${session.classId}`}>Chi tiết lớp</Link>
+                            <Link className={primaryButton} href={`/teacher-classes#lop-hoc/db-${session.classId}${session.id ? '/buoi-' + session.id : ''}`}>Chi tiết lớp</Link>
                         ) : (
                             <button className={primaryButton} type="button" disabled>Chi tiết lớp</button>
                         ))}

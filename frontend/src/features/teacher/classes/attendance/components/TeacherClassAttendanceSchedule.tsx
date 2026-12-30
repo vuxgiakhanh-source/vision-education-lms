@@ -6,9 +6,16 @@ import { TeacherLiveClassAttendance } from './TeacherLiveClassAttendance'
 
 type Schedule = Awaited<ReturnType<typeof getTeacherClassAttendanceSchedule>>
 
-export function TeacherClassAttendanceSchedule({ classId, initialSession, active }: { classId: number; initialSession?: TeacherSessionRecord; active: boolean }) {
+type Props = {
+    classId: number
+    initialSession?: TeacherSessionRecord
+    initialSessionId?: number
+    active: boolean
+}
+
+export function TeacherClassAttendanceSchedule({ classId, initialSession, initialSessionId, active }: Props) {
     const [schedule, setSchedule] = useState<Schedule | 'failed' | null>(null)
-    const [selectedId, setSelectedId] = useState<number>()
+    const [selectedId, setSelectedId] = useState(initialSessionId)
     const [retry, setRetry] = useState(0)
     const live = useLiveRevision(active, 'schedule', 'classes')
 

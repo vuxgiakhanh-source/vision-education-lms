@@ -47,11 +47,12 @@ type Props = {
     title: string
     grade?: number
     initialAttendance?: TeacherSessionRecord
+    initialAttendanceId?: number
     ended?: boolean
     onRosterChange: () => void
 }
 
-export function TeacherClassDetail({ classId, title, grade, initialAttendance, ended = false, onRosterChange }: Props) {
+export function TeacherClassDetail({ classId, title, grade, initialAttendance, initialAttendanceId, ended = false, onRosterChange }: Props) {
     const assistantShortcut = useAuthProfile()?.role === 'teaching_assistant' && initialAttendance
     const dutySession = assistantShortcut && (assistantShortcut.duty === 'cover' || assistantShortcut.duty === 'swap')
         ? assistantShortcut : undefined
@@ -104,7 +105,8 @@ export function TeacherClassDetail({ classId, title, grade, initialAttendance, e
             </section>
             <section id="class-panel-attendance" role="tabpanel" aria-labelledby="class-tab-attendance" hidden={active !== 'attendance'}>
                 {assistantShortcut ? <TeacherLiveClassAttendance session={assistantShortcut} active={active === 'attendance'} /> :
-                    <TeacherClassAttendanceSchedule classId={classId} initialSession={initialAttendance} active={active === 'attendance'} />}
+                    <TeacherClassAttendanceSchedule classId={classId} initialSession={initialAttendance}
+                        initialSessionId={initialAttendanceId} active={active === 'attendance'} />}
             </section>
             <section id="class-panel-files" role="tabpanel" aria-labelledby="class-tab-files" hidden={active !== 'files'}>
                 {grade === undefined ? <p className="class-card class-empty">Chưa xác định được khối của lớp này.</p> :

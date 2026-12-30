@@ -56,7 +56,9 @@ export function TeacherClassesPage({ attendanceTarget }: {
     const { attendanceClasses, classListFailed, retryClassList, refreshClasses } = useTeacherClassList(skipClassList)
     const targetSession = attendanceTarget?.session
     const realClasses = Array.isArray(attendanceClasses) ? attendanceClasses : []
-    const realClass = !targetSession ? realClasses.find(entry => classHash === `#lop-hoc/db-${entry.id}`) : undefined
+    const classRoute = !targetSession ? /^#lop-hoc\/db-(\d+)(?:\/buoi-(\d+))?$/.exec(classHash) : null
+    const realClass = classRoute ? realClasses.find(entry => entry.id === Number(classRoute[1])) : undefined
+    const attendanceId = classRoute?.[2] ? Number(classRoute[2]) : undefined
     const realClassLink = !targetSession && classHash.startsWith('#lop-hoc/db-')
     const selectedClass = realClass ? {
         id: `db-${realClass.id}`,
@@ -160,7 +162,8 @@ export function TeacherClassesPage({ attendanceTarget }: {
                 </p>
             )}
             {selectedClass ? (
-                <TeacherClassDetail key={`${selectedClass.id}:${targetSession?.id ?? ''}:${realClass?.status === 'ended'}`}
+                <TeacherClassDetail key={`${selectedClass.id}:${targetSession?.id ?? attendanceId ?? ''}:${realClass?.status === 'ended'}`}
+                    initialAttendanceId={attendanceId}
                     classId={selectedClass.classId} title={selectedClass.title} grade={selectedClass.grade}
                     onRosterChange={refreshClasses} initialAttendance={targetSession} ended={realClass?.status === 'ended'} />
             ) : (
