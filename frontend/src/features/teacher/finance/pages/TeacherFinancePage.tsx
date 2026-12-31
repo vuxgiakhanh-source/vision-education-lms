@@ -13,7 +13,7 @@ import { formatCenterDate } from '../../../../lib/date'
 import { useLiveRevision } from '../../../../lib/useLiveRevision'
 import { directory } from '../../students/services/studentDirectoryService'
 import type { Row } from '../../students/studentRows'
-import { cancelReceipt, postAttendancePayment, readLedger, type Charge, type Ledger } from '../services/teacherTuitionService'
+import { cancelReceipt, postAttendancePayment, readLedger, type Charge, type Ledger, type Payment } from '../services/teacherTuitionService'
 import { TeacherPrices } from '../components/TeacherPrices'
 import { downloadFinance, financeSheets, type FinanceSheet } from '../downloadFinance'
 import { TeacherAdjustmentDialog, type Adjustment } from '../components/TeacherAdjustmentDialog'
@@ -33,6 +33,12 @@ const tabs = [
     ['Lương trợ giảng', Coins],
     ['Đơn giá', Tag],
 ] as const
+type SentPayment = { month: string; name: string; charge: Charge; payload: Payment; lost: boolean }
+
+function paidNotice(amount: number, name: string) {
+    return 'Đã ghi nhận ' + money(amount) + ' cho ' + name + '. Phiếu đã lưu, không cần thu lại.'
+}
+
 const headings = [
     ['Lớp học', 'HS có khoản phải thu', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Chưa đóng đủ', ''],
     ['Học sinh', 'Số buổi', 'Phải thu', 'Đã thu', 'Còn thiếu', 'Trạng thái', 'Thao tác'],
@@ -101,7 +107,9 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     const [saving, setSaving] = useState(false)
     const [reload, setReload] = useState(0)
     const [trend, setTrend] = useState<{ key: string; paid: number }[] | null>([])
-    const payment = useRef<{ signature: string; key: string }>(null)
+    // Phiếu đang gửi. Mất phản hồi thì giữ nguyên cả nội dung lẫn mã: gửi lại y hệt, máy chủ chỉ ghi một lần.
+    const payment = useRef<SentPayment>(null)
+    const [paymentLost, setPaymentLost] = useState(false)
     const expanded = useRef<HTMLDialogElement>(null)
     const [listExpanded, setListExpanded] = useState(false)
     useEffect(() => {
@@ -135,6 +143,15 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
         readLedger(month, receivedMonth, controller.signal).then(ledger => {
             if (!controller.signal.aborted) {
                 setSnapshot({ key, ledger })
+                // Lần thu mất phản hồi nay đã thấy phiếu trong sổ: xong, không để cô phải đoán.
+                const sent = payment.current
+                if (sent?.lost && ledger.receipts.some(row => row.id === sent.payload.client_key && !row.cancelled_at)) {
+                    payment.current = null
+                    setPaymentLost(false)
+                    setSelection(undefined)
+                    setActionError('')
+                    setNotice(paidNotice(sent.payload.amount, sent.name))
+                }
                 setLoadError('')
             }
         }).catch(() => { if (!controller.signal.aborted) setLoadError(key) })
@@ -163,6 +180,9 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
         setNotice('')
         setReceiptCancelled(false)
         setActionError('')
+        // Mở phiếu mới là khoản thu mới. Khoản cũ đã ghi thì máy chủ thấy số đã thu lệch và từ chối.
+        payment.current = null
+        setPaymentLost(false)
         setSelection(selection)
     }
     function viewReceipt(receipt: HistoryReceipt) {
@@ -211,7 +231,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
         setCustomPeriod(false)
         setNotice('')
     }
-    async function write(action: () => Promise<void>) {
+    async function write(action: () => Promise<void>, sent?: SentPayment) {
         if (saving) return false
         setSaving(true)
         setActionError('')
@@ -225,9 +245,19 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             if (detail?.code === 'receipt_cancelled') {
                 // Chỉ bỏ mã khi máy chủ xác nhận phiếu cũ đã hủy. Lỗi mạng phải giữ mã để gửi lại.
                 payment.current = null
+                setPaymentLost(false)
                 setReceiptCancelled(true)
                 setActionError(detail.message)
+            } else if (sent && !detail && (!isAxiosError(problem) || !problem.response || problem.response.status >= 500)) {
+                sent.lost = true
+                setPaymentLost(true)
+                setActionError('Mất kết nối khi đang lưu nên chưa rõ phiếu đã vào sổ chưa. Khi có mạng, bấm Kiểm tra lại. Hệ thống không ghi hai lần.')
             } else {
+                if (sent && isAxiosError(problem) && problem.response?.status === 409) {
+                    // Máy chủ tra mã trước: từ chối nghĩa là phiếu này chưa từng được ghi.
+                    payment.current = null
+                    setPaymentLost(false)
+                }
                 setActionError(typeof detail === 'string' ? detail : 'Chưa xác nhận được thao tác. Vui lòng thử lại.')
             }
             return false
@@ -242,24 +272,28 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
             if (!receipt || !await write(() => cancelReceipt(receipt, entry.cancellation!.reason))) return
             setNotice('Đã hủy phiếu và cập nhật số tiền còn thiếu.')
         } else {
-            const charge = charges.get(entry.studentId)
-            if (!charge) {
-                setActionError('Học phí đã thay đổi. Đóng và mở lại sổ để kiểm tra.')
-                return
-            }
             const method = entry.method === 'Tiền mặt' ? 'cash' : 'transfer'
-            if (!selection || selection.student.expected !== charge.amount || selection.student.paid !== charge.paid || charge.missing) {
-                setActionError('Học phí đã thay đổi. Đóng và mở lại phiếu để kiểm tra.')
-                return
+            if (!payment.current?.lost) {
+                const charge = charges.get(entry.studentId)
+                if (!charge) {
+                    setActionError('Học phí đã thay đổi. Đóng và mở lại sổ để kiểm tra.')
+                    return
+                }
+                if (!selection || selection.student.expected !== charge.amount || selection.student.paid !== charge.paid || charge.missing) {
+                    setActionError('Học phí đã thay đổi. Đóng và mở lại phiếu để kiểm tra.')
+                    return
+                }
+                payment.current = {
+                    month, name: selection.student.name, charge, lost: false,
+                    payload: { amount: entry.amount, received_on: entry.date, method, client_key: randomUuid() },
+                }
             }
-            const signature = JSON.stringify([month, charge.student_id, entry.amount, entry.date, method])
-            if (payment.current?.signature !== signature) payment.current = { signature, key: randomUuid() }
-            const client_key = payment.current.key
-            const payload = { amount: entry.amount, received_on: entry.date, method, client_key } as const
-            if (!await write(() => postAttendancePayment(month, charge, payload))) return
+            const sent = payment.current
+            if (!await write(() => postAttendancePayment(sent.month, sent.charge, sent.payload), sent)) return
             payment.current = null
-            setReceivedMonth(entry.date.slice(0, 7))
-            setNotice('Đã ghi nhận ' + money(entry.amount) + ' cho ' + selection?.student.name + '. Phiếu đã lưu, không cần thu lại.')
+            setPaymentLost(false)
+            setReceivedMonth(sent.payload.received_on.slice(0, 7))
+            setNotice(paidNotice(sent.payload.amount, sent.name))
         }
         setSelection(undefined)
     }
@@ -562,7 +596,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                     }}
                     receiptCancelled={receiptCancelled}
                     busy={saving}
-                    unavailable={!ready}
+                    unavailable={!ready && !paymentLost}
+                    lost={paymentLost}
                     error={actionError || (!ready ? 'Chờ cập nhật sổ. Nếu tải lỗi, hãy đóng và thử tải lại.' : '')}
                     onClose={() => setSelection(undefined)}
                 />

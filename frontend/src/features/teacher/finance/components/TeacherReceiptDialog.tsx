@@ -20,6 +20,7 @@ export function TeacherReceiptDialog({
     busy = false,
     receiptCancelled = false,
     error = '',
+    lost = false,
 }: {
     selection: Selection
     month: string
@@ -31,6 +32,8 @@ export function TeacherReceiptDialog({
     busy?: boolean
     receiptCancelled?: boolean
     error?: string
+    /** Đã gửi phiếu nhưng mất phản hồi: giữ nguyên nội dung và chỉ cho gửi lại đúng phiếu đó. */
+    lost?: boolean
 }) {
     const ref = useRef<HTMLDialogElement>(null)
     const { student, receipt } = selection
@@ -123,6 +126,7 @@ export function TeacherReceiptDialog({
                                     Số tiền thu (đồng)
                                     <input
                                         name="amount"
+                                        readOnly={lost}
                                         type="number"
                                         min={1}
                                         max={student.due}
@@ -139,11 +143,11 @@ export function TeacherReceiptDialog({
                                 <div className={s.pair}>
                                     <label>
                                         Ngày thu
-                                        <DateInput name="date" label="Ngày thu" min="2000-01-01" required defaultValue={today} max={today < '2100-12-31' ? today : '2100-12-31'} />
+                                        <DateInput name="date" label="Ngày thu" disabled={lost} min="2000-01-01" required defaultValue={today} max={today < '2100-12-31' ? today : '2100-12-31'} />
                                     </label>
                                     <label>
                                         Hình thức
-                                        <select name="method">
+                                        <select name="method" disabled={lost}>
                                             {methods.map((m) => (
                                                 <option key={m}>{m}</option>
                                             ))}
@@ -167,7 +171,7 @@ export function TeacherReceiptDialog({
                                 Quay lại
                             </button>
                             <button className={receipt ? dangerButton : primaryButton} disabled={busy || unavailable || (!receipt && !valid)}>
-                                {receipt ? 'Xác nhận hủy' : 'Xác nhận thu'}
+                                {receipt ? 'Xác nhận hủy' : lost ? 'Kiểm tra lại' : 'Xác nhận thu'}
                             </button>
                         </footer>
                     </>
