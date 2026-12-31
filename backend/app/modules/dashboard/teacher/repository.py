@@ -5,7 +5,7 @@ from sqlalchemy import exists, select
 from app.models.classroom import Class
 from app.models.material import GradeMaterial
 from app.models.notification import Notification
-from app.models.schedule import ClassSession
+from app.models.schedule import ClassSession, SessionAbsence, SessionAttendance
 from app.models.user import User
 
 
@@ -26,6 +26,21 @@ class DashboardRepository:
             .where(lesson.status == "scheduled", lesson.teaching_week.is_not(None),
                    lesson.ends_at >= now - span, lesson.starts_at <= now + span, ~shared)
             .order_by(lesson.starts_at, lesson.id)
+        )
+        if assistant is not None:
+            query = query.where(Class.assistant_id == assistant)
+        return self.db.execute(query)
+
+    def sessions_without_presence(self, now, assistant=None):
+        """Buổi đã chốt trong 30 ngày qua mà cả lớp Vắng: hầu như luôn là quên điểm danh, học phí buổi đó bằng 0."""
+        lesson = ClassSession
+        query = (
+            select(lesson.id, Class.name, Class.grade, lesson.starts_at)
+            .join(Class, Class.id == lesson.class_id)
+            .where(lesson.status == "scheduled", lesson.ends_at <= now, lesson.ends_at >= now - timedelta(days=30),
+                   exists().where(SessionAbsence.session_id == lesson.id),
+                   ~exists().where(SessionAttendance.session_id == lesson.id))
+            .order_by(lesson.starts_at.desc(), lesson.id)
         )
         if assistant is not None:
             query = query.where(Class.assistant_id == assistant)

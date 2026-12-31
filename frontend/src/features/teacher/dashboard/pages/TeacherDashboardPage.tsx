@@ -260,9 +260,21 @@ export function TeacherDashboardPage() {
                             <RetryButton onClick={tasks.retry} />
                         </p>}
                         {!tasks.data ? !tasks.failed && <p role="status">Đang tải công việc…</p>
-                            : !tasks.data.materials.length && !tasks.data.unpaid
+                            : !tasks.data.attendance.length && !tasks.data.materials.length && !tasks.data.unpaid
                                 ? !tasks.failed && <p className="border-t border-[#e2eaf7] py-8 text-center text-sm text-[#536b8d]">Không có việc cần làm.</p>
                                 : <ul className={listBox} aria-live="polite">
+                                    {tasks.data.attendance.map(task => (
+                                        <li key={'attendance-' + task.session_id}>
+                                            <Link href={`/teacher-classes?attendance=${task.session_id}`} className={taskRow}>
+                                                <span className={`${taskIcon} bg-[#fde7e8] text-[#af2c3b]`}><ClipboardCheck size={18} aria-hidden="true" /></span>
+                                                <span className="min-w-0">
+                                                    <strong className="block text-[.89rem] font-bold leading-[1.3]">{teacherClassLabel(task.class_name, task.grade)}: chưa em nào có mặt</strong>
+                                                    <span className="text-[.79rem] text-[#a3201a]">Buổi {formatDayMonth(task.date)} đang tính cả lớp Vắng, học phí 0 đồng</span>
+                                                </span>
+                                                <span className={taskAction}>Điểm danh <ChevronRight size={14} aria-hidden="true" /></span>
+                                            </Link>
+                                        </li>
+                                    ))}
                                     {(tasks.data.unpaid ?? 0) > 0 && <li>
                                         <Link href={`/teacher-finance?unpaid=${tasks.data.period}`} className={taskRow}>
                                             <span className={`${taskIcon} bg-[#fdf0d5] text-[#855000]`}><Wallet size={18} aria-hidden="true" /></span>

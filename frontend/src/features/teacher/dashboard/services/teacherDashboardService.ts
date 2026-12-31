@@ -23,6 +23,8 @@ export async function remindStudent(id: number, version: string) {
 }
 
 type TeacherTasks = {
+    /** Buổi đã hết giờ mà cả lớp bị ghi Vắng. */
+    attendance: { session_id: number; class_name: string; grade: number; date: string }[]
     materials: { session_id: number; grade: number; week: number; date: string }[]
     period: string
     unpaid: number | null

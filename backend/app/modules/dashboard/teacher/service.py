@@ -7,7 +7,7 @@ from app.modules.finance.teacher.service import TuitionService
 from app.modules.students.teacher.attention import reminder_key
 
 from .repository import DashboardRepository
-from .schemas import AttentionSummary, MaterialTask, StudentAlert, TeacherTasks
+from .schemas import AttendanceTask, AttentionSummary, MaterialTask, StudentAlert, TeacherTasks
 
 
 def reminder_topics(teacher_id, row):
@@ -64,4 +64,7 @@ class DashboardService:
         materials = {}
         for sid, grade, week, start in self.repository.missing_materials(now, assistant):
             materials.setdefault((grade, week), MaterialTask(session_id=sid, grade=grade, week=week, date=start.date()))
-        return TeacherTasks(materials=list(materials.values()), period=period.strftime("%Y-%m"), unpaid=len(unpaid) if include_finance else None)
+        attendance = [AttendanceTask(session_id=sid, class_name=name, grade=grade, date=start.date())
+                      for sid, name, grade, start in self.repository.sessions_without_presence(now, assistant)]
+        return TeacherTasks(attendance=attendance, materials=list(materials.values()),
+                            period=period.strftime("%Y-%m"), unpaid=len(unpaid) if include_finance else None)

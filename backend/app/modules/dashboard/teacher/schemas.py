@@ -29,7 +29,15 @@ class MaterialTask(BaseModel):
     date: date
 
 
+class AttendanceTask(BaseModel):
+    session_id: int
+    class_name: str
+    grade: int
+    date: date
+
+
 class TeacherTasks(BaseModel):
+    attendance: list[AttendanceTask]
     materials: list[MaterialTask]
     period: str
     unpaid: int | None

@@ -271,7 +271,7 @@ def test_dashboard_tasks_group_weeks_and_count_partial_payments(attendance_world
         assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
         return response.json()
 
-    assert tasks() == {"materials": [{"session_id": origin, "grade": 12, "week": 1, "date": "2026-12-08"}],
+    assert tasks() == {"attendance": [], "materials": [{"session_id": origin, "grade": 12, "week": 1, "date": "2026-12-08"}],
                        "period": "2026-11", "unpaid": 0}
     with factory.begin() as db:
         db.get(ClassSession, future).teaching_week = 2
@@ -291,7 +291,7 @@ def test_dashboard_tasks_group_weeks_and_count_partial_payments(attendance_world
         db.get(TuitionReceipt, "r1").amount = 100
     assert tasks()["unpaid"] == 0
     monkeypatch.setattr(clock, "center_local_now", lambda: datetime(2027, 1, 1))
-    assert tasks() == {"materials": [], "period": "2026-12", "unpaid": 0}
+    assert tasks() == {"attendance": [], "materials": [], "period": "2026-12", "unpaid": 0}
 
 
 def test_roster_shows_confirmed_transfer_on_both_sides_and_keeps_recorded_history(attendance_world):
@@ -2137,3 +2137,34 @@ def test_class_assistant_reads_covered_lesson_but_only_duty_holder_marks(attenda
     assert duty["handled_by"] is None and duty["can_mark"] is True
     assert client.put(f"{attendance(origin)}/{regular}/status", headers=auth(cover_id),
                       json={"status": "present"}).status_code == 204
+
+
+def test_dashboard_tasks_remind_session_closed_without_any_presence(attendance_world):
+    from app.models.schedule import SessionAbsence, SessionAttendance
+
+    client, factory, (teacher, moved, other, *_), (origin, *_), _ = attendance_world
+
+    def unmarked():
+        return client.get("/teacher/dashboard/tasks", headers=auth(teacher)).json()["attendance"]
+
+    def edit(change):
+        with factory.begin() as db:
+            change(db, db.get(ClassSession, origin))
+
+    def end(db, lesson, days=0):
+        lesson.ends_at = NOW - timedelta(days=days, minutes=1)
+        lesson.starts_at = lesson.ends_at - timedelta(hours=2)
+
+    edit(end)
+    edit(lambda db, lesson: db.query(SessionAttendance).filter_by(session_id=origin).delete())
+    assert unmarked() == []  # Hết giờ nhưng chưa chốt danh sách Vắng.
+    edit(lambda db, lesson: db.add_all(SessionAbsence(session_id=origin, student_id=uid) for uid in (moved, other)))
+    assert [row["session_id"] for row in unmarked()] == [origin]
+    edit(lambda db, lesson: end(db, lesson, 31))
+    assert unmarked() == []
+    edit(end)
+    edit(lambda db, lesson: setattr(lesson, "status", "cancelled"))
+    assert unmarked() == []
+    edit(lambda db, lesson: setattr(lesson, "status", "scheduled"))
+    edit(lambda db, lesson: db.add(SessionAttendance(session_id=origin, student_id=moved)))
+    assert unmarked() == []  # Đã điểm danh dù chỉ một em.
