@@ -32,8 +32,7 @@ export function useTeacherFolders(scope: Scope, grade: number, enabled = true) {
     }, [scope, enabled, retry, live])
 
     const { paths } = useMemo(() => folderIndex(tree?.nodes ?? []), [tree])
-    const entries = [...paths.values()].filter((path) => !grade || path[0].parent === String(grade))
-    const options = entries.map((path) => ({
+    const all = [...paths.values()].map((path) => ({
         id: path[path.length - 1].id,
         name: path[path.length - 1].name,
         grade: path[0].parent,
@@ -43,6 +42,8 @@ export function useTeacherFolders(scope: Scope, grade: number, enabled = true) {
         ancestorIds: path.slice(0, -1).map(node => node.id),
         label: (grade ? '' : 'Khối ' + path[0].parent + ' / ') + path.map((n) => n.name).join(' / '),
     }))
+    /** Các mục của khối đang xem. `all` giữ cả ba khối. */
+    const options = all.filter(option => !grade || option.grade === String(grade))
     function ancestors(id: string, itemGrade: string) {
         const path = paths.get(tree?.assignments[id] ?? '')
         return path?.[0].parent === itemGrade ? path.map((n) => n.id) : []
@@ -74,6 +75,20 @@ export function useTeacherFolders(scope: Scope, grade: number, enabled = true) {
         if (await save({ ...tree, nodes: [...tree.nodes, { id, name, kind, parent }] })) return id
         // Cây vừa đổi ở nơi khác: nạp bản mới để lần bấm sau lưu được.
         setRetry(value => value + 1)
+    }
+    /** Xếp câu vừa lưu vào cây. Đọc lại cây trước vì việc lưu câu có thể đã đổi phiên bản cây. */
+    async function assign(id: string, target: string) {
+        if (tree?.assignments[id] === target) return true
+        let latest: Tree
+        try {
+            latest = await readFolders(scope)
+        } catch {
+            return false
+        }
+        if (latest.assignments[id] === target) return true
+        const saved = await save({ ...latest, assignments: { ...latest.assignments, [id]: target } })
+        if (!saved) setRetry(value => value + 1)
+        return saved
     }
     function picker(ids: string[], itemGrade: string, done?: () => void) {
         const choices = options.filter((o) => o.grade === itemGrade)
@@ -151,5 +166,5 @@ export function useTeacherFolders(scope: Scope, grade: number, enabled = true) {
                 )}
         </>
     )
-    return { control, options, ancestors, picker, add, busy, error, ready: Boolean(tree), version: tree?.version }
+    return { control, options, all, ancestors, picker, add, assign, busy, error, ready: Boolean(tree), version: tree?.version }
 }

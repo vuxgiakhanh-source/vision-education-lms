@@ -20,12 +20,14 @@ import { useAuthProfile } from '../../../auth/guards/AuthGuard'
 import { useRouter } from 'next/navigation'
 import { TeacherPaperTopicsDialog } from '../../exams/paper_topics/TeacherPaperTopicsDialog'
 import { startExamDraft } from '../../exams/drafts/startExamDraft'
-import { Plus, Pencil, Layers, ChartNoAxesColumn, Copy, Dices, Eye, FileText, Folder, GraduationCap, NotebookPen, Trash2, Zap, CircleHelp } from 'lucide-react'
+import { Plus, Pencil, Layers, ChartNoAxesColumn, Dices, Eye, FileText, Folder, GraduationCap, NotebookPen, ListChecks, Trash2, Zap, CircleHelp } from 'lucide-react'
 import {
     TeacherBankDialog,
     TeacherBankFilter,
     TeacherBankSearch,
 } from './TeacherBankLayout'
+import { TeacherQuestionMenu } from './TeacherQuestionMenu'
+import { TeacherQuestionPlacement } from './TeacherQuestionPlacement'
 import { TeacherQuestionMatrixDialog } from './TeacherQuestionMatrixDialog'
 import { answerIssue, answerText, formatOf, formats, levels, randomQuestions, type QuestionFormat } from './questionSelection'
 import b from './teacherBankClasses'
@@ -65,6 +67,10 @@ export function TeacherQuestionBank() {
     const [editFormat, setEditFormat] = useState<QuestionFormat>('short_answer')
     const modal = useRef<HTMLDialogElement>(null)
     const newId = useRef('')
+    // Mỗi lần mở hộp là một biểu mẫu mới. Lưu xong câu mà chưa xếp được vào cây thì giữ nguyên nội dung đang nhập.
+    const [formKey, setFormKey] = useState('')
+    const [editGrade, setEditGrade] = useState('10')
+    const [placement, setPlacement] = useState('')
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
     const [selection, setSelection] = useState<Pick<Question, 'id' | 'version'>[]>([])
@@ -86,6 +92,10 @@ export function TeacherQuestionBank() {
             (!formatFilter || formats[formatOf(q)] === formatFilter) &&
             searchText(q.id + ' ' + q.content + ' ' + q.topic).includes(searchText(query)),
     )
+    const filterKey = JSON.stringify([grade, activeChapter, activeBranch, level, formatFilter, query])
+    // Chỉ xem câu đã chọn. Đổi bộ lọc là tự về danh sách theo bộ lọc.
+    const [selectedView, setSelectedView] = useState('')
+    const showSelected = selectedView === filterKey && selection.length > 0
     function drawQuestions() {
         const max = visible.length
         if (!max || building || deleting) return
@@ -97,6 +107,7 @@ export function TeacherQuestionBank() {
         setDrawError('')
         setMatrixVersion(undefined)
         setSelection(randomQuestions(visible, count))
+        setSelectedView(filterKey)
         setBuildError('')
         setAnswerIssues([])
     }
@@ -125,6 +136,10 @@ export function TeacherQuestionBank() {
         newId.current = randomUuid()
         setError('')
         setEditFormat(formatOf(q))
+        const nextGrade = q?.grade ?? (grade || '10')
+        setFormKey(newId.current)
+        setEditGrade(nextGrade)
+        setPlacement(q ? folders.ancestors(q.id, q.grade).at(-1) ?? '' : activeBranch || activeChapter)
         duplicate(copying ? q : undefined)
         setEditing(copying ? undefined : q)
         modal.current?.showModal()
@@ -182,11 +197,19 @@ export function TeacherQuestionBank() {
         if (saving) return
         const data = new FormData(e.currentTarget)
         const value = (key: string) => String(data.get(key) ?? '').trim()
+        // Tên bài (hoặc chương) đi kèm câu để đề ghép vẫn ghi đúng kiến thức.
+        const node = folders.all.find(item => item.id === placement && item.grade === editGrade)
+        const place = node?.kind === 'type' ? folders.all.find(item => item.id === node.parent) : node
+        const topic = place?.name ?? (editing ?? copy)?.topic ?? ''
+        if (!topic) {
+            setError('Chọn chương cho câu hỏi.')
+            return
+        }
         const question = {
             id: editing?.id ?? newId.current,
             version: editing?.version ?? 0,
-            grade: value('grade'),
-            topic: value('topic'),
+            grade: editGrade,
+            topic,
             level: value('level'),
             content: value('content'),
             options: editFormat === 'short_answer' ? null : Object.fromEntries(
@@ -196,20 +219,27 @@ export function TeacherQuestionBank() {
                 ? statementLabels.map(key => value('answer-' + key) || '-').join('')
                 : value('answer'),
         }
-        if (!question.content || !question.topic) return
+        if (!question.content) return
         if (question.options && Object.values(question.options).some(text => !text)) {
             setError(editFormat === 'true_false' ? 'Nhập đủ bốn ý.' : 'Nhập đủ bốn phương án.')
             return
         }
+        setError('')
         setSaving(true)
         try {
             const saved = await saveQuestion(question)
             rememberSaved(saved)
+            // Từ đây câu đã có trên máy chủ: bấm Lưu lại là sửa câu này, không tạo câu thứ hai.
+            setEditing(saved)
             setAnswerIssues([])
             setBuildError('')
             setSelection((old) =>
                 old.map(item => item.id === saved.id ? { id: saved.id, version: saved.version } : item),
             )
+            if (node && !await folders.assign(saved.id, node.id)) {
+                setError('Câu hỏi đã lưu nhưng chưa xếp được vào chương. Bấm Lưu câu hỏi để thử lại.')
+                return
+            }
         } catch (reason) {
             setError(
                 isAxiosError(reason) && reason.response?.status === 409
@@ -221,19 +251,27 @@ export function TeacherQuestionBank() {
             setSaving(false)
             refresh()
         }
-        setChapter('')
-        setBranch('')
-        setQuery('')
-        setGrade('')
-        setLevel('')
-        setFormatFilter('')
+        // Mã trùng `newId` là câu vừa thêm trong lần mở hộp này, kể cả khi phải bấm Lưu hai lần.
+        if (question.id === newId.current) {
+            // Mở đúng chương vừa thêm để cô thấy ngay câu mới.
+            setGrade(editGrade)
+            setChapter(node ? node.ancestorIds[0] ?? node.id : '')
+            setBranch(node && node.depth > 1 ? node.id : '')
+            setQuery('')
+            setLevel('')
+            setFormatFilter('')
+            setDrawCount(null)
+        }
         modal.current?.close()
     }
     const [view, preview] = useState<Question>()
     const [copy, duplicate] = useState<Question>()
-    const rows = [...visible].sort((a, z) => a.id.localeCompare(z.id))
+    const source = editing ?? copy
     const selected = new Set(selection.map((q) => q.id))
-    const chosen = questions.filter((q) => selected.has(q.id))
+    const byQuestion = new Map(questions.map(q => [q.id, q]))
+    const chosen = selection.flatMap(({ id }) => byQuestion.get(id) ?? [])
+    // Câu đã chọn hiện theo thứ tự sẽ vào đề.
+    const rows = showSelected ? chosen : [...visible].sort((a, z) => a.id.localeCompare(z.id))
     const viewBranch = view ? folders.ancestors(view.id, view.grade) : []
     const viewPlacement = folders.options.find(node => node.id === viewBranch[viewBranch.length - 1])
     const viewType = viewPlacement?.kind === 'type' ? viewPlacement : undefined
@@ -321,10 +359,15 @@ export function TeacherQuestionBank() {
                     <div className={b.heading}>
                         <h2 id="question-list-heading">
                             <Layers />
-                            Danh sách câu hỏi ({rows.length})
+                            {showSelected ? 'Câu đã chọn' : 'Danh sách câu hỏi'} ({rows.length})
                         </h2>
                         <div className={b.actions}>
-                            <span className={b.badge}>Đã chọn {selection.length} câu</span>
+                            {selection.length > 0 && <button type="button" aria-pressed={showSelected}
+                                className="flex min-h-9 w-auto! cursor-pointer items-center gap-1.5 rounded-[.6rem] bg-[#eaf2ff]! px-3! text-[#0756ca]! hover:bg-[#dbe8ff]!"
+                                onClick={() => setSelectedView(showSelected ? '' : filterKey)}>
+                                <ListChecks aria-hidden="true" />
+                                {showSelected ? 'Xem tất cả câu' : `Chỉ xem ${selection.length} câu đã chọn`}
+                            </button>}
                             {chosen.length > 0 &&
                                 groups.size > 0 &&
                                 new Set(chosen.map((q) => q.grade)).size === 1 &&
@@ -344,7 +387,7 @@ export function TeacherQuestionBank() {
                         </p>
                     ) : (
                         <div className={b.wrap} role="region" aria-labelledby="question-list-heading" tabIndex={0}
-                            key={JSON.stringify([grade, activeChapter, activeBranch, level, formatFilter, query])}>
+                            key={filterKey + showSelected}>
                             <table className={b.questions}>
                                 <thead>
                                     <tr>
@@ -407,32 +450,8 @@ export function TeacherQuestionBank() {
                                                     >
                                                         <Eye />
                                                     </button>
-                                                    <button
-                                                        title="Chỉnh sửa"
-                                                        data-row-action="edit"
-                                                        aria-label="Chỉnh sửa"
-                                                        disabled={building}
-                                                        onClick={() => open(q)}
-                                                    >
-                                                        <Pencil />
-                                                    </button>
-                                                    <button
-                                                        title="Sao chép"
-                                                        data-row-action="copy"
-                                                        aria-label="Sao chép"
-                                                        onClick={() => open(q, true)}
-                                                    >
-                                                        <Copy />
-                                                    </button>
-                                                    <button
-                                                        title="Xóa"
-                                                        data-row-action="delete"
-                                                        aria-label="Xóa"
-                                                        disabled={!!deleting || building}
-                                                        onClick={() => void remove(q)}
-                                                    >
-                                                        <Trash2 />
-                                                    </button>
+                                                    <TeacherQuestionMenu disabled={building} deleting={!!deleting}
+                                                        edit={() => open(q)} copy={() => open(q, true)} remove={() => void remove(q)} />
                                                 </div>
                                             </td>
                                         </tr>
@@ -455,39 +474,41 @@ export function TeacherQuestionBank() {
                             </div>
                         ))}
                     </div>}
-                    <h3>
-                        <Zap />
-                        Tạo nhanh từ lựa chọn
-                    </h3>
-                    <button
-                        className={b.primary}
-                        disabled={!profile || building || !selection.length}
-                        data-action-tone="exam"
-                        onClick={() => void buildPaper('exam')}
-                    >
-                        <FileText />
-                        {building ? 'Đang tạo đề…' : 'Tạo đề kiểm tra'}
-                    </button>
-                    <button
-                        className={b.outline}
-                        disabled={!profile || building || !selection.length}
-                        data-action-tone="practice"
-                        onClick={() => void buildPaper('practice')}
-                    >
-                        <Layers />
-                        Tạo đề tự luyện
-                    </button>
-                    <button
-                        type="button"
-                        className={b.outline}
-                        disabled={!profile || building || !selection.length}
-                        data-action-tone="homework"
-                        onClick={() => void buildPaper('homework')}
-                    >
-                        <NotebookPen />
-                        Tạo bài tập
-                    </button>
-                    <small>Ghép đề theo thứ tự đã chọn.</small>
+                    {selection.length ? <>
+                        <h3>
+                            <Zap />
+                            Tạo nhanh từ lựa chọn
+                        </h3>
+                        <button
+                            className={b.primary}
+                            disabled={!profile || building}
+                            data-action-tone="exam"
+                            onClick={() => void buildPaper('exam')}
+                        >
+                            <FileText />
+                            {building ? 'Đang tạo đề…' : 'Tạo đề kiểm tra'}
+                        </button>
+                        <button
+                            className={b.outline}
+                            disabled={!profile || building}
+                            data-action-tone="practice"
+                            onClick={() => void buildPaper('practice')}
+                        >
+                            <Layers />
+                            Tạo đề tự luyện
+                        </button>
+                        <button
+                            type="button"
+                            className={b.outline}
+                            disabled={!profile || building}
+                            data-action-tone="homework"
+                            onClick={() => void buildPaper('homework')}
+                        >
+                            <NotebookPen />
+                            Tạo bài tập
+                        </button>
+                        <small>Ghép đề theo thứ tự đã chọn.</small>
+                    </> : <p>Tích câu trong danh sách để tạo đề, hoặc để hệ thống chọn giúp:</p>}
                     <button className={b.outline} disabled={building || !folders.ready || !questions.length}
                         onClick={() => setMatrix(true)}><Layers /> Chọn theo ma trận</button>
                     <form className={b.drawForm} noValidate onSubmit={event => {
@@ -512,10 +533,10 @@ export function TeacherQuestionBank() {
                         {drawError ? <small id="question-draw-error" role="alert">{drawError}</small>
                             : <small id="question-draw-limit">{visible.length} câu theo bộ lọc</small>}
                     </form>
-                    <button
+                    {!!selection.length && <button
                         type="button"
                         data-action-tone="clear"
-                        disabled={!selection.length || building}
+                        disabled={building}
                         onClick={() => {
                             setMatrixVersion(undefined)
                             setSelection([])
@@ -524,7 +545,7 @@ export function TeacherQuestionBank() {
                     >
                         <Trash2 />
                         Bỏ chọn tất cả
-                    </button>
+                    </button>}
                     {buildError && <div role="alert" className={b.buildErrors}>
                         <p>{buildError}</p>
                         {!!answerIssues.length && <ul>
@@ -547,6 +568,7 @@ export function TeacherQuestionBank() {
                     const byId = new Map(questions.map(question => [question.id, question.version]))
                     setSelection(ids.map(id => ({ id, version: byId.get(id)! })))
                     setMatrixVersion(folders.version)
+                    setSelectedView(filterKey)
                     setBuildError('')
                     setAnswerIssues([])
                     setMatrix(false)
@@ -619,11 +641,14 @@ export function TeacherQuestionBank() {
                 aria-labelledby="question-heading"
                 onClose={(e) => e.currentTarget.querySelector('form')?.reset()}
             >
-                <form key={editing?.id ?? (copy?.id ?? '') + '-copy'} onSubmit={save}>
+                <form key={formKey} onSubmit={save}>
                     <DialogHead icon={CircleHelp} title={editing ? 'Chỉnh sửa câu hỏi' : 'Thêm câu hỏi'} id="question-heading" flush />
                     <label>
                         Khối
-                        <select name="grade" defaultValue={(editing ?? copy)?.grade || grade || '10'}>
+                        <select value={editGrade} onChange={event => {
+                            setEditGrade(event.target.value)
+                            setPlacement('')
+                        }}>
                             {[10, 11, 12].map((g) => (
                                 <option key={g} value={g}>
                                     Khối {g}
@@ -631,19 +656,11 @@ export function TeacherQuestionBank() {
                             ))}
                         </select>
                     </label>
-                    <label>
-                        Chủ đề
-                        <input
-                            name="topic"
-                            required
-                            maxLength={200}
-                            pattern=".*\S.*"
-                            defaultValue={(editing ?? copy)?.topic}
-                        />
-                    </label>
+                    <TeacherQuestionPlacement folders={folders} grade={editGrade} value={placement} change={setPlacement}
+                        oldTopic={source?.grade === editGrade && !folders.ancestors(source.id, source.grade).length ? source.topic : undefined} />
                     <label>
                         Mức độ
-                        <select name="level" defaultValue={(editing ?? copy)?.level || level || levels[0]}>
+                        <select name="level" defaultValue={source?.level || level || levels[0]}>
                             {levels.map((l) => (
                                 <option key={l}>{l}</option>
                             ))}
@@ -656,7 +673,7 @@ export function TeacherQuestionBank() {
                             maxLength={15000}
                             required
                             rows={3}
-                            defaultValue={(editing ?? copy)?.content}
+                            defaultValue={source?.content}
                             onChange={(e) =>
                                 e.target.setCustomValidity(e.target.value.trim() ? '' : 'Nhập nội dung câu hỏi')
                             }
@@ -670,31 +687,33 @@ export function TeacherQuestionBank() {
                     {editFormat === 'multiple_choice' ? <div key={editFormat} className={b.questionOptionsForm}>
                         {optionLabels.map(key => <label key={key}>Phương án {key}
                             <input name={'option-' + key} required maxLength={15000}
-                                defaultValue={(editing ?? copy)?.options?.[key]} />
+                                defaultValue={source?.options?.[key]} />
                         </label>)}
                         <label>Đáp án đúng<select name="answer"
-                            defaultValue={formatOf(editing ?? copy) === 'multiple_choice' ? (editing ?? copy)?.answer : ''}>
+                            defaultValue={formatOf(source) === 'multiple_choice' ? source?.answer : ''}>
                             <option value="">Chưa chọn</option>
                             {optionLabels.map(key => <option key={key}>{key}</option>)}
                         </select></label>
                     </div> : editFormat === 'true_false' ? <div key={editFormat} className={b.questionOptionsForm}>
                         {statementLabels.map((key, index) => <div className={b.statementFields} key={key}>
                             <label>Ý {key}<input name={'option-' + key} required maxLength={15000}
-                                defaultValue={(editing ?? copy)?.options?.[key]} /></label>
+                                defaultValue={source?.options?.[key]} /></label>
                             <label>Kết luận ý {key}<select name={'answer-' + key}
-                                defaultValue={formatOf(editing ?? copy) === 'true_false' ? (editing ?? copy)?.answer[index] ?? '-' : '-'}>
+                                defaultValue={formatOf(source) === 'true_false' ? source?.answer[index] ?? '-' : '-'}>
                                 <option value="-">Chưa chọn</option><option value="1">Đúng</option><option value="0">Sai</option>
                             </select></label>
                         </div>)}
                     </div> : <label key={editFormat}>
                         Đáp án (tùy chọn)
                         <textarea name="answer" maxLength={15000} rows={2}
-                            defaultValue={(editing ?? copy)?.options ? '' : (editing ?? copy)?.answer} />
+                            defaultValue={source?.options ? '' : source?.answer} />
                     </label>}
-                    {error && <small role="alert">{error}</small>}
-                    <div className={dialogFooter}>
-                        <button type="button" className={secondaryButton} disabled={saving} onClick={() => modal.current?.close()}>Hủy</button>
-                        <button disabled={saving} className={primaryButton}>{saving ? 'Đang lưu…' : 'Lưu câu hỏi'}</button>
+                    <div className="sticky bottom-0 grid gap-2 bg-white py-2">
+                        {error && <small role="alert">{error}</small>}
+                        <div className={dialogFooter}>
+                            <button type="button" className={secondaryButton} disabled={saving} onClick={() => modal.current?.close()}>Hủy</button>
+                            <button disabled={saving} className={primaryButton}>{saving ? 'Đang lưu…' : 'Lưu câu hỏi'}</button>
+                        </div>
                     </div>
                 </form>
             </dialog>

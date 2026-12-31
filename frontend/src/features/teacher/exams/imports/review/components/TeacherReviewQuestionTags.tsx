@@ -1,10 +1,11 @@
-import { FolderTree, Plus } from 'lucide-react'
+import { FolderTree } from 'lucide-react'
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { primaryButton, secondaryButton } from '../../../../../../components/buttonClasses'
+import { primaryButton } from '../../../../../../components/buttonClasses'
 import { DialogHead } from '../../../../../../components/DialogHead'
 import { summaryArrow } from '../../../../../../components/selectArrowClasses'
-import { useTeacherFolders } from '../../../../materials/components/TeacherFolders'
+import { TeacherAddFolder } from '../../../../materials/components/TeacherAddFolder'
+import type { useTeacherFolders } from '../../../../materials/components/TeacherFolders'
 import type { QuestionClassification, QuestionLevel } from '../services/reviewPaperService'
 
 export const questionLevels: QuestionLevel[] = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao']
@@ -14,51 +15,6 @@ let lastGrade = '12'
 function rememberGrade(grade: string) { lastGrade = grade }
 
 const choice = 'min-h-10 cursor-pointer rounded-[.6rem] border border-[#cbdaf0] bg-white px-3 text-left font-semibold text-[#17375e] hover:border-[#7d9cc6] aria-pressed:border-[#0a57d0] aria-pressed:bg-[#0a57d0] aria-pressed:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0a57d0]'
-
-/** Thêm bài hoặc dạng bài ngay trong hộp chọn, để cô không phải rời màn duyệt đề. */
-function AddFolder({ label, start = false, folders, parent, kind, onAdded }: {
-    label: string
-    /** Hiện sẵn ô nhập khi chưa có mục nào để chọn. */
-    start?: boolean
-    folders: ReturnType<typeof useTeacherFolders>
-    parent: string
-    kind: 'folder' | 'type'
-    onAdded?: (id: string) => void
-}) {
-    const [editing, setEditing] = useState(start)
-    const [name, setName] = useState('')
-    const [failed, setFailed] = useState(false)
-    if (!editing) return <button type="button" onClick={() => setEditing(true)}
-        className="flex min-h-10 w-fit cursor-pointer items-center gap-1.5 rounded-[.6rem] px-2 font-bold text-[#0a57d0] hover:bg-[#eef4fd] focus-visible:outline-2 focus-visible:outline-[#0a57d0]">
-        <Plus size={16} aria-hidden="true" />{label}
-    </button>
-    async function submit() {
-        const clean = name.trim()
-        if (!clean || folders.busy) return
-        setFailed(false)
-        const id = await folders.add(parent, clean, kind)
-        if (!id) {
-            setFailed(true)
-            return
-        }
-        setName('')
-        setEditing(false)
-        onAdded?.(id)
-    }
-    return <div className="grid w-full gap-1">
-        <div className="flex gap-2">
-            <input value={name} maxLength={80} aria-label={label} placeholder={`${label}…`} autoFocus={!start}
-                className="min-h-10 min-w-0 flex-1 rounded-[.6rem] border border-[#cbdaf0] bg-white px-3 focus-visible:outline-2 focus-visible:outline-[#0a57d0]"
-                onChange={event => setName(event.target.value)} onKeyDown={event => {
-                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                    event.preventDefault()
-                    void submit()
-                }} />
-            <button type="button" className={secondaryButton} disabled={!name.trim() || folders.busy} onClick={() => void submit()}>Thêm</button>
-        </div>
-        {failed && <p role="alert" className="text-sm text-[#a3201a]">{folders.error || 'Chưa thêm được. Cô bấm Thêm lại.'}</p>}
-    </div>
-}
 
 /** Nhãn kiến thức, dạng bài, mức độ cạnh số câu. Nhãn thiếu có dấu ! đỏ; bấm nhãn nào cũng mở cây kiến thức để chọn. */
 export function TeacherReviewQuestionTags({ value, onChange, folders, number, level, onLevel }: {
@@ -134,16 +90,16 @@ export function TeacherReviewQuestionTags({ value, onChange, folders, number, le
                                             className="ml-4 flex flex-wrap gap-1.5 border-l-2 border-[#cbdaf0] pl-3">
                                             {typesOf(item.id).map(entry => <button key={entry.id} type="button" aria-pressed={type?.id === entry.id} className={choice}
                                                 onClick={() => choose(item.id, type?.id === entry.id ? null : entry.id)}>{entry.name}</button>)}
-                                            <AddFolder key={item.id} label="Thêm dạng bài" folders={folders} parent={item.id} kind="type"
+                                            <TeacherAddFolder key={item.id} label="Thêm dạng bài" folders={folders} parent={item.id} kind="type"
                                                 onAdded={added => choose(item.id, added)} />
                                         </div>}
                                     </div>)}
-                                    <AddFolder label="Thêm bài" start={!lessons.length} folders={folders} parent={chapter.id} kind="folder"
+                                    <TeacherAddFolder label="Thêm bài" start={!lessons.length} folders={folders} parent={chapter.id} kind="folder"
                                         onAdded={added => choose(added)} />
                                 </div>
                             </details>
                         })}
-                        {folders.ready && <AddFolder key={grade} label="Thêm chương" folders={folders} parent={grade} kind="folder" />}
+                        {folders.ready && <TeacherAddFolder key={grade} label="Thêm chương" folders={folders} parent={grade} kind="folder" />}
                     </div>
                 </div>
                 <button type="button" className={`${primaryButton} justify-self-end`} onClick={() => setOpen(false)}>Xong</button>

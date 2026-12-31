@@ -4,7 +4,7 @@ export type Scope = 'documents' | 'questions'
 export type Folder = { id: string; name: string; parent: string; kind: 'folder' | 'type' }
 export type Tree = { nodes: Folder[]; version: number; assignments: Record<string, string> }
 
-export async function readFolders(scope: Scope, signal: AbortSignal) {
+export async function readFolders(scope: Scope, signal?: AbortSignal) {
     return (await authenticatedApi.get<Tree>('/teacher/materials/folders/' + scope, { signal })).data
 }
 
