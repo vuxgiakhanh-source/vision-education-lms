@@ -23,7 +23,7 @@ const styles = {
         '[&_.ve-teacher-payroll-bar_input]:h-10 [&_.ve-teacher-payroll-bar_input]:[padding:.5rem_.75rem]',
         '[&_.ve-teacher-payroll-bar_input]:[border:1px_solid_#cedef6] [&_.ve-teacher-payroll-bar_input]:bg-white',
         '[&_.ve-teacher-payroll-bar_input]:rounded-[.65rem] [&_.ve-teacher-payroll-bar_input]:text-[.88rem]',
-        '[&_form_input]:w-auto [&_form_input]:min-w-0 [&_form_input]:h-10 [&_form_input]:[padding:.5rem_.75rem]',
+        '[&_form_input]:w-full [&_form_input]:min-w-0 [&_form_input]:h-10 [&_form_input]:[padding:.5rem_.75rem]',
         '[&_form_input]:[border:1px_solid_#cedef6] [&_form_input]:bg-white [&_form_input]:rounded-[.65rem]',
         '[&_form_input]:text-[.88rem]',
         '[&_.ve-teacher-payroll-row_.ve-teacher-payroll-actions_button:not(.ve-teacher-payroll-stats_button)]:px-[.72rem]',

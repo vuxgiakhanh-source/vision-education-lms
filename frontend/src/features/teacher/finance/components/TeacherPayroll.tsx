@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { CalendarDays, CalendarCheck, Clock3, Coins, Download, Eye, Lock, Pencil, Users, Wallet } from 'lucide-react'
 import { saveWorkbook } from '../../../../lib/workbook'
-import { money, period, showDate } from '../finance'
+import { money, moneyDigits, moneyField, period, showDate } from '../finance'
 import {
     decideWork, lockAssistant, lockInfo, payroll, recordPayment, saveSalary,
     type Lesson, type LockInfo, type Person, type Report,
@@ -171,7 +171,7 @@ export function TeacherPayroll({ today }: { today: string }) {
             <DialogHead icon={Users} title={panel.mode === 'payment' ? 'Xác nhận cập nhật lương' : panel.mode === 'lock' ? 'Khóa tài khoản · ' + panel.person.name : person?.name ?? (panel.mode === 'rate' ?
                 panel.person ? 'Chỉnh lương trợ giảng' : 'Mức lương chung' :
                 panel.mode === 'work' ? 'Xác nhận công' : 'Chờ xác nhận')} id="payroll-title" flush busy={busy} onClose={dismiss} />
-            <fieldset disabled={busy}>
+            <fieldset disabled={busy} className="mt-4">
                 {panel.mode === 'payment' && <>
                     <p className="font-semibold">{panel.person.name} · Tháng {period(month)}</p>
                     <p>{panel.undo ? <>Hủy ghi nhận toàn bộ số tiền đã trả là <strong>{money(panel.person.paid)}</strong>?</>
@@ -204,8 +204,11 @@ export function TeacherPayroll({ today }: { today: string }) {
                         Ghi nhận đã trả {money(due(person))}</button>}
                     {!person.missing_rates && person.paid > person.amount && <button onClick={() => payment(person, false)}>
                         Điều chỉnh phần trả dư {money(person.paid - person.amount)}</button>}
-                    {person.active ? <button type="button" className={s.lock} onClick={() => setPanel({ mode: 'lock', person })}>
-                        <Lock/> Khóa tài khoản</button> : <p className={s.note}>Tài khoản đã khóa. Chỉ admin mở khóa lại được.</p>}
+                    {person.active ? <details className="mt-3 border-t border-[#dbe6f8] pt-3">
+                        <summary className={summaryArrow}>Quản lý tài khoản</summary>
+                        <button type="button" className={s.lock} onClick={() => setPanel({ mode: 'lock', person })}>
+                            <Lock/> Khóa tài khoản</button>
+                    </details> : <p className={s.note}>Tài khoản đã khóa. Chỉ admin mở khóa lại được.</p>}
                 </>}
             </fieldset>
             {warning}
@@ -290,8 +293,12 @@ function RateEditor({ person, report, today, save }: { person?: Person; report: 
                 <button type="button" key={text} aria-pressed={common === (i === 0)}
                     onClick={() => setDraft({ common: i === 0, amount, end })}>{text}</button>)}</div>
         </>}
-        {!common && <label>Tiền mỗi buổi (đồng)<input type="number" min="1" max="100000000" required value={amount}
-            onChange={e => setDraft({ common, amount: e.target.value, end })}/></label>}
+        {!common && <label>Tiền mỗi buổi (đồng)<input type="text" inputMode="numeric" autoComplete="off" required value={moneyField(amount)}
+            onChange={e => {
+                const digits = moneyDigits(e.target.value)
+                e.target.setCustomValidity(digits && (Number(digits) < 1 || Number(digits) > 100000000) ? 'Nhập từ 1 đến 100.000.000 đồng.' : '')
+                setDraft({ common, amount: digits, end })
+            }}/></label>}
         <label>Từ ngày<DateInput label="Từ ngày" required min="2000-01-01" max="2100-12-31" value={start} onChange={day => {
             setDraft({ common, end, amount })
             setStart(day)

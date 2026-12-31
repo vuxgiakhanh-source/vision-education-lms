@@ -1,6 +1,9 @@
 import type { LessonFee } from './services/teacherTuitionService'
 
 export const money = (value: number) => value.toLocaleString('vi-VN') + ' ₫'
+/** Ô nhập tiền: giữ lại chữ số, nhận cả 70000 lẫn 70.000. */
+export const moneyDigits = (text: string) => text.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 9)
+export const moneyField = (digits: string) => digits && Number(digits).toLocaleString('vi-VN')
 export const period = (month: string) => month.split('-').reverse().join('/')
 export const showDate = (date: string) => date.split('-').reverse().join('/')
 

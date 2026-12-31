@@ -206,6 +206,8 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
     )
     const net = history.reduce((sum, r) => sum + cashAmount(r), 0)
     const filtered = totals(visible)
+    // Phải thu trừ Đã thu chỉ bằng Còn thiếu khi không ai đóng thừa, nên ghi rõ phần thừa.
+    const surplus = visible.reduce((sum, row) => sum + (row.missing ? 0 : Math.max(0, row.paid - row.expected)), 0)
     function switchTab(next: number, selectedGroup = '') {
         setListExpanded(false)
         setCustomPeriod(false)
@@ -403,6 +405,7 @@ export function TeacherFinancePage({ unpaidPeriod }: { unpaidPeriod?: string }) 
                 <span>Phải thu <b>{money(filtered.expected)}</b></span>
                 <span>Đã thu <b>{money(filtered.paid)}</b></span>
                 <span>Còn thiếu <b className={s.due}>{money(filtered.due)}</b></span>
+                {surplus > 0 && <span>Đóng thừa <b>{money(surplus)}</b></span>}
             </> : <>
                 <span><b>{history.length}</b> phiếu</span>
                 <span>Đã hủy <b>{history.filter(row => receiptStatus(row) === 'Đã hủy').length}</b></span>

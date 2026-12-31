@@ -4,7 +4,7 @@ import { DateInput } from '../../../../components/DateInput'
 import { useEffect, useRef, useState } from 'react'
 import { ReceiptText } from 'lucide-react'
 import { receiptStatus, methods, type Receipt } from '../types/receipt'
-import { money, period, showDate, type Balance } from '../finance'
+import { money, moneyDigits, moneyField, period, showDate, type Balance } from '../finance'
 import s from '../teacherFinanceClasses'
 
 export type Selection = { student: Balance; receipt?: Receipt }
@@ -91,7 +91,7 @@ export function TeacherReceiptDialog({
                 ) : receipt && !cancelling ? (
                     <>
                         <div className={s.details}>
-                            <span className={s.tag}>{receiptStatus(receipt)}</span>
+                            <span className={s.tag + ' justify-self-start'} data-state={receipt.cancellation ? 'open' : 'paid'}>{receiptStatus(receipt)}</span>
                             <strong>{money(receipt.amount)}</strong>
                             <p>
                                 {showDate(receipt.date)} · {receipt.method}
@@ -127,12 +127,12 @@ export function TeacherReceiptDialog({
                                     <input
                                         name="amount"
                                         readOnly={lost}
-                                        type="number"
-                                        min={1}
-                                        max={student.due}
+                                        type="text"
+                                        inputMode="numeric"
+                                        autoComplete="off"
                                         required
-                                        value={amount}
-                                        onChange={(e) => setAmount(e.target.value)}
+                                        value={moneyField(amount)}
+                                        onChange={(e) => setAmount(moneyDigits(e.target.value))}
                                     />
                                 </label>
                                 <p aria-live="polite">

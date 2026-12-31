@@ -133,7 +133,9 @@ function PriceDialog({ data, grade, item, today, close }: Editor & { today: stri
     const session = scope === 'session' ? data.sessions.find(s => s.id === id) : undefined
     const student = scope === 'student' ? data.students.find(s => s.id === id) : undefined
     const day = session?.day ?? start
-    const base = basePrice(data, grade ?? student?.grade ?? session?.grade ?? 0, day)
+    // Học phí riêng của học sinh: so với giá khối hôm nay, giống bảng ngoài. Đơn giá khối và buổi học theo đúng ngày của nó.
+    const compareDay = student ? (today < start ? start : end && today > end ? end : today) : day
+    const base = basePrice(data, grade ?? student?.grade ?? session?.grade ?? 0, compareDay)
     const value = Number(raw)
     const invalid = !raw || value > 100000000 || (!value && (grade || kind !== 'fixed'))
     const blocked = busy || !id || !!invalid || !day || (!session && !!end && end < day)
@@ -194,7 +196,7 @@ function PriceDialog({ data, grade, item, today, close }: Editor & { today: stri
                 {scope === 'student' && <small>Để trống ngày kết thúc nếu không giới hạn.</small>}
                 <div className={t.hint}>
                     {grade ? <>{base && <>Giá từ ngày đã chọn là {money(base.value)}/buổi. </>}Áp dụng cho các lớp khối {grade}. Học phí tự tính sẽ cập nhật theo ngày áp dụng.</>
-                        : <><div className={t.row}>Giá khối {student?.grade ?? session?.grade}<span>{base ? money(base.value) : id ? 'Chưa đặt giá' : '—'}</span></div>
+                        : <><div className={t.row}>Giá khối {student?.grade ?? session?.grade}{!!id && compareDay && ' ngày ' + showDate(compareDay)}<span>{base ? money(base.value) : id ? 'Chưa đặt giá' : '—'}</span></div>
                             <div className={t.row}><b>Học phí mỗi buổi</b><b>{!id || invalid ? '—' : payable(base?.value, kind, value)}</b></div></>}
                 </div>
                 {duplicate && <p role="alert">Ngày này đã có giá. Chọn ngày khác hoặc sửa trong Các mức giá.</p>}
