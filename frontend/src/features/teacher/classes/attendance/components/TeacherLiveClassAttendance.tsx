@@ -332,6 +332,7 @@ export function TeacherLiveClassAttendance({ session, active = true, navigation 
                             Trả {action.student.full_name} về {action.student.previous_session_label ?? 'ca trước đó'}.
                             {action.student.present && ' Kết quả Có mặt ở buổi đang xem sẽ bị gỡ.'}
                         </p>}
+                        {action?.kind === 'transfer' && !editingTransfer && <p><strong>{action.student.full_name}</strong> · HS{action.student.student_id}</p>}
                         {editingTransfer && <p>{action?.student.full_name} đang được xếp vào {action?.student.destination}.</p>}
                         {action?.kind === 'transfer' && (options ? (options.options.length ?
                             <label className="attendance-live-target">Buổi đích

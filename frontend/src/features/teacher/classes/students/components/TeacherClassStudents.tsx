@@ -126,7 +126,7 @@ export function TeacherClassStudents({ title, grade, total, capacity, students, 
                                 <span className="roster-score" data-warning={student.scoreWarning}>
                                     <span className="roster-label">Điểm TB </span>{student.score}
                                 </span>
-                                <span className="roster-status"><TeacherStudentStatus status={student.alert ? 'Cần theo dõi' : 'Đang học'} /></span>
+                                <span className="roster-status"><TeacherStudentStatus status={student.alert ? 'Cần chú ý' : 'Đang học'} /></span>
                                 <span className="roster-view" title="Xem hồ sơ"><Eye size={16} aria-hidden="true" /><span className="sr-only">Xem hồ sơ</span></span>
                             </button>
                         </li>

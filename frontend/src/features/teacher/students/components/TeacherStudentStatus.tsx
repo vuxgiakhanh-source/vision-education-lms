@@ -6,7 +6,7 @@ const labels = {
     'Chưa xếp lớp': [null, 'bg-amber-50 text-amber-800'],
     'Đã học xong': [Check, 'bg-blue-50 text-blue-800'],
     'Đã nghỉ học': [null, 'bg-slate-100 text-slate-600'],
-    'Cần theo dõi': [TriangleAlert, 'bg-amber-50 text-amber-800'],
+    'Cần chú ý': [TriangleAlert, 'bg-amber-50 text-amber-800'],
 } as const
 
 export function TeacherStudentStatus({ status }: { status: keyof typeof labels }) {
