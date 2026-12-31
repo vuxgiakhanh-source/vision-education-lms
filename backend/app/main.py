@@ -1,4 +1,5 @@
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from app.modules.auth.login.router import login_router
 from app.modules.auth.session.router import session_router
@@ -45,6 +46,7 @@ from app.modules.students.teacher.enrollment.router import router as student_enr
 from app.modules.students.teacher.results.router import router as student_results_router
 from app.core.config import settings
 from app.core.admin_audit import AuditRequests
+from app.core.request_limits import RequestLimits, validation_error
 from app.core.request_log import RequestLog, client_router
 from app.core.admin_metrics import ApiMetrics, metrics_lifespan
 from app.modules.admin.router import activity_router, router as admin_router
@@ -123,6 +125,8 @@ app.include_router(payroll_router)
 
 
 # Thứ tự: middleware thêm SAU nằm ở NGOÀI. CORS phải ngoài cùng để phản hồi 500 vẫn có header CORS.
+app.add_exception_handler(RequestValidationError, validation_error)
+app.add_middleware(RequestLimits)
 app.add_middleware(ChangeNotifications)
 app.add_middleware(UnhandledErrorMiddleware)
 app.add_middleware(AuditRequests)

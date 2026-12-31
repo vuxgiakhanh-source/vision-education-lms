@@ -1,5 +1,6 @@
 import os
 import random
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.background import BackgroundTask
 
 from app.core.logger import logger
+from app.core.request_limits import AttemptBudget, client_network
 from app.core.security import InvalidPasswordError
 from app.database.database import get_session_factory
 from app.modules.admin.two_factor.exceptions import SecondFactorRejected, SecondFactorRequired
@@ -48,6 +50,16 @@ _QUEUE_TIMEOUT = 11  # Chừa thời gian trả kết quả trước timeout HTT
 # New clients allow 30s for login only. Keep headroom for the hash and session write.
 _LONG_WAIT = 24
 _LONG_QUEUE = 72
+# Mỗi mạng được sai 40 lần liền trên mỗi tiến trình, sau đó 2 giây một lần. Chỉ đếm lần SAI: cả trung tâm chung một
+# mạng nên đăng nhập đúng không bao giờ làm hết lượt. Không có giới hạn này, một máy gửi số điện thoại bừa liên tục
+# chiếm hết hàng chờ bcrypt và không ai đăng nhập được.
+_network_failures = AttemptBudget(40, 2)
+# Một mạng dội lượt sai lấp đầy hàng chờ trước khi kịp bị chặn. Mạng đang có dưới 2 lượt chờ vẫn được vào thêm
+# 16 chỗ này, nên người ở mạng khác không bị báo đông vì kẻ dội.
+_RESERVED_QUEUE = 16
+_waiting_by_network: Counter[str | None] = Counter()
+# Đăng nhập ĐÚNG lặp đi lặp lại cũng tốn bcrypt: giới hạn theo từng số điện thoại trên từng mạng.
+_phone_attempts = AttemptBudget(20, 6)
 _login_limiter = RunVar[CapacityLimiter]("login_limiter")
 _login_thread_limiter = RunVar[CapacityLimiter]("login_thread_limiter")
 
@@ -84,6 +96,16 @@ def _busy() -> HTTPException:
     )
 
 
+def _check_network(network: str | None) -> None:
+    wait = _network_failures.wait(network) if network else 0
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail="Mạng này vừa đăng nhập sai quá nhiều lần. Đợi một lát hoặc dùng mạng khác.",
+            headers={"Retry-After": str(wait)},
+        )
+
+
 @asynccontextmanager
 async def _login_slot(request: Request):
     # Giới hạn cả thời gian đợi limiter trong worker và đợi suất chung liên tiến trình.
@@ -92,10 +114,19 @@ async def _login_slot(request: Request):
     capacity = _LONG_QUEUE if long_wait else MAX_QUEUED_LOGINS
     deadline = current_time() + timeout
     limiter = get_login_limiter()
-    if limiter.statistics().tasks_waiting >= capacity:
+    waiting = limiter.statistics().tasks_waiting
+    network = client_network(request)
+    if waiting >= capacity and (
+            network is None or _waiting_by_network[network] >= 2 or waiting >= capacity + _RESERVED_QUEUE):
         raise _busy()
-    with move_on_after(timeout) as wait:
-        await limiter.acquire()
+    _waiting_by_network[network] += 1
+    try:
+        with move_on_after(timeout) as wait:
+            await limiter.acquire()
+    finally:
+        _waiting_by_network[network] -= 1
+        if not _waiting_by_network[network]:
+            del _waiting_by_network[network]
     if wait.cancelled_caught:
         raise _busy()
     try:
@@ -130,8 +161,16 @@ async def login(
     auth_service: Annotated[LoginService, Depends(get_auth_service)],
     start_session: Annotated[SessionStarter, Depends(get_session_starter)],
 ):
+    network = client_network(request)
+    _check_network(network)
+    wait = _phone_attempts.spend((network, login_request.phone_number[:20])) if network else 0
+    if wait:
+        raise HTTPException(429, f"Số điện thoại này vừa đăng nhập quá nhiều lần. Thử lại sau {wait} giây.",
+                            headers={"Retry-After": str(wait)})
     try:
         async with _login_slot(request):
+            # Lượt đã xếp hàng từ trước khi mạng này hết lượt cũng dừng ở đây, không băm mật khẩu nữa.
+            _check_network(network)
             # Trình duyệt đã bỏ request (hết hạn chờ, tải lại trang) thì không tốn 200 ms CPU băm mật khẩu cho nó.
             if await request.is_disconnected():
                 return Response(status_code=499)
@@ -151,13 +190,14 @@ async def login(
             clear_refresh_cookie(response)
         return result
     except UserNotFoundException:
+        _network_failures.spend(network)
         raise HTTPException(
             status_code=401,
             detail="Mật khẩu hoặc số điện thoại không đúng"
         )
     except WrongPasswordException as exc:
-        if request is not None:
-            request.state.attempted_account = exc.user_id
+        _network_failures.spend(network)
+        request.state.attempted_account = exc.user_id
         # Trả lời trước, ghi bộ đếm sau. Phải trả JSONResponse có background: BackgroundTasks của FastAPI
         # bị bỏ khi endpoint ném HTTPException.
         return JSONResponse(
@@ -170,6 +210,7 @@ async def login(
             "code": "OTP_REQUIRED", "message": "Nhập mã 6 số trong ứng dụng xác thực.",
         })
     except SecondFactorRejected as exc:
+        _network_failures.spend(network)
         # Tính như một lần sai mật khẩu: cùng bộ đếm, cùng thời gian chờ, cùng cảnh báo bảo mật.
         request.state.attempted_account = exc.user_id
         return JSONResponse(

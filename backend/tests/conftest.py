@@ -40,6 +40,18 @@ if os.getenv("SCHEDULE_MYSQL_TESTS") == "1" and "test" not in os.environ["MYSQL_
     )
 
 
+@pytest.fixture(autouse=True)
+def fresh_attempt_budgets(monkeypatch):
+    """Bộ đếm nằm trong tiến trình: không để lượt thử của test này làm test sau bị chặn."""
+    from app.core.request_limits import AttemptBudget
+    from app.modules.auth.change_password import router as change_password
+    from app.modules.auth.login import router as login
+
+    monkeypatch.setattr(change_password, "_attempts", AttemptBudget(10, 60))
+    monkeypatch.setattr(login, "_network_failures", AttemptBudget(40, 2))
+    monkeypatch.setattr(login, "_phone_attempts", AttemptBudget(20, 6))
+
+
 @pytest.fixture
 def sqlite_engine():
     """SQLite trong bộ nhớ với đủ bảng của mọi model. Dùng cho test mới thay vì chép lại fixture."""

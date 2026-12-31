@@ -7,6 +7,7 @@ from app.core.dependencies import (
     LoginIdentity,
     get_login_identity,
 )
+from app.core.request_limits import AttemptBudget
 from app.core.security import InvalidPasswordError
 from app.modules.auth.session.router import set_refresh_cookie
 
@@ -22,6 +23,8 @@ from .schemas import ChangePasswordRequest
 from .service import ChangePasswordService, get_change_password_service
 
 change_password_router = APIRouter()
+# Mỗi lượt băm mật khẩu 1-3 lần. Không giới hạn thì một tài khoản đủ làm cả máy chủ chậm, và mật khẩu hiện tại bị dò.
+_attempts = AttemptBudget(10, 60)
 
 @change_password_router.put("/change-password")
 def change_password(
@@ -31,6 +34,10 @@ def change_password(
     change_password_service: ChangePasswordService = Depends(get_change_password_service),
     lms_refresh: Annotated[str | None, Cookie()] = None,
 ):
+    wait = _attempts.spend(identity.user_id)
+    if wait:
+        raise HTTPException(429, f"Bạn đã thử đổi mật khẩu quá nhiều lần. Thử lại sau {wait} giây.",
+                            headers={"Retry-After": str(wait)})
     try:
         result, session = change_password_service.change_password(
             change_password_request, identity.user_id, lms_refresh, access_version=identity.access_version,
